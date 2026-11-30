@@ -12,6 +12,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- The `htlk::question` facade opens an authenticated, typed native question on a
+  fixed provider-free graph before the host admits any target work. It binds the
+  prompt and deadline to native admission and retains ordinary input-wait authority.
 - `ExecutionEngine::shutdown_and_confirm` waits for local coordination and
   calculation work to relinquish resources; transport and store closure are separate.
 - Engine-free authorized original artifact export returns the exact native stored
