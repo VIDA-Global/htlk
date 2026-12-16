@@ -145,7 +145,7 @@ const native = parts => implementation('htlk.native-implementation/0.1\n', parts
 assert.equal(get(profile, 'core_digest').value, native([
   rawDigest(model), rawDigest(analyzer),
   ...sources('htlk-runtime', [
-    'lib.rs', 'native_profile.rs', 'evaluate.rs', 'checked_evaluate.rs', 'runtime_type/mod.rs', 'runtime_type/builtin.rs', 'runtime_type/projection.rs',
+    'lib.rs', 'native_profile.rs', 'evaluate/mod.rs', 'evaluate/binary.rs', 'evaluate/call.rs', 'evaluate/collection.rs', 'evaluate/projection.rs', 'checked_evaluate.rs', 'runtime_type/mod.rs', 'runtime_type/builtin.rs', 'runtime_type/projection.rs',
     'schema_projection.rs', 'native_registry.rs', 'verified.rs', 'identity.rs', 'failure.rs', 'records.rs', 'store.rs', 'sqlite_worker.rs',
     'store_db.rs', 'store_postgres.rs', 'store_postgres_client.rs', 'store_postgres.sql',
     'store_transitions.rs', 'store_replay.rs',
@@ -166,7 +166,8 @@ assert.equal(get(profile, 'core_digest').value, native([
   Buffer.from('postgres=0.19.14;tokio-postgres=0.7.18;postgres-native-tls=0.5.3;native-tls=0.2.18'),
 ]));
 assert.equal(get(get(profile, 'regex_engine'), 'implementation_digest').value,
-  native([...sources('htlk-runtime', ['native_profile.rs', 'evaluate.rs']), rawDigest(analyzer)]));
+  native([...sources('htlk-runtime', ['native_profile.rs', 'evaluate/mod.rs', 'evaluate/binary.rs',
+    'evaluate/call.rs', 'evaluate/collection.rs', 'evaluate/projection.rs']), rawDigest(analyzer)]));
 assert.equal(get(get(profile, 'uri_template_engine'), 'implementation_digest').value,
   native([...sources('htlk-runtime', ['native_profile.rs', 'uri_template.rs']), rawDigest(model)]));
 assert.equal(get(get(profile, 'schema_validator'), 'implementation_digest').value, analyzer);

@@ -1,4 +1,10 @@
 //! Native evaluation of canonical expressions, with no embedded language runtime.
+mod binary;
+mod call;
+mod collection;
+mod projection;
+use projection::project;
+type Evaluated = Result<EvaluationValue, EvaluationError>;
 
 use crate::digest::Digest;
 use crate::{
@@ -241,6 +247,53 @@ impl EvaluationFrame {
         Ok(digest)
     }
 }
+
+fn charge_reference(
+    reference: &ValueReference,
+    count: usize,
+    meter: &mut EvaluationMeter<'_>,
+) -> Result<(), EvaluationError> {
+    meter.visit(1)?;
+    let reference_bytes = match reference {
+        ValueReference::Output { node, port } => node.as_str().len() + port.as_str().len(),
+        ValueReference::Input(n)
+        | ValueReference::ScopeOutput(n)
+        | ValueReference::Carried(n)
+        | ValueReference::Next(n) => n.as_str().len(),
+    };
+    let levels = usize::BITS - count.leading_zeros();
+    meter.charge((reference_bytes as u64).saturating_mul(u64::from(levels.max(1))))?;
+    Ok(())
+}
+fn charge_path(
+    path: &[PathStep],
+    count: usize,
+    meter: &mut EvaluationMeter<'_>,
+) -> Result<(), EvaluationError> {
+    let levels = usize::BITS - count.leading_zeros();
+    for step in path {
+        let bytes = match step {
+            PathStep::Field(s) => s.len(),
+            PathStep::Index(_) => 8,
+        };
+        meter.charge((bytes as u64).saturating_mul(u64::from(levels.max(1))))?;
+    }
+    Ok(())
+}
+fn resolve_root(
+    state: &EvaluationValue,
+    path: &[PathStep],
+    meter: &mut EvaluationMeter<'_>,
+) -> Evaluated {
+    match state {
+        EvaluationValue::Present(value) => {
+            meter.inspect(value)?;
+            project(value, path, None, meter)
+        }
+        EvaluationValue::Pending => Ok(EvaluationValue::Pending),
+        EvaluationValue::Absent => Err(EvaluationError::AbsentOperand),
+    }
+}
 impl EvaluationContext for EvaluationFrame {
     fn resolve(
         &self,
@@ -248,28 +301,12 @@ impl EvaluationContext for EvaluationFrame {
         path: &[PathStep],
         meter: &mut EvaluationMeter<'_>,
     ) -> Result<EvaluationValue, EvaluationError> {
-        meter.visit(1)?;
-        let reference_bytes = match reference {
-            ValueReference::Output { node, port } => node.as_str().len() + port.as_str().len(),
-            ValueReference::Input(n)
-            | ValueReference::ScopeOutput(n)
-            | ValueReference::Carried(n)
-            | ValueReference::Next(n) => n.as_str().len(),
-        };
-        let levels = usize::BITS - self.values.len().leading_zeros();
-        meter.charge((reference_bytes as u64).saturating_mul(u64::from(levels.max(1))))?;
+        charge_reference(reference, self.values.len(), meter)?;
         let values = self
             .values
             .get(reference)
             .ok_or(EvaluationError::UnknownReference)?;
-        let levels = usize::BITS - values.len().leading_zeros();
-        for step in path {
-            let bytes = match step {
-                PathStep::Field(s) => s.len(),
-                PathStep::Index(_) => 8,
-            };
-            meter.charge((bytes as u64).saturating_mul(u64::from(levels.max(1))))?;
-        }
+        charge_path(path, values.len(), meter)?;
         if let Some(state) = values.get(path) {
             return copy_state(state.as_ref().map_err(Clone::clone)?, meter);
         }
@@ -278,14 +315,7 @@ impl EvaluationContext for EvaluationFrame {
             .ok_or(EvaluationError::UnknownReference)?
             .as_ref()
             .map_err(Clone::clone)?;
-        match state {
-            EvaluationValue::Present(value) => {
-                meter.inspect(value)?;
-                project(value, path, None, meter)
-            }
-            EvaluationValue::Pending => Ok(EvaluationValue::Pending),
-            EvaluationValue::Absent => Err(EvaluationError::AbsentOperand),
-        }
+        resolve_root(state, path, meter)
     }
     fn outcome(&self, node: &Identifier) -> Option<&EvaluationOutcome> {
         self.outcomes.get(node)
@@ -596,55 +626,69 @@ fn run_inner(
     depth: u64,
 ) -> Result<EvaluationValue, EvaluationError> {
     match expr.kind() {
-        E::Literal(literal) => {
-            let value = match literal {
-                L::String(s) => Value::Text(meter.text(s)?),
-                L::Bytes(b) => {
-                    meter.size(b.len() + header(b.len()))?;
-                    meter.charge(b.len() as u64)?;
-                    Value::Bytes(b.clone())
-                }
-                L::Integer(n) => Value::Integer(*n),
-                L::Float(n) => Value::Float(*n),
-                L::Boolean(v) => Value::Bool(*v),
-                L::Null => Value::Null,
-            };
-            Ok(EvaluationValue::Present(value))
-        }
+        E::Literal(value) => literal(value, meter),
         E::Ref { source, path } => env.resolve(source, path, meter),
-        E::Get { value, path } => match run(value, env, meter, depth + 1, Some(0))? {
-            EvaluationValue::Present(result) => env.project(value, &result, path, meter),
-            EvaluationValue::Pending => Ok(EvaluationValue::Pending),
-            EvaluationValue::Absent => Err(EvaluationError::AbsentOperand),
-        },
-        E::List(values) => sequence(values, env, meter, depth),
-        E::Record(fields) => record(fields, env, meter, depth),
+        E::Get { value, path } => projection::get(value, path, env, meter, depth),
+        E::List(values) => collection::sequence(values, env, meter, depth),
+        E::Record(fields) => collection::record(fields, env, meter, depth),
         E::Binary {
             operator,
             left,
             right,
-        } => binary(*operator, left, right, env, meter, depth),
-        E::Not(value) => match run(value, env, meter, depth + 1, Some(0))? {
-            EvaluationValue::Present(Value::Bool(v)) => {
-                Ok(EvaluationValue::Present(Value::Bool(!v)))
-            }
-            EvaluationValue::Pending => Ok(EvaluationValue::Pending),
-            EvaluationValue::Absent => Err(EvaluationError::AbsentOperand),
-            _ => Err(EvaluationError::OperandType),
-        },
+        } => binary::binary(*operator, left, right, env, meter, depth),
+        E::Not(value) => negate(value, env, meter, depth),
+        _ => invoke(expr, env, meter, depth),
+    }
+}
+fn literal(literal: &L, meter: &mut EvaluationMeter<'_>) -> Evaluated {
+    let value = match literal {
+        L::String(s) => Value::Text(meter.text(s)?),
+        L::Bytes(b) => {
+            meter.size(b.len() + header(b.len()))?;
+            meter.charge(b.len() as u64)?;
+            Value::Bytes(b.clone())
+        }
+        L::Integer(n) => Value::Integer(*n),
+        L::Float(n) => Value::Float(*n),
+        L::Boolean(v) => Value::Bool(*v),
+        L::Null => Value::Null,
+    };
+    Ok(EvaluationValue::Present(value))
+}
+fn negate(
+    value: &Expression,
+    env: &impl EvaluationContext,
+    meter: &mut EvaluationMeter<'_>,
+    depth: u64,
+) -> Evaluated {
+    match run(value, env, meter, depth + 1, Some(0))? {
+        EvaluationValue::Present(Value::Bool(v)) => Ok(EvaluationValue::Present(Value::Bool(!v))),
+        EvaluationValue::Pending => Ok(EvaluationValue::Pending),
+        EvaluationValue::Absent => Err(EvaluationError::AbsentOperand),
+        _ => Err(EvaluationError::OperandType),
+    }
+}
+fn invoke(
+    expr: &Expression,
+    env: &impl EvaluationContext,
+    meter: &mut EvaluationMeter<'_>,
+    depth: u64,
+) -> Evaluated {
+    match expr.kind() {
         E::Call {
             function,
             arguments,
-        } => call(expr, function, arguments, env, meter, depth),
+        } => call::call(expr, function, arguments, env, meter, depth),
         E::FunctionRef { .. } => Err(EvaluationError::CallableAsValue),
         E::Render {
             template,
             arguments,
-        } => render(template, arguments, env, meter, depth),
+        } => call::render(template, arguments, env, meter, depth),
         E::Status(node) | E::Error(node) => {
             outcome(node, matches!(expr.kind(), E::Error(_)), env, meter)
         }
         E::Regex { pattern, flags } => regex_literal(pattern, flags, meter),
+        _ => unreachable!("ordinary value operation handled by run_inner"),
     }
 }
 #[inline(never)]
@@ -701,266 +745,6 @@ pub(crate) fn compile_regex_for_match(
         _ => EvaluationError::Regex,
     })
 }
-#[inline(never)]
-fn sequence(
-    values: &[Expression],
-    env: &impl EvaluationContext,
-    meter: &mut EvaluationMeter<'_>,
-    depth: u64,
-) -> Result<EvaluationValue, EvaluationError> {
-    let mut output = Vec::new();
-    let mut size = header(values.len());
-    meter.size(size)?;
-    for (index, expr) in values.iter().enumerate() {
-        meter.visit(1)?;
-        match run(expr, env, meter, depth + 1, Some(index))? {
-            EvaluationValue::Present(value) => {
-                size = size
-                    .checked_add(meter.inspect(&value)?)
-                    .ok_or(EvaluationError::Limit("output bytes"))?;
-                meter.size(size)?;
-                output.try_reserve(1).map_err(allocation)?;
-                output.push(value);
-            }
-            EvaluationValue::Pending => return Ok(EvaluationValue::Pending),
-            EvaluationValue::Absent => return Err(EvaluationError::AbsentOperand),
-        }
-    }
-    Ok(EvaluationValue::Present(Value::Array(output)))
-}
-#[inline(never)]
-fn record(
-    fields: &[(String, Expression)],
-    env: &impl EvaluationContext,
-    meter: &mut EvaluationMeter<'_>,
-    depth: u64,
-) -> Result<EvaluationValue, EvaluationError> {
-    let mut output = Vec::new();
-    let mut payload = 0usize;
-    for (index, (key, expr)) in fields.iter().enumerate() {
-        meter.visit(1)?;
-        match run(expr, env, meter, depth + 1, Some(index))? {
-            EvaluationValue::Present(value) => {
-                for n in [key.len(), header(key.len()), meter.inspect(&value)?] {
-                    payload = payload
-                        .checked_add(n)
-                        .ok_or(EvaluationError::Limit("output bytes"))?;
-                }
-                meter.size(
-                    payload
-                        .checked_add(header(output.len() + 1))
-                        .ok_or(EvaluationError::Limit("output bytes"))?,
-                )?;
-                output.try_reserve(1).map_err(allocation)?;
-                output.push((meter.text(key)?, value));
-            }
-            EvaluationValue::Pending => return Ok(EvaluationValue::Pending),
-            EvaluationValue::Absent => (),
-        }
-    }
-    Ok(EvaluationValue::Present(Value::Map(Map::try_from_entries(
-        output,
-    )?)))
-}
-#[inline(never)]
-fn binary(
-    op: B,
-    left: &Expression,
-    right: &Expression,
-    env: &impl EvaluationContext,
-    meter: &mut EvaluationMeter<'_>,
-    depth: u64,
-) -> Result<EvaluationValue, EvaluationError> {
-    let left = match run(left, env, meter, depth + 1, Some(0))? {
-        EvaluationValue::Present(v) => v,
-        EvaluationValue::Pending => return Ok(EvaluationValue::Pending),
-        EvaluationValue::Absent => return Err(EvaluationError::AbsentOperand),
-    };
-    if matches!(op, B::And | B::Or) {
-        let Value::Bool(value) = left else {
-            return Err(EvaluationError::OperandType);
-        };
-        if op == B::And && !value || op == B::Or && value {
-            return Ok(EvaluationValue::Present(Value::Bool(value)));
-        }
-    }
-    let right = match run(right, env, meter, depth + 1, Some(1))? {
-        EvaluationValue::Present(v) => v,
-        EvaluationValue::Pending => return Ok(EvaluationValue::Pending),
-        EvaluationValue::Absent => return Err(EvaluationError::AbsentOperand),
-    };
-    let equal_op = matches!(op, B::Eq | B::Ne);
-    let order = match (&left, &right) {
-        (Value::Null, Value::Null) if equal_op => Some(Ordering::Equal),
-        (Value::Null, _) | (_, Value::Null) if equal_op => None,
-        (Value::Text(a), Value::Text(b)) => {
-            meter.charge(a.len().min(b.len()) as u64)?;
-            Some(a.cmp(b))
-        }
-        (Value::Integer(a), Value::Integer(b)) => Some(a.cmp(b)),
-        (Value::Float(a), Value::Float(b)) => a.get().partial_cmp(&b.get()),
-        (Value::Bool(a), Value::Bool(b)) if matches!(op, B::And | B::Or | B::Eq | B::Ne) => {
-            Some(a.cmp(b))
-        }
-        _ => return Err(EvaluationError::OperandType),
-    };
-    let result = match op {
-        B::And | B::Or => {
-            let Value::Bool(v) = right else {
-                return Err(EvaluationError::OperandType);
-            };
-            v
-        }
-        B::Eq => order == Some(Ordering::Equal),
-        B::Ne => order != Some(Ordering::Equal),
-        B::Lt => order == Some(Ordering::Less),
-        B::Le => matches!(order, Some(Ordering::Less | Ordering::Equal)),
-        B::Gt => order == Some(Ordering::Greater),
-        B::Ge => matches!(order, Some(Ordering::Greater | Ordering::Equal)),
-    };
-    Ok(EvaluationValue::Present(Value::Bool(result)))
-}
-#[inline(never)]
-fn call(
-    origin: &Expression,
-    function: &crate::FunctionId,
-    expressions: &[Expression],
-    env: &impl EvaluationContext,
-    meter: &mut EvaluationMeter<'_>,
-    depth: u64,
-) -> Result<EvaluationValue, EvaluationError> {
-    if let crate::FunctionId::Core(core) = function {
-        let value = run(&expressions[0], env, meter, depth + 1, Some(0))?;
-        if value == EvaluationValue::Pending {
-            return Ok(value);
-        }
-        if *core == CoreFunction::Present {
-            return Ok(EvaluationValue::Present(Value::Bool(matches!(
-                value,
-                EvaluationValue::Present(_)
-            ))));
-        }
-        let EvaluationValue::Present(value) = value else {
-            return Err(EvaluationError::AbsentOperand);
-        };
-        let count = match &value {
-            Value::Text(s) => {
-                meter.charge(s.len() as u64)?;
-                s.chars().count()
-            }
-            Value::Bytes(b) => b.len(),
-            Value::Array(v) => v.len(),
-            Value::Map(m) => m.len(),
-            _ => return Err(EvaluationError::OperandType),
-        };
-        return Ok(EvaluationValue::Present(Value::Integer(
-            i64::try_from(count).map_err(|_| EvaluationError::Limit("length"))?,
-        )));
-    }
-    let crate::FunctionId::Library { library, name } = function else {
-        return Err(EvaluationError::UnknownFunction);
-    };
-    let mut args = Vec::new();
-    for (index, expr) in expressions.iter().enumerate() {
-        meter.visit(1)?;
-        let arg = if let E::FunctionRef { library, name } = expr.kind() {
-            if depth + 1 > meter.policy.max_expression_depth {
-                return Err(EvaluationError::Limit("expression depth"));
-            }
-            meter.charge(1 + name.as_str().len() as u64)?;
-            EvaluationArgument::Function {
-                library: *library,
-                name: name.clone(),
-            }
-        } else {
-            let value = run(expr, env, meter, depth + 1, Some(index))?;
-            if value == EvaluationValue::Pending {
-                return Ok(value);
-            }
-            EvaluationArgument::Value(value)
-        };
-        args.try_reserve(1).map_err(allocation)?;
-        args.push(arg);
-    }
-    let result = env.call_at(origin, *library, name, &args, meter)?;
-    if result == EvaluationValue::Pending {
-        return Err(EvaluationError::OperandType);
-    }
-    if let EvaluationValue::Present(value) = &result {
-        meter.inspect(value)?;
-    }
-    Ok(result)
-}
-#[inline(never)]
-fn render(
-    template: &Digest,
-    expressions: &[(Identifier, Expression)],
-    env: &impl EvaluationContext,
-    meter: &mut EvaluationMeter<'_>,
-    depth: u64,
-) -> Result<EvaluationValue, EvaluationError> {
-    let template = env
-        .template(template)
-        .ok_or(EvaluationError::UnknownTemplate)?;
-    htlk_analyzer::check_prompt_template(template, &meter.program_codec)?;
-    if template.parameters().len() != expressions.len()
-        || template
-            .parameters()
-            .iter()
-            .zip(expressions)
-            .any(|((p, _), (a, _))| p != a)
-    {
-        return Err(EvaluationError::TemplateArguments);
-    }
-    let mut args = BTreeMap::new();
-    for (index, ((name, port), (_, expr))) in
-        template.parameters().iter().zip(expressions).enumerate()
-    {
-        meter.visit(1)?;
-        let value = match run(expr, env, meter, depth + 1, Some(index))? {
-            EvaluationValue::Present(v) => v,
-            EvaluationValue::Pending => return Ok(EvaluationValue::Pending),
-            EvaluationValue::Absent => return Err(EvaluationError::AbsentOperand),
-        };
-        let text = match (port.value_type().kind(), value) {
-            (ValueTypeKind::Builtin(BuiltinType::String), Value::Text(s)) => s,
-            (ValueTypeKind::Builtin(BuiltinType::Integer), Value::Integer(n)) => n.to_string(),
-            (ValueTypeKind::Builtin(BuiltinType::Float), Value::Float(n)) => {
-                // Fixed-size scratch; native floats do not pass through JSON admission.
-                let mut buffer = ryu_js::Buffer::new();
-                let formatted = buffer.format_finite(n.get());
-                let mut text = String::new();
-                text.try_reserve_exact(formatted.len())
-                    .map_err(allocation)?;
-                text.push_str(formatted);
-                text
-            }
-            (ValueTypeKind::Builtin(BuiltinType::Boolean), Value::Bool(v)) => v.to_string(),
-            _ => return Err(EvaluationError::OperandType),
-        };
-        args.insert(name, text);
-    }
-    let mut output = String::new();
-    for part in template.parts() {
-        meter.visit(1)?;
-        let text = match part {
-            TemplatePart::Text(s) => s,
-            TemplatePart::Slot(name) => args.get(name).ok_or(EvaluationError::TemplateArguments)?,
-        };
-        let size = output
-            .len()
-            .checked_add(text.len())
-            .ok_or(EvaluationError::Limit("output bytes"))?;
-        meter.size(
-            size.checked_add(header(size))
-                .ok_or(EvaluationError::Limit("output bytes"))?,
-        )?;
-        meter.charge(text.len() as u64)?;
-        output.try_reserve(text.len()).map_err(allocation)?;
-        output.push_str(text);
-    }
-    Ok(EvaluationValue::Present(Value::Text(output)))
-}
 fn outcome(
     node: &Identifier,
     error: bool,
@@ -972,18 +756,7 @@ fn outcome(
         return Ok(EvaluationValue::Pending);
     }
     if error {
-        if let EvaluationOutcome::Failed { code, message } = outcome {
-            meter.size(
-                1 + 5 + header(code.len()) + code.len() + 8 + header(message.len()) + message.len(),
-            )?;
-            return Ok(EvaluationValue::Present(Value::Map(Map::try_from_entries(
-                [
-                    ("code".into(), Value::Text(meter.text(code)?)),
-                    ("message".into(), Value::Text(meter.text(message)?)),
-                ],
-            )?)));
-        }
-        return Ok(EvaluationValue::Present(Value::Null));
+        return error_value(outcome, meter);
     }
     let text = match outcome {
         EvaluationOutcome::Succeeded => "succeeded",
@@ -994,53 +767,19 @@ fn outcome(
     };
     Ok(EvaluationValue::Present(Value::Text(meter.text(text)?)))
 }
-fn project(
-    value: &Value,
-    path: &[PathStep],
-    mut origin: Option<&Expression>,
-    meter: &mut EvaluationMeter<'_>,
-) -> Result<EvaluationValue, EvaluationError> {
-    let mut value = value;
-    for (index, step) in path.iter().enumerate() {
-        meter.visit(1)?;
-        let declared = match (origin.map(Expression::kind), step) {
-            (Some(E::Record(fields)), PathStep::Field(name)) => {
-                let levels = u64::from((usize::BITS - fields.len().leading_zeros()).max(1));
-                meter.charge((name.len() as u64).saturating_mul(levels))?;
-                fields
-                    .binary_search_by(|(key, _)| key.cmp(name))
-                    .ok()
-                    .map(|i| &fields[i].1)
-            }
-            (Some(E::List(items)), PathStep::Index(i)) => {
-                usize::try_from(*i).ok().and_then(|i| items.get(i))
-            }
-            _ => None,
-        };
-        value = match (value, step) {
-            (Value::Map(m), PathStep::Field(key)) => {
-                meter
-                    .charge((key.len() as u64).saturating_mul(u64::from(
-                        (usize::BITS - m.len().leading_zeros()).max(1),
-                    )))?;
-                match m.get(key) {
-                    Some(v) => v,
-                    None if declared.is_some() && index + 1 == path.len() => {
-                        return Ok(EvaluationValue::Absent);
-                    }
-                    None if declared.is_some() => return Err(EvaluationError::AbsentOperand),
-                    None => return Err(EvaluationError::InvalidProjection),
-                }
-            }
-            (Value::Array(items), PathStep::Index(i)) => usize::try_from(*i)
-                .ok()
-                .and_then(|i| items.get(i))
-                .ok_or(EvaluationError::InvalidProjection)?,
-            _ => return Err(EvaluationError::InvalidProjection),
-        };
-        origin = declared;
+fn error_value(outcome: &EvaluationOutcome, meter: &mut EvaluationMeter<'_>) -> Evaluated {
+    if let EvaluationOutcome::Failed { code, message } = outcome {
+        meter.size(
+            1 + 5 + header(code.len()) + code.len() + 8 + header(message.len()) + message.len(),
+        )?;
+        return Ok(EvaluationValue::Present(Value::Map(Map::try_from_entries(
+            [
+                ("code".into(), Value::Text(meter.text(code)?)),
+                ("message".into(), Value::Text(meter.text(message)?)),
+            ],
+        )?)));
     }
-    Ok(EvaluationValue::Present(meter.copy_value(value)?))
+    Ok(EvaluationValue::Present(Value::Null))
 }
 fn copy_state(
     value: &EvaluationValue,
