@@ -110,15 +110,13 @@ impl SqliteStore {
                 )?;
                 state::set_origin(&tx, id, record.origin.as_ref(), false, &limits)?;
                 // Opaque identities only: URL, elicitationId and metadata stay protected.
-                fact(
-                    &tx,
-                    &owner,
-                    Some(callback),
-                    "url_interaction_known",
+                Event {
+                    interaction: Some(callback),
+                    kind: "url_interaction_known",
                     now,
-                    &Value::Text(id.to_string()),
-                    &limits,
-                )?;
+                    payload: &Value::Text(id.to_string()),
+                }
+                .append(&tx, &owner, &limits)?;
                 tx.commit()?;
                 Ok(id)
             })
@@ -185,15 +183,15 @@ impl SqliteStore {
                 for id in &ids {
                     state::set_origin(&tx, *id, origin.as_ref(), false, &limits)?;
                 }
-                fact(
-                    &tx,
-                    &owner,
-                    None,
-                    "url_required_error",
+                Event {
+                    interaction: None,
+                    kind: "url_required_error",
                     now,
-                    &Value::Array(ids.iter().map(|id| Value::Text(id.to_string())).collect()),
-                    &limits,
-                )?;
+                    payload: &Value::Array(
+                        ids.iter().map(|id| Value::Text(id.to_string())).collect(),
+                    ),
+                }
+                .append(&tx, &owner, &limits)?;
                 tx.commit()?;
                 Ok(ids)
             })
@@ -228,15 +226,13 @@ impl SqliteStore {
                 let (scope, now) = checked_scope(&tx, &owner, server, session, now_ms)?;
                 let completion = state::complete(&tx, scope, &elicitation_id, now, &limits)?;
                 if let McpUrlCompletion::Recorded { interaction_id } = completion {
-                    fact(
-                        &tx,
-                        &owner,
-                        None,
-                        "url_interaction_completed",
+                    Event {
+                        interaction: None,
+                        kind: "url_interaction_completed",
                         now,
-                        &Value::Text(interaction_id.to_string()),
-                        &limits,
-                    )?;
+                        payload: &Value::Text(interaction_id.to_string()),
+                    }
+                    .append(&tx, &owner, &limits)?;
                 }
                 tx.commit()?;
                 Ok(completion)
@@ -346,15 +342,13 @@ impl SqliteStore {
                     now,
                     &limits,
                 )?;
-                fact(
-                    &tx,
-                    &owner,
-                    None,
-                    "url_consent_recorded",
+                Event {
+                    interaction: None,
+                    kind: "url_consent_recorded",
                     now,
-                    &Value::Text(id.to_string()),
-                    &limits,
-                )?;
+                    payload: &Value::Text(id.to_string()),
+                }
+                .append(&tx, &owner, &limits)?;
                 tx.commit()?;
                 Ok(receipt)
             })

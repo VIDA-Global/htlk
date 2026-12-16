@@ -316,28 +316,24 @@ impl Admission<'_> {
             now,
             limits,
         } = *self;
-        fact(
-            tx,
-            owner,
-            Some(id),
-            "interaction_received",
+        Event {
+            interaction: Some(id),
+            kind: "interaction_received",
             now,
-            &Value::Text(request_digest.to_string()),
-            limits,
-        )?;
+            payload: &Value::Text(request_digest.to_string()),
+        }
+        .append(tx, owner, limits)?;
         if let Some((parent, depth)) = parent {
-            fact(
-                tx,
-                owner,
-                Some(id),
-                "interaction_parent",
+            Event {
+                interaction: Some(id),
+                kind: "interaction_parent",
                 now,
-                &Value::Array(vec![
+                payload: &Value::Array(vec![
                     Value::Text(parent.to_string()),
                     Value::Integer(depth as i64),
                 ]),
-                limits,
-            )?;
+            }
+            .append(tx, owner, limits)?;
         }
         Ok(())
     }

@@ -1,6 +1,10 @@
 //! Transactional host-session ownership and client-work facts. As with the other
 //! store APIs, these are trusted infrastructure, not authenticated frontend APIs.
+mod decode;
 mod history;
+mod journal;
+use decode::interaction;
+use journal::Event;
 mod replies;
 pub use replies::{McpLateEvidence, McpReplySubmission};
 use replies::{late_reply, validate_reply, validate_work_reply};
@@ -277,7 +281,7 @@ impl SqliteStore {
             let outstanding = outstanding.checked_add(1).ok_or(StoreError::Invalid)?;
             tx.execute("UPDATE mcp_owners SET calls_spent=?2,outstanding=?3 WHERE owner_key=?1", params![owner.key().to_string(), calls, outstanding])?;
             tx.execute("UPDATE mcp_interactions SET state='intent',work_delivery='uncertain',outstanding=1,call_charged=1,revision=revision+1 WHERE interaction_id=?1", [id.to_string()])?;
-            fact(&tx, &owner, Some(id), "work_intent", now, &Value::Integer(calls), &limits)?;
+            Event{interaction: Some(id),kind: "work_intent",now,payload: &Value::Integer(calls)}.append(&tx,&owner,&limits)?;
             let record = interaction(&tx, &owner, id, &limits)?.ok_or(StoreError::Missing)?;
             tx.commit()?; Ok(McpWorkClaim::Started(record))
         }).await.map_err(StoreError::from_worker)
@@ -322,7 +326,7 @@ impl SqliteStore {
             if protection.len() > limits.max_document_bytes / 8 { return Err(StoreError::Invalid); }
             tx.execute("UPDATE mcp_interactions SET protection=?2,revision=revision+1 WHERE interaction_id=?1", params![id.to_string(), protection])?;
             let receipt = JsonDocument::from_value(&Value::Array(vec![Value::Text("htlk.mcp-host-work/1".into()), Value::Text(id.to_string()), Value::Text(old.request_digest.to_string())]), &limits).map_err(|_| StoreError::Invalid)?.digest();
-            fact(&tx, &owner, Some(id), "host_operation_claim", now, &Value::Array(vec![Value::Text(receipt.to_string()), descriptor.value().clone()]), &limits)?;
+            Event{interaction: Some(id),kind: "host_operation_claim",now,payload: &Value::Array(vec![Value::Text(receipt.to_string()), descriptor.value().clone()])}.append(&tx,&owner,&limits)?;
             tx.commit()?;
             Ok(receipt)
         }).await.map_err(StoreError::from_worker)
@@ -352,7 +356,7 @@ impl SqliteStore {
             let request = JsonDocument::new(&old.request, &limits).map_err(|_| StoreError::Corrupt)?;
             let Value::Text(method) = field(map(request.value())?, "method")? else { return Err(StoreError::Corrupt); };
             run::admit(&tx, &owner, old.session, old.origin.as_ref(), method, old.labels.clone(), old.deadline_ms, now, &limits)?;
-            fact(&tx, &owner, Some(id), "native_operation_intent", now, &Value::Text(claim.to_string()), &limits)?;
+            Event{interaction: Some(id),kind: "native_operation_intent",now,payload: &Value::Text(claim.to_string())}.append(&tx,&owner,&limits)?;
             tx.commit()?; Ok(())
         }).await.map_err(StoreError::from_worker)
     }
@@ -382,7 +386,7 @@ impl SqliteStore {
             let old: Option<Vec<u8>> = tx.query_row("SELECT payload FROM mcp_events WHERE owner_key=?1 AND interaction_id=?2 AND kind='native_operation_outcome'", params![owner.key().to_string(), id.to_string()], |row| row.get(0)).optional()?;
             if let Some(old) = old {
                 if cbor::decode(&old, &limits)? != payload { return Err(StoreError::Conflict); }
-            } else { fact(&tx, &owner, Some(id), "native_operation_outcome", now_ms, &payload, &limits)?; }
+            } else { Event{interaction: Some(id),kind: "native_operation_outcome",now: now_ms,payload: &payload}.append(&tx,&owner,&limits)?; }
             tx.commit()?; Ok(())
         }).await.map_err(StoreError::from_worker)
     }
@@ -451,7 +455,7 @@ impl SqliteStore {
             let old = interaction(&tx, &owner, id, &limits)?.ok_or(StoreError::Missing)?;
             if matches!(old.state, McpWorkState::Result | McpWorkState::Cancelled) { tx.commit()?; return Ok(old); }
             tx.execute("UPDATE mcp_interactions SET state='cancelled',revision=revision+1 WHERE interaction_id=?1", [id.to_string()])?;
-            fact(&tx, &owner, Some(id), "work_cancelled", now, &Value::Bool(old.outstanding), &limits)?;
+            Event{interaction: Some(id),kind: "work_cancelled",now,payload: &Value::Bool(old.outstanding)}.append(&tx,&owner,&limits)?;
             let record = interaction(&tx, &owner, id, &limits)?.ok_or(StoreError::Missing)?;
             tx.commit()?; Ok(record)
         }).await.map_err(StoreError::from_worker)
@@ -489,7 +493,7 @@ impl SqliteStore {
                 tx.commit()?; return Ok(old);
             }
             tx.execute("UPDATE mcp_interactions SET reply=?2,reply_digest=?3,revision=revision+1 WHERE interaction_id=?1", params![id.to_string(), reply, digest.to_string()])?;
-            fact(&tx, &owner, Some(id), "cancelled_reply_recorded", now, &Value::Text(digest.to_string()), &limits)?;
+            Event{interaction: Some(id),kind: "cancelled_reply_recorded",now,payload: &Value::Text(digest.to_string())}.append(&tx,&owner,&limits)?;
             let record = interaction(&tx, &owner, id, &limits)?.ok_or(StoreError::Missing)?;
             tx.commit()?; Ok(record)
         }).await.map_err(StoreError::from_worker)
@@ -518,7 +522,7 @@ impl SqliteStore {
             if accepted && old.transport_accepted { tx.commit()?; return Ok(()); }
             let attempts = old.send_attempts.checked_add(u64::from(!accepted)).filter(|v| *v <= i64::MAX as u64).ok_or(StoreError::Invalid)?;
             tx.execute("UPDATE mcp_interactions SET send_attempts=?2,transport_accepted=?3,revision=revision+1 WHERE interaction_id=?1", params![id.to_string(), attempts as i64, accepted || old.transport_accepted])?;
-            fact(&tx, &owner, Some(id), if accepted { "reply_transport_accepted" } else { "reply_send_attempted" }, now, &Value::Integer(attempts as i64), &limits)?;
+            Event{interaction: Some(id),kind: if accepted { "reply_transport_accepted" } else { "reply_send_attempted" },now,payload: &Value::Integer(attempts as i64)}.append(&tx,&owner,&limits)?;
             tx.commit()?; Ok(())
         }).await.map_err(StoreError::from_worker)
     }
@@ -591,39 +595,9 @@ impl SqliteStore {
             run::release(&tx, &owner, &old, now, &limits)?;
             tx.execute("UPDATE mcp_interactions SET outstanding=0,settlement_digest=?2,protection=?3,work_delivery=?4,revision=revision+1 WHERE interaction_id=?1", params![id.to_string(), late_digest.to_string(), protection, evidence.work_delivery.as_str()])?;
             if tx.execute("UPDATE mcp_owners SET outstanding=outstanding-1 WHERE owner_key=?1 AND outstanding>0", [owner.key().to_string()])? != 1 { return Err(StoreError::Corrupt); }
-            fact(&tx, &owner, Some(id), "uncertain_work_settled", now, &Value::Text(late_digest.to_string()), &limits)?;
+            Event{interaction: Some(id),kind: "uncertain_work_settled",now,payload: &Value::Text(late_digest.to_string())}.append(&tx,&owner,&limits)?;
             let record = interaction(&tx, &owner, id, &limits)?.ok_or(StoreError::Missing)?;
             tx.commit()?; Ok(record)
-        }).await.map_err(StoreError::from_worker)
-    }
-
-    /// Reads a bounded owner journal page. This performs no dispatch or recovery.
-    ///
-    /// # Errors
-    /// Returns invalid paging bounds, corrupt data or storage failure.
-    pub async fn mcp_journal(
-        &self,
-        owner: &McpOwner,
-        after: i64,
-        page_size: usize,
-    ) -> Result<Vec<McpJournalFact>, StoreError> {
-        let count = self.page_size(page_size)?;
-        if after < 0 {
-            return Err(StoreError::Invalid);
-        }
-        let (owner, limits) = (owner.clone(), self.config.limits.clone());
-        self.connection.call(move |db| -> Result<_, StoreError> {
-            let mut statement = db.prepare("SELECT sequence,kind,generation,timestamp_ms,payload,interaction_id FROM mcp_events WHERE owner_key=?1 AND sequence>?2 ORDER BY sequence LIMIT ?3")?;
-            let mut rows = statement.query(params![owner.key().to_string(), after, count])?;
-            let mut result = Vec::new(); let mut retained = 0usize;
-            while let Some(row) = rows.next()? {
-                let bytes = row.get_ref(4)?.as_blob().map_err(|_| StoreError::Corrupt)?;
-                let kind: String = row.get(1)?;
-                retained = retained.checked_add(bytes.len()).and_then(|n| n.checked_add(kind.len() + 128)).ok_or(StoreError::Invalid)?;
-                if retained > limits.max_document_bytes { if result.is_empty() { return Err(StoreError::Invalid); } break; }
-                result.push(McpJournalFact { interaction_id: row.get::<_, Option<String>>(5)?.map(|id| id.parse().map_err(|_| StoreError::Corrupt)).transpose()?, sequence: row.get(0)?, kind, generation: row.get(2)?, timestamp_ms: row.get(3)?, payload: cbor::decode(bytes, &limits)? });
-            }
-            Ok(result)
         }).await.map_err(StoreError::from_worker)
     }
 }
@@ -663,173 +637,6 @@ fn map(value: &Value) -> Result<&cbor::Map, StoreError> {
 fn field<'a>(map: &'a cbor::Map, name: &str) -> Result<&'a Value, StoreError> {
     map.get(name).ok_or(StoreError::Invalid)
 }
-fn interaction(
-    db: &Db,
-    owner: &McpOwner,
-    id: Digest,
-    limits: &Limits,
-) -> Result<Option<McpStoredInteraction>, StoreError> {
-    let mut statement = db.prepare("SELECT session_id,request_digest,raw_digest,request,protection,generation,revision,state,deadline_ms,outstanding,reply,reply_digest,usage,send_attempts,transport_accepted,settlement_digest,work_delivery,call_charged,origin_invocation,origin_attempt,origin_run FROM mcp_interactions WHERE owner_key=?1 AND interaction_id=?2")?;
-    let mut rows = statement.query(params![owner.key().to_string(), id.to_string()])?;
-    let Some(row) = rows.next()? else {
-        return Ok(None);
-    };
-    let request = row.get_ref(3)?.as_blob().map_err(|_| StoreError::Corrupt)?;
-    if request.len() > limits.max_document_bytes / 8 {
-        return Err(StoreError::Corrupt);
-    }
-    let raw_digest: String = row.get(2)?;
-    let request_digest: String = row.get(1)?;
-    if hash_bytes(request).to_string() != raw_digest
-        || JsonDocument::new(request, limits)
-            .map_err(|_| StoreError::Corrupt)?
-            .digest()
-            .to_string()
-            != request_digest
-    {
-        return Err(StoreError::Corrupt);
-    }
-    let protection = bounded_blob(row, 4, limits)?.ok_or(StoreError::Corrupt)?;
-    let protection = cbor::decode(&protection, limits)?;
-    let reply = bounded_blob(row, 10, limits)?;
-    let reply_digest: Option<String> = row.get(11)?;
-    if reply.as_ref().map(|bytes| hash_bytes(bytes).to_string()) != reply_digest {
-        return Err(StoreError::Corrupt);
-    }
-    if let Some(reply) = &reply {
-        if reply.len() > limits.max_document_bytes / 8 {
-            return Err(StoreError::Corrupt);
-        }
-        validate_reply(request, reply, limits).map_err(|_| StoreError::Corrupt)?;
-    }
-    let usage = bounded_blob(row, 12, limits)?;
-    let parent: Option<Vec<u8>> = db.query_row("SELECT payload FROM mcp_events WHERE owner_key=?1 AND interaction_id=?2 AND kind='interaction_parent'", params![owner.key().to_string(), id.to_string()], |row| row.get(0)).optional()?;
-    let (parent_interaction, depth) = if let Some(parent) = parent {
-        match cbor::decode(&parent, limits)? {
-            Value::Array(values) => match values.as_slice() {
-                [Value::Text(parent), Value::Integer(depth)] if *depth > 1 && *depth <= 1024 => (
-                    Some(parent.parse().map_err(|_| StoreError::Corrupt)?),
-                    *depth as usize,
-                ),
-                _ => return Err(StoreError::Corrupt),
-            },
-            _ => return Err(StoreError::Corrupt),
-        }
-    } else {
-        (None, 1)
-    };
-    let mut record = McpStoredInteraction {
-        parent_interaction,
-        depth,
-        origin: match (
-            row.get::<_, Option<String>>(18)?,
-            row.get::<_, Option<String>>(19)?,
-            row.get::<_, Option<String>>(20)?,
-            owner.scope(),
-        ) {
-            (Some(invocation), Some(attempt), Some(stored_run), McpOwnerScope::Run(run))
-                if stored_run == run.as_str() =>
-            {
-                Some(McpOperationOrigin {
-                    run_id: run.clone(),
-                    invocation_id: invocation.parse().map_err(|_| StoreError::Corrupt)?,
-                    attempt_id: attempt.parse().map_err(|_| StoreError::Corrupt)?,
-                })
-            }
-            (None, None, None, _) => None,
-            _ => return Err(StoreError::Corrupt),
-        },
-        id,
-        session: row
-            .get::<_, String>(0)?
-            .parse()
-            .map_err(|_| StoreError::Corrupt)?,
-        request_digest: request_digest.parse().map_err(|_| StoreError::Corrupt)?,
-        raw_digest: raw_digest.parse().map_err(|_| StoreError::Corrupt)?,
-        request: request.to_vec(),
-        labels: SecurityLabels::from_value(&protection, limits).map_err(|_| StoreError::Corrupt)?,
-        generation: row.get(5)?,
-        revision: row.get(6)?,
-        state: McpWorkState::parse(&row.get::<_, String>(7)?)?,
-        work_delivery: McpWorkDelivery::parse(&row.get::<_, String>(16)?)
-            .ok_or(StoreError::Corrupt)?,
-        deadline_ms: row.get(8)?,
-        outstanding: row.get(9)?,
-        call_charged: row.get(17)?,
-        reply,
-        reply_digest: reply_digest
-            .map(|d| d.parse().map_err(|_| StoreError::Corrupt))
-            .transpose()?,
-        usage: usage
-            .map(|bytes| cbor::decode(&bytes, limits))
-            .transpose()?,
-        send_attempts: row.get(13)?,
-        transport_accepted: row.get(14)?,
-        settlement_digest: row
-            .get::<_, Option<String>>(15)?
-            .map(|id| id.parse().map_err(|_| StoreError::Corrupt))
-            .transpose()?,
-    };
-    let request_doc =
-        JsonDocument::new(&record.request, limits).map_err(|_| StoreError::Corrupt)?;
-    let request_id = McpRequestId::from_value(field(map(request_doc.value())?, "id")?)
-        .map_err(|_| StoreError::Corrupt)?;
-    if identity(
-        "interaction",
-        vec![
-            Value::Text(record.session.to_string()),
-            request_id.to_value(),
-        ],
-        limits,
-    )? != id
-        || (record.state == McpWorkState::Result && record.reply.is_none())
-        || (matches!(record.state, McpWorkState::Pending | McpWorkState::Intent)
-            && record.reply.is_some())
-        || (record.outstanding != (record.work_delivery == McpWorkDelivery::Uncertain))
-        || (record.outstanding && !record.call_charged)
-        || (record.work_delivery == McpWorkDelivery::Completed && !record.call_charged)
-        || (record.state == McpWorkState::Pending
-            && (record.call_charged || record.work_delivery != McpWorkDelivery::NotStarted))
-        || (record.state == McpWorkState::Intent && !record.outstanding)
-        || record.generation <= 0
-        || record.revision <= 0
-        || record.deadline_ms <= 0
-        || (record.transport_accepted && record.send_attempts == 0)
-        || (record.settlement_digest.is_some()
-            && (!matches!(record.state, McpWorkState::Cancelled | McpWorkState::Result)
-                || record.outstanding))
-    {
-        return Err(StoreError::Corrupt);
-    }
-    if let Some(reply) = &record.reply {
-        let delivery = if record.state == McpWorkState::Cancelled {
-            McpWorkDelivery::Uncertain
-        } else {
-            record.work_delivery
-        };
-        validate_work_reply(reply, delivery, limits).map_err(|_| StoreError::Corrupt)?;
-    }
-    if let Some(digest) = record.settlement_digest {
-        let mut statement = db.prepare("SELECT digest,reply,protection,raw_digest,work_delivery,usage FROM mcp_late_results WHERE interaction_id=?1 AND digest=?2")?;
-        let mut rows = statement.query(params![record.id.to_string(), digest.to_string()])?;
-        let evidence = late_reply(
-            rows.next()?.ok_or(StoreError::Corrupt)?,
-            record.id,
-            &record.request,
-            limits,
-        )?;
-        if evidence.work_delivery != record.work_delivery
-            || evidence.work_delivery == McpWorkDelivery::Uncertain
-        {
-            return Err(StoreError::Corrupt);
-        }
-        record.labels = record
-            .labels
-            .union(&evidence.labels, limits)
-            .map_err(|_| StoreError::Corrupt)?;
-    }
-    Ok(Some(record))
-}
 fn bounded_blob(
     row: &rusqlite::Row<'_>,
     index: usize,
@@ -842,20 +649,6 @@ fn bounded_blob(
         }
         _ => Err(StoreError::Corrupt),
     }
-}
-fn fact(
-    db: &Db,
-    owner: &McpOwner,
-    interaction: Option<Digest>,
-    kind: &str,
-    now: i64,
-    payload: &Value,
-    limits: &Limits,
-) -> Result<(), StoreError> {
-    let payload = cbor::encode(payload, limits)?;
-    db.execute("INSERT INTO mcp_events(owner_key,interaction_id,kind,generation,timestamp_ms,payload) VALUES(?1,?2,?3,?4,?5,?6)",
-        params![owner.key().to_string(), interaction.map(|id| id.to_string()), kind, owner.generation(), now, payload])?;
-    Ok(())
 }
 
 #[cfg(all(test, feature = "sqlite"))]

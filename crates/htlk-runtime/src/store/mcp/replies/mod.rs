@@ -229,15 +229,13 @@ impl Reply {
             return Err(StoreError::IdempotencyConflict);
         }
         self.receipt(tx, owner)?;
-        fact(
-            tx,
-            owner,
-            Some(id),
-            "reply_receipt",
+        Event {
+            interaction: Some(id),
+            kind: "reply_receipt",
             now,
-            &Value::Text(digest.to_string()),
-            limits,
-        )
+            payload: &Value::Text(digest.to_string()),
+        }
+        .append(tx, owner, limits)
     }
     fn receipt(&self, tx: &Db, owner: &McpOwner) -> Result<(), StoreError> {
         let Self {
@@ -319,18 +317,16 @@ impl Reply {
             if tx.execute("UPDATE mcp_owners SET outstanding=outstanding-1 WHERE owner_key=?1 AND outstanding>0", [owner.key().to_string()])? != 1 { return Err(StoreError::Corrupt); }
         }
         self.receipt(tx, owner)?;
-        fact(
-            tx,
-            owner,
-            Some(id),
-            "reply_recorded",
+        Event {
+            interaction: Some(id),
+            kind: "reply_recorded",
             now,
-            &Value::Array(vec![
+            payload: &Value::Array(vec![
                 Value::Text(digest.to_string()),
                 Value::Text(work_delivery.as_str().into()),
             ]),
-            limits,
-        )
+        }
+        .append(tx, owner, limits)
     }
 }
 fn encode_protection(protection: &SecurityLabels, limits: &Limits) -> Result<Vec<u8>, StoreError> {

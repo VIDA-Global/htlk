@@ -73,7 +73,7 @@ impl SqliteStore {
             if !existing {
                 let (count, retained): (usize, usize) = tx.query_row("SELECT count(*),coalesce(sum(length(payload)),0) FROM mcp_events WHERE owner_key=?1 AND kind='remote_task_retrieval_error'", [owner.key().to_string()], |row| Ok((row.get(0)?, row.get(1)?)))?;
                 if count >= 64 || retained.saturating_add(encoded.len()) > limits.max_document_bytes { return Err(StoreError::Budget); }
-                fact(&tx, &owner, None, "remote_task_retrieval_error", now, &payload, &limits)?;
+                Event{interaction: None,kind: "remote_task_retrieval_error",now,payload: &payload}.append(&tx,&owner,&limits)?;
             }
             tx.commit()?; Ok(())
         }).await.map_err(StoreError::from_worker)
@@ -108,7 +108,7 @@ impl SqliteStore {
             if old.task.is_some() || old.create_error.is_some_and(|old|old!=bytes){return Err(StoreError::IdempotencyConflict)}
             tx.execute("UPDATE mcp_remote_tasks SET create_error=?2,create_error_digest=?3 WHERE intent_key=?1",params![key.to_string(),bytes,hash_bytes(&bytes).to_string()])?;
             remote_bytes(&tx,&owner,&limits)?;
-            fact(&tx,&owner,None,"remote_task_create_error",now,&Value::Text(key.to_string()),&limits)?;
+            Event{interaction: None,kind: "remote_task_create_error",now,payload: &Value::Text(key.to_string())}.append(&tx,&owner,&limits)?;
             tx.commit()?;Ok(())
         }).await.map_err(StoreError::from_worker)
     }
@@ -209,7 +209,7 @@ impl SqliteStore {
             if protection.len()>limits.max_document_bytes/8 {return Err(StoreError::Invalid)}
             tx.execute("INSERT INTO mcp_remote_tasks(intent_key,owner_key,server_digest,session_id,generation,descriptor,params,origin_run,origin_invocation,origin_attempt,protection,deadline_ms) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",params![key.to_string(),owner.key().to_string(),server.to_string(),session.to_string(),owner.generation(),descriptor.as_bytes(),params_doc.as_bytes(),origin.as_ref().map(|o|o.run_id.as_str()),origin.as_ref().map(|o|o.invocation_id.to_string()),origin.as_ref().map(|o|o.attempt_id.to_string()),protection,deadline])?;
             remote_bytes(&tx,&owner,&limits)?;
-            fact(&tx,&owner,None,"remote_task_intent",now,&Value::Text(key.to_string()),&limits)?;
+            Event{interaction: None,kind: "remote_task_intent",now,payload: &Value::Text(key.to_string())}.append(&tx,&owner,&limits)?;
             tx.commit()?;Ok(true)
         }).await.map_err(StoreError::from_worker)
     }
@@ -256,7 +256,7 @@ impl SqliteStore {
             let expires=task.remaining_ttl_ms(now).map(|ttl| now.checked_add(ttl as i64).ok_or(StoreError::Invalid)).transpose()?;
             tx.execute("UPDATE mcp_remote_tasks SET task_id=?2,snapshot=?3,acceptance=?4,expires_ms=?5,snapshot_digest=?6,acceptance_digest=?7 WHERE intent_key=?1",params![key.to_string(),task.task_id(),task.document().as_bytes(),acceptance,expires,hash_bytes(task.document().as_bytes()).to_string(),hash_bytes(&acceptance).to_string()])?;
             remote_bytes(&tx,&owner,&limits)?;
-            fact(&tx,&owner,None,"remote_task_accepted",now,&Value::Text(key.to_string()),&limits)?;
+            Event{interaction: None,kind: "remote_task_accepted",now,payload: &Value::Text(key.to_string())}.append(&tx,&owner,&limits)?;
             tx.commit()?;Ok(())
         }).await.map_err(StoreError::from_worker)
     }
@@ -311,7 +311,7 @@ impl SqliteStore {
                 tx.execute("UPDATE mcp_remote_tasks SET final_kind=?2,final_payload=?3,final_digest=?4 WHERE intent_key=?1",params![key.to_string(),kind,bytes,hash_bytes(&bytes).to_string()])?;
             }
             remote_bytes(&tx,&owner,&limits)?;
-            fact(&tx,&owner,None,"remote_task_observed",now,&Value::Text(key.to_string()),&limits)?;
+            Event{interaction: None,kind: "remote_task_observed",now,payload: &Value::Text(key.to_string())}.append(&tx,&owner,&limits)?;
             tx.commit()?;Ok(())
         }).await.map_err(StoreError::from_worker)
     }

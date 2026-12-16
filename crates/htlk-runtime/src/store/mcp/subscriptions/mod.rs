@@ -422,10 +422,10 @@ impl SqliteStore {
             let new_epoch:i64=tx.query_row("SELECT epoch FROM mcp_epochs WHERE session_id=?1",[session.to_string()],|r|r.get(0))?;
             if new_epoch<=old_epoch {return Err(StoreError::Fenced);}
             tx.execute("UPDATE mcp_resource_subscriptions SET session_id=?2,generation=?3,state='inactive',operation_id=NULL,gap_count=?4,revision=revision+1 WHERE subscription_id=?1",params![id.to_string(),session.to_string(),owner.generation(),record.gap_count])?;
-            fact(&tx,&owner,None,"subscription_restoration_gap",now,&Value::Array(vec![
+            Event{interaction: None,kind: "subscription_restoration_gap",now,payload: &Value::Array(vec![
                 Value::Text(id.to_string()),Value::Text(previous_session.to_string()),
                 Value::Text(session.to_string()),Value::Integer(i64::try_from(record.gap_count).map_err(|_|StoreError::Corrupt)?),
-            ]),&limits)?;
+            ])}.append(&tx,&owner,&limits)?;
             let record=load(&tx,&owner,id,&limits)?.ok_or(StoreError::Corrupt)?;
             let result=claim(&tx,&owner,record,budget,now,&limits)?;
             tx.commit()?;Ok(result)
@@ -574,15 +574,13 @@ fn journal(
     now: i64,
     limits: &Limits,
 ) -> Result<(), StoreError> {
-    fact(
-        db,
-        owner,
-        None,
+    Event {
+        interaction: None,
         kind,
         now,
-        &Value::Text(id.to_string()),
-        limits,
-    )
+        payload: &Value::Text(id.to_string()),
+    }
+    .append(db, owner, limits)
 }
 type SubscriptionRow = (
     String,

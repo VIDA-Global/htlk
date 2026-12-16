@@ -331,7 +331,7 @@ impl SqliteStore {
             // Authorization is always owner/server bound, not bearer-ID secrecy.
             let task_id: String = tx.query_row("SELECT lower(hex(randomblob(32)))", [], |r| r.get(0))?;
             tx.execute("INSERT INTO mcp_received_tasks(task_id,owner_key,server_digest,session_id,interaction_id,generation,method,created_ms,updated_ms,expires_ms,ttl_ms,poll_interval_ms,status,revision,result_capacity) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?8,?9,?10,?11,'working',1,?12)", params![task_id,owner.key().to_string(),server.to_string(),session.to_string(),id.to_string(),owner.generation(),method,now,expires,ttl as i64,budget.poll_interval_ms as i64,budget.result_bytes as i64])?;
-            fact(&tx, &owner, Some(id), "receiver_task_accepted", now, &Value::Text(task_id.clone()), &limits)?;
+            Event{interaction: Some(id),kind: "receiver_task_accepted",now,payload: &Value::Text(task_id.clone())}.append(&tx,&owner,&limits)?;
             let task = load_task(&tx, &owner, server, &task_id, &limits)?.ok_or(StoreError::Corrupt)?;
             tx.commit()?; Ok(task)
         }).await.map_err(StoreError::from_worker)
@@ -537,7 +537,7 @@ impl SqliteStore {
                 )?;
                 if let Some((key,digest)) = receipt {
                     tx.execute("INSERT INTO mcp_received_task_cancel_receipts(request_key,session_id,task_id,request_digest) VALUES(?1,?2,?3,?4)", params![key.to_string(),session.to_string(),task_id,digest.to_string()])?;
-                    fact(&tx,&owner,Some(task.interaction_id),"receiver_task_cancel_receipt",now,&Value::Text(key.to_string()),&limits)?;
+                    Event{interaction: Some(task.interaction_id),kind: "receiver_task_cancel_receipt",now,payload: &Value::Text(key.to_string())}.append(&tx,&owner,&limits)?;
                 }
                 let saved = load_task(&tx, &owner, server, &task_id, &limits)?
                     .ok_or(StoreError::Corrupt)?;
@@ -581,7 +581,7 @@ impl SqliteStore {
             if accepted && was_accepted { tx.commit()?; return Ok(()); }
             let attempts = attempts.checked_add(i64::from(!accepted)).ok_or(StoreError::Invalid)?;
             tx.execute("UPDATE mcp_received_tasks SET acceptance_send_attempts=?2,acceptance_accepted=?3 WHERE task_id=?1",params![task_id,attempts,accepted || was_accepted])?;
-            fact(&tx,&owner,Some(task.interaction_id),if accepted {"receiver_task_acceptance_accepted"} else {"receiver_task_acceptance_send"},now,&Value::Integer(attempts),&limits)?;
+            Event{interaction: Some(task.interaction_id),kind: if accepted {"receiver_task_acceptance_accepted"} else {"receiver_task_acceptance_send"},now,payload: &Value::Integer(attempts)}.append(&tx,&owner,&limits)?;
             tx.commit()?; Ok(())
         }).await.map_err(StoreError::from_worker)
     }
@@ -618,7 +618,7 @@ impl SqliteStore {
             let status = if input_required { McpReceivedTaskStatus::InputRequired } else { McpReceivedTaskStatus::Working };
             if status != task.status {
                 tx.execute("UPDATE mcp_received_tasks SET status=?2,updated_ms=?3,revision=revision+1 WHERE task_id=?1", params![task_id,status.as_str(),now])?;
-                fact(&tx, &owner, Some(task.interaction_id), "receiver_task_status", now, &Value::Text(status.as_str().into()), &limits)?;
+                Event{interaction: Some(task.interaction_id),kind: "receiver_task_status",now,payload: &Value::Text(status.as_str().into())}.append(&tx,&owner,&limits)?;
             }
             let saved = load_task(&tx, &owner, server, &task_id, &limits)?.ok_or(StoreError::Corrupt)?;
             tx.commit()?; Ok(saved)
@@ -779,15 +779,13 @@ fn cancel_interaction(
     }
     if work.state != McpWorkState::Cancelled {
         db.execute("UPDATE mcp_interactions SET state='cancelled',revision=revision+1 WHERE interaction_id=?1", [id.to_string()])?;
-        fact(
-            db,
-            owner,
-            Some(id),
-            "work_cancelled",
+        Event {
+            interaction: Some(id),
+            kind: "work_cancelled",
             now,
-            &Value::Bool(work.outstanding),
-            limits,
-        )?;
+            payload: &Value::Bool(work.outstanding),
+        }
+        .append(db, owner, limits)?;
     }
     Ok(())
 }
@@ -811,19 +809,17 @@ fn finish_task(
     }
     let digest = payload.digest();
     if db.execute("UPDATE mcp_received_tasks SET status=?2,result_kind=?3,result=?4,result_digest=?5,source_reply_digest=?6,updated_ms=?7,revision=revision+1 WHERE task_id=?1 AND status IN ('working','input_required') AND revision=?8", params![task.task_id,status.as_str(),if error {"error"} else {"result"},payload.as_bytes(),digest.to_string(),source.map(|d| d.to_string()),now.max(task.updated_ms),task.revision])? != 1 { return Err(StoreError::Conflict); }
-    fact(
-        db,
-        owner,
-        Some(task.interaction_id),
-        "receiver_task_terminal",
+    Event {
+        interaction: Some(task.interaction_id),
+        kind: "receiver_task_terminal",
         now,
-        &Value::Array(vec![
+        payload: &Value::Array(vec![
             Value::Text(task.task_id.clone()),
             Value::Text(status.as_str().into()),
             Value::Text(digest.to_string()),
         ]),
-        limits,
-    )
+    }
+    .append(db, owner, limits)
 }
 fn load_task(
     db: &Db,

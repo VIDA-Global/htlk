@@ -58,15 +58,13 @@ impl SqliteStore {
                     "UPDATE mcp_owners SET expires_ms=?2 WHERE owner_key=?1",
                     params![owner.key().to_string(), now],
                 )?;
-                fact(
-                    &tx,
-                    &owner,
-                    None,
-                    "owner_released",
+                Event {
+                    interaction: None,
+                    kind: "owner_released",
                     now,
-                    &Value::Null,
-                    &limits,
-                )?;
+                    payload: &Value::Null,
+                }
+                .append(&tx, &owner, &limits)?;
                 tx.commit()?;
                 Ok(())
             })
@@ -105,7 +103,7 @@ let (generation,now)=next_generation(&tx,prototype.key(),now_ms,expires_ms)?;
             tx.execute("INSERT INTO mcp_owners(owner_key,principal,name,generation,expires_ms,last_time_ms) VALUES(?1,?2,?3,?4,?5,?6)
                 ON CONFLICT(owner_key) DO UPDATE SET generation=excluded.generation,expires_ms=excluded.expires_ms,last_time_ms=excluded.last_time_ms",
                 params![owner.key().to_string(), context.principal(), name, generation, expires_ms, now])?;
-            fact(&tx, &owner, None, "owner_acquired", now, &Value::Integer(expires_ms), &limits)?;
+            Event{interaction: None,kind: "owner_acquired",now,payload: &Value::Integer(expires_ms)}.append(&tx,&owner,&limits)?;
             tx.commit()?;
             Ok(owner)
         }).await.map_err(StoreError::from_worker)
@@ -129,15 +127,13 @@ let (generation,now)=next_generation(&tx,prototype.key(),now_ms,expires_ms)?;
                 let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
                 let now = authority(&tx, &owner, now_ms)?;
                 extend(&tx, &owner, now, expires_ms)?;
-                fact(
-                    &tx,
-                    &owner,
-                    None,
-                    "owner_renewed",
+                Event {
+                    interaction: None,
+                    kind: "owner_renewed",
                     now,
-                    &Value::Integer(expires_ms),
-                    &limits,
-                )?;
+                    payload: &Value::Integer(expires_ms),
+                }
+                .append(&tx, &owner, &limits)?;
                 tx.commit()?;
                 Ok(())
             })
@@ -163,15 +159,13 @@ let (generation,now)=next_generation(&tx,prototype.key(),now_ms,expires_ms)?;
                 register_run_owner(&tx, &owner, now_ms, &limits)?;
                 let now = authority(&tx, &owner, now_ms)?;
                 let (epoch, id) = allocate(&tx, &owner, server, &limits)?;
-                fact(
-                    &tx,
-                    &owner,
-                    None,
-                    "session_opened",
+                Event {
+                    interaction: None,
+                    kind: "session_opened",
                     now,
-                    &Value::Text(id.to_string()),
-                    &limits,
-                )?;
+                    payload: &Value::Text(id.to_string()),
+                }
+                .append(&tx, &owner, &limits)?;
                 tx.commit()?;
                 Ok(McpStoredSession {
                     id,
@@ -208,15 +202,13 @@ let (generation,now)=next_generation(&tx,prototype.key(),now_ms,expires_ms)?;
                     [session.to_string()],
                 )?;
                 if changed != 0 {
-                    fact(
-                        &tx,
-                        &owner,
-                        None,
-                        "session_closed",
+                    Event {
+                        interaction: None,
+                        kind: "session_closed",
                         now,
-                        &Value::Text(session.to_string()),
-                        &limits,
-                    )?;
+                        payload: &Value::Text(session.to_string()),
+                    }
+                    .append(&tx, &owner, &limits)?;
                 }
                 tx.commit()?;
                 Ok(())
