@@ -33,6 +33,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Changed
 
+- **Breaking (0.2.0):** `McpReceivedTaskLimits::new` takes `McpReceivedTaskTiming`.
+  Receiver creation, listing, acceptance delivery and input updates take
+  `McpReceiverSession` after the owner.
 - **Breaking (0.2.0):** Remote task claims, acceptance, updates and error records
   take `McpRemoteTaskAddress` after the owner. `SqliteStore::claim_mcp_remote_task`
   also takes `McpRemoteTaskIntent` followed by the observed time.

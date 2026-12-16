@@ -1,6 +1,7 @@
 //! Record delivery intent before the first send and any eligible HTTP retry.
 use super::*;
 use crate::mcp::client::interactions::Target;
+use crate::store::McpReceiverSession;
 struct Delivery<'a> {
     persistence: &'a McpClientPersistence,
     server: Digest,
@@ -130,8 +131,10 @@ impl Wire {
             .store
             .record_mcp_received_task_acceptance_delivery(
                 &self.owner,
-                delivery.session,
-                delivery.server,
+                McpReceiverSession {
+                    session: delivery.session,
+                    server: delivery.server,
+                },
                 delivery.task,
                 confirmed,
                 persistence.clock.now_ms()?,

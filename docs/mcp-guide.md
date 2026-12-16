@@ -480,6 +480,11 @@ context, deadline and record ceiling. Only a fresh claim permits a send.
 
 For incoming sampling/elicitation tasks, install ordinary handlers, persistence and
 authorization, then call `with_task_receiver` with checked `McpTaskReceiverSettings`.
+Construct `McpReceivedTaskLimits::new(records, active, timing, result_bytes, retained_bytes)`
+with `McpReceivedTaskTiming` for the default TTL, maximum TTL and poll interval
+in milliseconds. At the store boundary, pass `McpReceiverSession { session, server }`
+after the owner to `create_mcp_received_task`, `mcp_received_tasks`,
+`record_mcp_received_task_acceptance_delivery` and `set_mcp_received_task_input`.
 Set request-type flags explicitly; derived capabilities include only those installed
 methods. The receiver saves acceptance before dispatching work, while get/list/result/
 cancel use separate bounded control capacity. `tasks/cancel` persists cancellation

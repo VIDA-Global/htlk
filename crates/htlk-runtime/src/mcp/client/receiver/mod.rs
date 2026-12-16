@@ -8,6 +8,7 @@ use super::{
     McpOwner, McpRequestId, McpRpcError, validate_client_request,
 };
 use crate::mcp::client::interactions::Target;
+use crate::store::McpReceiverSession;
 use crate::{
     failure::{FailureCode, RuntimeFailure},
     mcp::{McpCancellation, as_map, fail, obj},
@@ -253,8 +254,7 @@ impl McpTaskReceiver {
             .store
             .create_mcp_received_task(
                 owner,
-                session,
-                server,
+                McpReceiverSession { session, server },
                 interaction_id,
                 self.persistence.clock.now_ms()?,
                 self.settings.limits,

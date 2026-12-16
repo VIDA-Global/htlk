@@ -1,6 +1,7 @@
 //! Page through the durable task ledger, disclosing only authorized observations.
 use super::*;
 use crate::mcp::client::interactions::Target;
+use crate::store::McpReceiverSession;
 impl McpTaskReceiver {
     pub(super) async fn list(
         &self,
@@ -20,8 +21,7 @@ impl McpTaskReceiver {
             .store
             .mcp_received_tasks(
                 owner,
-                session,
-                server,
+                McpReceiverSession { session, server },
                 cursor,
                 self.settings
                     .wait
