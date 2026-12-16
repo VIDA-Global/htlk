@@ -6,6 +6,7 @@ use htlk_executable::{
     cbor::{Limits, Value},
     digest::hash_bytes,
 };
+use htlk_runtime::store::McpInteractionIngress;
 use htlk_runtime::{
     HostContext,
     clock::CoordinatorClock,
@@ -232,12 +233,14 @@ impl Fixture {
         self.first
             .receive_mcp_interaction(
                 &self.owner,
-                self.session.id,
-                request.as_bytes().to_vec(),
-                SecurityLabels::new(vec!["private".into()], &representation()).unwrap(),
-                deadline,
-                self.now(),
-                128,
+                McpInteractionIngress {
+                    session: self.session.id,
+                    request: request.as_bytes().to_vec(),
+                    labels: SecurityLabels::new(vec!["private".into()], &representation()).unwrap(),
+                    deadline_ms: deadline,
+                    now_ms: self.now(),
+                    maximum_records: 128,
+                },
             )
             .await
             .unwrap()
@@ -907,12 +910,14 @@ fn receiver_state_and_original_reply_survive_all_connection_handles_closing() {
             let record = store
                 .receive_mcp_interaction(
                     &owner,
-                    session.id,
-                    request.as_bytes().to_vec(),
-                    SecurityLabels::default(),
-                    900,
-                    20,
-                    16,
+                    McpInteractionIngress {
+                        session: session.id,
+                        request: request.as_bytes().to_vec(),
+                        labels: SecurityLabels::default(),
+                        deadline_ms: 900,
+                        now_ms: 20,
+                        maximum_records: 16,
+                    },
                 )
                 .await
                 .unwrap();

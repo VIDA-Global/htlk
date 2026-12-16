@@ -496,6 +496,12 @@ for persistence, isolation and terminal-state guarantees.
 
 ### Addressed host interactions
 
+At the storage boundary, pass `McpInteractionIngress` to
+`receive_mcp_interaction(owner, ingress)` or
+`receive_run_mcp_interaction(owner, origin, ingress)`. Supply the durable session
+ID, original request bytes, labels, deadline, observed time and owner record limit.
+The transaction checks the owner and epoch before reusing an existing request.
+
 Install `McpClientHandler` implementations for sampling and other services, link
 `McpClientPersistence` and current authorization with `with_authorizer`, and create
 `McpInteractionHost` from that same configuration. Host work and event consumers use

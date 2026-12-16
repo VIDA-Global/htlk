@@ -1,6 +1,8 @@
 //! Transactional host-session ownership and client-work facts. As with the other
 //! store APIs, these are trusted infrastructure, not authenticated frontend APIs.
 mod history;
+mod ingress;
+pub use ingress::McpInteractionIngress;
 mod leases;
 use super::*;
 use crate::store::db::Connection as Db;
@@ -239,182 +241,6 @@ impl SqliteStore {
         self.connection.call(move |db| -> Result<_, StoreError> {
             let value: Option<String> = db.query_row("SELECT state FROM mcp_interactions WHERE owner_key=?1 AND interaction_id=?2", params![owner.key().to_string(), id.to_string()], |row| row.get(0)).optional()?;
             value.map(|value| McpWorkState::parse(&value)).transpose()
-        }).await.map_err(StoreError::from_worker)
-    }
-
-    /// Persists an admitted server request once, preserving original bytes. Equal
-    /// typed request IDs within an epoch reuse the saved record; changed content
-    /// conflicts. Retention is bounded by an explicit cumulative owner row ceiling.
-    ///
-    /// # Errors
-    /// Returns stale authority, invalid ingress/deadline, identity conflict or limits.
-    #[allow(clippy::too_many_arguments)]
-    pub async fn receive_mcp_interaction(
-        &self,
-        owner: &McpOwner,
-        session: Digest,
-        request: Vec<u8>,
-        labels: SecurityLabels,
-        deadline_ms: i64,
-        now_ms: i64,
-        maximum_records: usize,
-    ) -> Result<McpStoredInteraction, StoreError> {
-        host_owner(owner)?;
-        self.receive_mcp_interaction_inner(
-            owner,
-            session,
-            None,
-            None,
-            request,
-            labels,
-            deadline_ms,
-            now_ms,
-            maximum_records,
-        )
-        .await
-    }
-
-    /// Admits a run-owned callback against its actual outstanding operation and
-    /// ancestor protection/deadlines. Only roots inquiries may omit an operation.
-    ///
-    /// # Errors
-    /// Returns invalid attribution, stale authority, deadline or representation limits.
-    #[allow(clippy::too_many_arguments)]
-    pub async fn receive_run_mcp_interaction(
-        &self,
-        owner: &McpOwner,
-        session: Digest,
-        origin: Option<McpOperationOrigin>,
-        request: Vec<u8>,
-        labels: SecurityLabels,
-        deadline_ms: i64,
-        now_ms: i64,
-        maximum_records: usize,
-    ) -> Result<McpStoredInteraction, StoreError> {
-        if !matches!(owner.scope(), McpOwnerScope::Run(_)) {
-            return Err(StoreError::Invalid);
-        }
-        self.receive_mcp_interaction_inner(
-            owner,
-            session,
-            origin,
-            None,
-            request,
-            labels,
-            deadline_ms,
-            now_ms,
-            maximum_records,
-        )
-        .await
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) async fn receive_mcp_child_interaction(
-        &self,
-        owner: &McpOwner,
-        session: Digest,
-        origin: Option<McpOperationOrigin>,
-        parent: Option<Digest>,
-        request: Vec<u8>,
-        labels: SecurityLabels,
-        deadline_ms: i64,
-        now_ms: i64,
-        maximum_records: usize,
-    ) -> Result<McpStoredInteraction, StoreError> {
-        self.receive_mcp_interaction_inner(
-            owner,
-            session,
-            origin,
-            parent,
-            request,
-            labels,
-            deadline_ms,
-            now_ms,
-            maximum_records,
-        )
-        .await
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    async fn receive_mcp_interaction_inner(
-        &self,
-        owner: &McpOwner,
-        session: Digest,
-        origin: Option<McpOperationOrigin>,
-        parent: Option<Digest>,
-        request: Vec<u8>,
-        labels: SecurityLabels,
-        deadline_ms: i64,
-        now_ms: i64,
-        maximum_records: usize,
-    ) -> Result<McpStoredInteraction, StoreError> {
-        check_lease_times(now_ms, deadline_ms)?;
-        if maximum_records == 0
-            || maximum_records > i64::MAX as usize
-            || request.len() > self.config.limits.max_document_bytes / 8
-        {
-            return Err(StoreError::Invalid);
-        }
-        let document =
-            JsonDocument::new(&request, &self.config.limits).map_err(|_| StoreError::Invalid)?;
-        let fields = map(document.value())?;
-        let request_id =
-            McpRequestId::from_value(field(fields, "id")?).map_err(|_| StoreError::Invalid)?;
-        if fields.get("jsonrpc") != Some(&Value::Text("2.0".into()))
-            || !matches!(fields.get("method"), Some(Value::Text(_)))
-            || fields.get("result").is_some()
-            || fields.get("error").is_some()
-            || fields
-                .get("params")
-                .is_some_and(|p| !matches!(p, Value::Map(_)))
-        {
-            return Err(StoreError::Invalid);
-        }
-        let id = identity(
-            "interaction",
-            vec![Value::Text(session.to_string()), request_id.to_value()],
-            &self.config.limits,
-        )?;
-        let request_digest = document.digest();
-        let Value::Text(method) = field(fields, "method")? else {
-            return Err(StoreError::Invalid);
-        };
-        let method = method.clone();
-        let raw_digest = hash_bytes(&request);
-        let (owner, limits) = (owner.clone(), self.config.limits.clone());
-        self.connection.call(move |db| -> Result<_, StoreError> {
-            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let now = authority(&tx, &owner, now_ms)?;
-            session_authority(&tx, &owner, session, true)?;
-            if let Some(old) = interaction(&tx, &owner, id, &limits)? {
-                if old.request_digest != request_digest || old.origin != origin || old.parent_interaction != parent { return Err(StoreError::IdempotencyConflict); }
-                tx.commit()?;
-                return Ok(old);
-            }
-            let (mut labels, mut deadline_ms) = run::admit(&tx, &owner, session, origin.as_ref(), &method, labels, deadline_ms, now, &limits)?;
-            let depth = if let Some(parent) = parent {
-                if parent == id { return Err(StoreError::Invalid); }
-                let previous = interaction(&tx, &owner, parent, &limits)?.ok_or(StoreError::Missing)?;
-                let claimed: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM mcp_events WHERE owner_key=?1 AND interaction_id=?2 AND kind='host_operation_claim')", params![owner.key().to_string(), parent.to_string()], |row| row.get(0))?;
-                if !claimed || previous.session != session || previous.origin != origin || previous.state != McpWorkState::Intent || !previous.outstanding || previous.generation != owner.generation() { return Err(StoreError::Fenced); }
-                deadline_ms = deadline_ms.min(previous.deadline_ms);
-                labels = labels.union(&previous.labels, &limits).map_err(|_| StoreError::Invalid)?;
-                previous.depth.checked_add(1).filter(|depth| *depth <= 1024).ok_or(StoreError::Invalid)?
-            } else { 1 };
-            let protection = cbor::encode(&labels.to_value(&limits).map_err(|_| StoreError::Invalid)?, &limits)?;
-            if protection.len() > limits.max_document_bytes / 8 { return Err(StoreError::Invalid); }
-            if now >= deadline_ms { return Err(StoreError::Deadline(FailureCode::Timeout)); }
-            let count: i64 = tx.query_row("SELECT count(*) FROM mcp_interactions WHERE owner_key=?1", [owner.key().to_string()], |r| r.get(0))?;
-            if count >= maximum_records as i64 { return Err(StoreError::Invalid); }
-            tx.execute("INSERT INTO mcp_interactions(interaction_id,owner_key,session_id,request_digest,raw_digest,request,protection,generation,revision,state,deadline_ms,origin_invocation,origin_attempt,origin_run)
-                VALUES(?1,?2,?3,?4,?5,?6,?7,?8,1,'pending',?9,?10,?11,?12)", params![id.to_string(), owner.key().to_string(), session.to_string(), request_digest.to_string(), raw_digest.to_string(), request, protection, owner.generation(), deadline_ms,
-                origin.as_ref().map(|origin| origin.invocation_id.to_string()), origin.as_ref().map(|origin| origin.attempt_id.to_string()), origin.as_ref().map(|origin| origin.run_id.as_str())])?;
-            fact(&tx, &owner, Some(id), "interaction_received", now, &Value::Text(request_digest.to_string()), &limits)?;
-            if let Some(parent) = parent {
-                fact(&tx, &owner, Some(id), "interaction_parent", now, &Value::Array(vec![Value::Text(parent.to_string()), Value::Integer(depth as i64)]), &limits)?;
-            }
-            let record = interaction(&tx, &owner, id, &limits)?.ok_or(StoreError::Missing)?;
-            tx.commit()?; Ok(record)
         }).await.map_err(StoreError::from_worker)
     }
 
@@ -1379,7 +1205,7 @@ mod audit_tests {
             for id in 0..20 {
                 let request = format!(r#"{{"jsonrpc":"2.0","id":{id},"method":"roots/list","params":{{"padding":"{}"}}}}"#, "x".repeat(1024)).into_bytes();
                 total += request.len();
-                store.receive_run_mcp_interaction(&owner, session.id, None, request, SecurityLabels::default(), 800, 4, 32).await.unwrap();
+                store.receive_run_mcp_interaction(&owner,None,McpInteractionIngress{session: session.id,request,labels: SecurityLabels::default(),deadline_ms: 800,now_ms: 4,maximum_records: 32}).await.unwrap();
             }
             assert!(total > limits.max_document_bytes);
             store.close().await.unwrap();

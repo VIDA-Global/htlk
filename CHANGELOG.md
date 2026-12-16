@@ -33,6 +33,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Changed
 
+- **Breaking (0.2.0):** `SqliteStore::receive_mcp_interaction` and
+  `receive_run_mcp_interaction` now take `McpInteractionIngress` after the
+  owner and, for run callbacks, the operation origin.
 - **Breaking (0.2.0):** `McpInteractionHost::respond` and `respond_url` now take
   `McpInteractionResponse` in place of the final three arguments: request digest,
   result document and idempotency key.

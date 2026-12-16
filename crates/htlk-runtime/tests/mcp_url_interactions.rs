@@ -684,12 +684,14 @@ fn real_callback_reply_remains_sole_consent_authority_after_completion() {
         let callback = store
             .receive_mcp_interaction(
                 &fixture.owner,
-                fixture.session,
-                raw,
-                labels("callback"),
-                900,
-                30,
-                16,
+                McpInteractionIngress {
+                    session: fixture.session,
+                    request: raw,
+                    labels: labels("callback"),
+                    deadline_ms: 900,
+                    now_ms: 30,
+                    maximum_records: 16,
+                },
             )
             .await
             .unwrap();
@@ -897,12 +899,14 @@ fn completion_racing_a_real_callback_response_preserves_both_facts() {
         let callback = store
             .receive_mcp_interaction(
                 &fixture.owner,
-                fixture.session,
-                raw,
-                labels("callback"),
-                900,
-                30,
-                16,
+                McpInteractionIngress {
+                    session: fixture.session,
+                    request: raw,
+                    labels: labels("callback"),
+                    deadline_ms: 900,
+                    now_ms: 30,
+                    maximum_records: 16,
+                },
             )
             .await
             .unwrap();
@@ -1243,7 +1247,7 @@ fn fenced_store_rejects_partial_requirements_and_tracks_callback_consent_from_ex
         assert!(store.mcp_url_addresses(&fixture.owner, None, 8).await.unwrap().is_empty());
         assert!(matches!(store.mcp_url_required_error(&fixture.owner, fixture.server, fixture.session, McpRequestId::Integer(4)).await, Err(StoreError::Missing)));
         let raw = format!(r#"{{"jsonrpc":"2.0","id":7,"method":"elicitation/create","params":{}}}"#, std::str::from_utf8(request("public-callback").params().as_bytes()).unwrap()).into_bytes();
-        let callback = store.receive_mcp_interaction(&fixture.owner, fixture.session, raw, labels("callback"), 900, 40, 16).await.unwrap();
+        let callback = store.receive_mcp_interaction(&fixture.owner,McpInteractionIngress{session: fixture.session,request: raw,labels: labels("callback"),deadline_ms: 900,now_ms: 40,maximum_records: 16}).await.unwrap();
         assert_eq!(store.track_mcp_url_callback(&fixture.owner, hash_bytes(b"wrong-server"), fixture.session, callback.id, 41, 16).await.unwrap_err(), StoreError::Fenced);
         let id = store.track_mcp_url_callback(&fixture.owner, fixture.server, fixture.session, callback.id, 42, 16).await.unwrap();
         store.begin_mcp_work(&fixture.owner, callback.id, 43, 16, 16).await.unwrap();

@@ -17,52 +17,25 @@ impl McpInteractionHost {
         let deadline = context.deadline_ms;
         let labels = self.admit(owner, server, context, &raw)?;
         let now = self.persistence.clock.now_ms()?;
-        if parent.is_some() {
-            return self
-                .persistence
-                .store
-                .receive_mcp_child_interaction(
-                    owner,
-                    session,
-                    origin,
-                    parent,
-                    raw,
-                    labels,
-                    deadline,
-                    now,
-                    self.config.limits.requests_per_session,
-                )
-                .await
-                .map_err(|e| fail(e.code()));
-        }
-        match owner.scope() {
-            McpOwnerScope::Host(_) => {
-                self.persistence
-                    .store
-                    .receive_mcp_interaction(
-                        owner,
-                        session,
-                        raw,
-                        labels,
-                        deadline,
-                        now,
-                        self.config.limits.requests_per_session,
-                    )
+        let ingress = crate::store::McpInteractionIngress {
+            session,
+            request: raw,
+            labels,
+            deadline_ms: deadline,
+            now_ms: now,
+            maximum_records: self.config.limits.requests_per_session,
+        };
+        let store = &self.persistence.store;
+        match (parent, owner.scope()) {
+            (Some(_), _) => {
+                store
+                    .receive_mcp_child_interaction(owner, origin, parent, ingress)
                     .await
             }
-            McpOwnerScope::Run(_) => {
-                self.persistence
-                    .store
-                    .receive_run_mcp_interaction(
-                        owner,
-                        session,
-                        origin,
-                        raw,
-                        labels,
-                        deadline,
-                        now,
-                        self.config.limits.requests_per_session,
-                    )
+            (None, McpOwnerScope::Host(_)) => store.receive_mcp_interaction(owner, ingress).await,
+            (None, McpOwnerScope::Run(_)) => {
+                store
+                    .receive_run_mcp_interaction(owner, origin, ingress)
                     .await
             }
         }

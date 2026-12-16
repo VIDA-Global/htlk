@@ -6,6 +6,7 @@ use htlk_executable::{
     cbor::{self, Limits, Value},
     digest::hash_bytes,
 };
+use htlk_runtime::store::McpInteractionIngress;
 use htlk_runtime::{
     HostContext,
     clock::CoordinatorClock,
@@ -88,7 +89,7 @@ fn reconciled_sampling_recovery_uses_exact_settlement_and_usage_across_takeover_
         let mut selected = Vec::new();
         for id in 1..=2 {
             let request = format!(r#"{{"jsonrpc":"2.0","id":{id},"method":"sampling/createMessage","params":{{"messages":[],"maxTokens":10}}}}"#).into_bytes();
-            let record = store.receive_mcp_interaction(&owner, session.id, request, SecurityLabels::default(), 900, 3, 8).await.unwrap();
+            let record = store.receive_mcp_interaction(&owner,McpInteractionIngress{session: session.id,request,labels: SecurityLabels::default(),deadline_ms: 900,now_ms: 3,maximum_records: 8}).await.unwrap();
             store.begin_mcp_work(&owner, record.id, 4, 8, 2).await.unwrap();
             let original = if id == 1 {
                 let bytes = format!(r#"{{"jsonrpc":"2.0","id":{id},"error":{{"code":-32000,"message":"Provider timeout"}}}}"#).into_bytes();
@@ -187,7 +188,7 @@ fn work_inspection_authorizes_the_same_snapshot_as_the_returned_evidence() {
         let store = SqliteStore::open(&path.0, StoreConfig::default()).await.unwrap();
         let owner = store.acquire_mcp_owner(&actor("alice"), "model", 1, 1000).await.unwrap();
         let session = store.open_mcp_epoch(&owner, hash_bytes(b"server"), 2).await.unwrap();
-        let record = store.receive_mcp_interaction(&owner, session.id, br#"{"jsonrpc":"2.0","id":1,"method":"sampling/createMessage","params":{"messages":[],"maxTokens":10}}"#.to_vec(), SecurityLabels::default(), 900, 3, 8).await.unwrap();
+        let record = store.receive_mcp_interaction(&owner,McpInteractionIngress{session: session.id,request: br#"{"jsonrpc":"2.0","id":1,"method":"sampling/createMessage","params":{"messages":[],"maxTokens":10}}"#.to_vec(),labels: SecurityLabels::default(),deadline_ms: 900,now_ms: 3,maximum_records: 8}).await.unwrap();
         store.begin_mcp_work(&owner, record.id, 4, 8, 2).await.unwrap();
         store.claim_mcp_host_operation(&owner, record.id, SecurityLabels::default(), doc(r#"{"model":"public routing"}"#), 5).await.unwrap();
         let policy = Arc::new(RacingPolicy { mutation: Mutex::new(Some(Mutation {

@@ -44,11 +44,12 @@ pub use inspection::{
 };
 mod mcp;
 pub use mcp::{
-    McpJournalFact, McpLateReply, McpOwnerUsage, McpReceivedTask, McpReceivedTaskLimits,
-    McpReceivedTaskPage, McpReceivedTaskResult, McpReceivedTaskStatus, McpRemoteTaskRecord,
-    McpStoredInteraction, McpStoredSession, McpStoredSubscription, McpSubscriptionAction,
-    McpSubscriptionClaim, McpSubscriptionIntent, McpSubscriptionLimits, McpSubscriptionOperation,
-    McpSubscriptionOutcome, McpSubscriptionState, McpWorkClaim, McpWorkState,
+    McpInteractionIngress, McpJournalFact, McpLateReply, McpOwnerUsage, McpReceivedTask,
+    McpReceivedTaskLimits, McpReceivedTaskPage, McpReceivedTaskResult, McpReceivedTaskStatus,
+    McpRemoteTaskRecord, McpStoredInteraction, McpStoredSession, McpStoredSubscription,
+    McpSubscriptionAction, McpSubscriptionClaim, McpSubscriptionIntent, McpSubscriptionLimits,
+    McpSubscriptionOperation, McpSubscriptionOutcome, McpSubscriptionState, McpWorkClaim,
+    McpWorkState,
 };
 mod partitions;
 #[path = "../store_retention.rs"]

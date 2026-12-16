@@ -496,7 +496,7 @@ mod audit_tests {
             let server = ServerIdentity::new("peer".into(), htlk_executable::McpTransport::Stdio, "peer".into(), "1".into(), &Limits::default()).unwrap();
             let session = client.open(owner.clone(), server, crate::mcp::McpEndpoint::Stdio { program: "node".into(),
                 arguments: vec!["--input-type=module".into(), "-e".into(), r#"import{createInterface}from'node:readline';for await(const line of createInterface({input:process.stdin})){const r=JSON.parse(line);if(r.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:r.id,result:{protocolVersion:'2025-11-25',serverInfo:{name:'peer',version:'1'},capabilities:{}}}));}"#.into()], environment: BTreeMap::new() }, Limits::default(), Arc::new(McpCancellation::new())).await.unwrap();
-            let record = store.receive_mcp_interaction(&owner, session.durable_identity().unwrap(), br#"{"jsonrpc":"2.0","id":1,"method":"sampling/createMessage","params":{"messages":[],"maxTokens":10}}"#.to_vec(), Default::default(), 900, 3, 8).await.unwrap();
+            let record = store.receive_mcp_interaction(&owner,crate::store::McpInteractionIngress{session: session.durable_identity().unwrap(),request: br#"{"jsonrpc":"2.0","id":1,"method":"sampling/createMessage","params":{"messages":[],"maxTokens":10}}"#.to_vec(),labels: Default::default(),deadline_ms: 900,now_ms: 3,maximum_records: 8}).await.unwrap();
             store.begin_mcp_work(&owner, record.id, 4, 8, 1).await.unwrap();
             store.claim_mcp_host_operation(&owner, record.id, Default::default(), doc("{}"), 5).await.unwrap();
             store.cancel_mcp_work(&owner, record.id, 6).await.unwrap();

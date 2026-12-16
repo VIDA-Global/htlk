@@ -159,7 +159,7 @@ fn observed_commit_with_lost_ack_recovers_one_receipt_and_never_restarts_a_work_
         let host = HostContext::new("alice".into(), &Limits::default()).unwrap();
         let owner = observer.acquire_mcp_owner(&host, "work", 1, 1000).await.unwrap();
         let epoch = observer.open_mcp_epoch(&owner, hash_bytes(b"server"), 2).await.unwrap();
-        let interaction = observer.receive_mcp_interaction(&owner, epoch.id, br#"{"jsonrpc":"2.0","id":"work","method":"sampling/createMessage","params":{"messages":[],"maxTokens":1}}"#.to_vec(), SecurityLabels::default(), 900, 3, 8).await.unwrap();
+        let interaction = observer.receive_mcp_interaction(&owner,McpInteractionIngress{session: epoch.id,request: br#"{"jsonrpc":"2.0","id":"work","method":"sampling/createMessage","params":{"messages":[],"maxTokens":1}}"#.to_vec(),labels: SecurityLabels::default(),deadline_ms: 900,now_ms: 3,maximum_records: 8}).await.unwrap();
         assert_eq!(observer.mcp_interaction_id(epoch.id, &McpRequestId::String("work".into())).unwrap(), interaction.id);
         let proxy = commit_proxy::CommitProxy::start();
         let mut through_proxy = PostgresConfig::new(proxy.connection()); through_proxy.schema = settings.schema.clone();
