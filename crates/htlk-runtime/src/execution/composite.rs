@@ -399,8 +399,7 @@ pub(super) async fn close_iteration(
     };
     let next_validation = validate_selected(
         runtime,
-        &scope.executable,
-        &scope.context,
+        scope,
         &relaxed(&scope.definition.fields().carried)?,
         &next,
         &influence,
@@ -409,8 +408,7 @@ pub(super) async fn close_iteration(
     .await?;
     let output_validation = validate_selected(
         runtime,
-        &scope.executable,
-        &scope.context,
+        scope,
         &relaxed(&scope.definition.fields().outputs)?,
         &outputs,
         &influence,

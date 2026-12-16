@@ -1015,8 +1015,7 @@ async fn admit(
     };
     let validation = validate_selected(
         runtime,
-        &scope.executable,
-        &scope.context,
+        scope,
         &node.fields().inputs,
         &selected,
         &influence,
@@ -1735,8 +1734,7 @@ async fn close_scope(
     )?;
     let validation = validate_selected(
         runtime,
-        &scope.executable,
-        &scope.context,
+        scope,
         &scope.definition.fields().outputs,
         &selected,
         &influence,
