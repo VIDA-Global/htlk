@@ -50,8 +50,13 @@ node tools/quality/mutation.mjs target/quality.patch
   containing only declarations. Unmapped lines don't count toward the percentage.
 - Mutation testing runs all-feature workspace library tests for candidates found
   in the diff. Catch at least 85% of viable mutants; timeouts and incomplete runs
-  fail. No candidates or only unbuildable mutants yield no score. Inspect missed
-  mutations and test independent observable outcomes.
+  fail. CI distributes the full candidate list round-robin across up to 256 jobs
+  and verifies each planned mutation appears exactly once in the results.
+  The gate uses one score across all viable candidates. The local command above
+  runs the same checks in one process. To reproduce a single CI job, pass its
+  zero-based index and count, for example `node tools/quality/mutation.mjs shard
+  target/quality.patch 0/3`. No candidates or only unbuildable mutants yield
+  no score. Inspect missed mutations and test independent observable outcomes.
 - [Limits](../tools/quality/policy.json) apply to Rust source trees including
   inline tests. Every function must meet the same ceilings: 10 cyclomatic,
   15 cognitive, 60 lines, 4 nesting levels and 6 arguments. Workspace duplication

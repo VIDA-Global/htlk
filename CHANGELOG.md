@@ -33,6 +33,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Changed
 
+- Distribute mutation testing across CI jobs and verify every planned candidate
+  exactly once before applying the workspace mutation score.
 - **Breaking (0.2.0):** `McpReceivedTaskLimits::new` takes `McpReceivedTaskTiming`.
   Receiver creation, listing, acceptance delivery and input updates take
   `McpReceiverSession` after the owner.
