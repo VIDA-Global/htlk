@@ -421,7 +421,7 @@ Native implementation identities hash explicit source contributions, package-own
 model/analyzer contributions, pinned dependencies, and the MCP schema asset. Review
 the Rust manifests in `crates/htlk-executable/src/implementation.rs`,
 `crates/htlk-analyzer/src/implementation.rs`, and
-`crates/htlk-runtime/src/native_profile.rs` alongside the independent explicit lists
+`crates/htlk-runtime/src/native/mod.rs` alongside the independent explicit lists
 and hash framing in `tools/validate-executable-fixtures.mjs`.
 
 Adding/removing/relocating a covered Rust module or changing its bytes, including

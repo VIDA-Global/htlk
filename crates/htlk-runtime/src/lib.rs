@@ -19,8 +19,7 @@ mod mcp_control;
 mod mcp_extract;
 mod mcp_normalize;
 mod mcp_protocol;
-mod native_profile;
-mod native_registry;
+mod native;
 pub mod records;
 pub mod retention;
 mod run;
@@ -57,9 +56,9 @@ pub use mcp_normalize::{
 pub use mcp_protocol::{
     validate_mcp_prompt_result, validate_mcp_tool_result, validate_resource_snapshot,
 };
-pub use native_profile::native_profile;
-pub use native_registry::{
+pub use native::{
     NativeCallContext, NativeFunction, NativeFunctionImpl, NativeRegistry, NativeRegistryError,
+    native_profile,
 };
 pub use run::RunStarted;
 pub use runtime::{

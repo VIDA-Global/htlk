@@ -177,26 +177,12 @@ impl NativeRegistry {
     ) -> Result<(), NativeRegistryError> {
         profile.to_value(&self.limits)?;
         let expected = crate::native_profile(policy, &self.limits)?;
-        let field = if profile.core_digest() != expected.core_digest() {
-            Some("core")
-        } else if profile.regex_engine() != expected.regex_engine() {
-            Some("regex")
-        } else if profile.schema_validator() != expected.schema_validator() {
-            Some("schema")
-        } else if profile.uri_template_engine() != expected.uri_template_engine() {
-            Some("uri_template")
-        } else if profile.policy_document() != expected.policy_document() {
-            Some("policy")
-        } else {
-            None
-        };
-        match field {
-            Some(field) => Err(NativeRegistryError::ProfileMismatch(field)),
-            None if !self.policies.contains(&policy.digest()) => {
-                Err(NativeRegistryError::PolicyNotLinked)
-            }
-            None => Ok(()),
+
+        check_profile(profile, &expected)?;
+        if !self.policies.contains(&policy.digest()) {
+            return Err(NativeRegistryError::PolicyNotLinked);
         }
+        Ok(())
     }
     /// Evaluates through exact linked native implementations. Frozen data/outcomes
     /// come from `frame`; library dispatch always uses this registry. Every supplied
@@ -482,4 +468,26 @@ impl std::error::Error for NativeRegistryError {
             _ => None,
         }
     }
+}
+
+fn check_profile(
+    profile: &crate::ExecutionProfile,
+    expected: &crate::ExecutionProfile,
+) -> Result<(), NativeRegistryError> {
+    if profile.core_digest() != expected.core_digest() {
+        return Err(NativeRegistryError::ProfileMismatch("core"));
+    }
+    if profile.regex_engine() != expected.regex_engine() {
+        return Err(NativeRegistryError::ProfileMismatch("regex"));
+    }
+    if profile.schema_validator() != expected.schema_validator() {
+        return Err(NativeRegistryError::ProfileMismatch("schema"));
+    }
+    if profile.uri_template_engine() != expected.uri_template_engine() {
+        return Err(NativeRegistryError::ProfileMismatch("uri_template"));
+    }
+    if profile.policy_document() != expected.policy_document() {
+        return Err(NativeRegistryError::ProfileMismatch("policy"));
+    }
+    Ok(())
 }

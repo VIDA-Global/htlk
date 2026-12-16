@@ -145,8 +145,8 @@ const native = parts => implementation('htlk.native-implementation/0.1\n', parts
 assert.equal(get(profile, 'core_digest').value, native([
   rawDigest(model), rawDigest(analyzer),
   ...sources('htlk-runtime', [
-    'lib.rs', 'native_profile.rs', 'evaluate/mod.rs', 'evaluate/binary.rs', 'evaluate/call.rs', 'evaluate/collection.rs', 'evaluate/projection.rs', 'evaluate/checked/mod.rs', 'evaluate/checked/callback.rs', 'runtime_type/mod.rs', 'runtime_type/builtin.rs', 'runtime_type/projection.rs',
-    'runtime_type/schema.rs', 'native_registry.rs', 'verified.rs', 'identity.rs', 'failure.rs', 'records.rs', 'store.rs', 'sqlite_worker.rs',
+    'lib.rs', 'native/mod.rs', 'evaluate/mod.rs', 'evaluate/binary.rs', 'evaluate/call.rs', 'evaluate/collection.rs', 'evaluate/projection.rs', 'evaluate/checked/mod.rs', 'evaluate/checked/callback.rs', 'runtime_type/mod.rs', 'runtime_type/builtin.rs', 'runtime_type/projection.rs',
+    'runtime_type/schema.rs', 'native/registry.rs', 'verified.rs', 'identity.rs', 'failure.rs', 'records.rs', 'store.rs', 'sqlite_worker.rs',
     'store_db.rs', 'store_postgres.rs', 'store_postgres_client.rs', 'store_postgres.sql',
     'store_transitions.rs', 'store_replay.rs',
     'store_inspection.rs', 'store_inspection.sql', 'store_partitions.rs', 'inspection.rs', 'inspection_navigation.rs', 'inspection_tokens.rs',
@@ -166,10 +166,10 @@ assert.equal(get(profile, 'core_digest').value, native([
   Buffer.from('postgres=0.19.14;tokio-postgres=0.7.18;postgres-native-tls=0.5.3;native-tls=0.2.18'),
 ]));
 assert.equal(get(get(profile, 'regex_engine'), 'implementation_digest').value,
-  native([...sources('htlk-runtime', ['native_profile.rs', 'evaluate/mod.rs', 'evaluate/binary.rs',
+  native([...sources('htlk-runtime', ['native/mod.rs', 'evaluate/mod.rs', 'evaluate/binary.rs',
     'evaluate/call.rs', 'evaluate/collection.rs', 'evaluate/projection.rs']), rawDigest(analyzer)]));
 assert.equal(get(get(profile, 'uri_template_engine'), 'implementation_digest').value,
-  native([...sources('htlk-runtime', ['native_profile.rs', 'uri_template.rs']), rawDigest(model)]));
+  native([...sources('htlk-runtime', ['native/mod.rs', 'uri_template.rs']), rawDigest(model)]));
 assert.equal(get(get(profile, 'schema_validator'), 'implementation_digest').value, analyzer);
 // Runtime identity goldens use an independent encoder, not the Rust helpers.
 // This corpus needs only small arrays, nonnegative small counters and short text.
