@@ -46,6 +46,153 @@ pub struct NativeSchemas {
     schema_types: BTreeMap<Digest, String>,
     catalog: SchemaCatalog,
 }
+
+fn diagnostic_root<'a>(
+    catalog: &'a SchemaCatalog,
+    uri: &str,
+    limits: &Limits,
+    location: &mut Option<SchemaDiagnosticLocation>,
+) -> Result<&'a JsonDocument, NativeSchemaError> {
+    let original = catalog
+        .document(uri)
+        .ok_or(NativeSchemaError::UnknownRoot)?;
+    *location = Some(SchemaDiagnosticLocation {
+        document: original.digest(),
+        pointer: JsonPointer::new("", limits).map_err(SchemaResourceError::from)?,
+    });
+    Ok(original)
+}
+struct Preparation<'a> {
+    catalog: &'a SchemaCatalog,
+    options: NativeSchemaOptions,
+    limits: &'a Limits,
+    location: &'a mut Option<SchemaDiagnosticLocation>,
+    projection: super::projection::ProjectionAdmission,
+}
+impl Preparation<'_> {
+    fn documents(&mut self, uris: &[&str]) -> Result<BTreeMap<String, Json>, NativeSchemaError> {
+        let mut documents = BTreeMap::new();
+        let mut plan_size = PlanSize {
+            total: 0,
+            limits: self.limits,
+        };
+        for uri in uris {
+            let native = self.prepare(uri)?;
+            serde_json::to_writer(&mut plan_size, &native)
+                .map_err(|_| NativeSchemaError::CompilationInputLimit)?;
+            documents.insert((*uri).to_owned(), native);
+        }
+        Ok(documents)
+    }
+    fn prepare(&mut self, uri: &str) -> Result<Json, NativeSchemaError> {
+        let limits = self.limits;
+        let document = self
+            .catalog
+            .document(uri)
+            .ok_or(SchemaResourceError::UnknownDocument)?;
+        *self.location = Some(SchemaDiagnosticLocation {
+            document: document.digest(),
+            pointer: JsonPointer::new("", limits).map_err(SchemaResourceError::from)?,
+        });
+        let locations =
+            SchemaLocations::new(document, limits).map_err(SchemaResourceError::from)?;
+        let resources = SchemaResources::new(document, uri, limits)?;
+        let mut native = parse(document, limits)?;
+
+        self.check(document, &locations, &native)?;
+        for pointer in locations.pointers() {
+            self.locate(document, pointer);
+            let Some(map) = native
+                .pointer_mut(&pointer.to_string())
+                .and_then(Json::as_object_mut)
+            else {
+                continue;
+            };
+
+            self.rewrite(map, uri, pointer, &resources)?;
+        }
+        Ok(native)
+    }
+    fn locate(&mut self, document: &JsonDocument, pointer: &JsonPointer) {
+        *self.location = Some(SchemaDiagnosticLocation {
+            document: document.digest(),
+            pointer: pointer.clone(),
+        });
+    }
+    fn check(
+        &mut self,
+        document: &JsonDocument,
+        locations: &SchemaLocations,
+        native: &Json,
+    ) -> Result<(), NativeSchemaError> {
+        for pointer in locations.pointers() {
+            self.locate(document, pointer);
+            let value = pointer
+                .resolve(document)
+                .map_err(SchemaResourceError::from)?;
+            check_profile(value, self.options)?;
+        }
+        jsonschema::draft202012::meta::validate(native).map_err(|error| {
+            if let Ok(pointer) = JsonPointer::new(error.instance_path().as_str(), self.limits) {
+                *self.location = Some(SchemaDiagnosticLocation {
+                    document: document.digest(),
+                    pointer,
+                });
+            }
+            NativeSchemaError::InvalidSchema
+        })?;
+        Ok(())
+    }
+    fn rewrite(
+        &mut self,
+        map: &mut serde_json::Map<String, Json>,
+        uri: &str,
+        pointer: &JsonPointer,
+        resources: &SchemaResources,
+    ) -> Result<(), NativeSchemaError> {
+        // Optional unknown annotations do not affect validation. Strip
+        // them from compiler copies so legacy keyword extensions cannot
+        // introduce resources absent from the standard location index.
+        map.retain(|key, _| standard_keyword(key));
+        // Private, non-asserting annotations preserve declared-field
+        // presence through the native evaluator's reference/dynamic scope.
+        // Authored unknown annotations were removed above, so they cannot
+        // impersonate this marker. Original JCS bytes are unchanged.
+        let fields = self
+            .projection
+            .fields(self.catalog, uri, pointer, self.limits)?
+            .into_iter()
+            .map(Json::String)
+            .collect();
+        map.insert(
+            super::projection::DECLARED_FIELDS.into(),
+            Json::Array(fields),
+        );
+        if pointer.tokens().is_empty() || map.contains_key("$id") {
+            map.insert(
+                "$id".into(),
+                Json::String(internal_uri(
+                    resources
+                        .base_uri(pointer)
+                        .ok_or(SchemaResourceError::UnknownLocation)?,
+                )),
+            );
+        }
+        for key in ["$ref", "$dynamicRef"] {
+            if let Some(Json::String(reference)) = map.get(key) {
+                let absolute = resources.reference_uri(pointer, reference, self.limits)?;
+                let (resource, fragment) = absolute.split_once('#').unwrap_or((&absolute, ""));
+                let linked = if absolute.contains('#') {
+                    format!("{}#{fragment}", internal_uri(resource))
+                } else {
+                    internal_uri(resource)
+                };
+                map.insert(key.into(), Json::String(linked));
+            }
+        }
+        Ok(())
+    }
+}
 impl NativeSchemas {
     /// Compiles all supplied schema documents without filesystem/network retrieval.
     /// Validates standard keyword shapes, supported vocabularies and regex limits.
@@ -84,101 +231,29 @@ impl NativeSchemas {
         }
         let uris: Vec<_> = catalog.retrieval_uris().collect();
         catalog.reference_closure(&uris, limits)?;
-        let mut documents = BTreeMap::new();
-        let mut projection_admission = super::projection::ProjectionAdmission::default();
-        let mut plan_size = PlanSize { total: 0, limits };
-        for uri in &uris {
-            let document = catalog
-                .document(uri)
-                .ok_or(SchemaResourceError::UnknownDocument)?;
-            *location = Some(SchemaDiagnosticLocation {
-                document: document.digest(),
-                pointer: JsonPointer::new("", limits).map_err(SchemaResourceError::from)?,
-            });
-            let locations =
-                SchemaLocations::new(document, limits).map_err(SchemaResourceError::from)?;
-            let resources = SchemaResources::new(document, uri, limits)?;
-            let mut native = parse(document, limits)?;
-            for pointer in locations.pointers() {
-                *location = Some(SchemaDiagnosticLocation {
-                    document: document.digest(),
-                    pointer: pointer.clone(),
-                });
-                let value = pointer
-                    .resolve(document)
-                    .map_err(SchemaResourceError::from)?;
-                check_profile(value, options)?;
-            }
-            jsonschema::draft202012::meta::validate(&native).map_err(|error| {
-                if let Ok(pointer) = JsonPointer::new(error.instance_path().as_str(), limits) {
-                    *location = Some(SchemaDiagnosticLocation {
-                        document: document.digest(),
-                        pointer,
-                    });
-                }
-                NativeSchemaError::InvalidSchema
-            })?;
-            for pointer in locations.pointers() {
-                *location = Some(SchemaDiagnosticLocation {
-                    document: document.digest(),
-                    pointer: pointer.clone(),
-                });
-                let Some(map) = native
-                    .pointer_mut(&pointer.to_string())
-                    .and_then(Json::as_object_mut)
-                else {
-                    continue;
-                };
-                // Optional unknown annotations do not affect validation. Strip
-                // them from compiler copies so legacy keyword extensions cannot
-                // introduce resources absent from the standard location index.
-                map.retain(|key, _| standard_keyword(key));
-                // Private, non-asserting annotations preserve declared-field
-                // presence through the native evaluator's reference/dynamic scope.
-                // Authored unknown annotations were removed above, so they cannot
-                // impersonate this marker. Original JCS bytes are unchanged.
-                let fields = projection_admission
-                    .fields(catalog, uri, pointer, limits)?
-                    .into_iter()
-                    .map(Json::String)
-                    .collect();
-                map.insert(
-                    super::projection::DECLARED_FIELDS.into(),
-                    Json::Array(fields),
-                );
-                if pointer.tokens().is_empty() || map.contains_key("$id") {
-                    map.insert(
-                        "$id".into(),
-                        Json::String(internal_uri(
-                            resources
-                                .base_uri(pointer)
-                                .ok_or(SchemaResourceError::UnknownLocation)?,
-                        )),
-                    );
-                }
-                for key in ["$ref", "$dynamicRef"] {
-                    if let Some(Json::String(reference)) = map.get(key) {
-                        let absolute = resources.reference_uri(pointer, reference, limits)?;
-                        let (resource, fragment) =
-                            absolute.split_once('#').unwrap_or((&absolute, ""));
-                        let linked = if absolute.contains('#') {
-                            format!("{}#{fragment}", internal_uri(resource))
-                        } else {
-                            internal_uri(resource)
-                        };
-                        map.insert(key.into(), Json::String(linked));
-                    }
-                }
-            }
-            serde_json::to_writer(&mut plan_size, &native)
-                .map_err(|_| NativeSchemaError::CompilationInputLimit)?;
-            documents.insert((*uri).to_owned(), native);
+
+        let documents = Preparation {
+            catalog,
+            options,
+            limits,
+            location,
+            projection: Default::default(),
         }
+        .documents(&uris)?;
+        Self::compile_roots(catalog, options, limits, location, &documents)
+    }
+    fn compile_roots(
+        catalog: &SchemaCatalog,
+        options: NativeSchemaOptions,
+        limits: &Limits,
+        location: &mut Option<SchemaDiagnosticLocation>,
+        documents: &BTreeMap<String, Json>,
+    ) -> Result<Self, NativeSchemaError> {
         let mut registry = jsonschema::Registry::new()
             .draft(jsonschema::Draft::Draft202012)
             .retriever(NoRetrieval);
         *location = None;
-        for (uri, schema) in &documents {
+        for (uri, schema) in documents {
             registry = registry
                 .add(internal_uri(uri), schema)
                 .map_err(|_| NativeSchemaError::InvalidSchema)?;
@@ -189,14 +264,8 @@ impl NativeSchemas {
         let mut roots = BTreeMap::new();
         let mut schema_types = BTreeMap::new();
         let mut admission_bytes = 0usize;
-        for (uri, schema) in &documents {
-            let original = catalog
-                .document(uri)
-                .ok_or(NativeSchemaError::UnknownRoot)?;
-            *location = Some(SchemaDiagnosticLocation {
-                document: original.digest(),
-                pointer: JsonPointer::new("", limits).map_err(SchemaResourceError::from)?,
-            });
+        for (uri, schema) in documents {
+            let original = diagnostic_root(catalog, uri, limits, location)?;
             if crate::embedded_schema_base(original, limits)? == *uri {
                 schema_types.insert(original.digest(), uri.clone());
             }
@@ -218,10 +287,7 @@ impl NativeSchemas {
                 uri.clone(),
                 Root {
                     validator,
-                    digest: catalog
-                        .document(uri)
-                        .ok_or(NativeSchemaError::UnknownRoot)?
-                        .digest(),
+                    digest: original.digest(),
                     object_only,
                 },
             );
@@ -412,42 +478,47 @@ impl std::io::Write for PlanSize<'_> {
 fn internal_uri(uri: &str) -> String {
     format!("urn:htlk:native-schema:{}", hash_bytes(uri.as_bytes()))
 }
+
+fn check_vocabulary(v: &Value) -> Result<(), NativeSchemaError> {
+    let Value::Map(v) = v else {
+        return Err(NativeSchemaError::InvalidSchema);
+    };
+    for (uri, required) in v.iter() {
+        let parsed = iri_string::types::UriReferenceStr::new(uri)
+            .map_err(|_| NativeSchemaError::InvalidSchema)?;
+        if parsed.scheme_str().is_none() {
+            return Err(NativeSchemaError::InvalidSchema);
+        }
+        let Value::Bool(required) = required else {
+            return Err(NativeSchemaError::InvalidSchema);
+        };
+        if *required
+            && ![
+                "core",
+                "applicator",
+                "unevaluated",
+                "validation",
+                "meta-data",
+                "format-annotation",
+                "content",
+            ]
+            .iter()
+            .any(|v| {
+                uri.strip_suffix('#').unwrap_or(uri)
+                    == format!("https://json-schema.org/draft/2020-12/vocab/{v}")
+            })
+        {
+            return Err(NativeSchemaError::UnsupportedVocabulary);
+        }
+    }
+    Ok(())
+}
 fn check_profile(value: &Value, options: NativeSchemaOptions) -> Result<(), NativeSchemaError> {
     let Value::Map(m) = value else {
         return Ok(());
     };
     if let Some(v) = m.get("$vocabulary") {
-        let Value::Map(v) = v else {
-            return Err(NativeSchemaError::InvalidSchema);
-        };
-        for (uri, required) in v.iter() {
-            let parsed = iri_string::types::UriReferenceStr::new(uri)
-                .map_err(|_| NativeSchemaError::InvalidSchema)?;
-            if parsed.scheme_str().is_none() {
-                return Err(NativeSchemaError::InvalidSchema);
-            }
-            let Value::Bool(required) = required else {
-                return Err(NativeSchemaError::InvalidSchema);
-            };
-            if *required
-                && ![
-                    "core",
-                    "applicator",
-                    "unevaluated",
-                    "validation",
-                    "meta-data",
-                    "format-annotation",
-                    "content",
-                ]
-                .iter()
-                .any(|v| {
-                    uri.strip_suffix('#').unwrap_or(uri)
-                        == format!("https://json-schema.org/draft/2020-12/vocab/{v}")
-                })
-            {
-                return Err(NativeSchemaError::UnsupportedVocabulary);
-            }
-        }
+        check_vocabulary(v)?;
     }
     if let Some(Value::Text(pattern)) = m.get("pattern") {
         pattern_limit(pattern, options)?;
