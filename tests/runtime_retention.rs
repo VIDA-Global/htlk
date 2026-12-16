@@ -1,4 +1,6 @@
 //! Audit windows, cross-run roots, immutable tombstones and shared physical bytes.
+#[path = "runtime_retention/replay.rs"]
+mod replay;
 #[allow(dead_code)]
 mod support;
 use htlk::runtime::{
@@ -106,7 +108,11 @@ fn retention_protects_active_and_audited_cross_run_references_and_never_reuses_e
         assert_eq!(runtime.read_artifact(&caller,a).await.unwrap_err().code(),FailureCode::RetentionExpired);
         assert_eq!(runtime.start_run(&caller,graph.fingerprint,&BTreeMap::from([("value".parse().unwrap(),InputValue::Artifact(a))]),"expired-reference",None).await.unwrap_err().code(),FailureCode::RetentionExpired);
         assert_eq!(runtime.collect_garbage(&caller,None,100).await.unwrap().removed,1);
-        let entries=store.journal(&first.run_id,0,100).await.unwrap();let mut replay=ReplayState::begin(&entries[0],&Limits::default()).unwrap();for entry in &entries[1..]{replay.apply(entry,&Limits::default()).unwrap();}assert_eq!(replay.header(),&store.run_header(&first.run_id).await.unwrap());
+        runtime.cancel_run(&caller,&first.run_id,"already complete","after-expiry").await.unwrap();
+        let entries=store.journal(&first.run_id,0,100).await.unwrap();
+        let replay=replay::verify(&entries);
+        assert_eq!(replay.header(),&store.run_header(&first.run_id).await.unwrap());
+        assert_eq!(replay.header().status,RunStatus::Succeeded);
         let fresh=runtime.start_run(&caller,graph.fingerprint,&inputs,"fresh",None).await.unwrap();let c=result(&runtime,&caller,&fresh.run_id).await;assert_ne!(a,c);assert_ne!(b,c);
         assert_eq!(runtime.read_artifact(&caller,c).await.unwrap().value,Value::Text("shared".into()));assert_eq!(runtime.read_artifact(&caller,a).await.unwrap_err().code(),FailureCode::RetentionExpired);
         engine.shutdown().await.unwrap();
