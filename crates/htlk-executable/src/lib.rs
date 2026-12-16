@@ -11,8 +11,7 @@ mod graph;
 mod identifier;
 mod implementation;
 mod json;
-mod mcp_policy;
-mod mcp_result;
+mod mcp;
 mod metadata;
 mod options;
 mod policy;
@@ -33,12 +32,12 @@ pub use graph::{
 pub use identifier::{Identifier, ParseIdentifierError};
 pub use implementation::implementation_digest;
 pub use json::{JsonDocument, JsonError, JsonPointer, JsonPointerError};
-pub use mcp_policy::{
+pub use mcp::policy::{
     AdoptedInference, CandidateSelection, DeclaredContractPolicy, ExtractionLimits,
     ExtractionPolicy, InferredSchemaPolicy, JSON_EXTRACTION_PROFILE, McpResultError,
     ToolResultPolicy,
 };
-pub use mcp_result::McpToolResult;
+pub use mcp::result::McpToolResult;
 pub use metadata::{
     CORE_VERSION, EngineIdentity, ExecutionProfile, FunctionSignature, Library,
     MCP_PROTOCOL_VERSION, McpBinding, McpBindingKind, McpTransport, MetadataError, ServerIdentity,

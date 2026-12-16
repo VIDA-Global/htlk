@@ -183,7 +183,18 @@ impl ExtractionPolicy {
                 .ok_or(McpResultError::Shape("positive extraction limit"))?;
             fields.push((name.to_owned(), Value::Integer(value)));
         }
-        let selection = match &self.selection {
+        let selection = self.selection_value()?;
+        let value = object([
+            ("profile", Value::Text(JSON_EXTRACTION_PROFILE.into())),
+            ("limits", Value::Map(Map::try_from_entries(fields)?)),
+            ("selection", selection),
+        ])?;
+        cbor::encode(&value, limits)?;
+        Ok(value)
+    }
+
+    fn selection_value(&self) -> Result<Value, McpResultError> {
+        Ok(match &self.selection {
             CandidateSelection::Unique => Value::Array(vec![Value::Text("unique".into())]),
             CandidateSelection::Candidate(id) => {
                 validate_candidate_id(id)?;
@@ -199,14 +210,7 @@ impl ExtractionPolicy {
             CandidateSelection::Schema(id) => {
                 Value::Array(vec![Value::Text("schema".into()), digest_value(*id)])
             }
-        };
-        let value = object([
-            ("profile", Value::Text(JSON_EXTRACTION_PROFILE.into())),
-            ("limits", Value::Map(Map::try_from_entries(fields)?)),
-            ("selection", selection),
-        ])?;
-        cbor::encode(&value, limits)?;
-        Ok(value)
+        })
     }
 
     /// Checks a complete canonical record without repairing missing fields.
@@ -216,35 +220,20 @@ impl ExtractionPolicy {
     pub fn from_value(value: &Value, limits: &Limits) -> Result<Self, McpResultError> {
         cbor::encode(value, limits)?;
         let record = closed(value, &["profile", "limits", "selection"], &[])?;
-        if text(get(record, "profile")?)? != JSON_EXTRACTION_PROFILE {
+        if get(record, "profile").and_then(text)? != JSON_EXTRACTION_PROFILE {
             return Err(McpResultError::Shape("extraction profile"));
         }
-        let l = closed(
-            get(record, "limits")?,
-            &[
-                "inspected_bytes",
-                "candidates",
-                "depth",
-                "work",
-                "parsed_bytes",
-                "allocation_bytes",
-                "output_bytes",
-                "diagnostic_bytes",
-            ],
-            &[],
-        )?;
-        let number = |name| positive(get(l, name)?);
-        let limits_record = ExtractionLimits {
-            inspected_bytes: number("inspected_bytes")?,
-            candidates: number("candidates")?,
-            depth: number("depth")?,
-            work: number("work")?,
-            parsed_bytes: number("parsed_bytes")?,
-            allocation_bytes: number("allocation_bytes")?,
-            output_bytes: number("output_bytes")?,
-            diagnostic_bytes: number("diagnostic_bytes")?,
+        let record_limits = closed(get(record, "limits")?, LIMIT_NAMES, &[])?;
+        let policy = Self {
+            limits: ExtractionLimits::parse(record_limits)?,
+            selection: get(record, "selection").and_then(Self::parse_selection)?,
         };
-        let Value::Array(selection) = get(record, "selection")? else {
+        policy.to_value(limits)?;
+        Ok(policy)
+    }
+
+    fn parse_selection(value: &Value) -> Result<CandidateSelection, McpResultError> {
+        let Value::Array(selection) = value else {
             return Err(McpResultError::Shape("selection"));
         };
         let selection = match selection.as_slice() {
@@ -263,12 +252,7 @@ impl ExtractionPolicy {
             }
             _ => return Err(McpResultError::Shape("selection")),
         };
-        let policy = Self {
-            limits: limits_record,
-            selection,
-        };
-        policy.to_value(limits)?;
-        Ok(policy)
+        Ok(selection)
     }
 
     /// Raw SHA-256 of the full canonical policy record, not an upstream identity.
@@ -280,6 +264,61 @@ impl ExtractionPolicy {
     }
 }
 
+pub(super) const LIMIT_NAMES: &[&str] = &[
+    "inspected_bytes",
+    "candidates",
+    "depth",
+    "work",
+    "parsed_bytes",
+    "allocation_bytes",
+    "output_bytes",
+    "diagnostic_bytes",
+];
+
+impl ExtractionLimits {
+    fn parse(record: &Map) -> Result<Self, McpResultError> {
+        let number = |name| get(record, name).and_then(positive);
+        Ok(Self {
+            inspected_bytes: number("inspected_bytes")?,
+            candidates: number("candidates")?,
+            depth: number("depth")?,
+            work: number("work")?,
+            parsed_bytes: number("parsed_bytes")?,
+            allocation_bytes: number("allocation_bytes")?,
+            output_bytes: number("output_bytes")?,
+            diagnostic_bytes: number("diagnostic_bytes")?,
+        })
+    }
+}
+
+impl AdoptedInference {
+    fn to_value(&self) -> Result<Value, McpResultError> {
+        let mode = match self.mode {
+            InferredSchemaPolicy::Observe => "observe",
+            InferredSchemaPolicy::Enforce => "enforce",
+        };
+        object([
+            ("schema", digest_value(self.schema)),
+            ("evidence", digest_value(self.evidence)),
+            ("mode", Value::Text(mode.into())),
+        ])
+    }
+
+    fn parse(value: &Value) -> Result<Self, McpResultError> {
+        let record = closed(value, &["schema", "evidence", "mode"], &[])?;
+        let mode = match get(record, "mode").and_then(text)? {
+            "observe" => InferredSchemaPolicy::Observe,
+            "enforce" => InferredSchemaPolicy::Enforce,
+            _ => return Err(McpResultError::Shape("inferred schema mode")),
+        };
+        Ok(Self {
+            schema: get(record, "schema").and_then(parse_digest)?,
+            evidence: get(record, "evidence").and_then(parse_digest)?,
+            mode,
+        })
+    }
+}
+
 impl ToolResultPolicy {
     /// Produces one complete bounded native policy record.
     ///
@@ -288,20 +327,7 @@ impl ToolResultPolicy {
     pub fn to_value(&self, limits: &Limits) -> Result<Value, McpResultError> {
         let inferred = match &self.inferred_schema {
             None => Value::Null,
-            Some(inferred) => object([
-                ("schema", digest_value(inferred.schema)),
-                ("evidence", digest_value(inferred.evidence)),
-                (
-                    "mode",
-                    Value::Text(
-                        match inferred.mode {
-                            InferredSchemaPolicy::Observe => "observe",
-                            InferredSchemaPolicy::Enforce => "enforce",
-                        }
-                        .into(),
-                    ),
-                ),
-            ])?,
+            Some(inferred) => inferred.to_value()?,
         };
         let value = object([
             ("extraction", self.extraction.to_value(limits)?),
@@ -341,35 +367,21 @@ impl ToolResultPolicy {
             ],
             &[],
         )?;
-        let declared_contract = match text(get(record, "declared_contract")?)? {
-            "enforce" => DeclaredContractPolicy::Enforce,
-            "report" => DeclaredContractPolicy::Report,
-            _ => return Err(McpResultError::Shape("declared contract mode")),
-        };
-        let inferred_schema = match get(record, "inferred_schema")? {
-            Value::Null => None,
-            value => {
-                let value = closed(value, &["schema", "evidence", "mode"], &[])?;
-                let mode = match text(get(value, "mode")?)? {
-                    "observe" => InferredSchemaPolicy::Observe,
-                    "enforce" => InferredSchemaPolicy::Enforce,
-                    _ => return Err(McpResultError::Shape("inferred schema mode")),
-                };
-                Some(AdoptedInference {
-                    schema: parse_digest(get(value, "schema")?)?,
-                    evidence: parse_digest(get(value, "evidence")?)?,
-                    mode,
-                })
-            }
-        };
+        let declared_contract = Self::declared_mode(record)?;
+        let inferred_schema = optional(get(record, "inferred_schema")?, AdoptedInference::parse)?;
         Ok(Self {
             extraction: ExtractionPolicy::from_value(get(record, "extraction")?, limits)?,
             declared_contract,
             inferred_schema,
-            application_schema: match get(record, "application_schema")? {
-                Value::Null => None,
-                value => Some(parse_digest(value)?),
-            },
+            application_schema: optional(get(record, "application_schema")?, parse_digest)?,
+        })
+    }
+
+    fn declared_mode(record: &Map) -> Result<DeclaredContractPolicy, McpResultError> {
+        Ok(match text(get(record, "declared_contract")?)? {
+            "enforce" => DeclaredContractPolicy::Enforce,
+            "report" => DeclaredContractPolicy::Report,
+            _ => return Err(McpResultError::Shape("declared contract mode")),
         })
     }
 
@@ -387,6 +399,16 @@ impl ToolResultPolicy {
     /// Returns malformed/noncanonical records or resource failures.
     pub fn decode(bytes: &[u8], limits: &Limits) -> Result<Self, McpResultError> {
         Self::from_value(&cbor::decode(bytes, limits)?, limits)
+    }
+}
+
+fn optional<T>(
+    value: &Value,
+    parse: fn(&Value) -> Result<T, McpResultError>,
+) -> Result<Option<T>, McpResultError> {
+    match value {
+        Value::Null => Ok(None),
+        value => parse(value).map(Some),
     }
 }
 
