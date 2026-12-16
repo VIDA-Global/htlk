@@ -282,33 +282,43 @@ pub fn infer_schema(
 ) -> Result<InferenceRevision, InferenceError> {
     let policy_document = policy.document(limits)?;
     let mut budget = Budget::new(policy);
-    if samples.len() > policy.limits.samples {
+
+    let ordered = order_samples(samples, context, &mut budget)?;
+    let selection = select(ordered, &mut budget)?;
+    let values = &selection.values;
+    budget.selected_samples = values.len();
+    if values.is_empty() {
+        return Err(InferenceError::NoSamples);
+    }
+    let mut observations = BTreeMap::new();
+    let schema = merge::merge(values, values.len(), "", &mut observations, &mut budget, 0)?;
+    let schema = finish_document(&schema, &mut budget, limits)?;
+    let evidence = wire::evidence_value(
+        context,
+        &policy_document,
+        schema.digest(),
+        selection,
+        observations,
+    )?;
+    let evidence = finish_document(&evidence, &mut budget, limits)?;
+    Ok(InferenceRevision {
+        schema,
+        evidence,
+        context,
+    })
+}
+
+fn order_samples<'s>(
+    samples: &'s [InferenceSample],
+    context: InferenceContext,
+    budget: &mut Budget<'_>,
+) -> Result<BTreeMap<&'s str, &'s InferenceSample>, InferenceError> {
+    if samples.len() > budget.policy.limits.samples {
         return Err(budget.limit("samples"));
     }
     let mut ordered = BTreeMap::new();
     for sample in samples {
-        budget.visit(1)?;
-        if sample.context != context {
-            return Err(InferenceError::Context);
-        }
-        if sample.reference.is_empty() || (!sample.sanitized && !sample.excluded_fields.is_empty())
-        {
-            return Err(InferenceError::Shape("sample source or sanitization"));
-        }
-        budget.sample_bytes(
-            sample
-                .value
-                .as_bytes()
-                .len()
-                .saturating_add(sample.reference.len()),
-        )?;
-        for field in &sample.excluded_fields {
-            budget.visit(1)?;
-            for token in field.tokens() {
-                budget.sample_bytes(token.len().saturating_mul(2).saturating_add(1))?;
-            }
-        }
-        budget.allocate(sample.reference.len().saturating_add(256))?;
+        validate_sample(sample, context, budget)?;
         let levels = (usize::BITS - ordered.len().leading_zeros()).max(1) as usize;
         budget.visit(levels)?;
         if let Some(previous) = ordered.insert(sample.reference.as_str(), sample)
@@ -317,27 +327,59 @@ pub fn infer_schema(
             return Err(InferenceError::ConflictingSample);
         }
     }
+    Ok(ordered)
+}
+fn validate_sample(
+    sample: &InferenceSample,
+    context: InferenceContext,
+    budget: &mut Budget<'_>,
+) -> Result<(), InferenceError> {
+    budget.visit(1)?;
+    if sample.context != context {
+        return Err(InferenceError::Context);
+    }
+    if sample.reference.is_empty() || (!sample.sanitized && !sample.excluded_fields.is_empty()) {
+        return Err(InferenceError::Shape("sample source or sanitization"));
+    }
+
+    charge_sample(sample, budget)
+}
+fn charge_sample(sample: &InferenceSample, budget: &mut Budget<'_>) -> Result<(), InferenceError> {
+    budget.sample_bytes(
+        sample
+            .value
+            .as_bytes()
+            .len()
+            .saturating_add(sample.reference.len()),
+    )?;
+    for field in &sample.excluded_fields {
+        budget.visit(1)?;
+        for token in field.tokens() {
+            budget.sample_bytes(token.len().saturating_mul(2).saturating_add(1))?;
+        }
+    }
+    budget.allocate(sample.reference.len().saturating_add(256))?;
+    Ok(())
+}
+struct Selection<'s> {
+    values: Vec<&'s Value>,
+    included: Vec<Value>,
+    excluded: Vec<Value>,
+    flags: [bool; 4],
+}
+fn select<'s>(
+    ordered: BTreeMap<&str, &'s InferenceSample>,
+    budget: &mut Budget<'_>,
+) -> Result<Selection<'s>, InferenceError> {
     let mut values = Vec::new();
     let mut included = Vec::new();
     let mut excluded = Vec::new();
     let mut flags = [false; 4];
-    for sample in ordered.values() {
-        let reason = exclusion(sample.observation, policy.sample_kind);
-        flags[0] |= !sample.observation.successful;
-        flags[1] |= !sample.observation.complete;
-        flags[2] |= sample.observation.truncated;
-        flags[3] |= sample.observation.uncertain;
-        let mut metadata_bytes = sample
-            .reference
-            .len()
-            .saturating_add(sample.excluded_fields.len().saturating_mul(128));
-        for field in &sample.excluded_fields {
-            for token in field.tokens() {
-                metadata_bytes =
-                    metadata_bytes.saturating_add(token.len().saturating_mul(2).saturating_add(1));
-            }
-        }
-        budget.allocate(metadata_bytes.saturating_mul(16).saturating_add(4096))?;
+    for sample in ordered.into_values() {
+        let reason = exclusion(sample.observation, budget.policy.sample_kind);
+
+        record_flags(&mut flags, sample.observation);
+        charge_metadata(sample, budget)?;
         let metadata = wire::sample_value(sample, reason)?;
         if reason.is_none() {
             values
@@ -355,30 +397,36 @@ pub fn infer_schema(
             excluded.push(metadata);
         }
     }
-    budget.selected_samples = values.len();
-    if values.is_empty() {
-        return Err(InferenceError::NoSamples);
-    }
-    let mut observations = BTreeMap::new();
-    let schema = merge::merge(&values, values.len(), "", &mut observations, &mut budget, 0)?;
-    let schema = finish_document(&schema, &mut budget, limits)?;
-    let evidence = wire::evidence_value(
-        context,
-        &policy_document,
-        schema.digest(),
+    Ok(Selection {
+        values,
         included,
         excluded,
-        observations,
         flags,
-    )?;
-    let evidence = finish_document(&evidence, &mut budget, limits)?;
-    Ok(InferenceRevision {
-        schema,
-        evidence,
-        context,
     })
 }
-
+fn charge_metadata(
+    sample: &InferenceSample,
+    budget: &mut Budget<'_>,
+) -> Result<(), InferenceError> {
+    let mut metadata_bytes = sample
+        .reference
+        .len()
+        .saturating_add(sample.excluded_fields.len().saturating_mul(128));
+    for field in &sample.excluded_fields {
+        for token in field.tokens() {
+            metadata_bytes =
+                metadata_bytes.saturating_add(token.len().saturating_mul(2).saturating_add(1));
+        }
+    }
+    budget.allocate(metadata_bytes.saturating_mul(16).saturating_add(4096))?;
+    Ok(())
+}
+fn record_flags(flags: &mut [bool; 4], status: SampleObservation) {
+    flags[0] |= !status.successful;
+    flags[1] |= !status.complete;
+    flags[2] |= status.truncated;
+    flags[3] |= status.uncertain;
+}
 fn exclusion(observation: SampleObservation, kind: InferenceSampleKind) -> Option<&'static str> {
     if !observation.complete {
         Some("incomplete")

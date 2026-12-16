@@ -76,13 +76,26 @@ fn parse_policy_value(value: &Value, limits: &Limits) -> Result<InferencePolicy,
     if text(get(root, "profile")?)? != SCHEMA_INFERENCE_PROFILE {
         return Err(E::Shape("inference profile"));
     }
-    let sample_kind = match text(get(root, "sample_kind")?)? {
+
+    let sample_kind = parse_kind(get(root, "sample_kind")?)?;
+    let policy = InferencePolicy {
+        sample_kind,
+        limits: parse_limits(get(root, "limits")?)?,
+    };
+    policy.document(limits)?;
+    Ok(policy)
+}
+
+fn parse_kind(value: &Value) -> Result<InferenceSampleKind, E> {
+    Ok(match text(value)? {
         "success" => InferenceSampleKind::Success,
         "tool_error" => InferenceSampleKind::ToolError,
         _ => return Err(E::Shape("sample kind")),
-    };
+    })
+}
+fn parse_limits(value: &Value) -> Result<InferenceLimits, E> {
     let l = closed(
-        get(root, "limits")?,
+        value,
         &[
             "samples",
             "depth",
@@ -92,27 +105,24 @@ fn parse_policy_value(value: &Value, limits: &Limits) -> Result<InferencePolicy,
             "output_bytes",
         ],
     )?;
-    let positive = |key| {
-        let value = count(get(l, key)?)?;
-        if value == 0 {
-            Err(E::Shape("positive inference limit"))
-        } else {
-            Ok(value)
-        }
-    };
-    let policy = InferencePolicy {
-        sample_kind,
-        limits: InferenceLimits {
-            samples: positive("samples")?,
-            depth: positive("depth")?,
-            sample_bytes: positive("sample_bytes")?,
-            nodes: positive("nodes")?,
-            allocation_bytes: positive("allocation_bytes")?,
-            output_bytes: positive("output_bytes")?,
-        },
-    };
-    policy.document(limits)?;
-    Ok(policy)
+
+    let positive = |key| positive_limit(get(l, key)?);
+    Ok(InferenceLimits {
+        samples: positive("samples")?,
+        depth: positive("depth")?,
+        sample_bytes: positive("sample_bytes")?,
+        nodes: positive("nodes")?,
+        allocation_bytes: positive("allocation_bytes")?,
+        output_bytes: positive("output_bytes")?,
+    })
+}
+fn positive_limit(value: &Value) -> Result<usize, E> {
+    let value = count(value)?;
+    if value == 0 {
+        Err(E::Shape("positive inference limit"))
+    } else {
+        Ok(value)
+    }
 }
 
 pub(super) fn sample_value(sample: &InferenceSample, reason: Option<&str>) -> Result<Value, E> {
@@ -148,11 +158,15 @@ pub(super) fn evidence_value(
     context: InferenceContext,
     policy: &JsonDocument,
     schema: Digest,
-    included: Vec<Value>,
-    excluded: Vec<Value>,
+    selection: super::Selection<'_>,
     observations: BTreeMap<String, Value>,
-    flags: [bool; 4],
 ) -> Result<Value, E> {
+    let super::Selection {
+        included,
+        excluded,
+        flags,
+        ..
+    } = selection;
     object(vec![
         ("algorithm", Value::Text(SCHEMA_INFERENCE_PROFILE.into())),
         ("server", digest(context.server)),
@@ -189,7 +203,18 @@ pub(super) fn validate_revision(
 ) -> Result<InferenceContext, E> {
     bounded(schema, limits)?;
     bounded(evidence, limits)?;
-    let root = closed(
+
+    let root = revision_record(evidence)?;
+    check_identity(root, schema)?;
+    let policy = verified_policy(root, limits)?;
+    let mut budget = Budget::new(&policy);
+    check_output(schema, evidence, &budget)?;
+    check_samples(root, limits, &mut budget)?;
+    check_observations(root, limits, &mut budget)?;
+    parse_context(root)
+}
+fn revision_record(evidence: &JsonDocument) -> Result<&Map, E> {
+    closed(
         evidence.value(),
         &[
             "algorithm",
@@ -207,107 +232,181 @@ pub(super) fn validate_revision(
             "complete",
             "limit_exhausted",
         ],
-    )?;
+    )
+}
+fn check_identity(root: &Map, schema: &JsonDocument) -> Result<(), E> {
     if text(get(root, "algorithm")?)? != SCHEMA_INFERENCE_PROFILE
-        || !boolean(get(root, "complete")?)?
-        || get(root, "limit_exhausted")? != &Value::Null
+        || !completed(root)?
         || parse_digest(get(root, "schema")?)? != schema.digest()
     {
         return Err(E::Shape("inference revision identity or completion"));
     }
+    Ok(())
+}
+fn completed(root: &Map) -> Result<bool, E> {
+    Ok(boolean(get(root, "complete")?)? && get(root, "limit_exhausted")? == &Value::Null)
+}
+fn verified_policy(root: &Map, limits: &Limits) -> Result<InferencePolicy, E> {
     let policy = parse_policy_value(get(root, "policy")?, limits)?;
     let policy_document = policy.document(limits)?;
     if policy_document.digest() != parse_digest(get(root, "policy_digest")?)? {
         return Err(E::Shape("inference policy identity"));
     }
-    let mut budget = Budget::new(&policy);
+    Ok(policy)
+}
+fn check_output(
+    schema: &JsonDocument,
+    evidence: &JsonDocument,
+    budget: &Budget<'_>,
+) -> Result<(), E> {
     if schema
         .as_bytes()
         .len()
         .saturating_add(evidence.as_bytes().len())
-        > policy.limits.output_bytes
+        > budget.policy.limits.output_bytes
     {
         return Err(budget.limit("output_bytes"));
     }
+    Ok(())
+}
+fn check_samples(root: &Map, limits: &Limits, budget: &mut Budget<'_>) -> Result<(), E> {
     let included = array(get(root, "samples")?)?;
     let excluded = array(get(root, "excluded_samples")?)?;
-    if included.is_empty() || count(get(root, "sample_count")?)? != included.len() {
-        return Err(E::Shape("inference sample count"));
-    }
-    if included.len().saturating_add(excluded.len()) > policy.limits.samples {
-        return Err(budget.limit("samples"));
-    }
-    budget.selected_samples = included.len();
+
+    check_count(root, included.len(), excluded.len(), budget)?;
     let mut references = BTreeSet::new();
     let mut flags = [false; 4];
     for (samples, should_exclude) in [(included, false), (excluded, true)] {
-        let mut previous: Option<&str> = None;
-        for sample in samples {
-            budget.visit(1)?;
-            let sample = closed(
-                sample,
-                &[
-                    "reference",
-                    "value_digest",
-                    "value_bytes",
-                    "observation",
-                    "sanitized",
-                    "excluded_fields",
-                    "excluded_reason",
-                ],
-            )?;
-            let reference = text(get(sample, "reference")?)?;
-            if reference.is_empty()
-                || previous.is_some_and(|previous| previous >= reference)
-                || !references.insert(reference)
-            {
-                return Err(E::ConflictingSample);
-            }
-            previous = Some(reference);
-            parse_digest(get(sample, "value_digest")?)?;
-            let bytes = count(get(sample, "value_bytes")?)?;
-            if bytes == 0 {
-                return Err(E::Shape("sample byte count"));
-            }
-            budget.sample_bytes(bytes.saturating_add(reference.len()))?;
-            let status = closed(
-                get(sample, "observation")?,
-                &["successful", "complete", "truncated", "uncertain"],
-            )?;
-            let status = SampleObservation {
-                successful: boolean(get(status, "successful")?)?,
-                complete: boolean(get(status, "complete")?)?,
-                truncated: boolean(get(status, "truncated")?)?,
-                uncertain: boolean(get(status, "uncertain")?)?,
-            };
-            let reason = exclusion(status, policy.sample_kind);
-            let stored = get(sample, "excluded_reason")?;
-            if reason.is_some() != should_exclude
-                || match reason {
-                    None => stored != &Value::Null,
-                    Some(reason) => stored != &Value::Text(reason.into()),
-                }
-            {
-                return Err(E::Shape("sample exclusion"));
-            }
-            flags[0] |= !status.successful;
-            flags[1] |= !status.complete;
-            flags[2] |= status.truncated;
-            flags[3] |= status.uncertain;
-            let sanitized = boolean(get(sample, "sanitized")?)?;
-            let fields = array(get(sample, "excluded_fields")?)?;
-            if !sanitized && !fields.is_empty() {
-                return Err(E::Shape("unidentified sanitization"));
-            }
-            for field in fields {
-                let field = text(field)?;
-                budget.sample_bytes(field.len())?;
-                budget.visit(1)?;
-                budget.allocate(field.len().saturating_add(128))?;
-                JsonPointer::new(field, limits).map_err(|_| E::Shape("excluded field pointer"))?;
-            }
-        }
+        check_group(
+            samples,
+            should_exclude,
+            &mut references,
+            &mut flags,
+            limits,
+            budget,
+        )?;
     }
+    check_flags(root, flags)
+}
+fn check_count(
+    root: &Map,
+    included: usize,
+    excluded: usize,
+    budget: &mut Budget<'_>,
+) -> Result<(), E> {
+    if included == 0 || count(get(root, "sample_count")?)? != included {
+        return Err(E::Shape("inference sample count"));
+    }
+    if included.saturating_add(excluded) > budget.policy.limits.samples {
+        return Err(budget.limit("samples"));
+    }
+    budget.selected_samples = included;
+    Ok(())
+}
+fn check_group<'a>(
+    samples: &'a [Value],
+    should_exclude: bool,
+    references: &mut BTreeSet<&'a str>,
+    flags: &mut [bool; 4],
+    limits: &Limits,
+    budget: &mut Budget<'_>,
+) -> Result<(), E> {
+    let mut previous: Option<&str> = None;
+    for sample in samples {
+        budget.visit(1)?;
+        let sample = closed(
+            sample,
+            &[
+                "reference",
+                "value_digest",
+                "value_bytes",
+                "observation",
+                "sanitized",
+                "excluded_fields",
+                "excluded_reason",
+            ],
+        )?;
+
+        let reference = unique_reference(sample, previous, references)?;
+        previous = Some(reference);
+        check_bytes(sample, reference, budget)?;
+        let status = parse_status(get(sample, "observation")?)?;
+        check_exclusion(sample, status, budget.policy.sample_kind, should_exclude)?;
+        super::record_flags(flags, status);
+        check_sanitization(sample, limits, budget)?;
+    }
+    Ok(())
+}
+fn unique_reference<'a>(
+    sample: &'a Map,
+    previous: Option<&str>,
+    references: &mut BTreeSet<&'a str>,
+) -> Result<&'a str, E> {
+    let reference = text(get(sample, "reference")?)?;
+    if reference.is_empty()
+        || previous.is_some_and(|previous| previous >= reference)
+        || !references.insert(reference)
+    {
+        return Err(E::ConflictingSample);
+    }
+    Ok(reference)
+}
+fn check_bytes(sample: &Map, reference: &str, budget: &mut Budget<'_>) -> Result<(), E> {
+    parse_digest(get(sample, "value_digest")?)?;
+    let bytes = count(get(sample, "value_bytes")?)?;
+    if bytes == 0 {
+        return Err(E::Shape("sample byte count"));
+    }
+    budget.sample_bytes(bytes.saturating_add(reference.len()))?;
+    Ok(())
+}
+fn parse_status(value: &Value) -> Result<SampleObservation, E> {
+    let status = closed(value, &["successful", "complete", "truncated", "uncertain"])?;
+    Ok(SampleObservation {
+        successful: boolean(get(status, "successful")?)?,
+        complete: boolean(get(status, "complete")?)?,
+        truncated: boolean(get(status, "truncated")?)?,
+        uncertain: boolean(get(status, "uncertain")?)?,
+    })
+}
+fn check_exclusion(
+    sample: &Map,
+    status: SampleObservation,
+    kind: InferenceSampleKind,
+    should_exclude: bool,
+) -> Result<(), E> {
+    let reason = exclusion(status, kind);
+    let stored = get(sample, "excluded_reason")?;
+    if reason.is_some() != should_exclude
+        || match reason {
+            None => stored != &Value::Null,
+            Some(reason) => stored != &Value::Text(reason.into()),
+        }
+    {
+        return Err(E::Shape("sample exclusion"));
+    }
+    Ok(())
+}
+fn check_sanitization(sample: &Map, limits: &Limits, budget: &mut Budget<'_>) -> Result<(), E> {
+    let sanitized = boolean(get(sample, "sanitized")?)?;
+    let fields = array(get(sample, "excluded_fields")?)?;
+    if !sanitized && !fields.is_empty() {
+        return Err(E::Shape("unidentified sanitization"));
+    }
+    for field in fields {
+        check_field(field, limits, budget)?;
+    }
+    Ok(())
+}
+fn check_field(field: &Value, limits: &Limits, budget: &mut Budget<'_>) -> Result<(), E> {
+    let field = text(field)?;
+    budget.sample_bytes(field.len())?;
+    budget.visit(1)?;
+    budget.allocate(field.len().saturating_add(128))?;
+    JsonPointer::new(field, limits).map_err(|_| E::Shape("excluded field pointer"))?;
+    Ok(())
+}
+fn check_flags(root: &Map, flags: [bool; 4]) -> Result<(), E> {
     let stored_flags = closed(
         get(root, "source_flags")?,
         &["errors", "incomplete", "truncated", "uncertain"],
@@ -320,6 +419,9 @@ pub(super) fn validate_revision(
             return Err(E::Shape("source observation flags"));
         }
     }
+    Ok(())
+}
+fn check_observations(root: &Map, limits: &Limits, budget: &mut Budget<'_>) -> Result<(), E> {
     let Value::Map(observations) = get(root, "observations")? else {
         return Err(E::Shape("observations"));
     };
@@ -327,43 +429,64 @@ pub(super) fn validate_revision(
         return Err(E::Shape("root observation"));
     }
     for (path, observation) in observations.iter() {
-        budget.visit(1)?;
-        budget.allocate(path.len().saturating_add(128))?;
-        JsonPointer::new(path, limits).map_err(|_| E::Shape("observation path"))?;
-        let observation = closed(observation, &["present", "total", "types"])?;
-        let present = count(get(observation, "present")?)?;
-        let total = count(get(observation, "total")?)?;
-        if present > total
-            || total > policy.limits.nodes
-            || (path.is_empty() && (present != included.len() || total != included.len()))
-        {
-            return Err(E::Shape("observation presence"));
-        }
-        let Value::Map(types) = get(observation, "types")? else {
-            return Err(E::Shape("observed types"));
-        };
-        let mut sum = 0usize;
-        for (name, value) in types.iter() {
-            budget.visit(1)?;
-            if ![
-                "null", "boolean", "integer", "number", "string", "array", "object",
-            ]
-            .contains(&name)
-            {
-                return Err(E::Shape("observed type"));
-            }
-            let value = count(value)?;
-            if value == 0 {
-                return Err(E::Shape("type count"));
-            }
-            sum = sum
-                .checked_add(value)
-                .ok_or(E::Shape("type count overflow"))?;
-        }
-        if sum != present {
-            return Err(E::Shape("observed type counts"));
-        }
+        check_observation(path, observation, limits, budget)?;
     }
+    Ok(())
+}
+fn check_observation(
+    path: &str,
+    observation: &Value,
+    limits: &Limits,
+    budget: &mut Budget<'_>,
+) -> Result<(), E> {
+    budget.visit(1)?;
+    budget.allocate(path.len().saturating_add(128))?;
+    JsonPointer::new(path, limits).map_err(|_| E::Shape("observation path"))?;
+    let observation = closed(observation, &["present", "total", "types"])?;
+
+    let present = check_presence(observation, path, budget)?;
+    check_types(get(observation, "types")?, present, budget)
+}
+fn check_presence(observation: &Map, path: &str, budget: &Budget<'_>) -> Result<usize, E> {
+    let present = count(get(observation, "present")?)?;
+    let total = count(get(observation, "total")?)?;
+    if present > total
+        || total > budget.policy.limits.nodes
+        || (path.is_empty()
+            && (present != budget.selected_samples || total != budget.selected_samples))
+    {
+        return Err(E::Shape("observation presence"));
+    }
+    Ok(present)
+}
+fn check_types(value: &Value, present: usize, budget: &mut Budget<'_>) -> Result<(), E> {
+    let Value::Map(types) = value else {
+        return Err(E::Shape("observed types"));
+    };
+    let mut sum = 0usize;
+    for (name, value) in types.iter() {
+        budget.visit(1)?;
+        if ![
+            "null", "boolean", "integer", "number", "string", "array", "object",
+        ]
+        .contains(&name)
+        {
+            return Err(E::Shape("observed type"));
+        }
+        let value = count(value)?;
+        if value == 0 {
+            return Err(E::Shape("type count"));
+        }
+        sum = sum
+            .checked_add(value)
+            .ok_or(E::Shape("type count overflow"))?;
+    }
+    if sum != present {
+        return Err(E::Shape("observed type counts"));
+    }
+    Ok(())
+}
+fn parse_context(root: &Map) -> Result<InferenceContext, E> {
     Ok(InferenceContext {
         server: parse_digest(get(root, "server")?)?,
         descriptor: parse_digest(get(root, "descriptor")?)?,
