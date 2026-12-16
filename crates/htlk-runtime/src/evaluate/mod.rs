@@ -1,6 +1,7 @@
 //! Native evaluation of canonical expressions, with no embedded language runtime.
 mod binary;
 mod call;
+pub(crate) mod checked;
 mod collection;
 mod projection;
 use projection::project;

@@ -6,7 +6,6 @@ use htlk_executable::*;
 
 pub mod artifact;
 pub mod binding;
-mod checked_evaluate;
 pub mod clock;
 mod evaluate;
 pub mod execution;
@@ -27,7 +26,6 @@ pub mod retention;
 mod run;
 mod runtime;
 mod runtime_type;
-mod schema_projection;
 pub mod source;
 mod sqlite_worker;
 #[cfg(all(test, feature = "sqlite"))]
@@ -41,7 +39,7 @@ mod store_postgres_client;
 mod uri_template;
 mod verified;
 
-pub use checked_evaluate::{CallbackArgument, CallbackInvocation, CheckedExpression};
+pub use evaluate::checked::{CallbackArgument, CallbackInvocation, CheckedExpression};
 pub use evaluate::{
     ConditionResult, ConditionValue, EvaluationArgument, EvaluationContext, EvaluationError,
     EvaluationFrame, EvaluationMeter, EvaluationOutcome, EvaluationResult, EvaluationUsage,
@@ -68,8 +66,8 @@ pub use runtime::{
     Attestation, Authorization, GraphRegistration, HostContext, Runtime, RuntimeConfig,
     RuntimeError, RuntimePolicy,
 };
+pub use runtime_type::schema::SchemaProjection;
 pub use runtime_type::{project_typed_value, validate_typed_value};
-pub use schema_projection::SchemaProjection;
 pub use uri_template::expand_uri_template;
 pub use verified::{
     ExecutableVerificationError, VerifiedExecutable, verify_executable, verify_executable_owned,

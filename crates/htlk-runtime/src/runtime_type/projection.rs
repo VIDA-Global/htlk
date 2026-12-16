@@ -19,7 +19,7 @@ pub(crate) fn project(
     meter: &mut EvaluationMeter<'_>,
 ) -> Result<ResultValue, Error> {
     if let K::Schema(schema) = ty.kind() {
-        return crate::schema_projection::project(
+        return schema::project(
             schemas.ok_or(Error::UnresolvedType)?,
             *schema,
             value,

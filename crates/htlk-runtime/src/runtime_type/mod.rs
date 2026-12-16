@@ -1,6 +1,7 @@
 //! Actual-value constraints and typed projections for checked expression execution.
 mod builtin;
 mod projection;
+pub(crate) mod schema;
 use crate::Port;
 pub(crate) use projection::project;
 
