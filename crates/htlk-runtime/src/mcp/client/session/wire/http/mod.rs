@@ -1,6 +1,7 @@
 //! Streamable HTTP: each sent message has its own POST; SSE resumes only by GET.
 use super::*;
 use reqwest::{Client, Response, StatusCode};
+mod receive;
 
 pub(super) struct Http {
     client: Client,
@@ -39,29 +40,7 @@ impl Http {
         limits: &Limits,
         credentials: Option<Arc<dyn auth::McpCredentialProvider>>,
     ) -> Result<Self, RuntimeFailure> {
-        let parsed = reqwest::Url::parse(&url).map_err(|_| fail(FailureCode::McpIdentity))?;
-        if !matches!(parsed.scheme(), "http" | "https")
-            || !parsed.username().is_empty()
-            || parsed.password().is_some()
-            || parsed.fragment().is_some()
-            || (credentials.is_some()
-                && (parsed.query().is_some()
-                    || headers
-                        .keys()
-                        .any(|name| name.eq_ignore_ascii_case("authorization"))))
-            || headers.keys().any(|name| {
-                matches!(
-                    name.to_ascii_lowercase().as_str(),
-                    "mcp-session-id"
-                        | "mcp-protocol-version"
-                        | "content-type"
-                        | "accept"
-                        | "last-event-id"
-                )
-            })
-        {
-            return Err(fail(FailureCode::McpIdentity));
-        }
+        let parsed = destination(&url, &headers, credentials.is_some())?;
         let client = Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never())
@@ -116,20 +95,7 @@ impl Http {
         wire: &Wire,
         request_id: Option<&McpRequestId>,
     ) -> Result<reqwest::RequestBuilder, RuntimeFailure> {
-        let mut request = self
-            .client
-            .request(method.clone(), self.url.clone())
-            .header("mcp-protocol-version", MCP_VERSION);
-        for (name, value) in &self.headers {
-            request = request.header(name, value);
-        }
-        if let Some(session) = &*self
-            .session
-            .lock()
-            .map_err(|_| fail(FailureCode::Invariant))?
-        {
-            request = request.header("mcp-session-id", session);
-        }
+        let mut request = self.base_request(&method)?;
         if let Some(provider) = &self.credentials {
             let mut acquisition = Acquisition {
                 http: self,
@@ -164,6 +130,26 @@ impl Http {
                     return Err(fail(FailureCode::Cancelled));
                 }
             }
+        }
+        Ok(request)
+    }
+    fn base_request(
+        &self,
+        method: &reqwest::Method,
+    ) -> Result<reqwest::RequestBuilder, RuntimeFailure> {
+        let mut request = self
+            .client
+            .request(method.clone(), self.url.clone())
+            .header("mcp-protocol-version", MCP_VERSION);
+        for (name, value) in &self.headers {
+            request = request.header(name, value);
+        }
+        if let Some(session) = &*self
+            .session
+            .lock()
+            .map_err(|_| fail(FailureCode::Invariant))?
+        {
+            request = request.header("mcp-session-id", session);
         }
         Ok(request)
     }
@@ -215,6 +201,9 @@ impl Http {
         if !response.status().is_success() {
             return Err(fail(FailureCode::McpTransport));
         }
+        self.check_session(response, initialize)
+    }
+    fn check_session(&self, response: &Response, initialize: bool) -> Result<(), RuntimeFailure> {
         if let Some(session) = response.headers().get("mcp-session-id") {
             let session = session
                 .to_str()
@@ -295,6 +284,14 @@ impl Http {
             reqwest::Method::POST,
             Some(id),
         )?;
+        self.resume(response, wire, id).await
+    }
+    async fn resume(
+        &self,
+        response: Response,
+        wire: &Arc<Wire>,
+        id: &McpRequestId,
+    ) -> Result<(), RuntimeFailure> {
         let mut cursor = None;
         let mut retry = 1000;
         let received = self
@@ -366,84 +363,6 @@ impl Http {
             tokio::time::sleep(Duration::from_millis(retry)).await;
         }
     }
-    async fn receive(
-        &self,
-        mut response: Response,
-        wire: &Arc<Wire>,
-        id: Option<&McpRequestId>,
-        cursor: &mut Option<String>,
-        retry: &mut u64,
-    ) -> Result<(), RuntimeFailure> {
-        let mime = response
-            .headers()
-            .get("content-type")
-            .and_then(|h| h.to_str().ok())
-            .and_then(|s| s.split(';').next())
-            .map(str::trim)
-            .ok_or_else(|| fail(FailureCode::McpProtocol))?;
-        if mime.eq_ignore_ascii_case("application/json") && id.is_some() {
-            let mut bytes = Vec::new();
-            while let Some(chunk) = response
-                .chunk()
-                .await
-                .map_err(|_| fail(FailureCode::McpTransport))?
-            {
-                if bytes
-                    .len()
-                    .checked_add(chunk.len())
-                    .is_none_or(|n| n > wire.limits.max_document_bytes)
-                {
-                    return Err(fail(FailureCode::McpProtocol));
-                }
-                bytes.extend_from_slice(&chunk);
-            }
-            return wire.route(&bytes, id, true).await;
-        }
-        if !mime.eq_ignore_ascii_case("text/event-stream") {
-            return Err(fail(FailureCode::McpProtocol));
-        }
-        let mut decoder = sse::Decoder::new(wire.limits.max_document_bytes);
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|_| fail(FailureCode::McpTransport))?
-        {
-            for byte in chunk {
-                if let Some(event) = decoder.byte(byte)? {
-                    if let Some(delay) = event.retry {
-                        if delay > i64::MAX as u64
-                            || std::time::Instant::now()
-                                .checked_add(Duration::from_millis(delay))
-                                .is_none()
-                        {
-                            return Err(fail(FailureCode::McpProtocol));
-                        }
-                        *retry = delay;
-                    }
-                    if !event.data.is_empty() {
-                        wire.route(&event.data, id, id.is_some()).await?;
-                    }
-                    // Advance only after successful admission of this event.
-                    if let Some(event_id) = event.id {
-                        *cursor = Some(event_id);
-                    }
-                }
-            }
-            // Drain every complete frame already received in this chunk, including
-            // completion notifications following a correlated response. The caller
-            // retains this exchange until this bounded chunk has been admitted.
-            if let Some(id) = id
-                && !wire
-                    .pending
-                    .lock()
-                    .map_err(|_| fail(FailureCode::Invariant))?
-                    .contains_key(id)
-            {
-                return Ok(());
-            }
-        }
-        decoder.finish()
-    }
     pub async fn close(&self, wire: &Wire) {
         if self.session.lock().is_ok_and(|session| session.is_some())
             && let Ok(request) = self.request(reqwest::Method::DELETE, wire, None).await
@@ -467,4 +386,34 @@ fn resumable(
         }
         result => result,
     }
+}
+fn destination(
+    url: &str,
+    headers: &BTreeMap<String, String>,
+    authenticated: bool,
+) -> Result<reqwest::Url, RuntimeFailure> {
+    let parsed = reqwest::Url::parse(url).map_err(|_| fail(FailureCode::McpIdentity))?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.fragment().is_some()
+        || (authenticated
+            && (parsed.query().is_some()
+                || headers
+                    .keys()
+                    .any(|name| name.eq_ignore_ascii_case("authorization"))))
+        || headers.keys().any(|name| {
+            matches!(
+                name.to_ascii_lowercase().as_str(),
+                "mcp-session-id"
+                    | "mcp-protocol-version"
+                    | "content-type"
+                    | "accept"
+                    | "last-event-id"
+            )
+        })
+    {
+        return Err(fail(FailureCode::McpIdentity));
+    }
+    Ok(parsed)
 }

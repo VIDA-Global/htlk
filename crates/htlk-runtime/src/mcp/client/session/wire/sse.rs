@@ -62,6 +62,10 @@ impl Decoder {
                 retry: self.retry.take(),
             }));
         }
+        self.field()?;
+        Ok(None)
+    }
+    fn field(&mut self) -> Result<(), RuntimeFailure> {
         let line = std::str::from_utf8(&self.line).map_err(|_| fail(FailureCode::McpProtocol))?;
         let line = if self.first {
             self.first = false;
@@ -83,6 +87,6 @@ impl Decoder {
             _ => {}
         }
         self.line.clear();
-        Ok(None)
+        Ok(())
     }
 }

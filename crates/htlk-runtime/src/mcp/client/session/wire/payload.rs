@@ -63,30 +63,7 @@ fn string_end(bytes: &[u8], start: usize) -> Result<usize, RuntimeFailure> {
 fn value_end(bytes: &[u8], start: usize) -> Result<usize, RuntimeFailure> {
     match bytes.get(start) {
         Some(b'"') => string_end(bytes, start),
-        Some(b'{' | b'[') => {
-            let mut depth = 0usize;
-            let mut at = start;
-            while let Some(byte) = bytes.get(at) {
-                match byte {
-                    b'"' => {
-                        at = string_end(bytes, at)?;
-                        continue;
-                    }
-                    b'{' | b'[' => depth += 1,
-                    b'}' | b']' => {
-                        depth = depth
-                            .checked_sub(1)
-                            .ok_or_else(|| fail(FailureCode::McpProtocol))?;
-                        if depth == 0 {
-                            return Ok(at + 1);
-                        }
-                    }
-                    _ => {}
-                }
-                at += 1;
-            }
-            Err(fail(FailureCode::McpProtocol))
-        }
+        Some(b'{' | b'[') => container_end(bytes, start),
         Some(_) => {
             let mut at = start;
             while bytes
@@ -103,4 +80,28 @@ fn value_end(bytes: &[u8], start: usize) -> Result<usize, RuntimeFailure> {
         }
         None => Err(fail(FailureCode::McpProtocol)),
     }
+}
+fn container_end(bytes: &[u8], start: usize) -> Result<usize, RuntimeFailure> {
+    let mut depth = 0usize;
+    let mut at = start;
+    while let Some(byte) = bytes.get(at) {
+        match byte {
+            b'"' => {
+                at = string_end(bytes, at)?;
+                continue;
+            }
+            b'{' | b'[' => depth += 1,
+            b'}' | b']' => {
+                depth = depth
+                    .checked_sub(1)
+                    .ok_or_else(|| fail(FailureCode::McpProtocol))?;
+                if depth == 0 {
+                    return Ok(at + 1);
+                }
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    Err(fail(FailureCode::McpProtocol))
 }
