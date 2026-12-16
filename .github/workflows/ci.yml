@@ -14,10 +14,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  library:
+    uses: ./.github/workflows/gates.yml
+
   gate:
     name: HTLK Quality Gate
     if: always()
-    needs: [coverage, postgres, workflows, quality, dependencies]
+    needs: [coverage, postgres, workflows, quality, dependencies, library]
     runs-on: ubuntu-latest
     steps:
       - name: Require every validation to succeed
@@ -25,7 +28,7 @@ jobs:
           RESULTS: ${{ toJSON(needs) }}
         run: |
           jq -er 'to_entries[] | "\(.key): \(.value.result)"' <<< "$RESULTS" >> "$GITHUB_STEP_SUMMARY"
-          jq -e 'length == 5 and all(.[]; .result == "success")' <<< "$RESULTS"
+          jq -e 'length == 6 and all(.[]; .result == "success")' <<< "$RESULTS"
 
   coverage:
     name: Coverage and deep tests

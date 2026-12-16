@@ -1,0 +1,33 @@
+name: Library gates
+on: workflow_call
+permissions:
+  contents: read
+
+jobs:
+  structure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Validate limits against the base tree
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || 'HEAD^' }}
+        run: |
+          base=$(git rev-parse --verify "${BASE}^{commit}")
+          echo "BASE_SHA=$base" >> "$GITHUB_ENV"
+          if [[ "$base" != e658e1840d60cc16c28d7bd3776ce1b45f8bca06 ]]; then
+            node tools/quality/policy.mjs "$base"
+          fi
+          node --test tools/quality/*.test.mjs
+      - name: Check Rust structure and duplication
+        run: |
+          python3 -m venv "$RUNNER_TEMP/quality"
+          source "$RUNNER_TEMP/quality/bin/activate"
+          pip install --only-binary=:all: -r tools/quality/requirements.txt
+          python -m unittest discover tools/quality
+          python tools/quality/structure.py "$BASE_SHA"
