@@ -8,6 +8,46 @@ use crate::mcp::client::{
 use crate::store::db as state_db;
 mod state;
 
+use crate::mcp::client::McpUrlAddress;
+/// Durable source of a URL callback.
+pub struct McpUrlCallback {
+    /// Exact compound server.
+    pub server: Digest,
+    /// Durable session epoch.
+    pub session: Digest,
+    /// Original callback identity.
+    pub callback: Digest,
+}
+/// Original URL-required failure and the attribution of its request.
+pub struct McpUrlFailure {
+    /// Exact compound server.
+    pub server: Digest,
+    /// Durable session epoch.
+    pub session: Digest,
+    /// Typed JSON-RPC request identity.
+    pub request_id: McpRequestId,
+    /// Protected original error.
+    pub error: McpRpcError,
+    /// Run operation when applicable.
+    pub origin: Option<McpOperationOrigin>,
+    /// Protection inherited from the originating operation and its error.
+    pub labels: SecurityLabels,
+    /// Absolute deadline for these interactions.
+    pub deadline_ms: i64,
+}
+/// Consent for a URL-required interaction without an originating callback.
+pub struct McpUrlSubmission<'a> {
+    /// Inspected URL parameter digest.
+    pub request_digest: Digest,
+    /// Authenticated principal.
+    pub responder: &'a HostContext,
+    /// Stable retry key.
+    pub idempotency_key: &'a str,
+    /// Consent-only response.
+    pub result: JsonDocument,
+    /// Additional result protections.
+    pub labels: SecurityLabels,
+}
 fn checked_scope<'a>(
     db: &Db,
     owner: &'a McpOwner,
@@ -69,45 +109,32 @@ impl SqliteStore {
     ///
     /// # Errors
     /// Returns stale owner/session, wrong server/method/mode, conflict, or limits.
-    #[allow(clippy::too_many_arguments)]
     pub async fn track_mcp_url_callback(
         &self,
         owner: &McpOwner,
-        server: Digest,
-        session: Digest,
-        callback: Digest,
+        source: McpUrlCallback,
         now_ms: i64,
         maximum_records: usize,
     ) -> Result<Digest, StoreError> {
         timestamp(now_ms)?;
+        let McpUrlCallback {
+            server,
+            session,
+            callback,
+        } = source;
         let (owner, limits) = (owner.clone(), self.config.limits.clone());
         self.connection
             .call(move |db| -> Result<_, StoreError> {
                 let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
                 let (scope, now) = checked_scope(&tx, &owner, server, session, now_ms)?;
-                let record =
-                    interaction(&tx, &owner, callback, &limits)?.ok_or(StoreError::Missing)?;
-                if record.session != session || record.generation != owner.generation() {
-                    return Err(StoreError::Fenced);
-                }
-                let request =
-                    JsonDocument::new(&record.request, &limits).map_err(|_| StoreError::Corrupt)?;
-                let fields = map(request.value())?;
-                if fields.get("method") != Some(&Value::Text("elicitation/create".into())) {
-                    return Err(StoreError::Invalid);
-                }
-                let request = McpUrlRequest::from_params(field(fields, "params")?, &limits)
-                    .map_err(|_| StoreError::Invalid)?;
-                let id = state::register(
-                    &tx,
-                    scope,
-                    &request,
-                    Some(callback),
-                    &record.labels,
-                    record.deadline_ms,
-                    maximum_records,
-                    &limits,
-                )?;
+                let (record, request) = callback_request(&tx, &owner, session, callback, &limits)?;
+                let registration = state::Registration {
+                    request_labels: &record.labels,
+                    deadline: record.deadline_ms,
+                    maximum: maximum_records,
+                };
+                let id =
+                    state::register(&tx, scope, &request, Some(callback), registration, &limits)?;
                 state::set_origin(&tx, id, record.origin.as_ref(), false, &limits)?;
                 // Opaque identities only: URL, elicitationId and metadata stay protected.
                 Event {
@@ -131,60 +158,41 @@ impl SqliteStore {
     /// # Errors
     /// Returns malformed error/list, stale authority, expired deadline, conflict,
     /// bounded retention exhaustion, or storage failure.
-    #[allow(clippy::too_many_arguments)]
     pub async fn record_mcp_url_required_error(
         &self,
         owner: &McpOwner,
-        server: Digest,
-        session: Digest,
-        request_id: McpRequestId,
-        error: McpRpcError,
-        origin: Option<McpOperationOrigin>,
-        labels: SecurityLabels,
-        deadline_ms: i64,
+        failure: McpUrlFailure,
         now_ms: i64,
         maximum_records: usize,
     ) -> Result<Vec<Digest>, StoreError> {
+        let McpUrlFailure {
+            server,
+            session,
+            request_id,
+            error,
+            origin,
+            labels,
+            deadline_ms,
+        } = failure;
         check_lease_times(now_ms, deadline_ms)?;
         let limits = self.config.limits.clone();
         let required = McpUrlRequiredError::parse(&error, maximum_records, &limits)
             .map_err(|_| StoreError::Invalid)?
             .ok_or(StoreError::Invalid)?;
         let owner = owner.clone();
+        let input = Required {
+            request_id,
+            required,
+            origin,
+            labels,
+            deadline_ms,
+            maximum_records,
+        };
         self.connection
             .call(move |db| -> Result<_, StoreError> {
                 let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
                 let (scope, now) = checked_scope(&tx, &owner, server, session, now_ms)?;
-                let (labels, deadline_ms) = run::admit(
-                    &tx,
-                    &owner,
-                    run::Admission {
-                        session,
-                        origin: origin.as_ref(),
-                        method: "elicitation/create",
-                        labels,
-                        deadline: deadline_ms,
-                    },
-                    now,
-                    &limits,
-                )?;
-                if now >= deadline_ms {
-                    return Err(StoreError::Deadline(FailureCode::Timeout));
-                }
-                let ids = state::required(
-                    &tx,
-                    scope,
-                    &request_id,
-                    &required,
-                    &labels,
-                    deadline_ms,
-                    maximum_records,
-                    &limits,
-                )?;
-                state::required_origin(&tx, scope, &request_id, origin.as_ref(), &limits)?;
-                for id in &ids {
-                    state::set_origin(&tx, *id, origin.as_ref(), false, &limits)?;
-                }
+                let ids = input.save(&tx, scope, now, &limits)?;
                 Event {
                     interaction: None,
                     kind: "url_required_error",
@@ -283,27 +291,26 @@ impl SqliteStore {
     /// # Errors
     /// Returns stale authority/session, wrong request identity, conflict, expiry,
     /// invalid URL result, or store failure.
-    #[allow(clippy::too_many_arguments)]
     pub async fn submit_mcp_url_consent(
         &self,
         owner: &McpOwner,
-        server: Digest,
-        session: Digest,
-        id: Digest,
-        request_digest: Digest,
-        responder: &HostContext,
-        idempotency_key: &str,
-        result: JsonDocument,
-        labels: SecurityLabels,
+        address: McpUrlAddress,
+        submission: McpUrlSubmission<'_>,
         now_ms: i64,
     ) -> Result<Digest, StoreError> {
-        timestamp(now_ms)?;
-        self.check_text(responder.principal())?;
-        self.check_text(idempotency_key)?;
-        if idempotency_key.is_empty() {
-            return Err(StoreError::Invalid);
-        }
-        McpUrlConsent::from_result(&result).map_err(|_| StoreError::Invalid)?;
+        let McpUrlAddress {
+            server,
+            session,
+            interaction_id: id,
+        } = address;
+        let McpUrlSubmission {
+            request_digest,
+            responder,
+            idempotency_key,
+            result,
+            labels,
+        } = submission;
+        check_submission(self, responder, idempotency_key, &result, now_ms)?;
         let (owner, responder, key, limits) = (
             owner.clone(),
             responder.clone(),
@@ -314,43 +321,19 @@ impl SqliteStore {
             .call(move |db| -> Result<_, StoreError> {
                 let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
                 authority(&tx, &owner, now_ms)?;
-                if let Some(receipt) = state::receipt(
-                    &tx,
-                    state::Scope {
-                        owner: &owner,
-                        server,
-                        session,
-                    },
+                let decision = state::Decision {
                     id,
                     request_digest,
-                    responder.principal(),
-                    &key,
-                    &result,
-                    &limits,
-                )? {
-                    tx.commit()?;
-                    return Ok(receipt);
-                }
-                let (scope, now) = checked_scope(&tx, &owner, server, session, now_ms)?;
-                let receipt = state::respond(
-                    &tx,
-                    scope,
-                    id,
-                    request_digest,
-                    responder.principal(),
-                    &key,
-                    &result,
-                    &labels,
-                    now,
-                    &limits,
-                )?;
-                Event {
-                    interaction: None,
-                    kind: "url_consent_recorded",
-                    now,
-                    payload: &Value::Text(id.to_string()),
-                }
-                .append(&tx, &owner, &limits)?;
+                    actor: responder.principal(),
+                    key: &key,
+                    result: &result,
+                };
+                let scope = state::Scope {
+                    owner: &owner,
+                    server,
+                    session,
+                };
+                let receipt = consent_receipt(&tx, scope, decision, &labels, now_ms, &limits)?;
                 tx.commit()?;
                 Ok(receipt)
             })
@@ -386,5 +369,118 @@ impl SqliteStore {
             })
             .await
             .map_err(StoreError::from_worker)
+    }
+}
+
+fn consent_receipt(
+    tx: &Db,
+    scope: state::Scope<'_>,
+    decision: state::Decision<'_>,
+    labels: &SecurityLabels,
+    now_ms: i64,
+    limits: &Limits,
+) -> Result<Digest, StoreError> {
+    if let Some(receipt) = state::consent::receipt(tx, scope, decision, limits)? {
+        return Ok(receipt);
+    }
+    let (scope, now) = checked_scope(tx, scope.owner, scope.server, scope.session, now_ms)?;
+    let receipt = state::respond(tx, scope, decision, labels, now, limits)?;
+    Event {
+        interaction: None,
+        kind: "url_consent_recorded",
+        now,
+        payload: &Value::Text(decision.id.to_string()),
+    }
+    .append(tx, scope.owner, limits)?;
+    Ok(receipt)
+}
+fn callback_request(
+    tx: &Db,
+    owner: &McpOwner,
+    session: Digest,
+    callback: Digest,
+    limits: &Limits,
+) -> Result<(McpStoredInteraction, McpUrlRequest), StoreError> {
+    let record = interaction(tx, owner, callback, limits)?.ok_or(StoreError::Missing)?;
+    if record.session != session || record.generation != owner.generation() {
+        return Err(StoreError::Fenced);
+    }
+    let request = JsonDocument::new(&record.request, limits).map_err(|_| StoreError::Corrupt)?;
+    let fields = map(request.value())?;
+    if fields.get("method") != Some(&Value::Text("elicitation/create".into())) {
+        return Err(StoreError::Invalid);
+    }
+    let request = McpUrlRequest::from_params(field(fields, "params")?, limits)
+        .map_err(|_| StoreError::Invalid)?;
+    Ok((record, request))
+}
+fn check_submission(
+    store: &SqliteStore,
+    responder: &HostContext,
+    idempotency_key: &str,
+    result: &JsonDocument,
+    now_ms: i64,
+) -> Result<(), StoreError> {
+    timestamp(now_ms)?;
+    store.check_text(responder.principal())?;
+    store.check_text(idempotency_key)?;
+    if idempotency_key.is_empty() {
+        return Err(StoreError::Invalid);
+    }
+    McpUrlConsent::from_result(result).map_err(|_| StoreError::Invalid)?;
+    Ok(())
+}
+struct Required {
+    request_id: McpRequestId,
+    required: McpUrlRequiredError,
+    origin: Option<McpOperationOrigin>,
+    labels: SecurityLabels,
+    deadline_ms: i64,
+    maximum_records: usize,
+}
+impl Required {
+    fn save(
+        self,
+        tx: &Db,
+        scope: state::Scope<'_>,
+        now: i64,
+        limits: &Limits,
+    ) -> Result<Vec<Digest>, StoreError> {
+        let Self {
+            request_id,
+            required,
+            origin,
+            labels,
+            deadline_ms,
+            maximum_records,
+        } = self;
+        let state::Scope { owner, session, .. } = scope;
+        let (labels, deadline_ms) = run::admit(
+            tx,
+            owner,
+            run::Admission {
+                session,
+                origin: origin.as_ref(),
+                method: "elicitation/create",
+                labels,
+                deadline: deadline_ms,
+            },
+            now,
+            limits,
+        )?;
+        if now >= deadline_ms {
+            return Err(StoreError::Deadline(FailureCode::Timeout));
+        }
+        let registration = state::Registration {
+            request_labels: &labels,
+            deadline: deadline_ms,
+            maximum: maximum_records,
+        };
+        let ids = state::required(tx, scope, &request_id, &required, registration, limits)?;
+        state::required_origin(tx, scope, &request_id, origin.as_ref(), limits)?;
+        for id in &ids {
+            state::set_origin(tx, *id, origin.as_ref(), false, limits)?;
+        }
+        Ok(ids)
     }
 }

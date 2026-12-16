@@ -18,7 +18,7 @@ use std::{
 };
 
 // Include the actual SQL core for explicit corruption/transaction fault injection.
-#[path = "../src/store/mcp/url/state.rs"]
+#[path = "../src/store/mcp/url/state/mod.rs"]
 mod state;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -118,9 +118,11 @@ impl Fixture {
             self.scope(),
             request,
             None,
-            &labels("request"),
-            900,
-            16,
+            state::Registration {
+                request_labels: &labels("request"),
+                deadline: 900,
+                maximum: 16,
+            },
             &Limits::default(),
         )
         .unwrap();
@@ -138,9 +140,11 @@ impl Fixture {
             self.scope(),
             rpc,
             required,
-            &labels("original-operation"),
-            900,
-            16,
+            state::Registration {
+                request_labels: &labels("original-operation"),
+                deadline: 900,
+                maximum: 16,
+            },
             &Limits::default(),
         )
         .unwrap();
@@ -250,11 +254,13 @@ fn restart_preserves_original_error_and_completion_never_supplies_consent_or_ret
     let receipt = state::respond(
         &tx,
         fixture.scope(),
-        id,
-        before.request.params().digest(),
-        "alice",
-        "consent",
-        &result,
+        state::Decision {
+            id,
+            request_digest: before.request.params().digest(),
+            actor: "alice",
+            key: "consent",
+            result: &result,
+        },
         &labels("response"),
         110,
         &Limits::default(),
@@ -283,11 +289,13 @@ fn restart_preserves_original_error_and_completion_never_supplies_consent_or_ret
         state::respond(
             &tx,
             fixture.scope(),
-            id,
-            after.request.params().digest(),
-            "alice",
-            "consent",
-            &result,
+            state::Decision {
+                id,
+                request_digest: after.request.params().digest(),
+                actor: "alice",
+                key: "consent",
+                result: &result
+            },
             &SecurityLabels::default(),
             950,
             &Limits::default()
@@ -325,11 +333,13 @@ fn acceptance_without_completion_and_expiry_are_durable_independent_facts() {
     state::respond(
         &tx,
         fixture.scope(),
-        id,
-        request("consent-only").params().digest(),
-        "alice",
-        "yes",
-        &doc(r#"{"action":"accept"}"#),
+        state::Decision {
+            id,
+            request_digest: request("consent-only").params().digest(),
+            actor: "alice",
+            key: "yes",
+            result: &doc(r#"{"action":"accept"}"#),
+        },
         &SecurityLabels::default(),
         100,
         &Limits::default(),
@@ -362,11 +372,13 @@ fn acceptance_without_completion_and_expiry_are_durable_independent_facts() {
         state::respond(
             &tx,
             fixture.scope(),
-            expired,
-            request("expired").params().digest(),
-            "alice",
-            "too-late",
-            &doc(r#"{"action":"accept"}"#),
+            state::Decision {
+                id: expired,
+                request_digest: request("expired").params().digest(),
+                actor: "alice",
+                key: "too-late",
+                result: &doc(r#"{"action":"accept"}"#)
+            },
             &SecurityLabels::default(),
             900,
             &Limits::default()
@@ -479,11 +491,13 @@ fn competing_responders_have_one_immutable_consent_and_receipt() {
                     server,
                     session,
                 },
-                id,
-                request_digest,
-                actor,
-                "same-local-key",
-                &doc(&format!(r#"{{"action":"{action}"}}"#)),
+                state::Decision {
+                    id,
+                    request_digest,
+                    actor,
+                    key: "same-local-key",
+                    result: &doc(&format!(r#"{{"action":"{action}"}}"#)),
+                },
                 &SecurityLabels::default(),
                 100,
                 &Limits::default(),
@@ -600,9 +614,11 @@ fn required_list_capacity_or_conflict_rolls_back_every_id_and_original_error() {
                 fixture.scope(),
                 &McpRequestId::Integer(7),
                 &two,
-                &SecurityLabels::default(),
-                900,
-                1,
+                state::Registration {
+                    request_labels: &SecurityLabels::default(),
+                    deadline: 900,
+                    maximum: 1
+                },
                 &Limits::default()
             )
             .unwrap_err(),
@@ -631,9 +647,11 @@ fn required_list_capacity_or_conflict_rolls_back_every_id_and_original_error() {
                 fixture.scope(),
                 &McpRequestId::Integer(7),
                 &two,
-                &SecurityLabels::default(),
-                900,
-                16,
+                state::Registration {
+                    request_labels: &SecurityLabels::default(),
+                    deadline: 900,
+                    maximum: 16
+                },
                 &Limits::default()
             )
             .unwrap_err(),
@@ -711,9 +729,11 @@ fn real_callback_reply_remains_sole_consent_authority_after_completion() {
         fixture.scope(),
         &request("callback-id"),
         Some(callback.id),
-        &callback.labels,
-        900,
-        16,
+        state::Registration {
+            request_labels: &callback.labels,
+            deadline: 900,
+            maximum: 16,
+        },
         &Limits::default(),
     )
     .unwrap();
@@ -827,9 +847,11 @@ fn replay_cannot_extend_deadlines_lower_protection_or_replace_url_metadata() {
             fixture.scope(),
             &original,
             None,
-            &labels("additional"),
-            5000,
-            16,
+            state::Registration {
+                request_labels: &labels("additional"),
+                deadline: 5000,
+                maximum: 16
+            },
             &Limits::default()
         )
         .unwrap(),
@@ -859,9 +881,11 @@ fn replay_cannot_extend_deadlines_lower_protection_or_replace_url_metadata() {
                 fixture.scope(),
                 &changed,
                 None,
-                &SecurityLabels::default(),
-                5000,
-                16,
+                state::Registration {
+                    request_labels: &SecurityLabels::default(),
+                    deadline: 5000,
+                    maximum: 16
+                },
                 &Limits::default()
             )
             .unwrap_err(),
@@ -928,9 +952,11 @@ fn completion_racing_a_real_callback_response_preserves_both_facts() {
         fixture.scope(),
         &request("reply-race"),
         Some(callback.id),
-        &callback.labels,
-        900,
-        16,
+        state::Registration {
+            request_labels: &callback.labels,
+            deadline: 900,
+            maximum: 16,
+        },
         &Limits::default(),
     )
     .unwrap();
@@ -1028,13 +1054,15 @@ fn fenced_url_store_persists_races_receipts_and_epoch_loss_without_reinterpretin
         let ids = first
             .record_mcp_url_required_error(
                 &fixture.owner,
-                fixture.server,
-                fixture.session,
-                McpRequestId::Integer(1),
-                original.error().clone(),
-                None,
-                labels("original"),
-                900,
+                McpUrlFailure {
+                    server: fixture.server,
+                    session: fixture.session,
+                    request_id: McpRequestId::Integer(1),
+                    error: original.error().clone(),
+                    origin: None,
+                    labels: labels("original"),
+                    deadline_ms: 900,
+                },
                 30,
                 16,
             )
@@ -1087,26 +1115,34 @@ fn fenced_url_store_persists_races_receipts_and_epoch_loss_without_reinterpretin
         let (one, two) = tokio::join!(
             first.submit_mcp_url_consent(
                 &fixture.owner,
-                fixture.server,
-                fixture.session,
-                id,
-                view.request.params().digest(),
-                fixture.owner.host(),
-                "interactive",
-                doc(r#"{"action":"accept"}"#),
-                labels("human"),
+                McpUrlAddress {
+                    server: fixture.server,
+                    session: fixture.session,
+                    interaction_id: id
+                },
+                McpUrlSubmission {
+                    request_digest: view.request.params().digest(),
+                    responder: fixture.owner.host(),
+                    idempotency_key: "interactive",
+                    result: doc(r#"{"action":"accept"}"#),
+                    labels: labels("human")
+                },
                 50
             ),
             second.submit_mcp_url_consent(
                 &fixture.owner,
-                fixture.server,
-                fixture.session,
-                id,
-                view.request.params().digest(),
-                fixture.owner.host(),
-                "headless",
-                doc(r#"{"action":"decline"}"#),
-                labels("human"),
+                McpUrlAddress {
+                    server: fixture.server,
+                    session: fixture.session,
+                    interaction_id: id
+                },
+                McpUrlSubmission {
+                    request_digest: view.request.params().digest(),
+                    responder: fixture.owner.host(),
+                    idempotency_key: "headless",
+                    result: doc(r#"{"action":"decline"}"#),
+                    labels: labels("human")
+                },
                 50
             ),
         );
@@ -1130,14 +1166,18 @@ fn fenced_url_store_persists_races_receipts_and_epoch_loss_without_reinterpretin
             second
                 .submit_mcp_url_consent(
                     &fixture.owner,
-                    fixture.server,
-                    fixture.session,
-                    id,
-                    view.request.params().digest(),
-                    fixture.owner.host(),
-                    key,
-                    result.clone(),
-                    labels("human"),
+                    McpUrlAddress {
+                        server: fixture.server,
+                        session: fixture.session,
+                        interaction_id: id
+                    },
+                    McpUrlSubmission {
+                        request_digest: view.request.params().digest(),
+                        responder: fixture.owner.host(),
+                        idempotency_key: key,
+                        result: result.clone(),
+                        labels: labels("human")
+                    },
                     950
                 )
                 .await
@@ -1213,14 +1253,18 @@ fn fenced_url_store_persists_races_receipts_and_epoch_loss_without_reinterpretin
             second
                 .submit_mcp_url_consent(
                     &fresh,
-                    fixture.server,
-                    fixture.session,
-                    id,
-                    view.request.params().digest(),
-                    fixture.owner.host(),
-                    key,
-                    result,
-                    labels("human"),
+                    McpUrlAddress {
+                        server: fixture.server,
+                        session: fixture.session,
+                        interaction_id: id
+                    },
+                    McpUrlSubmission {
+                        request_digest: view.request.params().digest(),
+                        responder: fixture.owner.host(),
+                        idempotency_key: key,
+                        result,
+                        labels: labels("human")
+                    },
                     1002
                 )
                 .await
@@ -1248,20 +1292,20 @@ fn fenced_store_rejects_partial_requirements_and_tracks_callback_consent_from_ex
     actix::System::new().block_on(async {
         let store = SqliteStore::open(&fixture.path.0, StoreConfig::default()).await.unwrap();
         let original = required(r#"{"code":-32042,"message":"two","data":{"elicitations":[{"mode":"url","elicitationId":"first","url":"https://example.test/1","message":"x"},{"mode":"url","elicitationId":"last","url":"https://example.test/2","message":"x"}]}}"#);
-        assert_eq!(store.record_mcp_url_required_error(&fixture.owner, fixture.server, fixture.session, McpRequestId::Integer(4), original.error().clone(), None, labels("original"), 900, 30, 1).await.unwrap_err(), StoreError::Invalid);
+        assert_eq!(store.record_mcp_url_required_error(&fixture.owner,McpUrlFailure{server: fixture.server,session: fixture.session,request_id: McpRequestId::Integer(4),error: original.error().clone(),origin: None,labels: labels("original"),deadline_ms: 900},30,1).await.unwrap_err(), StoreError::Invalid);
         assert!(store.mcp_url_addresses(&fixture.owner, None, 8).await.unwrap().is_empty());
         assert!(matches!(store.mcp_url_required_error(&fixture.owner, fixture.server, fixture.session, McpRequestId::Integer(4)).await, Err(StoreError::Missing)));
         let raw = format!(r#"{{"jsonrpc":"2.0","id":7,"method":"elicitation/create","params":{}}}"#, std::str::from_utf8(request("public-callback").params().as_bytes()).unwrap()).into_bytes();
         let callback = store.receive_mcp_interaction(&fixture.owner,McpInteractionIngress{session: fixture.session,request: raw,labels: labels("callback"),deadline_ms: 900,now_ms: 40,maximum_records: 16}).await.unwrap();
-        assert_eq!(store.track_mcp_url_callback(&fixture.owner, hash_bytes(b"wrong-server"), fixture.session, callback.id, 41, 16).await.unwrap_err(), StoreError::Fenced);
-        let id = store.track_mcp_url_callback(&fixture.owner, fixture.server, fixture.session, callback.id, 42, 16).await.unwrap();
+        assert_eq!(store.track_mcp_url_callback(&fixture.owner,McpUrlCallback{server: hash_bytes(b"wrong-server"),session: fixture.session,callback: callback.id},41,16).await.unwrap_err(), StoreError::Fenced);
+        let id = store.track_mcp_url_callback(&fixture.owner,McpUrlCallback{server: fixture.server,session: fixture.session,callback: callback.id},42,16).await.unwrap();
         store.begin_mcp_work(&fixture.owner, callback.id, 43, 16, 16).await.unwrap();
         store.submit_mcp_reply(&fixture.owner,callback.id,McpReplySubmission{responder: fixture.owner.host(),idempotency_key: "human",reply: br#"{"jsonrpc":"2.0","id":7,"result":{"action":"accept"}}"#.to_vec(),labels: labels("human"),now_ms: 44}).await.unwrap();
         let view = store.mcp_url_interaction(&fixture.owner, fixture.server, fixture.session, id).await.unwrap();
         assert_eq!(view.callback_id, Some(callback.id));
         assert_eq!(view.consent, McpUrlConsent::Accepted);
         assert_eq!(view.completed_ms, None);
-        assert_eq!(store.submit_mcp_url_consent(&fixture.owner, fixture.server, fixture.session, id, view.request.params().digest(), fixture.owner.host(), "second-ledger", doc(r#"{"action":"accept"}"#), SecurityLabels::default(), 45).await.unwrap_err(), StoreError::Invalid, "callbacks retain a single response ledger");
+        assert_eq!(store.submit_mcp_url_consent(&fixture.owner,McpUrlAddress{server: fixture.server,session: fixture.session,interaction_id: id},McpUrlSubmission{request_digest: view.request.params().digest(),responder: fixture.owner.host(),idempotency_key: "second-ledger",result: doc(r#"{"action":"accept"}"#),labels: SecurityLabels::default()},45).await.unwrap_err(), StoreError::Invalid, "callbacks retain a single response ledger");
         store.close().await.unwrap();
         let reopened = SqliteStore::open(&fixture.path.0, StoreConfig::default()).await.unwrap();
         assert_eq!(reopened.mcp_url_interaction(&fixture.owner, fixture.server, fixture.session, id).await.unwrap().consent, McpUrlConsent::Accepted);

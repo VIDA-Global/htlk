@@ -160,7 +160,7 @@ assert.equal(get(profile, 'core_digest').value, native([
     'store/mcp/mod.rs', 'store/mcp/work/mod.rs', 'store/mcp/work/claims.rs', 'store/mcp/work/delivery.rs', 'store/mcp/work/settlement.rs', 'store/mcp/leases.rs', 'store/mcp/history.rs', 'store/mcp/ingress.rs', 'store/mcp/decode.rs', 'store/mcp/journal.rs', 'store/mcp/replies/mod.rs', 'store/mcp/replies/late.rs', 'store/mcp/run/mod.rs', 'store/mcp/run/admission.rs', 'store/mcp/run/accounting.rs', 'store/mcp/run/recovery.rs', 'store/mcp/schema.sql',
     'store/mcp/tasks/mod.rs', 'store/mcp/tasks/schema.sql', 'store/mcp/remote/mod.rs', 'store/mcp/remote/schema.sql',
     'store/mcp/subscriptions/mod.rs', 'store/mcp/subscriptions/records.rs', 'store/mcp/subscriptions/intent.rs', 'store/mcp/subscriptions/settlement.rs', 'store/mcp/subscriptions/schema.sql',
-    'store/mcp/url/mod.rs', 'store/mcp/url/state.rs', 'store/mcp/url/schema.sql',
+    'store/mcp/url/mod.rs', 'store/mcp/url/state/mod.rs', 'store/mcp/url/state/inspection.rs', 'store/mcp/url/state/errors.rs', 'store/mcp/url/state/registration.rs', 'store/mcp/url/state/consent.rs', 'store/mcp/url/schema.sql',
   ]),
   Buffer.from('rusqlite=0.43.0;features=bundled,cache,fallible_uint'),
   Buffer.from('postgres=0.19.14;tokio-postgres=0.7.18;postgres-native-tls=0.5.3;native-tls=0.2.18'),

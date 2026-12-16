@@ -101,9 +101,11 @@ impl Wire {
                     .store
                     .track_mcp_url_callback(
                         &self.owner,
-                        server,
-                        session,
-                        interaction,
+                        crate::store::McpUrlCallback {
+                            server,
+                            session,
+                            callback: interaction,
+                        },
                         persistence.clock.now_ms()?,
                         self.config.limits.requests_per_session,
                     )

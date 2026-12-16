@@ -34,6 +34,7 @@ pub use subscriptions::{
     McpSubscriptionLimits, McpSubscriptionOperation, McpSubscriptionOutcome,
     McpSubscriptionRestore, McpSubscriptionState,
 };
+pub use url::{McpUrlCallback, McpUrlFailure, McpUrlSubmission};
 
 /// Durable session identity. Epochs never repeat within a store, and the session
 /// digest includes the store namespace as well as owner and server identity.

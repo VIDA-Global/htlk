@@ -547,6 +547,12 @@ client never fetches the URL or its metadata as part of elicitation.
 
 Install `ElicitationUrl` with bound persistence and authorization for URL lifecycle
 tracking. The callback event adds `url_interaction_id` to its usual callback identity.
+At the store boundary, `track_mcp_url_callback` takes `McpUrlCallback` to bind
+the callback to its server and epoch. Pass `McpUrlFailure` to
+`record_mcp_url_required_error` to retain the original error and attribution.
+For independent consent, `submit_mcp_url_consent` takes the owner, `McpUrlAddress`,
+`McpUrlSubmission` and observed time.
+
 `McpInteractionHost::list_urls` supplies the same `McpUrlAddress` values to polling
 hosts. Call `inspect_url` to authorize and inspect the full URL, server/session
 identity, request digest, protection, consent, deadline, session closure and optional

@@ -33,6 +33,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Changed
 
+- **Breaking (0.2.0):** `SqliteStore::track_mcp_url_callback` takes `McpUrlCallback`,
+  `record_mcp_url_required_error` takes `McpUrlFailure`, and
+  `submit_mcp_url_consent` takes `McpUrlAddress` and `McpUrlSubmission`.
 - **Breaking (0.2.0):** `SqliteStore::restore_mcp_subscription` takes
   `McpSubscriptionRestore` for the subscription and both session identities.
 - **Breaking (0.2.0):** `SqliteStore::complete_mcp_work` and `submit_mcp_reply`

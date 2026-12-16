@@ -150,14 +150,14 @@ impl McpInteractionHost {
             .store
             .submit_mcp_url_consent(
                 owner,
-                address.server,
-                address.session,
-                address.interaction_id,
-                request_digest,
-                actor,
-                idempotency_key,
-                result,
-                labels,
+                address,
+                crate::store::McpUrlSubmission {
+                    request_digest,
+                    responder: actor,
+                    idempotency_key,
+                    result,
+                    labels,
+                },
                 self.persistence.clock.now_ms()?,
             )
             .await
@@ -262,13 +262,16 @@ impl McpInteractionHost {
             .store
             .record_mcp_url_required_error(
                 owner,
-                server,
-                session,
-                request_id,
-                error.clone(),
-                origin,
-                labels,
-                context.map_or(deadline, |context| deadline.min(context.deadline_ms)),
+                crate::store::McpUrlFailure {
+                    server,
+                    session,
+                    request_id,
+                    error: error.clone(),
+                    origin,
+                    labels,
+                    deadline_ms: context
+                        .map_or(deadline, |context| deadline.min(context.deadline_ms)),
+                },
                 now,
                 self.config.limits.requests_per_session,
             )
