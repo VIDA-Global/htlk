@@ -16,6 +16,14 @@
 use super::transitions::{decode_stored, text};
 use super::*;
 use htlk_executable::record_accounting::RecordAccounting;
+mod pages;
+mod projection;
+#[cfg(any(feature = "sqlite", feature = "postgres"))]
+mod publication;
+pub(crate) use projection::ProjectionBatch;
+pub(super) use projection::project;
+#[cfg(any(feature = "sqlite", feature = "postgres"))]
+pub(crate) use publication::flush_projection;
 
 /// A committed boundary in one store's journaled inspection domain.
 /// Interior journal sequences are not positions. Zero denotes the empty domain.
@@ -245,26 +253,7 @@ impl Store {
             let (upper,_,_) = uppers(db,pin.position)?;
             let mut statement = db.prepare("SELECT run_number,run_id FROM inspection_runs WHERE run_number>?1 AND run_number<=?2 ORDER BY run_number LIMIT ?3")?;
             let mut rows = statement.query(params![after,upper,count])?;
-            let mut runs = Vec::new();
-            let mut next = None;
-            let mut budget = PageBudget::new(&limits);
-            let mut exhausted = false;
-            let mut scanned = 0;
-            loop {
-                let Some(row) = rows.next()? else { exhausted = true; break; };
-                let ordinal: i64 = row.get(0)?;
-                let run = RunId::new(text(row,1,&limits)?, &limits).map_err(|_| StoreError::Corrupt)?;
-                let (_, header) = historical_header(db,&run,pin.position,&limits)?;
-                if filter.matches(&header) {
-                    if !budget.add(&header_value(&header))? { break; }
-                    runs.push(header);
-                }
-                next = Some(ordinal);
-                scanned += 1;
-                if scanned == count { break; }
-            }
-            if exhausted { next = None; }
-            Ok(InspectionRunPage { position: pin, runs, next })
+            pages::runs(db, &mut rows, pin, filter, count, &limits)
         }).await.map_err(StoreError::from_worker)
     }
 
@@ -293,17 +282,7 @@ impl Store {
             // the planner to find a bounded result in an arbitrarily long history.
             let mut statement = db.prepare("SELECT record_number,record_id FROM inspection_record_keys WHERE run_id=?1 AND family=?2 AND record_number>?3 AND record_number<=?4 ORDER BY record_number LIMIT ?5")?;
             let mut rows = statement.query(params![snapshot.header.run_id.as_str(),family.as_str(),after,upper,count])?;
-            let mut result = Vec::new();
-            let mut budget = PageBudget::new(&limits);
-            while let Some(row) = rows.next()? {
-                let cursor = row.get(0)?;
-                let key = RecordKey { family,id:text(row,1,&limits)? };
-                let record = historical_record(db,cursor,key,snapshot.position.position,&limits)?;
-                let item = HistoricalRecord { cursor,record };
-                if !budget.add(&Value::Array(vec![Value::Integer(cursor),record_value(&item.record)]))? { break; }
-                result.push(item);
-            }
-            Ok(result)
+            pages::records(db, &mut rows, family, snapshot.position.position, &limits)
         }).await.map_err(StoreError::from_worker)
     }
 
@@ -389,22 +368,7 @@ impl Store {
         {
             Err(StoreError::Missing) => None,
             Err(error) => return Err(error),
-            Ok(tombstone) => {
-                let Value::Map(fields) = tombstone.payload else {
-                    return Err(StoreError::Corrupt);
-                };
-                let Some(Value::Integer(time)) = fields.get("expired_at_ms") else {
-                    return Err(StoreError::Corrupt);
-                };
-                if !tombstone.final_record
-                    || *time < 0
-                    || fields.get("artifact_id") != Some(&Value::Text(id.to_string()))
-                    || fields.get("reason") != Some(&Value::Text("retention_expired".into()))
-                {
-                    return Err(StoreError::Corrupt);
-                }
-                Some(*time)
-            }
+            Ok(tombstone) => Some(expiry(tombstone, id)?),
         };
         Ok(InspectionArtifactState {
             metadata,
@@ -435,26 +399,27 @@ impl Store {
             let (_,_,upper) = uppers(db,pin.position)?;
             let mut statement = db.prepare("SELECT c.change_id,c.position,r.run_id,k.family,k.record_id,c.sequence FROM inspection_changes c JOIN inspection_runs r ON r.run_number=c.run_number LEFT JOIN inspection_record_keys k ON k.record_number=c.record_number WHERE c.change_id>?1 AND c.change_id<=?2 ORDER BY c.change_id LIMIT ?3")?;
             let mut rows = statement.query(params![after,upper,count])?;
-            let mut result = Vec::new();
-            let mut budget = PageBudget::new(&limits);
-            while let Some(row) = rows.next()? {
-                let run = text(row,2,&limits)?;
-                let key = if matches!(row.get_ref(3)?,rusqlite::types::ValueRef::Null) { None } else {
-                    Some(RecordKey { family:RecordFamily::parse(&text(row,3,&limits)?)?,id:text(row,4,&limits)? })
-                };
-                let cursor = row.get(0)?;
-                let number = row.get(1)?;
-                let sequence = row.get(5)?;
-                if cursor<1 || number<1 || sequence<1 { return Err(StoreError::Corrupt); }
-                let value = Value::Array(vec![Value::Integer(cursor),Value::Integer(number),Value::Text(run.clone()),key.as_ref().map_or(Value::Null,|k| Value::Array(vec![Value::Text(k.family.as_str().into()),Value::Text(k.id.clone())])),Value::Integer(sequence)]);
-                if !budget.add(&value)? { break; }
-                result.push(InspectionChange { cursor,position:StorePosition { namespace:pin.namespace.clone(),position:number },run_id:RunId::new(run,&limits).map_err(|_| StoreError::Corrupt)?,key,sequence });
-            }
-            Ok(result)
+            pages::changes(&mut rows, pin, &limits)
         }).await.map_err(StoreError::from_worker)
     }
 }
 
+fn expiry(tombstone: StoredRecord, id: crate::identity::ArtifactId) -> Result<i64, StoreError> {
+    let Value::Map(fields) = tombstone.payload else {
+        return Err(StoreError::Corrupt);
+    };
+    let Some(Value::Integer(time)) = fields.get("expired_at_ms") else {
+        return Err(StoreError::Corrupt);
+    };
+    if !tombstone.final_record
+        || *time < 0
+        || fields.get("artifact_id") != Some(&Value::Text(id.to_string()))
+        || fields.get("reason") != Some(&Value::Text("retention_expired".into()))
+    {
+        return Err(StoreError::Corrupt);
+    }
+    Ok(*time)
+}
 fn position(db: &rusqlite::Connection, number: Option<i64>) -> Result<StorePosition, StoreError> {
     let (namespace,latest) = db.query_row("SELECT i.namespace,c.position FROM runtime_identity i CROSS JOIN inspection_clock c WHERE i.singleton=1 AND c.singleton=1",[],|row| Ok((row.get::<_,String>(0)?,row.get::<_,i64>(1)?)))?;
     if namespace.len() != 32 || !namespace.bytes().all(|b| b.is_ascii_hexdigit()) || latest < 0 {
@@ -492,26 +457,61 @@ fn historical_header(
     position: i64,
     limits: &Limits,
 ) -> Result<(i64, RunHeader), StoreError> {
-    let row = db.query_row("SELECT r.run_number,h.fingerprint,h.root_scope,h.status,h.sequence,h.owner,h.fence,h.lease_expires_ms,h.last_time_ms FROM inspection_runs r JOIN inspection_headers h ON h.run_number=r.run_number WHERE r.run_id=?1 AND h.position<=?2 ORDER BY h.position DESC LIMIT 1",params![run.as_str(),position],|row| Ok((row.get::<_,i64>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?,row.get::<_,String>(3)?,row.get::<_,i64>(4)?,row.get::<_,Option<String>>(5)?,row.get::<_,i64>(6)?,row.get::<_,Option<i64>>(7)?,row.get::<_,i64>(8)?)))?;
-    let status = match row.3.as_str() {
-        "running" => RunStatus::Running,
-        "succeeded" => RunStatus::Succeeded,
-        "failed" => RunStatus::Failed,
-        "cancelled" => RunStatus::Cancelled,
-        _ => return Err(StoreError::Corrupt),
-    };
-    let header = RunHeader {
-        run_id: run.clone(),
-        fingerprint: row.1.parse().map_err(|_| StoreError::Corrupt)?,
-        root_scope: row.2.parse().map_err(|_| StoreError::Corrupt)?,
-        status,
-        sequence: row.4,
-        owner: row.5,
-        fence: row.6,
-        expires_at_ms: row.7,
-        last_time_ms: row.8,
-    };
-    if row.0 < 1
+    let row = db.query_row("SELECT r.run_number,h.fingerprint,h.root_scope,h.status,h.sequence,h.owner,h.fence,h.lease_expires_ms,h.last_time_ms FROM inspection_runs r JOIN inspection_headers h ON h.run_number=r.run_number WHERE r.run_id=?1 AND h.position<=?2 ORDER BY h.position DESC LIMIT 1",params![run.as_str(),position],Header::read)?;
+    let number = row.number;
+    let header = row.decode(run)?;
+    check_header(number, &header, limits)?;
+    Ok((number, header))
+}
+struct Header {
+    number: i64,
+    fingerprint: String,
+    root: String,
+    status: String,
+    sequence: i64,
+    owner: Option<String>,
+    fence: i64,
+    expires: Option<i64>,
+    time: i64,
+}
+impl Header {
+    fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            number: row.get(0)?,
+            fingerprint: row.get(1)?,
+            root: row.get(2)?,
+            status: row.get(3)?,
+            sequence: row.get(4)?,
+            owner: row.get(5)?,
+            fence: row.get(6)?,
+            expires: row.get(7)?,
+            time: row.get(8)?,
+        })
+    }
+    fn decode(self, run: &RunId) -> Result<RunHeader, StoreError> {
+        let status = match self.status.as_str() {
+            "running" => RunStatus::Running,
+            "succeeded" => RunStatus::Succeeded,
+            "failed" => RunStatus::Failed,
+            "cancelled" => RunStatus::Cancelled,
+            _ => return Err(StoreError::Corrupt),
+        };
+        let header = RunHeader {
+            run_id: run.clone(),
+            fingerprint: self.fingerprint.parse().map_err(|_| StoreError::Corrupt)?,
+            root_scope: self.root.parse().map_err(|_| StoreError::Corrupt)?,
+            status,
+            sequence: self.sequence,
+            owner: self.owner,
+            fence: self.fence,
+            expires_at_ms: self.expires,
+            last_time_ms: self.time,
+        };
+        Ok(header)
+    }
+}
+fn check_header(number: i64, header: &RunHeader, limits: &Limits) -> Result<(), StoreError> {
+    if number < 1
         || header.sequence < 1
         || header.fence < 0
         || header.last_time_ms < 0
@@ -520,9 +520,9 @@ fn historical_header(
         return Err(StoreError::Corrupt);
     }
     RecordAccounting::new(limits)?
-        .value(&header_value(&header), 0)
+        .value(&header_value(header), 0)
         .map_err(|_| StoreError::Invalid)?;
-    Ok((row.0, header))
+    Ok(())
 }
 fn historical_record(
     db: &rusqlite::Connection,
@@ -594,198 +594,6 @@ impl<'a> PageBudget<'a> {
         self.bytes += size + growth;
         self.count += 1;
         Ok(true)
-    }
-}
-
-#[derive(Default)]
-pub(crate) struct ProjectionBatch {
-    events: Vec<(String, Vec<RecordKey>)>,
-    bytes: usize,
-    #[cfg(feature = "postgres")]
-    publication: Option<(std::time::Instant, std::time::Instant, u64)>,
-}
-
-impl ProjectionBatch {
-    #[cfg(feature = "postgres")]
-    pub(crate) fn publication_sample(
-        &mut self,
-        statements: u64,
-    ) -> Option<StorePublicationMetrics> {
-        let (started, locked, before) = self.publication.take()?;
-        let ns = |d: Duration| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX);
-        Some(StorePublicationMetrics {
-            commits: 1,
-            acquire_ns: ns(locked.duration_since(started)),
-            hold_ns: ns(locked.elapsed()),
-            statements: statements.wrapping_sub(before),
-        })
-    }
-    #[cfg(any(feature = "sqlite", feature = "postgres"))]
-    pub(crate) fn mark(&self) -> (usize, usize) {
-        (self.events.len(), self.bytes)
-    }
-    pub(crate) fn restore(&mut self, (count, bytes): (usize, usize)) {
-        self.events.truncate(count);
-        self.bytes = bytes;
-    }
-}
-
-// Decode only the journal's change identities now. The physical commit reads
-// final versions and publishes one boundary, even across released savepoints.
-pub(super) fn project(
-    tx: &rusqlite::Transaction<'_>,
-    run: &str,
-    kind: &str,
-    payload: &[u8],
-    limits: &Limits,
-) -> Result<(), StoreError> {
-    let mut keys = Vec::new();
-    let value = cbor::decode(payload, limits).map_err(|_| StoreError::Corrupt)?;
-    let body = match kind {
-        "run_initialized" => array(&value)?.first(),
-        "records_committed" => array(&value)?.get(2),
-        "terminal_receipt" | "artifact_expired" => Some(&value),
-        "run_created" | "ownership_acquired" | "ownership_renewed" | "ownership_parked" => None,
-        _ => return Err(StoreError::Corrupt),
-    };
-    let mut bytes = run.len().saturating_add(128);
-    if let Some(body) = body {
-        for write in array(array(body)?.first().ok_or(StoreError::Corrupt)?)? {
-            let fields = array(write)?;
-            let (Some(Value::Text(family)), Some(Value::Text(id))) =
-                (fields.first(), fields.get(1))
-            else {
-                return Err(StoreError::Corrupt);
-            };
-            bytes = bytes.saturating_add(id.len()).saturating_add(64);
-            keys.push(RecordKey {
-                family: RecordFamily::parse(family)?,
-                id: id.clone(),
-            });
-        }
-    }
-    let mut pending = tx.projection().ok_or(StoreError::Database)?.borrow_mut();
-    let total = pending
-        .bytes
-        .checked_add(bytes)
-        .ok_or(StoreError::Invalid)?;
-    if total > limits.max_document_bytes.saturating_mul(16) {
-        return Err(StoreError::Invalid);
-    }
-    pending.bytes = total;
-    pending.events.push((run.into(), keys));
-    Ok(())
-}
-
-#[cfg(any(feature = "sqlite", feature = "postgres"))]
-pub(crate) fn flush_projection(db: &rusqlite::Connection) -> rusqlite::Result<()> {
-    let Some(queue) = db.projection() else {
-        return Ok(());
-    };
-    let ProjectionBatch { events, .. } = std::mem::take(&mut *queue.borrow_mut());
-    if events.is_empty() {
-        return Ok(());
-    }
-    let position = {
-        // Serialize publication until physical commit, after independent work
-        // has already run under its own run lock.
-        let sql = "SELECT position FROM inspection_clock WHERE singleton=1";
-        #[cfg(feature = "postgres")]
-        let sql = if db.is_postgres() {
-            "SELECT position FROM inspection_clock WHERE singleton=1 FOR UPDATE"
-        } else {
-            sql
-        };
-        #[cfg(feature = "postgres")]
-        let timing = db.publication_clock();
-        let previous: i64 = db.query_row(sql, [], |r| r.get(0))?;
-        #[cfg(feature = "postgres")]
-        if let Some((started, before)) = timing {
-            queue.borrow_mut().publication = Some((started, std::time::Instant::now(), before));
-        }
-        let position = previous.checked_add(1).ok_or(rusqlite::Error::Invalid)?;
-        db.execute(
-            "UPDATE inspection_clock SET position=?1 WHERE singleton=1",
-            [position],
-        )?;
-        position
-    };
-    let mut runs = Vec::<(
-        String,
-        Vec<RecordKey>,
-        std::collections::BTreeSet<RecordKey>,
-    )>::new();
-    let mut indexes = std::collections::BTreeMap::new();
-    for (run, keys) in events {
-        let index = *indexes.entry(run.clone()).or_insert_with(|| {
-            runs.push((run, Vec::new(), Default::default()));
-            runs.len() - 1
-        });
-        let (_, ordered, seen) = &mut runs[index];
-        for key in keys {
-            if seen.insert(key.clone()) {
-                ordered.push(key);
-            }
-        }
-    }
-    for (run, keys, _) in runs {
-        // The publication clock excludes another publisher until commit. Resolve
-        // existing ordinals without speculative inserts or sequence allocation.
-        let run_number = db
-            .query_row(
-                "SELECT run_number FROM inspection_runs WHERE run_id=?1",
-                [&run],
-                |r| r.get::<_, i64>(0),
-            )
-            .optional()?;
-        let run_number = match run_number {
-            Some(number) => number,
-            None => {
-                db.execute(
-                    "INSERT INTO inspection_runs(run_id,created_position) VALUES(?1,?2)",
-                    params![run, position],
-                )?;
-                db.last_insert_rowid()
-            }
-        };
-        let sequence: i64 =
-            db.query_row("SELECT sequence FROM runs WHERE run_id=?1", [&run], |r| {
-                r.get(0)
-            })?;
-        db.execute("INSERT INTO inspection_headers(run_number,position,fingerprint,root_scope,status,sequence,owner,fence,lease_expires_ms,last_time_ms) SELECT ?1,?2,fingerprint,root_scope,status,sequence,owner,fence,lease_expires_ms,last_time_ms FROM runs WHERE run_id=?3",params![run_number,position,run])?;
-        db.execute(
-            "INSERT INTO inspection_changes(position,run_number,sequence) VALUES(?1,?2,?3)",
-            params![position, run_number, sequence],
-        )?;
-        #[cfg(feature = "postgres")]
-        if db.is_postgres() {
-            db.project_postgres_records(&run, position, run_number, sequence, &keys)?;
-            continue;
-        }
-        for RecordKey { family, id } in keys {
-            let family = family.as_str();
-            let existing = db.query_row("SELECT record_number FROM inspection_record_keys WHERE run_id=?1 AND family=?2 AND record_id=?3",params![run,family,id],|r| r.get::<_, i64>(0)).optional()?;
-            let record_number = match existing {
-                Some(number) => number,
-                None => {
-                    db.execute("INSERT INTO inspection_record_keys(run_id,family,record_id,created_position) VALUES(?1,?2,?3,?4)",params![run,family,id,position])?;
-                    db.last_insert_rowid()
-                }
-            };
-            let copied = db.execute("INSERT INTO inspection_changes(record_number,position,run_number,sequence,revision,final,payload_digest) SELECT ?1,?2,?3,?4,revision,final,payload_digest FROM record_heads WHERE run_id=?5 AND family=?6 AND record_id=?7",params![record_number,position,run_number,sequence,run,family,id])?;
-            if copied != 1 {
-                return Err(rusqlite::Error::Database);
-            }
-        }
-    }
-    db.execute("INSERT INTO inspection_commits(position,run_upper,record_upper,change_upper) VALUES(?1,(SELECT coalesce(max(run_number),0) FROM inspection_runs),(SELECT coalesce(max(record_number),0) FROM inspection_record_keys),(SELECT coalesce(max(change_id),0) FROM inspection_changes))",[position])?;
-    Ok(())
-}
-fn array(value: &Value) -> Result<&[Value], StoreError> {
-    if let Value::Array(items) = value {
-        Ok(items)
-    } else {
-        Err(StoreError::Corrupt)
     }
 }
 
