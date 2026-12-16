@@ -1,4 +1,6 @@
 //! Independent connections prove callback intent/results are atomic and replay-safe.
+#[path = "mcp_interaction_store/retention.rs"]
+mod retention;
 #[path = "support/store.rs"]
 mod test_store;
 use htlk_executable::{
