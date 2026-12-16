@@ -295,7 +295,7 @@ impl<'a> Session<'a> {
         let DeclKind::Library(id, version, pin) = d.kind else {
             return Err(fail("C_NAME", "expected library alias"));
         };
-        let digest: Digest = pin.parse().map_err(|e| fail("C_LIBRARY", e))?;
+        let digest: Digest = pin.parse().map_err(crate::diagnostic::library)?;
         let library = self
             .compiler
             .config
@@ -324,8 +324,8 @@ impl<'a> Session<'a> {
             .iter()
             .flat_map(|m| m.iter())
             .map(|(n, v)| (n.clone(), Value::Integer(*v)));
-        let value = Value::Map(Map::try_from_entries(values).map_err(|e| fail("C_POLICY", e))?);
-        ExecutionLimits::from_value(&value, self.l()).map_err(|e| fail("C_POLICY", e))
+        let value = Value::Map(Map::try_from_entries(values).map_err(crate::diagnostic::policy)?);
+        ExecutionLimits::from_value(&value, self.l()).map_err(crate::diagnostic::policy)
     }
     pub fn scope_decl(&mut self, module: usize, name: &str) -> Result<Digest> {
         self.enter()?;
@@ -417,7 +417,7 @@ impl<'a> Session<'a> {
         let value = success
             .canonical_document
             .to_value(self.l())
-            .map_err(|e| fail("C_SERIALIZATION", e))?;
+            .map_err(crate::diagnostic::serialization)?;
         success.source_map = self
             .source_map
             .iter()

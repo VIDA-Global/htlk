@@ -11,7 +11,7 @@ impl Session<'_> {
         );
         self.collect_records(root, &mut out)?;
         self.include_schemas(&mut out)?;
-        CanonicalDocument::new(out, l).map_err(|e| fail("C_SERIALIZATION", e))
+        CanonicalDocument::new(out, l).map_err(crate::diagnostic::serialization)
     }
     fn collect_records(&mut self, root: Digest, out: &mut DocumentFields) -> Result<()> {
         let mut pending = BTreeSet::from([root]);
@@ -51,7 +51,7 @@ impl Session<'_> {
             for id in binding.schema_roots() {
                 let doc = &self.pool.documents[&id];
                 let base = crate::analyzer::embedded_schema_base(doc, l)
-                    .map_err(|e| fail("C_SCHEMA", e))?;
+                    .map_err(crate::diagnostic::schema)?;
                 if schemas.get(&base).is_some_and(|old| old != doc) {
                     return Err(fail(
                         "C_SCHEMA",
@@ -64,11 +64,11 @@ impl Session<'_> {
         }
         if !roots.is_empty() {
             let catalog = crate::analyzer::SchemaCatalog::new(schemas.into_iter().collect(), l)
-                .map_err(|e| fail("C_SCHEMA", e))?;
+                .map_err(crate::diagnostic::schema)?;
             let roots = roots.iter().map(String::as_str).collect::<Vec<_>>();
             let closure = catalog
                 .reference_closure(&roots, l)
-                .map_err(|e| fail("C_SCHEMA", e))?;
+                .map_err(crate::diagnostic::schema)?;
             for uri in closure.retrieval_uris() {
                 let doc = catalog.document(uri).expect("closure retrieval");
                 out.schema_uris.insert((*uri).into(), doc.digest());

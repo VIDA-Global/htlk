@@ -230,7 +230,7 @@ impl ExportSummary {
             ExportSummary::Type { name, value_type } => name.len().saturating_add(
                 value_type
                     .encode(TypeContext::Value, l)
-                    .map_err(|e| fail("C_SERIALIZATION", e))?
+                    .map_err(crate::diagnostic::serialization)?
                     .len(),
             ),
             ExportSummary::Prompt {
@@ -240,7 +240,7 @@ impl ExportSummary {
                 for (name, p) in parameters {
                     bytes = bytes.saturating_add(name.as_str().len()).saturating_add(
                         p.encode(TypeContext::Value, l)
-                            .map_err(|e| fail("C_SERIALIZATION", e))?
+                            .map_err(crate::diagnostic::serialization)?
                             .len(),
                     );
                 }
@@ -269,31 +269,31 @@ impl ExportSummary {
             .saturating_add(
                 inputs
                     .encode(l)
-                    .map_err(|e| fail("C_SERIALIZATION", e))?
+                    .map_err(crate::diagnostic::serialization)?
                     .len(),
             )
             .saturating_add(
                 outputs
                     .encode(l)
-                    .map_err(|e| fail("C_SERIALIZATION", e))?
+                    .map_err(crate::diagnostic::serialization)?
                     .len(),
             )
             .saturating_add(
                 preconditions
                     .encode(l)
-                    .map_err(|e| fail("C_SERIALIZATION", e))?
+                    .map_err(crate::diagnostic::serialization)?
                     .len(),
             )
             .saturating_add(
                 postconditions
                     .encode(l)
-                    .map_err(|e| fail("C_SERIALIZATION", e))?
+                    .map_err(crate::diagnostic::serialization)?
                     .len(),
             )
             .saturating_add(
                 limits
                     .encode(l)
-                    .map_err(|e| fail("C_SERIALIZATION", e))?
+                    .map_err(crate::diagnostic::serialization)?
                     .len(),
             ))
     }

@@ -37,7 +37,7 @@ pub(super) fn compose(
         },
         l,
     )
-    .map_err(|e| fail("C_JOIN", e))
+    .map_err(crate::diagnostic::join)
 }
 fn index(side: JoinOperand) -> usize {
     match side {
@@ -111,7 +111,7 @@ impl Wiring<'_> {
             ports.push((id(&public.name)?, port));
         }
         self.check_required()?;
-        PortTable::new(ports, l).map_err(|e| fail("C_JOIN", e))
+        PortTable::new(ports, l).map_err(crate::diagnostic::join)
     }
     fn fan_out(&mut self, public: &JoinInput, counter: &mut usize) -> Result<Port> {
         let mut endpoints = public.to.iter().collect::<Vec<_>>();
@@ -176,7 +176,7 @@ impl Wiring<'_> {
             ports.push((id(&public.name)?, self.output(&public.from)?));
             self.publish(public, i)?;
         }
-        PortTable::new(ports, l).map_err(|e| fail("C_JOIN", e))
+        PortTable::new(ports, l).map_err(crate::diagnostic::join)
     }
     fn publish(&mut self, public: &JoinOutput, i: usize) -> Result<()> {
         let generated = format!("join_out_{i}");
@@ -197,7 +197,7 @@ impl Wiring<'_> {
             let mut n = NodeFields::new(self.aliases[i].clone(), Operation::Scope(digest));
             n.inputs = root.fields().inputs.clone();
             n.outputs = root.fields().outputs.clone();
-            nodes.push(Node::new(n, l).map_err(|e| fail("C_JOIN", e))?);
+            nodes.push(Node::new(n, l).map_err(crate::diagnostic::join)?);
         }
         Ok(nodes)
     }

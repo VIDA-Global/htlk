@@ -221,7 +221,7 @@ impl Compiler {
         let key = (
             server
                 .digest(&self.config.limits)
-                .map_err(|e| fail("C_MCP", e))?,
+                .map_err(crate::diagnostic::mcp)?,
             descriptor,
         );
         Ok(self
@@ -244,7 +244,7 @@ impl Compiler {
         catalogs.check_limits(l)?;
         document
             .to_value(l)
-            .map_err(|e| fail("C_SERIALIZATION", e))?;
+            .map_err(crate::diagnostic::serialization)?;
         let f = document.fields();
         self.admit(f, catalogs)?;
         self.compile_admitted(document)
@@ -275,8 +275,10 @@ impl Compiler {
         let envelope = analyzed
             .document()
             .envelope(l)
-            .map_err(|e| fail("C_SERIALIZATION", e))?;
-        let executable_bytes = envelope.encode(l).map_err(|e| fail("C_SERIALIZATION", e))?;
+            .map_err(crate::diagnostic::serialization)?;
+        let executable_bytes = envelope
+            .encode(l)
+            .map_err(crate::diagnostic::serialization)?;
         Ok(CompilationSuccess {
             artifact: CompilationArtifact {
                 canonical_document: document,

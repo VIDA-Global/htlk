@@ -73,7 +73,7 @@ impl JoinSpec {
     /// # Errors
     /// Rejects unknown/duplicate fields, malformed endpoints and JSON limits.
     pub fn from_json(bytes: &[u8], limits: &Limits) -> Result<Self> {
-        let doc = JsonDocument::new(bytes, limits).map_err(|e| fail("C_JOIN", e))?;
+        let doc = JsonDocument::new(bytes, limits).map_err(crate::diagnostic::join)?;
         Self::parse(doc.value()).map_err(|mut e| {
             for d in &mut e.diagnostics {
                 d.code = "C_JOIN".into();
@@ -152,7 +152,7 @@ fn endpoint(v: &cbor::Value) -> Result<JoinEndpoint> {
     })
 }
 fn id(s: &str) -> Result<Identifier> {
-    s.parse().map_err(|e| fail("C_JOIN", e))
+    s.parse().map_err(crate::diagnostic::join)
 }
 fn merge<K: Ord + Clone, V: PartialEq + Clone>(
     out: &mut BTreeMap<K, V>,
@@ -202,12 +202,12 @@ impl Compiler {
         let l = &self.config.limits;
         let operand_bytes = left
             .encode(l)
-            .map_err(|e| fail("C_SERIALIZATION", e))?
+            .map_err(crate::diagnostic::serialization)?
             .len()
             .saturating_add(
                 right
                     .encode(l)
-                    .map_err(|e| fail("C_SERIALIZATION", e))?
+                    .map_err(crate::diagnostic::serialization)?
                     .len(),
             );
         if operand_bytes > self.config.frontend.max_intermediate_bytes {
@@ -254,7 +254,7 @@ fn combined(
     scope: Scope,
     l: &Limits,
 ) -> Result<CanonicalDocument> {
-    let digest = scope.digest(l).map_err(|e| fail("C_SERIALIZATION", e))?;
+    let digest = scope.digest(l).map_err(crate::diagnostic::serialization)?;
     let mut fields = lf.clone();
     merge(&mut fields.scopes, &rf.scopes)?;
     merge(&mut fields.templates, &rf.templates)?;
@@ -265,5 +265,5 @@ fn combined(
     fields.graph_id = join.id.clone();
     fields.root_scope = digest;
     fields.scopes.insert(digest, scope);
-    CanonicalDocument::new(fields, l).map_err(|e| fail("C_JOIN", e))
+    CanonicalDocument::new(fields, l).map_err(crate::diagnostic::join)
 }

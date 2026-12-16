@@ -1,13 +1,16 @@
 //! Trusted configuration and snapshot checks before semantic analysis.
 use super::*;
 pub(super) fn config(config: &CompilerConfig) -> Result<()> {
-    config.limits.validate().map_err(|e| fail("C_POLICY", e))?;
+    config
+        .limits
+        .validate()
+        .map_err(crate::diagnostic::policy)?;
     PolicyDocument::decode(config.policy.document().as_bytes(), &config.limits)
-        .map_err(|e| fail("C_POLICY", e))?;
+        .map_err(crate::diagnostic::policy)?;
     config
         .profile
         .to_value(&config.limits)
-        .map_err(|e| fail("C_POLICY", e))?;
+        .map_err(crate::diagnostic::policy)?;
     if config.profile.policy_document() != config.policy.digest() {
         return Err(fail(
             "C_POLICY",
@@ -47,10 +50,10 @@ fn libraries(config: &CompilerConfig) -> Result<()> {
         }
         library
             .to_value(&config.limits)
-            .map_err(|e| fail("C_LIBRARY", e))?;
+            .map_err(crate::diagnostic::library)?;
         for (_, signature) in library.functions() {
             crate::analyzer::check_function_signature(signature, &config.limits)
-                .map_err(|e| fail("C_LIBRARY", e))?;
+                .map_err(crate::diagnostic::library)?;
         }
     }
     Ok(())
@@ -59,7 +62,7 @@ fn result_policies(config: &CompilerConfig) -> Result<()> {
     for policy in config.mcp_result_policies.values() {
         policy
             .to_value(&config.limits)
-            .map_err(|e| fail("C_POLICY", e))?;
+            .map_err(crate::diagnostic::policy)?;
     }
     let mut document_bytes = 0usize;
     for (id, document) in &config.mcp_result_documents {
@@ -67,7 +70,7 @@ fn result_policies(config: &CompilerConfig) -> Result<()> {
             return Err(fail("C_SCHEMA", "incorrect result document identity"));
         }
         JsonDocument::decode(document.as_bytes(), &config.limits)
-            .map_err(|e| fail("C_SCHEMA", e))?;
+            .map_err(crate::diagnostic::schema)?;
         document_bytes = document_bytes
             .checked_add(document.as_bytes().len())
             .ok_or_else(|| fail("C_SOURCE_LIMIT", "result document allowance"))?;
@@ -139,7 +142,7 @@ fn embedded_roots(f: &DocumentFields, l: &Limits) -> Result<BTreeMap<String, Dig
                 .get(&id)
                 .ok_or_else(|| fail("C_SCHEMA", "missing embedded schema"))?;
             let base = crate::analyzer::embedded_schema_base(document, l)
-                .map_err(|e| fail("C_SCHEMA", e))?;
+                .map_err(crate::diagnostic::schema)?;
             if embedded.insert(base, id).is_some_and(|old| old != id) {
                 return Err(fail(
                     "C_SCHEMA",

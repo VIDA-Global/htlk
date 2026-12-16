@@ -28,7 +28,7 @@ impl Session<'_> {
             .iter()
             .map(number)
             .collect::<Result<Vec<_>>>()?;
-        RetryPolicy::new(number(&count)?, codes, delays, self.l()).map_err(|e| fail("C_MCP", e))
+        RetryPolicy::new(number(&count)?, codes, delays, self.l()).map_err(crate::diagnostic::mcp)
     }
     fn binding(
         &mut self,
@@ -52,7 +52,7 @@ impl Session<'_> {
         check_pin(pin, &descriptor)?;
         let (kind, inputs, output) = self.interface(kind, &server, selection, &descriptor)?;
         let binding = McpBinding::new(server, descriptor.digest(), kind, self.l())
-            .map_err(|e| fail("C_MCP", e))?;
+            .map_err(crate::diagnostic::mcp)?;
         let id = self.store_binding(binding, descriptor)?;
         Ok((id, inputs, one_port("value", output, self.l())?))
     }
@@ -68,7 +68,7 @@ impl Session<'_> {
                 self.pool.documents.insert(id, document.clone());
             }
         }
-        let id = binding.digest(self.l()).map_err(|e| fail("C_MCP", e))?;
+        let id = binding.digest(self.l()).map_err(crate::diagnostic::mcp)?;
         self.pool.documents.insert(descriptor.digest(), descriptor);
         self.pool.bindings.insert(id, binding);
         Ok(id)
@@ -101,12 +101,12 @@ impl Session<'_> {
     ) -> Result<Interface> {
         let d = map(descriptor.value())?;
         let input = JsonDocument::from_value(field(d, "inputSchema")?, self.l())
-            .map_err(|e| fail("C_SCHEMA", e))?;
+            .map_err(crate::diagnostic::schema)?;
         let output = d
             .get("outputSchema")
             .map(|value| JsonDocument::from_value(value, self.l()))
             .transpose()
-            .map_err(|e| fail("C_SCHEMA", e))?;
+            .map_err(crate::diagnostic::schema)?;
         let input_id = input.digest();
         let output_id = output.as_ref().map(JsonDocument::digest);
         self.pool.documents.insert(input_id, input);
@@ -133,7 +133,7 @@ impl Session<'_> {
         ))
     }
     fn template_interface(&self, selection: &str) -> Result<Interface> {
-        let names = uri_template_variables(selection, self.l()).map_err(|e| fail("C_MCP", e))?;
+        let names = uri_template_variables(selection, self.l()).map_err(crate::diagnostic::mcp)?;
         let fields = names
             .into_iter()
             .map(|n| {
@@ -196,7 +196,7 @@ fn number(v: &Value) -> Result<u64> {
 }
 fn check_pin(pin: Option<&str>, descriptor: &JsonDocument) -> Result<()> {
     if let Some(pin) = pin {
-        let pin: Digest = pin.parse().map_err(|e| fail("C_MCP", e))?;
+        let pin: Digest = pin.parse().map_err(crate::diagnostic::mcp)?;
         if pin != descriptor.digest() {
             return Err(fail("C_MCP", "source pin mismatch"));
         }

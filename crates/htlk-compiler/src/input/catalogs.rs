@@ -55,7 +55,7 @@ impl MCPCatalogInputs {
     /// Rejects malformed/unknown records, versions, conflicting aliases or entries,
     /// protocol-invalid descriptors, invalid retrieval roots, pins and size limits.
     pub fn from_json(bytes: &[u8], limits: &Limits) -> Result<Self> {
-        let json = JsonDocument::new(bytes, limits).map_err(|e| fail("C_MCP", e))?;
+        let json = JsonDocument::new(bytes, limits).map_err(crate::diagnostic::mcp)?;
         Self::from_value(json.value(), limits)
             .map(|mut result| {
                 result.bytes = json.as_bytes().len();
@@ -118,7 +118,7 @@ impl MCPCatalogInputs {
             if alias.is_empty() {
                 return Err(fail("C_MCP", "empty server alias"));
             }
-            let server = ServerIdentity::from_value(value, l).map_err(|e| fail("C_MCP", e))?;
+            let server = ServerIdentity::from_value(value, l).map_err(crate::diagnostic::mcp)?;
             if self.servers.get(alias).is_some_and(|s| s != &server) {
                 return Err(fail("C_MCP", "conflicting server alias"));
             }
@@ -129,9 +129,10 @@ impl MCPCatalogInputs {
     }
     fn schemas(&mut self, c: &Map, l: &Limits) -> Result<()> {
         for (uri, value) in map(field(c, "schema_documents")?)?.iter() {
-            let doc = JsonDocument::from_value(value, l).map_err(|e| fail("C_SCHEMA", e))?;
+            let doc = JsonDocument::from_value(value, l).map_err(crate::diagnostic::schema)?;
             // Validate retrieval spelling and root shape without selecting a closure.
-            crate::analyzer::SchemaResources::new(&doc, uri, l).map_err(|e| fail("C_SCHEMA", e))?;
+            crate::analyzer::SchemaResources::new(&doc, uri, l)
+                .map_err(crate::diagnostic::schema)?;
             if self.schemas.get(uri).is_some_and(|d| d != &doc) {
                 return Err(fail("C_SCHEMA", "conflicting schema retrieval URI"));
             }
@@ -157,8 +158,8 @@ impl MCPCatalogInputs {
             .get(alias)
             .ok_or_else(|| fail("C_MCP", "unknown catalog server alias"))?;
         let descriptor =
-            JsonDocument::from_value(field(e, "descriptor")?, l).map_err(|e| fail("C_MCP", e))?;
-        validate_mcp_descriptor(protocol_kind, &descriptor, l).map_err(|e| fail("C_MCP", e))?;
+            JsonDocument::from_value(field(e, "descriptor")?, l).map_err(crate::diagnostic::mcp)?;
+        validate_mcp_descriptor(protocol_kind, &descriptor, l).map_err(crate::diagnostic::mcp)?;
         check_pin(e, &descriptor)?;
         self.insert_descriptor(server, kind, key, descriptor, l)
     }
@@ -171,7 +172,7 @@ impl MCPCatalogInputs {
         l: &Limits,
     ) -> Result<()> {
         let selection = text(field(map(descriptor.value())?, key)?)?.to_owned();
-        let digest = server.digest(l).map_err(|e| fail("C_MCP", e))?;
+        let digest = server.digest(l).map_err(crate::diagnostic::mcp)?;
         match self
             .entries
             .entry((digest, kind))
@@ -221,7 +222,7 @@ impl MCPCatalogInputs {
         selection: &str,
         limits: &Limits,
     ) -> Result<Option<&JsonDocument>> {
-        let digest = server.digest(limits).map_err(|e| fail("C_MCP", e))?;
+        let digest = server.digest(limits).map_err(crate::diagnostic::mcp)?;
         Ok(self
             .entries
             .get(&(digest, kind))
@@ -238,7 +239,7 @@ fn value_depth(v: &Value) -> usize {
 
 fn check_pin(e: &Map, descriptor: &JsonDocument) -> Result<()> {
     if let Some(pin) = e.get("expected_descriptor_digest") {
-        let pin: Digest = text(pin)?.parse().map_err(|e| fail("C_MCP", e))?;
+        let pin: Digest = text(pin)?.parse().map_err(crate::diagnostic::mcp)?;
         if pin != descriptor.digest() {
             return Err(fail("C_MCP", "descriptor digest assertion mismatch"));
         }

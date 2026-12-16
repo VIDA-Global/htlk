@@ -301,7 +301,7 @@ fn entry_ref(v: &Value) -> Result<ModuleRef> {
     let entry = ModuleRef {
         package_digest: text(field(entry, "package_digest")?)?
             .parse()
-            .map_err(|e| fail("C_PACKAGE_PIN", e))?,
+            .map_err(crate::diagnostic::package_pin)?,
         module_path: text(field(entry, "module_path")?)?.into(),
     };
     Ok(entry)
@@ -312,7 +312,7 @@ fn package(pin: &str, p: &Value) -> Result<(Digest, SourcePackage)> {
     let modules = strings(m, "modules")?;
     let dependencies = dependencies(m)?;
     let sources = strings(p, "sources")?;
-    let digest = pin.parse().map_err(|e| fail("C_PACKAGE_PIN", e))?;
+    let digest = pin.parse().map_err(crate::diagnostic::package_pin)?;
     Ok((
         digest,
         SourcePackage {
@@ -362,7 +362,7 @@ fn dependencies(m: &Map) -> Result<BTreeMap<String, Digest>> {
         .map(|(k, v)| {
             Ok((
                 k.into(),
-                text(v)?.parse().map_err(|e| fail("C_PACKAGE_PIN", e))?,
+                text(v)?.parse().map_err(crate::diagnostic::package_pin)?,
             ))
         })
         .collect()

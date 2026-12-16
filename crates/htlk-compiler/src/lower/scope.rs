@@ -22,7 +22,7 @@ impl Session<'_> {
         let scope = self.build_scope(m, b, interfaces)?;
         let id = scope
             .digest(self.l())
-            .map_err(|e| fail("C_SERIALIZATION", e))?;
+            .map_err(crate::diagnostic::serialization)?;
         self.node_sources(&scope, id, b);
         self.edge_sources(&scope, id, b);
         self.contract_sources(&scope, id, b);
