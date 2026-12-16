@@ -103,6 +103,27 @@ pub struct InfluenceContext<'a, C> {
     limits: &'a Limits,
     trace: RefCell<Trace>,
 }
+impl InfluenceEnvironment {
+    fn account_references(
+        &self,
+        budget: &mut RecordAccounting<'_>,
+    ) -> Result<(), RuntimeRecordError> {
+        budget.collection(self.references.len(), 0)?;
+        for reference in self.references.keys() {
+            match reference {
+                ValueReference::Input(n)
+                | ValueReference::ScopeOutput(n)
+                | ValueReference::Carried(n)
+                | ValueReference::Next(n) => budget.text(n.as_str(), 1)?,
+                ValueReference::Output { node, port } => {
+                    budget.text(node.as_str(), 1)?;
+                    budget.text(port.as_str(), 1)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
 impl<'a, C: EvaluationContext> InfluenceContext<'a, C> {
     /// Binds trusted frozen protection and read authorization to an existing data
     /// context. Per-reference metadata is touched only when that reference is read.
@@ -117,19 +138,7 @@ impl<'a, C: EvaluationContext> InfluenceContext<'a, C> {
     ) -> Result<Self, RuntimeRecordError> {
         let mut budget = RecordAccounting::new(limits)?;
         budget.value(&environment.base.to_value(limits)?, 0)?;
-        budget.collection(environment.references.len(), 0)?;
-        for reference in environment.references.keys() {
-            match reference {
-                ValueReference::Input(n)
-                | ValueReference::ScopeOutput(n)
-                | ValueReference::Carried(n)
-                | ValueReference::Next(n) => budget.text(n.as_str(), 1)?,
-                ValueReference::Output { node, port } => {
-                    budget.text(node.as_str(), 1)?;
-                    budget.text(port.as_str(), 1)?;
-                }
-            }
-        }
+        environment.account_references(&mut budget)?;
         budget.collection(environment.outcomes.len(), 0)?;
         for node in environment.outcomes.keys() {
             budget.text(node.as_str(), 1)?;

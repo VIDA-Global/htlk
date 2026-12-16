@@ -146,7 +146,7 @@ assert.equal(get(profile, 'core_digest').value, native([
   rawDigest(model), rawDigest(analyzer),
   ...sources('htlk-runtime', [
     'lib.rs', 'native/mod.rs', 'evaluate/mod.rs', 'evaluate/binary.rs', 'evaluate/call.rs', 'evaluate/collection.rs', 'evaluate/projection.rs', 'evaluate/checked/mod.rs', 'evaluate/checked/callback.rs', 'runtime_type/mod.rs', 'runtime_type/builtin.rs', 'runtime_type/projection.rs',
-    'runtime_type/schema.rs', 'native/registry.rs', 'verified.rs', 'identity.rs', 'failure.rs', 'records.rs', 'store.rs', 'sqlite_worker.rs',
+    'runtime_type/schema.rs', 'native/registry.rs', 'verified.rs', 'identity.rs', 'failure.rs', 'records/mod.rs', 'records/labels.rs', 'records/manifest.rs', 'store.rs', 'sqlite_worker.rs',
     'store_db.rs', 'store_postgres.rs', 'store_postgres_client.rs', 'store_postgres.sql',
     'store_transitions.rs', 'store_replay.rs',
     'store_inspection.rs', 'store_inspection.sql', 'store_partitions.rs', 'inspection.rs', 'inspection_navigation.rs', 'inspection_tokens.rs',
