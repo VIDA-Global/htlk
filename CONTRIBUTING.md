@@ -10,7 +10,8 @@ the required formatting and linting components.
 Install Node.js 24 as well: the full compiler/runtime E2E suite launches independent
 local stdio/HTTP/SSE MCP peers. Every E2E, crash/restart and bounded concurrency
 campaign runs on every PR. See [testing](docs/testing.md)
-for pinned coverage toolchains, reports, advisory per-crate baselines and focused commands.
+for pinned coverage toolchains, reports, required per-crate baselines and focused commands.
+See [quality gates](docs/quality-gates.md) for the PR checks, prerequisites and local commands.
 All-feature validation also requires the disposable PostgreSQL service and
 `HTLK_TEST_POSTGRES_URL` described there. Docker runs the isolated PostgreSQL
 server-crash campaign. CI qualifies both PostgreSQL 16 and 18.

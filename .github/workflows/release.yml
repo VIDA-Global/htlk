@@ -20,6 +20,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  library:
+    uses: ./.github/workflows/gates.yml
+
   coverage:
     name: Coverage and deep tests
     uses: ./.github/workflows/coverage.yml
@@ -150,7 +153,7 @@ jobs:
 
   publish:
     name: Publish crates
-    needs: [validate, coverage, postgres]
+    needs: [validate, coverage, postgres, library]
     if: github.ref_type == 'tag' && (github.event_name == 'push' || !inputs.dry_run)
     runs-on: ubuntu-latest
     timeout-minutes: 30
