@@ -1,6 +1,9 @@
 //! Durable receiver tasks, including independent-writer cancellation races.
 #[path = "mcp_task_receiver/admission.rs"]
 mod admission;
+#[cfg(feature = "sqlite")]
+#[path = "mcp_task_receiver/integrity.rs"]
+mod integrity;
 #[path = "mcp_task_receiver/ledger.rs"]
 mod ledger;
 #[path = "mcp_task_receiver/remote.rs"]
