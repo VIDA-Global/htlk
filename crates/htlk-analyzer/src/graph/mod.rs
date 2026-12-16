@@ -1,13 +1,18 @@
 //! Scope-local expression admission, binding coverage, and full wait dependencies.
+mod bindings;
+mod waits;
 use crate::{
     BuiltinType, EdgeDestination, EdgeSource, Expression, ExpressionAnalysis,
     ExpressionContext as C, ExpressionKind as E, ExpressionTypeEnvironment, FunctionId, Identifier,
     Library, NativeSchemas, NodeFields, Operation, Port, PromptTemplate, ScalarLiteral, Scope,
     ScopeContext, ScopeFields, TypeContext, ValueReference as R, ValueType, digest::Digest,
 };
+use ScopeVerificationErrorKind as K;
+use bindings::Candidates;
 use htlk_cbor::Limits;
 use htlk_executable::cbor as htlk_cbor;
 use std::collections::{BTreeMap, BTreeSet};
+use waits::WaitGraph;
 
 /// A canonical expression use site within one scope use.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -330,70 +335,7 @@ impl<'a> ScopeChecker<'a> {
         own: Option<&'a NodeFields>,
         expected: &Port,
     ) -> Result<BTreeSet<WaitVertex>, ScopeVerificationError> {
-        let mut env = ExpressionTypeEnvironment::default();
-        let mut dependencies = BTreeSet::new();
-        let mut pending = vec![(expression, Vec::new())];
-        while let Some((expression, path)) = pending.pop() {
-            self.current_path = path;
-            self.budget.charge(size_of::<&Expression>())?;
-            match expression.kind() {
-                E::Ref { source, .. } => {
-                    if !env.references.contains_key(source) {
-                        let port = self.reference(source, own)?;
-                        let port = self.budget.port(port)?;
-                        env.references.insert(source.clone(), port);
-                    }
-                    match source {
-                        R::Output { node, .. } => {
-                            dependencies.insert(WaitVertex::Outcome(node.clone()));
-                        }
-                        R::ScopeOutput(name) if own.is_none() => {
-                            dependencies.insert(WaitVertex::Output(name.clone()));
-                        }
-                        R::Next(name) => {
-                            dependencies.insert(WaitVertex::Next(name.clone()));
-                        }
-                        _ => (),
-                    }
-                }
-                E::Status(node) | E::Error(node) => {
-                    self.node(node)?;
-                    if matches!(site,ExpressionSite::NodeGuard(name) if name == node) {
-                        return Err(error(ScopeVerificationErrorKind::SelfOutcome));
-                    }
-                    env.outcomes.insert(node.clone());
-                    dependencies.insert(WaitVertex::Outcome(node.clone()));
-                }
-                E::Call {
-                    function: FunctionId::Library { library, .. },
-                    ..
-                } => self.library(*library, &mut env)?,
-                E::FunctionRef { library, .. } => self.library(*library, &mut env)?,
-                E::Render { template, .. } if !env.templates.contains_key(template) => {
-                    let value = self
-                        .templates
-                        .get(template)
-                        .ok_or_else(|| error(ScopeVerificationErrorKind::UnknownReference))?;
-                    self.budget.charge(
-                        value
-                            .encode(self.budget.limits)
-                            .map_err(expression_error)?
-                            .len(),
-                    )?;
-                    env.templates.insert(*template, value.clone());
-                }
-                _ => (),
-            }
-            for (index, child) in expression.children().enumerate().rev() {
-                self.budget.charge(
-                    size_of_val(self.current_path.as_slice()).saturating_add(size_of::<usize>()),
-                )?;
-                let mut path = self.current_path.clone();
-                path.push(index);
-                pending.push((child, path));
-            }
-        }
-        self.current_path.clear();
+        let (env, dependencies) = self.environment(expression, site, own)?;
         let analysis = crate::check_expression_with_options(
             expression,
             context,
@@ -418,6 +360,114 @@ impl<'a> ScopeChecker<'a> {
         self.expressions.insert(site.clone(), analysis);
         self.environments.insert(site.clone(), env);
         Ok(dependencies)
+    }
+
+    fn environment(
+        &mut self,
+        expression: &Expression,
+        site: &ExpressionSite,
+        own: Option<&'a NodeFields>,
+    ) -> Result<(ExpressionTypeEnvironment, BTreeSet<WaitVertex>), ScopeVerificationError> {
+        let mut env = ExpressionTypeEnvironment::default();
+        let mut dependencies = BTreeSet::new();
+        let mut pending = vec![(expression, Vec::new())];
+        while let Some((expression, path)) = pending.pop() {
+            self.current_path = path;
+            self.budget.charge(size_of::<&Expression>())?;
+
+            self.collect(expression, site, own, &mut env, &mut dependencies)?;
+            for (index, child) in expression.children().enumerate().rev() {
+                self.budget.charge(
+                    size_of_val(self.current_path.as_slice()).saturating_add(size_of::<usize>()),
+                )?;
+                let mut path = self.current_path.clone();
+                path.push(index);
+                pending.push((child, path));
+            }
+        }
+        self.current_path.clear();
+        Ok((env, dependencies))
+    }
+    fn collect(
+        &mut self,
+        expression: &Expression,
+        site: &ExpressionSite,
+        own: Option<&'a NodeFields>,
+        env: &mut ExpressionTypeEnvironment,
+        dependencies: &mut BTreeSet<WaitVertex>,
+    ) -> Result<(), ScopeVerificationError> {
+        match expression.kind() {
+            E::Ref { source, .. } => self.collect_reference(source, own, env, dependencies),
+            E::Status(node) | E::Error(node) => self.collect_outcome(node, site, env, dependencies),
+            E::Call {
+                function: FunctionId::Library { library, .. },
+                ..
+            }
+            | E::FunctionRef { library, .. } => self.library(*library, env),
+            E::Render { template, .. } if !env.templates.contains_key(template) => {
+                self.template(template, env)
+            }
+            _ => Ok(()),
+        }
+    }
+    fn collect_reference(
+        &mut self,
+        source: &R,
+        own: Option<&'a NodeFields>,
+        env: &mut ExpressionTypeEnvironment,
+        dependencies: &mut BTreeSet<WaitVertex>,
+    ) -> Result<(), ScopeVerificationError> {
+        if !env.references.contains_key(source) {
+            let port = self.reference(source, own)?;
+            let port = self.budget.port(port)?;
+            env.references.insert(source.clone(), port);
+        }
+        match source {
+            R::Output { node, .. } => {
+                dependencies.insert(WaitVertex::Outcome(node.clone()));
+            }
+            R::ScopeOutput(name) if own.is_none() => {
+                dependencies.insert(WaitVertex::Output(name.clone()));
+            }
+            R::Next(name) => {
+                dependencies.insert(WaitVertex::Next(name.clone()));
+            }
+            _ => (),
+        }
+        Ok(())
+    }
+    fn collect_outcome(
+        &self,
+        node: &Identifier,
+        site: &ExpressionSite,
+        env: &mut ExpressionTypeEnvironment,
+        dependencies: &mut BTreeSet<WaitVertex>,
+    ) -> Result<(), ScopeVerificationError> {
+        self.node(node)?;
+        if matches!(site,ExpressionSite::NodeGuard(name) if name == node) {
+            return Err(error(ScopeVerificationErrorKind::SelfOutcome));
+        }
+        env.outcomes.insert(node.clone());
+        dependencies.insert(WaitVertex::Outcome(node.clone()));
+        Ok(())
+    }
+    fn template(
+        &mut self,
+        template: &Digest,
+        env: &mut ExpressionTypeEnvironment,
+    ) -> Result<(), ScopeVerificationError> {
+        let value = self
+            .templates
+            .get(template)
+            .ok_or_else(|| error(ScopeVerificationErrorKind::UnknownReference))?;
+        self.budget.charge(
+            value
+                .encode(self.budget.limits)
+                .map_err(expression_error)?
+                .len(),
+        )?;
+        env.templates.insert(*template, value.clone());
+        Ok(())
     }
     fn library(
         &mut self,
@@ -474,11 +524,23 @@ pub fn verify_scope_graph(
     verify_scope_graph_options(request, crate::RegexOptions::default())
 }
 
+impl ScopeGraphRequest<'_> {
+    fn validate(&self) -> Result<(), ScopeVerificationError> {
+        self.scope
+            .to_value(self.limits)
+            .map_err(|e| error(K::Graph(e)))?;
+        crate::context::scope(self.scope, self.role).map_err(|e| error(K::Graph(e)))?;
+        if (self.role == ScopeContext::LoopBody) != self.until.is_some() {
+            return Err(error(K::UseContext));
+        }
+        Ok(())
+    }
+}
 fn verify_scope_graph_options(
     request: ScopeGraphRequest<'_>,
     regex: crate::RegexOptions,
 ) -> Result<ScopeGraphPlan, ScopeVerificationError> {
-    use ScopeVerificationErrorKind as K;
+    request.validate()?;
     let ScopeGraphRequest {
         scope,
         role,
@@ -488,11 +550,6 @@ fn verify_scope_graph_options(
         schemas,
         limits,
     } = request;
-    scope.to_value(limits).map_err(|e| error(K::Graph(e)))?;
-    crate::context::scope(scope, role).map_err(|e| error(K::Graph(e)))?;
-    if (role == ScopeContext::LoopBody) != until.is_some() {
-        return Err(error(K::UseContext));
-    }
     let fields = scope.fields();
     let mut checker = ScopeChecker {
         scope: fields,
@@ -511,100 +568,154 @@ fn verify_scope_graph_options(
     let guard_context = C::Guard {
         loop_body: role == ScopeContext::LoopBody,
     };
-    let mut vertices = BTreeSet::from([WaitVertex::Completion]);
-    let mut groups: BTreeMap<WaitVertex, (Port, Vec<Identifier>, usize)> = BTreeMap::new();
-    let mut observed = BTreeSet::new();
-    for (name, port) in fields.outputs.iter() {
-        let vertex = WaitVertex::Output(name.clone());
-        observed.insert(vertex.clone());
-        checker
-            .budget
-            .charge(vertex_size(&vertex).saturating_mul(3))?;
-        groups.insert(vertex.clone(), (checker.budget.port(port)?, Vec::new(), 0));
-        vertices.insert(vertex);
+
+    let mut graph = WaitGraph::new();
+    let mut groups = Candidates::default();
+    checker.boundaries(&mut graph, &mut groups, role)?;
+    checker.contracts(&boolean, &mut graph)?;
+    checker.check_nodes(&mut graph, &mut groups, guard_context, &boolean)?;
+    let boundaries = checker.check_edges(&mut groups, guard_context, &boolean)?;
+    let bindings = checker.bindings(groups, until.is_some())?;
+    if let Some(until) = until {
+        checker.termination(until, &boolean, &mut graph)?;
     }
-    if role == ScopeContext::LoopBody {
-        vertices.insert(WaitVertex::Until);
-        for (name, port) in fields.carried.iter() {
-            let vertex = WaitVertex::Next(name.clone());
-            observed.insert(vertex.clone());
-            checker
-                .budget
-                .charge(vertex_size(&vertex).saturating_mul(3))?;
-            groups.insert(vertex.clone(), (checker.budget.port(port)?, Vec::new(), 0));
-            vertices.insert(vertex);
+    graph.finish(checker, bindings, boundaries)
+}
+impl<'a> ScopeChecker<'a> {
+    fn boundaries(
+        &mut self,
+        graph: &mut WaitGraph,
+        groups: &mut Candidates,
+        role: ScopeContext,
+    ) -> Result<(), ScopeVerificationError> {
+        for (name, port) in self.scope.outputs.iter() {
+            self.observe(graph, groups, WaitVertex::Output(name.clone()), port)?;
         }
+        if role == ScopeContext::LoopBody {
+            graph.vertices.insert(WaitVertex::Until);
+            for (name, port) in self.scope.carried.iter() {
+                self.observe(graph, groups, WaitVertex::Next(name.clone()), port)?;
+            }
+        }
+        Ok(())
     }
-    checker.analyze(
-        ExpressionSite::Preconditions,
-        &fields.preconditions,
-        C::Preconditions,
-        None,
-        &boolean,
-    )?;
-    let post = checker.analyze(
-        ExpressionSite::Postconditions,
-        &fields.postconditions,
-        C::ScopePostconditions,
-        None,
-        &boolean,
-    )?;
-    observed.extend(post.iter().cloned());
-    for dependency in post {
-        checker.dependency(dependency, WaitVertex::Completion)?;
+    fn observe(
+        &mut self,
+        graph: &mut WaitGraph,
+        groups: &mut Candidates,
+        vertex: WaitVertex,
+        port: &Port,
+    ) -> Result<(), ScopeVerificationError> {
+        graph.observed.insert(vertex.clone());
+        self.budget.charge(vertex_size(&vertex).saturating_mul(3))?;
+        groups.insert(vertex.clone(), (self.budget.port(port)?, Vec::new(), 0));
+        graph.vertices.insert(vertex);
+        Ok(())
     }
-    for node in &fields.nodes {
-        let n = node.fields();
-        let id = node.id();
+    fn contracts(
+        &mut self,
+        boolean: &Port,
+        graph: &mut WaitGraph,
+    ) -> Result<(), ScopeVerificationError> {
+        let fields = self.scope;
+        self.analyze(
+            ExpressionSite::Preconditions,
+            &fields.preconditions,
+            C::Preconditions,
+            None,
+            boolean,
+        )?;
+        let post = self.analyze(
+            ExpressionSite::Postconditions,
+            &fields.postconditions,
+            C::ScopePostconditions,
+            None,
+            boolean,
+        )?;
+        graph.observed.extend(post.iter().cloned());
+        for dependency in post {
+            self.dependency(dependency, WaitVertex::Completion)?;
+        }
+        Ok(())
+    }
+    fn check_nodes(
+        &mut self,
+        graph: &mut WaitGraph,
+        groups: &mut Candidates,
+        guard_context: C,
+        boolean: &Port,
+    ) -> Result<(), ScopeVerificationError> {
+        for node in &self.scope.nodes {
+            let n = node.fields();
+            let id = node.id();
+            let admission = self.node_waits(n, id, graph, groups)?;
+            for dependency in self.analyze(
+                ExpressionSite::NodeGuard(id.clone()),
+                &n.guard,
+                guard_context,
+                None,
+                boolean,
+            )? {
+                self.dependency(dependency, admission.clone())?;
+            }
+
+            self.node_contracts(n, id, boolean)?;
+        }
+        Ok(())
+    }
+    fn node_waits(
+        &mut self,
+        n: &NodeFields,
+        id: &Identifier,
+        graph: &mut WaitGraph,
+        groups: &mut Candidates,
+    ) -> Result<WaitVertex, ScopeVerificationError> {
         let admission = WaitVertex::Admission(id.clone());
         let outcome = WaitVertex::Outcome(id.clone());
-        vertices.insert(admission.clone());
-        vertices.insert(outcome.clone());
-        checker.dependency(admission.clone(), outcome.clone())?;
-        checker.dependency(outcome.clone(), WaitVertex::Completion)?;
+        graph.vertices.insert(admission.clone());
+        graph.vertices.insert(outcome.clone());
+        self.dependency(admission.clone(), outcome.clone())?;
+        self.dependency(outcome.clone(), WaitVertex::Completion)?;
         for (name, port) in n.inputs.iter() {
             let vertex = WaitVertex::Input {
                 node: id.clone(),
                 port: name.clone(),
             };
-            vertices.insert(vertex.clone());
-            checker
-                .budget
-                .charge(vertex_size(&vertex).saturating_mul(2))?;
-            groups.insert(vertex.clone(), (checker.budget.port(port)?, Vec::new(), 0));
-            checker.dependency(admission.clone(), vertex.clone())?;
-            checker.dependency(vertex, outcome.clone())?;
+            graph.vertices.insert(vertex.clone());
+            self.budget.charge(vertex_size(&vertex).saturating_mul(2))?;
+            groups.insert(vertex.clone(), (self.budget.port(port)?, Vec::new(), 0));
+            self.dependency(admission.clone(), vertex.clone())?;
+            self.dependency(vertex, outcome.clone())?;
         }
-        for dependency in checker.analyze(
-            ExpressionSite::NodeGuard(id.clone()),
-            &n.guard,
-            guard_context,
-            None,
-            &boolean,
-        )? {
-            checker.dependency(dependency, admission.clone())?;
-        }
-        checker.analyze(
+        Ok(admission)
+    }
+    fn node_contracts(
+        &mut self,
+        n: &'a NodeFields,
+        id: &Identifier,
+        boolean: &Port,
+    ) -> Result<(), ScopeVerificationError> {
+        self.analyze(
             ExpressionSite::NodePreconditions(id.clone()),
             &n.preconditions,
             C::Preconditions,
             Some(n),
-            &boolean,
+            boolean,
         )?;
         let post_context = match n.operation {
             Operation::Scope(_) => C::WrapperPostconditions,
             Operation::Loop { .. } => C::LoopPostconditions,
             _ => C::PrimitivePostconditions,
         };
-        checker.analyze(
+        self.analyze(
             ExpressionSite::NodePostconditions(id.clone()),
             &n.postconditions,
             post_context,
             Some(n),
-            &boolean,
+            boolean,
         )?;
         if let Operation::Eval(expression) = &n.operation {
-            checker.analyze(
+            self.analyze(
                 ExpressionSite::Eval(id.clone()),
                 expression,
                 C::Eval,
@@ -614,206 +725,27 @@ fn verify_scope_graph_options(
                     .ok_or_else(|| error(K::UnknownReference))?,
             )?;
         }
+        Ok(())
     }
-    let mut boundaries = Vec::new();
-    for edge in &fields.edges {
-        let destination = match edge.destination() {
-            EdgeDestination::Input { node, port } => WaitVertex::Input {
-                node: node.clone(),
-                port: port.clone(),
-            },
-            EdgeDestination::Output(port) => WaitVertex::Output(port.clone()),
-            EdgeDestination::Next(port) => WaitVertex::Next(port.clone()),
-        };
-        let group = groups
-            .get_mut(&destination)
-            .ok_or_else(|| error(K::UnknownReference))?;
-        checker.budget.charge(edge.id().as_str().len())?;
-        group.1.push(edge.id().clone());
-        if matches!(
-            edge.guard().kind(),
-            E::Literal(ScalarLiteral::Boolean(true))
-        ) {
-            group.2 += 1;
-        }
-        let source = match edge.source() {
-            EdgeSource::Input(port) => R::Input(port.clone()),
-            EdgeSource::Output { node, port } => {
-                checker.dependency(WaitVertex::Outcome(node.clone()), destination.clone())?;
-                R::Output {
-                    node: node.clone(),
-                    port: port.clone(),
-                }
-            }
-            EdgeSource::Carried(port) => R::Carried(port.clone()),
-        };
-        let source_port = checker.budget.port(checker.reference(&source, None)?)?;
-        let mut env = ExpressionTypeEnvironment::default();
-        let temporary = R::Input("source".parse().expect("static identifier"));
-        env.references
-            .insert(temporary.clone(), checker.budget.port(&source_port)?);
-        let expression = Expression::new(
-            E::Ref {
-                source: temporary,
-                path: Vec::new(),
-            },
-            limits,
-        )
-        .map_err(expression_error)?;
-        let destination_copy = checker.budget.port(&group.0)?;
-        let destination_value = Port::new(destination_copy.value_type().clone(), false);
-        let analysis = crate::check_expression_with_schemas(
-            &expression,
-            C::Eval,
-            &env,
-            Some(&destination_value),
-            schemas,
-            limits,
-        )
-        .map_err(|e| {
-            let mut e = expression_error(e);
-            e.site = Some(ExpressionSite::EdgeBoundary(edge.id().clone()));
-            e
-        })?;
-        checker
-            .budget
-            .charge(analysis.stored_size(limits).map_err(expression_error)?)?;
-        boundaries.push(EdgeBoundaryPlan {
-            edge: edge.id().clone(),
-            source: source_port,
-            destination: checker.budget.port(&group.0)?,
-            analysis,
-        });
-        for dependency in checker.analyze(
-            ExpressionSite::EdgeGuard(edge.id().clone()),
-            edge.guard(),
-            guard_context,
-            None,
-            &boolean,
-        )? {
-            checker.dependency(dependency, destination.clone())?;
-        }
-    }
-    let mut bindings = Vec::new();
-    let edges: BTreeMap<_, _> = fields.edges.iter().map(|e| (e.id(), e.guard())).collect();
-    for (destination, (port, candidates, unconditional)) in groups {
-        if port.required() && candidates.is_empty() {
-            return Err(error(K::MissingCandidate(destination)));
-        }
-        if unconditional > 1 {
-            return Err(error(K::UnconditionalWriters(destination)));
-        }
-        if matches!(destination, WaitVertex::Output(_) | WaitVertex::Next(_)) {
-            checker.dependency(
-                destination.clone(),
-                if until.is_some() {
-                    WaitVertex::Until
-                } else {
-                    WaitVertex::Completion
-                },
-            )?;
-        }
-        let mut exclusive = true;
-        'pairs: for (index, a) in candidates.iter().enumerate() {
-            for b in &candidates[index + 1..] {
-                let a = edges[a];
-                let b = edges[b];
-                checker.budget.charge(
-                    a.encode(limits)
-                        .map_err(expression_error)?
-                        .len()
-                        .saturating_add(b.encode(limits).map_err(expression_error)?.len()),
-                )?;
-                if !exclusive_guards(a, b) {
-                    exclusive = false;
-                    break 'pairs;
-                }
-            }
-        }
-        bindings.push(BindingPlan {
-            destination,
-            candidates,
-            required: port.required(),
-            exclusive,
-        });
-    }
-    if let Some(until) = until {
-        for node in &fields.nodes {
-            checker.dependency(WaitVertex::Outcome(node.id().clone()), WaitVertex::Until)?;
+    fn termination(
+        &mut self,
+        until: &Expression,
+        boolean: &Port,
+        graph: &mut WaitGraph,
+    ) -> Result<(), ScopeVerificationError> {
+        for node in &self.scope.nodes {
+            self.dependency(WaitVertex::Outcome(node.id().clone()), WaitVertex::Until)?;
         }
         let dependencies =
-            checker.analyze(ExpressionSite::Until, until, C::LoopUntil, None, &boolean)?;
-        observed.extend(dependencies.iter().cloned());
+            self.analyze(ExpressionSite::Until, until, C::LoopUntil, None, boolean)?;
+        graph.observed.extend(dependencies.iter().cloned());
         for dependency in dependencies {
-            checker.dependency(dependency, WaitVertex::Until)?;
+            self.dependency(dependency, WaitVertex::Until)?;
         }
-        checker.dependency(WaitVertex::Until, WaitVertex::Completion)?;
+        self.dependency(WaitVertex::Until, WaitVertex::Completion)?;
+        Ok(())
     }
-    let vertices: Vec<_> = vertices.into_iter().collect();
-    let indexes: BTreeMap<_, _> = vertices.iter().enumerate().map(|(i, v)| (v, i)).collect();
-    let mut forward = vec![Vec::new(); vertices.len()];
-    let mut reverse = vec![Vec::new(); vertices.len()];
-    let mut degrees = vec![0usize; vertices.len()];
-    let mut dependencies = Vec::new();
-    for (from, to) in checker.dependencies {
-        let from = *indexes
-            .get(&from)
-            .ok_or_else(|| error(K::UnknownReference))?;
-        let to = *indexes.get(&to).ok_or_else(|| error(K::UnknownReference))?;
-        forward[from].push(to);
-        reverse[to].push(from);
-        degrees[to] += 1;
-        dependencies.push((from, to));
-    }
-    let mut ready: BTreeSet<_> = degrees
-        .iter()
-        .enumerate()
-        .filter_map(|(i, n)| (*n == 0).then_some(i))
-        .collect();
-    let mut topological_order = Vec::new();
-    while let Some(index) = ready.pop_first() {
-        checker.budget.charge(size_of::<usize>())?;
-        topological_order.push(index);
-        for &next in &forward[index] {
-            checker.budget.charge(0)?;
-            degrees[next] -= 1;
-            if degrees[next] == 0 {
-                ready.insert(next);
-            }
-        }
-    }
-    if topological_order.len() != vertices.len() {
-        return Err(error(K::Cycle));
-    }
-    let mut live = BTreeSet::new();
-    let mut pending: Vec<_> = observed
-        .iter()
-        .filter_map(|v| indexes.get(v).copied())
-        .collect();
-    while let Some(index) = pending.pop() {
-        checker.budget.charge(0)?;
-        if live.insert(index) {
-            pending.extend(&reverse[index]);
-        }
-    }
-    for node in &fields.nodes {
-        let index = indexes[&WaitVertex::Outcome(node.id().clone())];
-        if !live.contains(&index) {
-            return Err(error(K::Unobservable(node.id().clone())));
-        }
-    }
-    Ok(ScopeGraphPlan {
-        vertices,
-        dependencies,
-        topological_order,
-        expressions: checker.expressions,
-        environments: checker.environments,
-        bindings,
-        boundaries,
-        bytes: checker.budget.bytes,
-    })
 }
-
 fn exclusive_guards(a: &Expression, b: &Expression) -> bool {
     if matches!(a.kind(), E::Not(inner) if inner.as_ref() == b)
         || matches!(b.kind(), E::Not(inner) if inner.as_ref() == a)
@@ -957,6 +889,46 @@ pub(crate) fn verify_linked_graphs(
         }
     })?;
     let regex = crate::RegexOptions::from_policy(&policy.fields().evaluator_limits);
+
+    let uses = scope_uses(fields);
+    let mut budget = Budget { bytes: 0, limits };
+    let mut cache = BTreeMap::new();
+    let mut plans = BTreeMap::new();
+    for (site, scope, until) in uses {
+        let wrap = |cause| GraphVerificationError {
+            scope_use: Some(site.clone()),
+            scope: Some(scope),
+            cause: Box::new(cause),
+        };
+
+        budget.charge(use_size(&site)).map_err(wrap)?;
+        let until_key = until
+            .map(|e| e.encode(limits).map(|v| crate::digest::hash_bytes(&v)))
+            .transpose()
+            .map_err(|e| wrap(expression_error(e)))?;
+        let key = (scope, until_key);
+        let plan = if let Some(plan) = cache.get(&key) {
+            std::sync::Arc::clone(plan)
+        } else {
+            let plan = verify_use(fields, scope, until, schemas, regex, limits).map_err(wrap)?;
+            budget.charge(plan.bytes).map_err(wrap)?;
+            let plan = std::sync::Arc::new(plan);
+            cache.insert(key, std::sync::Arc::clone(&plan));
+            plan
+        };
+        plans.insert(site, (scope, plan));
+    }
+    Ok(GraphVerification { document, plans })
+}
+
+fn use_size(site: &ScopeUse) -> usize {
+    size_of::<ScopeUse>()
+        + match site {
+            ScopeUse::Root => 0,
+            ScopeUse::Node { node, .. } => node.as_str().len(),
+        }
+}
+fn scope_uses(fields: &crate::DocumentFields) -> Vec<(ScopeUse, Digest, Option<&Expression>)> {
     let mut uses = vec![(ScopeUse::Root, fields.root_scope, None)];
     for (scope, definition) in &fields.scopes {
         for node in &definition.fields().nodes {
@@ -971,59 +943,34 @@ pub(crate) fn verify_linked_graphs(
             }
         }
     }
-    let mut budget = Budget { bytes: 0, limits };
-    let mut cache = BTreeMap::new();
-    let mut plans = BTreeMap::new();
-    for (site, scope, until) in uses {
-        let wrap = |cause| GraphVerificationError {
-            scope_use: Some(site.clone()),
-            scope: Some(scope),
-            cause: Box::new(cause),
-        };
-        budget
-            .charge(
-                size_of::<ScopeUse>()
-                    + match &site {
-                        ScopeUse::Root => 0,
-                        ScopeUse::Node { node, .. } => node.as_str().len(),
-                    },
-            )
-            .map_err(wrap)?;
-        let until_key = until
-            .map(|e| e.encode(limits).map(|v| crate::digest::hash_bytes(&v)))
-            .transpose()
-            .map_err(|e| wrap(expression_error(e)))?;
-        let key = (scope, until_key);
-        let plan = if let Some(plan) = cache.get(&key) {
-            std::sync::Arc::clone(plan)
-        } else {
-            let definition = fields
-                .scopes
-                .get(&scope)
-                .ok_or_else(|| wrap(error(ScopeVerificationErrorKind::UnknownReference)))?;
-            let plan = verify_scope_graph_options(
-                ScopeGraphRequest {
-                    scope: definition,
-                    role: if until.is_some() {
-                        ScopeContext::LoopBody
-                    } else {
-                        ScopeContext::Ordinary
-                    },
-                    until,
-                    libraries: &fields.libraries,
-                    templates: &fields.templates,
-                    schemas,
-                    limits,
-                },
-                regex,
-            )
-            .map_err(wrap)?;
-            budget.charge(plan.bytes).map_err(wrap)?;
-            let plan = std::sync::Arc::new(plan);
-            cache.insert(key, std::sync::Arc::clone(&plan));
-            plan
-        };
-        plans.insert(site, (scope, plan));
-    }
-    Ok(GraphVerification { document, plans })
+    uses
+}
+fn verify_use(
+    fields: &crate::DocumentFields,
+    scope: Digest,
+    until: Option<&Expression>,
+    schemas: &NativeSchemas,
+    regex: crate::RegexOptions,
+    limits: &Limits,
+) -> Result<ScopeGraphPlan, ScopeVerificationError> {
+    let definition = fields
+        .scopes
+        .get(&scope)
+        .ok_or_else(|| error(K::UnknownReference))?;
+    verify_scope_graph_options(
+        ScopeGraphRequest {
+            scope: definition,
+            role: if until.is_some() {
+                ScopeContext::LoopBody
+            } else {
+                ScopeContext::Ordinary
+            },
+            until,
+            libraries: &fields.libraries,
+            templates: &fields.templates,
+            schemas,
+            limits,
+        },
+        regex,
+    )
 }

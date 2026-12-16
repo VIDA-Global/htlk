@@ -8,7 +8,7 @@ mod analyzed;
 mod context;
 mod diagnostic;
 mod error;
-mod graph_verify;
+mod graph;
 mod implementation;
 mod linkage;
 mod linked;
@@ -24,7 +24,7 @@ pub use context::check_function_signature;
 pub use context::check_prompt_template;
 pub use diagnostic::{AnalysisDiagnostic, AnalysisLocation, DiagnosticSeverity, LinkageDiagnostic};
 pub use error::LinkageError;
-pub use graph_verify::{
+pub use graph::{
     BindingPlan, EdgeBoundaryPlan, ExpressionSite, GraphVerification, GraphVerificationError,
     ScopeGraphPlan, ScopeGraphRequest, ScopeUse, ScopeVerificationError,
     ScopeVerificationErrorKind, WaitVertex, verify_graphs, verify_scope_graph,

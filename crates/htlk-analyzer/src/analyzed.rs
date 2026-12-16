@@ -85,11 +85,8 @@ pub fn analyze_document(
         error.into()
     })?;
     let document = std::sync::Arc::new(document);
-    let graphs = crate::graph_verify::verify_linked_graphs(
-        std::sync::Arc::clone(&document),
-        &schemas,
-        limits,
-    )?;
+    let graphs =
+        crate::graph::verify_linked_graphs(std::sync::Arc::clone(&document), &schemas, limits)?;
     let fingerprint = document
         .envelope(limits)
         .map_err(LinkageError::from)?
