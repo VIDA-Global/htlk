@@ -25,14 +25,14 @@ async fn owner_shutdown_waits_for_an_evicted_wire() {
         &limits,
     )
     .unwrap();
-    let wire = open(registry.clone(), config, executors, stop.clone(), Arc::new(AtomicU64::new(1)), owner, server, McpEndpoint::Stdio {
+    let wire = Supervisor{registry:registry.clone(), config, executors, stop:stop.clone(), epochs:Arc::new(AtomicU64::new(1)),dispatcher}.open(Opening{owner, server, endpoint:McpEndpoint::Stdio {
         program: "node".into(),
         arguments: vec!["-e".into(), r#"require('node:readline').createInterface({input:process.stdin}).on('line', line => {
             const {id, method} = JSON.parse(line);
             if (method === 'initialize') console.log(JSON.stringify({jsonrpc:'2.0', id, result:{protocolVersion:'2025-11-25',capabilities:{},serverInfo:{name:'fixture',version:'1'}}}));
         });"#.into()],
         environment: BTreeMap::new(),
-    }, limits, lifetime.clone(), dispatcher).await.unwrap();
+    }, limits, lifetime:lifetime.clone()}).await.unwrap();
 
     // Force the lookup watcher to win the race while the wire is still open.
     let hold = wire.cleanup.lock().await;

@@ -12,6 +12,23 @@ use tokio::{
 
 pub(super) mod wire;
 use wire::Wire;
+mod lifecycle;
+#[derive(Clone)]
+struct Supervisor {
+    registry: Registry,
+    config: Arc<McpClientConfig>,
+    executors: workers::Executors,
+    stop: Arc<McpCancellation>,
+    epochs: Arc<AtomicU64>,
+    dispatcher: mpsc::Sender<Command>,
+}
+struct Opening {
+    owner: McpOwner,
+    server: ServerIdentity,
+    endpoint: McpEndpoint,
+    limits: Limits,
+    lifetime: Arc<McpCancellation>,
+}
 
 /// Correlated protocol result or protected protocol error, separate from local I/O
 /// failure and conservative delivery evidence.
@@ -148,76 +165,29 @@ impl NativeMcpClient {
         htlk_analyzer::mcp_schema_validators().map_err(|_| fail(FailureCode::Profile))?;
         let timeout_ms = config.limits.timeout_ms;
         let authentication = config.authentication.clone();
-        let (sender, mut receiver) = mpsc::channel(config.limits.pending_requests);
+        let (sender, receiver) = mpsc::channel(config.limits.pending_requests);
         let dispatcher = sender.clone();
         let stop = Arc::new(McpCancellation::new());
         let executors = workers::Executors::launch(&config, stop.clone())?;
         let owner_stop = stop.clone();
         let (finished, completion) = tokio::sync::watch::channel(None);
-        std::thread::Builder::new().name("htlk-mcp-client".into()).spawn(move || {
-            actix::System::new().block_on(async move {
-                let config = Arc::new(config);
-                let registry = Registry::default();
-                let stop = owner_stop;
-                let epochs = Arc::new(AtomicU64::new(1));
-                let mut jobs = tokio::task::JoinSet::new();
-                loop {
-                    tokio::select! {
-                        biased;
-                        _ = stop.cancelled() => break,
-                        _ = jobs.join_next(), if !jobs.is_empty() => {},
-                        command = receiver.recv() => match command {
-                            Some(Command::Open { owner, server, endpoint, limits, lifetime, reply }) => {
-                                if jobs.len() >= config.limits.pending_requests {
-                                    let _ = reply.send(Err(fail(FailureCode::McpTransport)));
-                                    continue;
-                                }
-                                let registry = registry.clone();
-                                let config = config.clone();
-                                let stop = stop.clone();
-                                let epochs = epochs.clone();
-                                 let executors = executors.clone();
-                                 let dispatcher = dispatcher.clone();
-                                jobs.spawn(async move {
-                                     let result = open(registry, config, executors, stop, epochs, owner, server, endpoint, limits, lifetime, dispatcher).await;
-                                    let _ = reply.send(result);
-                                });
-                            }
-                             Some(Command::Request { wire, mut request, context, task_key, reply, reservation, parent, queued_at }) => {
-                                if jobs.len() >= config.limits.pending_requests {
-                                    let _ = reply.send(McpClientReply::failed(McpDelivery::NotSent, FailureCode::McpTransport));
-                                    continue;
-                                }
-                                 jobs.spawn(async move {
-                                     let elapsed = queued_at.elapsed().as_millis().min(u64::MAX as u128) as u64;
-                                     request.timeout_ms = request.timeout_ms.saturating_sub(elapsed);
-                                     if request.timeout_ms == 0 {
-                                         let _ = reply.send(McpClientReply::failed(McpDelivery::NotSent, FailureCode::McpTimeout));
-                                         return;
-                                     }
-                                     let outcome = wire.invoke_parent(request, context.clone(), task_key, parent.clone()).await.reserved(reservation);
-                                     if let Some(parent) = parent
-                                         && parent.retain_native_outcome(&outcome).await.is_err()
-                                     {
-                                         wire.stop.cancel();
-                                     }
-                                     if let Err(outcome) = reply.send(outcome) {
-                                         // Persist observations even when the runtime's
-                                         // bounded caller has already stopped awaiting us.
-                                         wire.retain_abandoned_outcome(context.as_ref(), &outcome).await;
-                                     }
-                                });
-                            }
-                            None => break,
-                        },
-                    }
-                }
-                receiver.close();
-                stop.cancel();
-                 let result = drain_shutdown(&registry, &mut jobs).await;
-                 finished.send_replace(Some(result));
-            });
-        }).map_err(|_| fail(FailureCode::McpTransport))?;
+        std::thread::Builder::new()
+            .name("htlk-mcp-client".into())
+            .spawn(move || {
+                actix::System::new().block_on(async move {
+                    let supervisor = Supervisor {
+                        registry: Registry::default(),
+                        config: Arc::new(config),
+                        stop: owner_stop,
+                        epochs: Arc::new(AtomicU64::new(1)),
+                        executors,
+                        dispatcher,
+                    };
+                    let result = supervisor.serve(receiver).await;
+                    finished.send_replace(Some(result));
+                });
+            })
+            .map_err(|_| fail(FailureCode::McpTransport))?;
         Ok(Self {
             sender,
             timeout_ms,
@@ -475,189 +445,59 @@ impl McpClientSession {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn open(
-    registry: Registry,
-    config: Arc<McpClientConfig>,
-    executors: workers::Executors,
-    stop: Arc<McpCancellation>,
-    epochs: Arc<AtomicU64>,
-    owner: McpOwner,
-    server: ServerIdentity,
-    endpoint: McpEndpoint,
-    limits: Limits,
-    lifetime: Arc<McpCancellation>,
-    dispatcher: mpsc::Sender<Command>,
-) -> Result<Arc<Wire>, RuntimeFailure> {
-    if lifetime.is_cancelled() || stop.is_cancelled() {
-        return Err(fail(FailureCode::Cancelled));
-    }
-    let key = (
-        owner.key(),
-        owner.generation(),
-        server
-            .digest(&limits)
-            .map_err(|_| fail(FailureCode::McpIdentity))?,
-    );
-    let (entry, created) = {
-        let mut registry = registry.lock().map_err(|_| fail(FailureCode::Invariant))?;
-        if registry
-            .generations
-            .get(&owner.key())
-            .is_some_and(|generation| *generation > owner.generation())
-        {
-            return Err(fail(FailureCode::Fenced));
-        }
-        if !registry.generations.contains_key(&owner.key())
-            && registry.generations.len() >= config.limits.owner_identities
-        {
-            return Err(fail(FailureCode::Budget));
-        }
-        registry.generations.insert(owner.key(), owner.generation());
-        for ((id, generation, _), entry) in &registry.sessions {
-            if *id == owner.key() && *generation < owner.generation() {
-                entry.stop.cancel();
-                if entry.run_owned {
-                    entry.lifetime.cancel();
-                }
-            }
-        }
-        // Active-run failure is sticky even after transport cleanup. Once its
-        // original lifetime ends, only the small non-evicting fence remains.
-        registry.sessions.retain(|_, entry| {
-            !entry.lifetime.is_cancelled() && (entry.run_owned || !entry.stop.is_cancelled())
-        });
-        if !registry.sessions.contains_key(&key)
-            && registry.sessions.len() >= config.limits.pending_requests
-        {
-            return Err(fail(FailureCode::McpTransport));
-        }
-        let created = !registry.sessions.contains_key(&key);
-        let entry = registry
-            .sessions
-            .entry(key)
-            .or_insert_with(|| {
-                let mut token = McpCancellation::linked(&stop);
-                token.parents.push(lifetime.state.clone());
-                token.parents.extend(lifetime.parents.iter().cloned());
-                SessionEntry {
-                    slot: Arc::new(tokio::sync::OnceCell::new()),
-                    stop: Arc::new(token),
-                    lifetime: lifetime.clone(),
-                    run_owned: matches!(owner.scope(), McpOwnerScope::Run(_)),
-                }
-            })
-            .clone();
-        (entry, created)
-    };
-    let SessionEntry {
-        slot, stop: token, ..
-    } = entry.clone();
-    if created {
-        let registry = registry.clone();
-        let shutdown = stop.clone();
-        tokio::spawn(async move {
+impl Supervisor {
+    async fn serve(&self, mut receiver: mpsc::Receiver<Command>) -> Result<(), FailureCode> {
+        let stop = &self.stop;
+        let config = &self.config;
+        let mut jobs = tokio::task::JoinSet::new();
+        loop {
             tokio::select! {
-                _ = shutdown.cancelled() => {},
-                _ = entry.lifetime.cancelled() => {},
-                _ = entry.stop.cancelled(), if !entry.run_owned => {},
-            }
-            if let Ok(mut registry) = registry.lock()
-                && registry
-                    .sessions
-                    .get(&key)
-                    .is_some_and(|current| Arc::ptr_eq(&current.slot, &entry.slot))
-            {
-                registry.sessions.remove(&key);
-            }
-        });
+                                    biased;
+                                    _ = stop.cancelled() => break,
+                                    _ = jobs.join_next(), if !jobs.is_empty() => {},
+                                    command = receiver.recv() => match command {
+                                        Some(Command::Open { owner, server, endpoint, limits, lifetime, reply }) => {
+                                            if jobs.len() >= config.limits.pending_requests {
+                                                let _ = reply.send(Err(fail(FailureCode::McpTransport)));
+                                                continue;
+                                            }
+            let supervisor=self.clone();
+            jobs.spawn(async move {
+            let result=supervisor.open(Opening{owner,server,endpoint,limits,lifetime}).await;
+                                                let _ = reply.send(result);
+                                            });
+                                        }
+                                         Some(Command::Request { wire, mut request, context, task_key, reply, reservation, parent, queued_at }) => {
+                                            if jobs.len() >= config.limits.pending_requests {
+                                                let _ = reply.send(McpClientReply::failed(McpDelivery::NotSent, FailureCode::McpTransport));
+                                                continue;
+                                            }
+                                             jobs.spawn(async move {
+                                                 let elapsed = queued_at.elapsed().as_millis().min(u64::MAX as u128) as u64;
+                                                 request.timeout_ms = request.timeout_ms.saturating_sub(elapsed);
+                                                 if request.timeout_ms == 0 {
+                                                     let _ = reply.send(McpClientReply::failed(McpDelivery::NotSent, FailureCode::McpTimeout));
+                                                     return;
+                                                 }
+                                                 let outcome = wire.invoke_parent(request, context.clone(), task_key, parent.clone()).await.reserved(reservation);
+                                                 if let Some(parent) = parent
+                                                     && parent.retain_native_outcome(&outcome).await.is_err()
+                                                 {
+                                                     wire.stop.cancel();
+                                                 }
+                                                 if let Err(outcome) = reply.send(outcome) {
+                                                     // Persist observations even when the runtime's
+                                                     // bounded caller has already stopped awaiting us.
+                                                     wire.retain_abandoned_outcome(context.as_ref(), &outcome).await;
+                                                 }
+                                            });
+                                        }
+                                        None => break,
+                                    },
+                                }
+        }
+        receiver.close();
+        stop.cancel();
+        drain_shutdown(&self.registry, &mut jobs).await
     }
-    let result = slot
-        .get_or_init(|| async {
-            let stored_session = if let Some(persistence) = &config.persistence {
-                Some(
-                    persistence
-                        .store
-                        .open_mcp_epoch(
-                            &owner,
-                            server
-                                .digest(&limits)
-                                .map_err(|_| fail(FailureCode::McpIdentity))?,
-                            persistence.clock.now_ms()?,
-                        )
-                        .await
-                        .map_err(|e| fail(e.code()))?,
-                )
-            } else {
-                None
-            };
-            let epoch = stored_session.as_ref().map_or_else(
-                || epochs.fetch_add(1, Ordering::Relaxed),
-                |session| session.epoch,
-            );
-            let started = (|| {
-                let mut registry = registry.lock().map_err(|_| fail(FailureCode::Invariant))?;
-                // A shutdown can occur while the durable epoch is being opened.
-                // Start and register the wire without suspending after this check.
-                if token.is_cancelled() {
-                    return Err(fail(FailureCode::Cancelled));
-                }
-                registry.wires.retain(|wire| !*wire.closed.borrow());
-                if registry.wires.len() >= config.limits.pending_requests {
-                    return Err(fail(FailureCode::McpTransport));
-                }
-                let wire = Wire::start(
-                    owner.clone(),
-                    server,
-                    epoch,
-                    endpoint,
-                    config.clone(),
-                    limits,
-                    token.clone(),
-                    stored_session.clone(),
-                    executors,
-                    dispatcher,
-                )?;
-                registry.wires.push(wire.clone());
-                Ok(wire)
-            })();
-            let wire = match started {
-                Ok(wire) => wire,
-                Err(error) => {
-                    if let (Some(persistence), Some(session)) =
-                        (&config.persistence, stored_session)
-                        && let Ok(now) = persistence.clock.now_ms()
-                    {
-                        let _ = persistence
-                            .store
-                            .close_mcp_epoch(&owner, session.id, now)
-                            .await;
-                    }
-                    return Err(error);
-                }
-            };
-            let cleanup_registry = registry.clone();
-            let tracked = wire.clone();
-            tokio::spawn(async move {
-                let mut closed = tracked.closed.subscribe();
-                if closed.wait_for(|done| *done).await.is_ok()
-                    && let Ok(mut registry) = cleanup_registry.lock()
-                {
-                    registry.wires.retain(|wire| !Arc::ptr_eq(wire, &tracked));
-                }
-            });
-            match wire.initialize().await {
-                Ok(()) => Ok(wire),
-                Err(error) => {
-                    wire.close().await;
-                    Err(error)
-                }
-            }
-        })
-        .await
-        .clone();
-    if token.is_cancelled() && result.is_ok() {
-        return Err(fail(FailureCode::Cancelled));
-    }
-    result
 }

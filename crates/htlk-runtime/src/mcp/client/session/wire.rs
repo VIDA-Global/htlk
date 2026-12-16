@@ -1,5 +1,6 @@
 //! Continuously receiving native transports with bounded pending correlation.
 use super::*;
+mod startup;
 
 #[cfg(test)]
 #[path = "wire/shutdown_tests.rs"]
@@ -223,176 +224,6 @@ impl Wire {
     pub fn client_limits(&self) -> &McpClientLimits {
         &self.config.limits
     }
-    #[allow(clippy::too_many_arguments)]
-    pub fn start(
-        owner: McpOwner,
-        server: ServerIdentity,
-        epoch: u64,
-        endpoint: McpEndpoint,
-        config: Arc<McpClientConfig>,
-        mut limits: Limits,
-        stop: Arc<McpCancellation>,
-        stored_session: Option<crate::store::McpStoredSession>,
-        executors: workers::Executors,
-        dispatcher: mpsc::Sender<Command>,
-    ) -> Result<Arc<Self>, RuntimeFailure> {
-        limits.max_document_bytes = limits.max_document_bytes.min(config.limits.frame_bytes);
-        let (transport, output) = match endpoint {
-            McpEndpoint::Stdio {
-                program,
-                arguments,
-                environment,
-            } if server.transport() == McpTransport::Stdio => {
-                let mut child = tokio::process::Command::new(program)
-                    .args(arguments)
-                    .envs(environment)
-                    .stdin(Stdio::piped())
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::null())
-                    .kill_on_drop(true)
-                    .spawn()
-                    .map_err(|_| fail(FailureCode::McpTransport))?;
-                let input = child
-                    .stdin
-                    .take()
-                    .ok_or_else(|| fail(FailureCode::McpTransport))?;
-                let output = child
-                    .stdout
-                    .take()
-                    .ok_or_else(|| fail(FailureCode::McpTransport))?;
-                (
-                    Transport::Stdio {
-                        child: tokio::sync::Mutex::new(child),
-                        input: tokio::sync::Mutex::new(input),
-                    },
-                    Some(output),
-                )
-            }
-            McpEndpoint::Http { url, headers }
-                if server.transport() == McpTransport::StreamableHttp =>
-            {
-                (
-                    Transport::Http(http::Http::new(
-                        url,
-                        headers,
-                        &owner,
-                        &server,
-                        &limits,
-                        config.credentials.clone(),
-                    )?),
-                    None,
-                )
-            }
-            _ => return Err(fail(FailureCode::McpIdentity)),
-        };
-        let (events, receiver) = mpsc::channel(config.limits.events);
-        let (controls, control_receiver) = mpsc::channel(config.limits.pending_requests);
-        let memory = Arc::new(tokio::sync::Semaphore::new(config.limits.retained_bytes));
-        // Reserve cancellation bytes before any application/control saturation.
-        // Wire task-cancel requests have a separate 4 KiB ingress ceiling; their
-        // generated Task/error replies fit 8 KiB, including the correlated ID.
-        let task_cancel_memory = if config.task_receiver.is_some() {
-            Some(
-                memory
-                    .clone()
-                    .try_acquire_many_owned(64 * 1024)
-                    .map_err(|_| fail(FailureCode::Budget))?,
-            )
-        } else {
-            None
-        };
-        let wire = Arc::new(Self {
-            dispatcher,
-            owner,
-            server,
-            epoch,
-            initialization: OnceLock::new(),
-            stop,
-            stored_session,
-            closed: tokio::sync::watch::channel(false).0,
-            ended: tokio::sync::watch::channel(None).0,
-            server_events: tokio::sync::watch::channel(if output.is_some() {
-                Some(true)
-            } else {
-                None
-            })
-            .0,
-            memory,
-            _task_cancel_memory: task_cancel_memory,
-            task_controls: Arc::new(tokio::sync::Semaphore::new(config.limits.pending_requests)),
-            task_cancel_controls: Arc::new(tokio::sync::Semaphore::new(2)),
-            accepted_callbacks: Mutex::new(Default::default()),
-            task_waits: Mutex::new(Default::default()),
-            config,
-            limits,
-            transport,
-            pending: Mutex::new(BTreeMap::new()),
-            next: AtomicU64::new(1),
-            task_sequence: AtomicU64::new(1),
-            events,
-            event_sequence: AtomicU64::new(1),
-            received: AtomicU64::new(0),
-            cleanup: tokio::sync::Mutex::new(()),
-            executors,
-            incoming: Mutex::new(BTreeMap::new()),
-            used_progress: Mutex::new(Default::default()),
-            subscriptions: Mutex::new(Default::default()),
-            callback_progress: Mutex::new(Default::default()),
-            task_progress: Mutex::new(Default::default()),
-            controls,
-            control_sequence: AtomicU64::new(0),
-        });
-        wire.start_controls(control_receiver);
-        let reader = wire.clone();
-        tokio::spawn(async move {
-            let result = tokio::select! {
-                biased;
-                _ = async {
-                    reader.stop.cancelled().await;
-                    let active = reader.pending.lock().is_ok_and(|pending| !pending.is_empty());
-                    if active { tokio::time::sleep(Duration::from_millis(reader.config.limits.cancellation_grace_ms)).await; }
-                } => Err(fail(FailureCode::Cancelled)),
-                result = async {
-                    if let Some(output) = output { reader.read(output).await }
-                    else { std::future::pending().await }
-                } => result,
-            };
-            let code = result.err().map_or(FailureCode::McpTransport, |e| e.code());
-            reader.end(match code {
-                FailureCode::Cancelled => McpSessionEnd::Cancelled,
-                FailureCode::McpProtocol => McpSessionEnd::Protocol,
-                _ => McpSessionEnd::Transport,
-            });
-            reader.fail_pending(code);
-            reader.stop.cancel();
-            reader.close().await;
-        });
-        let consumer = wire.clone();
-        tokio::spawn(async move {
-            consumer.deliver_events(receiver).await;
-        });
-        if wire.config.persistence.is_some() {
-            let watcher = wire.clone();
-            tokio::spawn(async move {
-                while !watcher.stop.is_cancelled() {
-                    let checked = tokio::select! {
-                        biased;
-                        _ = watcher.stop.cancelled() => break,
-                        result = watcher.check_owner() => result,
-                    };
-                    if checked.is_err() {
-                        watcher.end(McpSessionEnd::Cancelled);
-                        break;
-                    }
-                    tokio::select! {
-                        _ = watcher.stop.cancelled() => break,
-                        _ = tokio::time::sleep(Duration::from_millis(100)) => {}
-                    }
-                }
-            });
-        }
-        Ok(wire)
-    }
 
     pub async fn initialize(self: &Arc<Self>) -> Result<(), RuntimeFailure> {
         let params = obj([
@@ -410,25 +241,35 @@ impl Wire {
         let _reservation = self.reserve_request(&request)?;
         let reply = self.invoke(request).await;
         let result = reply.result?.map_err(|_| fail(FailureCode::McpProtocol))?;
-        let fields = as_map(result.value())?;
-        if as_text(get(fields, "protocolVersion")?)? != MCP_VERSION {
-            return Err(fail(FailureCode::McpIdentity));
-        }
-        let info = as_map(get(fields, "serverInfo")?)?;
-        if as_text(get(info, "name")?)? != self.server.implementation_name()
-            || as_text(get(info, "version")?)? != self.server.implementation_version()
-        {
-            return Err(fail(FailureCode::McpIdentity));
-        }
-        as_map(get(fields, "capabilities")?)?;
-        self.initialization
-            .set(result)
-            .map_err(|_| fail(FailureCode::Invariant))?;
+        self.accept_identity(result)?;
         self.send(obj([
             ("jsonrpc", Value::Text("2.0".into())),
             ("method", Value::Text("notifications/initialized".into())),
         ])?)
         .await?;
+        self.listen();
+        Ok(())
+    }
+    fn accept_identity(&self, result: JsonDocument) -> Result<(), RuntimeFailure> {
+        let fields = as_map(result.value())?;
+        if as_text(get(fields, "protocolVersion")?)? != MCP_VERSION {
+            return Err(fail(FailureCode::McpIdentity));
+        }
+        self.check_implementation(as_map(get(fields, "serverInfo")?)?)?;
+        as_map(get(fields, "capabilities")?)?;
+        self.initialization
+            .set(result)
+            .map_err(|_| fail(FailureCode::Invariant))
+    }
+    fn check_implementation(&self, info: &Map) -> Result<(), RuntimeFailure> {
+        if as_text(get(info, "name")?)? != self.server.implementation_name()
+            || as_text(get(info, "version")?)? != self.server.implementation_version()
+        {
+            return Err(fail(FailureCode::McpIdentity));
+        }
+        Ok(())
+    }
+    fn listen(self: &Arc<Self>) {
         if matches!(self.transport, Transport::Http(_)) && self.config.listen_for_events {
             let wire = self.clone();
             tokio::spawn(async move {
@@ -451,7 +292,6 @@ impl Wire {
                 }
             });
         }
-        Ok(())
     }
 
     pub fn default_request(
