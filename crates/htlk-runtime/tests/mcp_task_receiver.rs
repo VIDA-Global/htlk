@@ -3,6 +3,8 @@
 mod admission;
 #[path = "mcp_task_receiver/ledger.rs"]
 mod ledger;
+#[path = "mcp_task_receiver/remote.rs"]
+mod remote;
 #[path = "support/store.rs"]
 mod test_store;
 use htlk_executable::{
