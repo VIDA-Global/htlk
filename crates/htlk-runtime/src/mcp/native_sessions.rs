@@ -51,6 +51,30 @@ impl NativeSessions {
         context: &McpRunContext,
         limits: &Limits,
     ) -> Result<NativeLease, RuntimeFailure> {
+        let session = self.open(binding, context, limits).await?;
+        let prepared = self.prepare(&session, binding, context, limits).await;
+        match prepared {
+            Ok((descriptor, task_mode)) => Ok(NativeLease {
+                task_mode,
+                session,
+                descriptor,
+                lifetime: context.cancellation.clone(),
+                closed: false,
+                protocol_error: None,
+                context: None,
+            }),
+            Err(error) => {
+                let _ = session.close().await;
+                Err(error)
+            }
+        }
+    }
+    async fn open(
+        &self,
+        binding: &McpBinding,
+        context: &McpRunContext,
+        limits: &Limits,
+    ) -> Result<McpClientSession, RuntimeFailure> {
         if context.cancellation.is_cancelled() || context.fence <= 0 {
             return Err(fail(FailureCode::Cancelled));
         }
@@ -82,22 +106,7 @@ impl NativeSessions {
                 FailureCode::Fenced => fail(FailureCode::Cancelled),
                 _ => error,
             })?;
-        let prepared = self.prepare(&session, binding, context, limits).await;
-        match prepared {
-            Ok(descriptor) => Ok(NativeLease {
-                task_mode: self.select_task_mode(&session, &descriptor, binding)?,
-                session,
-                descriptor,
-                lifetime: context.cancellation.clone(),
-                closed: false,
-                protocol_error: None,
-                context: None,
-            }),
-            Err(error) => {
-                let _ = session.close().await;
-                Err(error)
-            }
-        }
+        Ok(session)
     }
     fn select_task_mode(
         &self,
@@ -113,20 +122,7 @@ impl NativeSessions {
             .and_then(|e| as_map(e).ok()?.get("taskSupport"));
         let required = support == Some(&Value::Text("required".into()));
         let optional = support == Some(&Value::Text("optional".into()));
-        let mode = match self.task_policy {
-            client::McpGraphTaskPolicy::Required { ttl_ms } if required => {
-                client::McpToolTaskMode::Task {
-                    ttl_ms: Some(ttl_ms),
-                }
-            }
-            client::McpGraphTaskPolicy::Prefer { ttl_ms } if required || optional => {
-                client::McpToolTaskMode::Task {
-                    ttl_ms: Some(ttl_ms),
-                }
-            }
-            _ if required => return Err(fail(FailureCode::McpDescriptor)),
-            _ => client::McpToolTaskMode::Inline,
-        };
+        let mode = self.preferred_mode(required, optional)?;
         if matches!(mode, client::McpToolTaskMode::Task { .. })
             && !session
                 .task_capabilities()
@@ -141,77 +137,139 @@ impl NativeSessions {
         }
         Ok(mode)
     }
+    fn preferred_mode(
+        &self,
+        required: bool,
+        optional: bool,
+    ) -> Result<client::McpToolTaskMode, RuntimeFailure> {
+        let mode = match self.task_policy {
+            client::McpGraphTaskPolicy::Required { ttl_ms } if required => {
+                client::McpToolTaskMode::Task {
+                    ttl_ms: Some(ttl_ms),
+                }
+            }
+            client::McpGraphTaskPolicy::Prefer { ttl_ms } if required || optional => {
+                client::McpToolTaskMode::Task {
+                    ttl_ms: Some(ttl_ms),
+                }
+            }
+            _ if required => return Err(fail(FailureCode::McpDescriptor)),
+            _ => client::McpToolTaskMode::Inline,
+        };
+        Ok(mode)
+    }
     async fn prepare(
         &self,
         session: &McpClientSession,
         binding: &McpBinding,
         context: &McpRunContext,
         limits: &Limits,
-    ) -> Result<JsonDocument, RuntimeFailure> {
-        let capabilities = get(as_map(session.initialization().value())?, "capabilities")?;
-        let category = match binding.kind() {
-            McpBindingKind::Tool { .. } => "tools",
-            McpBindingKind::Prompt { .. } => "prompts",
-            _ => "resources",
-        };
-        if !matches!(as_map(capabilities)?.get(category), Some(Value::Map(_))) {
-            return Err(fail(FailureCode::McpDescriptor));
-        }
-        let (method, collection, key, name) = match binding.kind() {
-            McpBindingKind::Tool { name, .. } => ("tools/list", "tools", "name", name),
-            McpBindingKind::Prompt { name } => ("prompts/list", "prompts", "name", name),
-            McpBindingKind::Resource { uri } => ("resources/list", "resources", "uri", uri),
-            McpBindingKind::Template { uri_template } => (
-                "resources/templates/list",
-                "resourceTemplates",
-                "uriTemplate",
-                uri_template,
-            ),
-        };
+    ) -> Result<(JsonDocument, client::McpToolTaskMode), RuntimeFailure> {
+        check_capability(session, binding)?;
+        let (method, collection, key, name) = catalog(binding);
         let mut cursor = None;
         let mut seen = std::collections::BTreeSet::new();
         for _ in 0..1024 {
-            let params = cursor.as_ref().map_or_else(
-                || obj([]),
-                |cursor: &String| obj([("cursor", Value::Text(cursor.clone()))]),
-            )?;
-            let reply = session
-                .invoke(McpRequest {
-                    response_limits: limits.clone(),
-                    cancellation: context.cancellation.clone(),
-                    cancellation_grace_ms: 100,
-                    method: method.into(),
-                    params,
-                    timeout_ms: self.timeout_ms,
-                    max_response_bytes: limits.max_document_bytes,
-                    idempotency_key: None,
-                })
-                .await;
-            let result = reply.result?.map_err(|_| fail(FailureCode::McpProtocol))?;
+            let result = self
+                .page(session, context, limits, method, cursor.as_ref())
+                .await?;
             let fields = as_map(result.value())?;
-            let Value::Array(entries) = get(fields, collection)? else {
-                return Err(fail(FailureCode::McpProtocol));
-            };
-            for descriptor in entries {
-                if as_map(descriptor)?.get(key) == Some(&Value::Text(name.clone())) {
-                    let descriptor = JsonDocument::from_value(descriptor, limits)
-                        .map_err(|_| fail(FailureCode::McpDescriptor))?;
-                    self.select_task_mode(session, &descriptor, binding)?;
-                    return Ok(descriptor);
-                }
+            if let Some(descriptor) = find_descriptor(fields, collection, key, name, limits)? {
+                let mode = self.select_task_mode(session, &descriptor, binding)?;
+                return Ok((descriptor, mode));
             }
-            cursor = match fields.get("nextCursor") {
-                None => return Err(fail(FailureCode::McpDescriptor)),
-                Some(Value::Text(cursor))
-                    if seen.insert(htlk_executable::digest::hash_bytes(cursor.as_bytes())) =>
-                {
-                    Some(cursor.clone())
-                }
-                _ => return Err(fail(FailureCode::McpProtocol)),
-            };
+            cursor = Some(next_cursor(fields, &mut seen)?);
         }
         Err(fail(FailureCode::McpProtocol))
     }
+    async fn page(
+        &self,
+        session: &McpClientSession,
+        context: &McpRunContext,
+        limits: &Limits,
+        method: &str,
+        cursor: Option<&String>,
+    ) -> Result<JsonDocument, RuntimeFailure> {
+        let params = cursor.map_or_else(
+            || obj([]),
+            |cursor: &String| obj([("cursor", Value::Text(cursor.clone()))]),
+        )?;
+        let reply = session
+            .invoke(McpRequest {
+                response_limits: limits.clone(),
+                cancellation: context.cancellation.clone(),
+                cancellation_grace_ms: 100,
+                method: method.into(),
+                params,
+                timeout_ms: self.timeout_ms,
+                max_response_bytes: limits.max_document_bytes,
+                idempotency_key: None,
+            })
+            .await;
+        let result = reply.result?.map_err(|_| fail(FailureCode::McpProtocol))?;
+        Ok(result)
+    }
+}
+fn check_capability(
+    session: &McpClientSession,
+    binding: &McpBinding,
+) -> Result<(), RuntimeFailure> {
+    let capabilities = get(as_map(session.initialization().value())?, "capabilities")?;
+    let category = match binding.kind() {
+        McpBindingKind::Tool { .. } => "tools",
+        McpBindingKind::Prompt { .. } => "prompts",
+        _ => "resources",
+    };
+    if !matches!(as_map(capabilities)?.get(category), Some(Value::Map(_))) {
+        return Err(fail(FailureCode::McpDescriptor));
+    }
+    Ok(())
+}
+fn catalog(binding: &McpBinding) -> (&str, &str, &str, &str) {
+    match binding.kind() {
+        McpBindingKind::Tool { name, .. } => ("tools/list", "tools", "name", name),
+        McpBindingKind::Prompt { name } => ("prompts/list", "prompts", "name", name),
+        McpBindingKind::Resource { uri } => ("resources/list", "resources", "uri", uri),
+        McpBindingKind::Template { uri_template } => (
+            "resources/templates/list",
+            "resourceTemplates",
+            "uriTemplate",
+            uri_template,
+        ),
+    }
+}
+fn next_cursor(
+    fields: &Map,
+    seen: &mut std::collections::BTreeSet<htlk_executable::digest::Digest>,
+) -> Result<String, RuntimeFailure> {
+    match fields.get("nextCursor") {
+        None => Err(fail(FailureCode::McpDescriptor)),
+        Some(Value::Text(cursor))
+            if seen.insert(htlk_executable::digest::hash_bytes(cursor.as_bytes())) =>
+        {
+            Ok(cursor.clone())
+        }
+        _ => Err(fail(FailureCode::McpProtocol)),
+    }
+}
+fn find_descriptor(
+    fields: &Map,
+    collection: &str,
+    key: &str,
+    name: &str,
+    limits: &Limits,
+) -> Result<Option<JsonDocument>, RuntimeFailure> {
+    let Value::Array(entries) = get(fields, collection)? else {
+        return Err(fail(FailureCode::McpProtocol));
+    };
+    for descriptor in entries {
+        if as_map(descriptor)?.get(key) == Some(&Value::Text(name.into())) {
+            let descriptor = JsonDocument::from_value(descriptor, limits)
+                .map_err(|_| fail(FailureCode::McpDescriptor))?;
+            return Ok(Some(descriptor));
+        }
+    }
+    Ok(None)
 }
 
 pub(super) struct NativeLease {
@@ -317,15 +375,9 @@ impl NativeLease {
             )
             .as_bytes(),
         );
-        let limits = client::McpTaskLimits::new(
-            request.max_response_bytes,
-            request.timeout_ms,
-            1024,
-            1024,
-            self.session.client_limits().retained_bytes,
-            10,
-        )
-        .map_err(|_| (McpDelivery::NotSent, fail(FailureCode::Profile)))?;
+        let limits = self
+            .task_limits(request.max_response_bytes, request.timeout_ms)
+            .map_err(|_| (McpDelivery::NotSent, fail(FailureCode::Profile)))?;
         let cancel = request.cancellation.clone();
         let max_response_bytes = request.max_response_bytes;
         let until = tokio::time::Instant::now() + Duration::from_millis(request.timeout_ms);
@@ -340,6 +392,31 @@ impl NativeLease {
             .dispatch_operation(request, Some(context))
             .await
             .map_err(task_failure)?;
+        self.wait_for_task(accepted, until, limits, max_response_bytes, cancel)
+            .await
+    }
+    fn task_limits(
+        &self,
+        bytes: usize,
+        timeout: u64,
+    ) -> Result<client::McpTaskLimits, client::McpTaskError> {
+        client::McpTaskLimits::new(
+            bytes,
+            timeout,
+            1024,
+            1024,
+            self.session.client_limits().retained_bytes,
+            10,
+        )
+    }
+    async fn wait_for_task(
+        &self,
+        accepted: client::McpTaskReply<client::McpToolTaskAcceptance>,
+        until: tokio::time::Instant,
+        limits: client::McpTaskLimits,
+        max_response_bytes: usize,
+        cancel: Arc<McpCancellation>,
+    ) -> Result<client::McpClientReply, (McpDelivery, RuntimeFailure)> {
         let mut task = match accepted.value {
             Ok(Some(client::McpToolTaskAcceptance::Accepted(task))) => task,
             Ok(None) => return Ok(accepted.reply),
@@ -354,43 +431,42 @@ impl NativeLease {
             let _ = task.cancel(limits, Arc::new(McpCancellation::new())).await;
             return Err((McpDelivery::PossiblySent, fail(FailureCode::McpTimeout)));
         }
-        let limits = client::McpTaskLimits::new(
-            max_response_bytes,
-            left,
-            1024,
-            1024,
-            self.session.client_limits().retained_bytes,
-            10,
-        )
-        .map_err(|_| (McpDelivery::PossiblySent, fail(FailureCode::McpTimeout)))?;
-        match task
+        let limits = self
+            .task_limits(max_response_bytes, left)
+            .map_err(|_| (McpDelivery::PossiblySent, fail(FailureCode::McpTimeout)))?;
+        let outcome = task
             .wait(limits, cancel)
             .await
-            .map_err(|e| (McpDelivery::PossiblySent, task_failure(e).1))?
-        {
-            client::McpTaskWait::Result(result) => match result.value {
-                Ok(Some(())) => {
-                    let mut reply = result.reply;
-                    if reply.delivery != McpDelivery::ResponseReceived {
-                        reply.delivery = McpDelivery::PossiblySent;
-                    }
-                    Ok(reply)
-                }
-                Ok(None) => {
-                    // A failed result-retrieval transport is not the original
-                    // operation's completion, even if this RPC was never sent.
-                    let mut reply = result.reply;
+            .map_err(|e| (McpDelivery::PossiblySent, task_failure(e).1))?;
+        task_outcome(outcome)
+    }
+}
+fn task_outcome(
+    outcome: client::McpTaskWait,
+) -> Result<client::McpClientReply, (McpDelivery, RuntimeFailure)> {
+    match outcome {
+        client::McpTaskWait::Result(result) => match result.value {
+            Ok(Some(())) => {
+                let mut reply = result.reply;
+                if reply.delivery != McpDelivery::ResponseReceived {
                     reply.delivery = McpDelivery::PossiblySent;
-                    Ok(reply)
                 }
-                Err(error) => Err((McpDelivery::PossiblySent, task_failure(error).1)),
-            },
-            client::McpTaskWait::Cancellation { .. } => {
-                Err((McpDelivery::PossiblySent, fail(FailureCode::Cancelled)))
+                Ok(reply)
             }
-            client::McpTaskWait::Observation(_) => {
-                Err((McpDelivery::PossiblySent, fail(FailureCode::McpProtocol)))
+            Ok(None) => {
+                // A failed result-retrieval transport is not the original
+                // operation's completion, even if this RPC was never sent.
+                let mut reply = result.reply;
+                reply.delivery = McpDelivery::PossiblySent;
+                Ok(reply)
             }
+            Err(error) => Err((McpDelivery::PossiblySent, task_failure(error).1)),
+        },
+        client::McpTaskWait::Cancellation { .. } => {
+            Err((McpDelivery::PossiblySent, fail(FailureCode::Cancelled)))
+        }
+        client::McpTaskWait::Observation(_) => {
+            Err((McpDelivery::PossiblySent, fail(FailureCode::McpProtocol)))
         }
     }
 }
