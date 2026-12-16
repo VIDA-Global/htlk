@@ -3,6 +3,8 @@
 mod boundaries;
 #[path = "support/store.rs"]
 mod test_store;
+#[path = "mcp_tasks/timestamps.rs"]
+mod timestamps;
 use htlk_executable::{
     JsonDocument, McpTransport, ServerIdentity,
     cbor::{Limits, Value},
