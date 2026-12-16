@@ -26,11 +26,7 @@ mod run;
 mod runtime;
 mod runtime_type;
 pub mod source;
-mod sqlite_worker;
-#[cfg(all(test, feature = "sqlite"))]
-mod sqlite_worker_tests;
 pub mod store;
-mod store_db;
 #[cfg(feature = "postgres")]
 mod store_postgres;
 #[cfg(feature = "postgres")]

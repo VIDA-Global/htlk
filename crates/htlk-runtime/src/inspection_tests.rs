@@ -1113,7 +1113,7 @@ fn authored_edges_recorded_selection_loops_and_extension_origins_stay_distinct()
 }
 
 async fn cross_run_artifact_contract(store: &Store) {
-    use crate::store_db::params;
+    use crate::store::db::params;
     let admitted = graph(store, "cross.artifact").await;
     let producer = run(store, &admitted, "producer").await;
     let consumer = run(store, &admitted, "consumer").await;

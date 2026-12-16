@@ -309,7 +309,7 @@ impl SqliteStore {
                 McpSubscriptionClaim::Retained(record)
             } else { claim(&tx,&owner,record,budget,now,&limits)? };
             tx.commit()?; Ok(claim)
-        }).await.map_err(worker_error)
+        }).await.map_err(StoreError::from_worker)
     }
 
     /// Claims a necessary follow-up after a concurrent desire change. Uncertain
@@ -343,7 +343,7 @@ impl SqliteStore {
                 Ok(result)
             })
             .await
-            .map_err(worker_error)
+            .map_err(StoreError::from_worker)
     }
 
     /// Commits a positive/negative delivery fact under exact owner generation,
@@ -389,7 +389,7 @@ impl SqliteStore {
             } else { journal(&tx,&owner,record.id,"subscription_uncertain",now,&limits)?; }
             let record=load(&tx,&owner,record.id,&limits)?.ok_or(StoreError::Corrupt)?;
             tx.commit()?;Ok(record)
-        }).await.map_err(worker_error)
+        }).await.map_err(StoreError::from_worker)
     }
 
     /// Explicitly authorizes restoration from the exact previous epoch. A still-
@@ -429,7 +429,7 @@ impl SqliteStore {
             let record=load(&tx,&owner,id,&limits)?.ok_or(StoreError::Corrupt)?;
             let result=claim(&tx,&owner,record,budget,now,&limits)?;
             tx.commit()?;Ok(result)
-        }).await.map_err(worker_error)
+        }).await.map_err(StoreError::from_worker)
     }
 
     /// Reads one protected owner/server/URI observation after live owner validation.
@@ -462,7 +462,7 @@ impl SqliteStore {
                 Ok(record)
             })
             .await
-            .map_err(worker_error)
+            .map_err(StoreError::from_worker)
     }
 
     /// Enumerates a bounded protected subscription page; continuation is the final
@@ -498,7 +498,7 @@ impl SqliteStore {
                 result.push(record);
             }
             drop(rows);statement.finish();tx.commit()?;Ok(result)
-        }).await.map_err(worker_error)
+        }).await.map_err(StoreError::from_worker)
     }
 }
 
@@ -518,13 +518,6 @@ fn validate_keys(uri: &str, subscriber: &str, limits: &Limits) -> Result<(), Sto
         limits,
     )?;
     Ok(())
-}
-fn worker_error(error: crate::sqlite_worker::Error<StoreError>) -> StoreError {
-    match error {
-        crate::sqlite_worker::Error::Error(error) => error,
-        crate::sqlite_worker::Error::Database(error) => error.into(),
-        _ => StoreError::Closed,
-    }
 }
 fn validate_budget(budget: McpSubscriptionLimits, limits: &Limits) -> Result<(), StoreError> {
     if budget.bytes > limits.max_document_bytes {

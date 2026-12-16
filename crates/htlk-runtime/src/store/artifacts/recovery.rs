@@ -1,6 +1,6 @@
 //! Verify accepted bytes and rebuild producer slots under the lease.
 use super::*;
-use crate::store_db::Transaction;
+use crate::store::db::Transaction;
 impl SqliteStore {
     pub(crate) async fn recover_artifacts(
         &self,

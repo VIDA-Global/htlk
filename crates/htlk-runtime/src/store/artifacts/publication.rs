@@ -1,7 +1,7 @@
 //! Cross-check final producer and output records inside the accepting transaction.
 use super::*;
 use crate::identity::InvocationId;
-use crate::store_db::Transaction;
+use crate::store::db::Transaction;
 pub(in crate::store) fn check_artifact_write(
     tx: &Transaction<'_>,
     run: &RunId,

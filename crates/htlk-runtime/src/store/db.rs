@@ -162,7 +162,7 @@ impl Params for &[&dyn ToSql] {
 }
 macro_rules! params {
     ($($value:expr),* $(,)?) => {
-        &[$(&$value as &dyn $crate::store_db::ToSql),*] as &[&dyn $crate::store_db::ToSql]
+        &[$(&$value as &dyn $crate::store::db::ToSql),*] as &[&dyn $crate::store::db::ToSql]
     };
 }
 pub(crate) use params;
@@ -736,36 +736,37 @@ pub(crate) struct Rows<'a> {
     inner: RowSource<'a>,
     current: Option<Row<'static>>,
 }
+#[cfg(feature = "sqlite")]
+fn decode_sqlite(value: rusqlite::types::ValueRef<'_>, maximum: usize) -> Result<Value> {
+    use rusqlite::types::ValueRef;
+    if matches!(value, ValueRef::Text(bytes) | ValueRef::Blob(bytes) if bytes.len() > maximum) {
+        return Err(Error::Invalid);
+    }
+    Ok(match value {
+        ValueRef::Null => Value::Null,
+        ValueRef::Integer(value) => Value::Integer(value),
+        ValueRef::Real(value) => Value::Real(value),
+        ValueRef::Text(value) => Value::Text(
+            std::str::from_utf8(value)
+                .map_err(|_| Error::Invalid)?
+                .into(),
+        ),
+        ValueRef::Blob(value) => Value::Blob(value.to_vec()),
+    })
+}
 impl Rows<'_> {
     #[cfg(any(feature = "sqlite", feature = "postgres"))]
     pub(crate) fn next(&mut self) -> Result<Option<&Row<'_>>> {
         let values = match &mut self.inner {
             #[cfg(feature = "sqlite")]
-            RowSource::Sqlite(rows, maximum) => match rows.next()? {
-                None => None,
-                Some(row) => Some(
+            RowSource::Sqlite(rows, maximum) => rows
+                .next()?
+                .map(|row| {
                     (0..row.as_ref().column_count())
-                        .map(|index| {
-                            use rusqlite::types::ValueRef;
-                            let value = row.get_ref(index)?;
-                            if matches!(value, ValueRef::Text(bytes) | ValueRef::Blob(bytes) if bytes.len() > *maximum) {
-                                return Err(Error::Invalid);
-                            }
-                            Ok(match value {
-                                ValueRef::Null => Value::Null,
-                                ValueRef::Integer(value) => Value::Integer(value),
-                                ValueRef::Real(value) => Value::Real(value),
-                                ValueRef::Text(value) => Value::Text(
-                                    std::str::from_utf8(value)
-                                        .map_err(|_| Error::Invalid)?
-                                        .into(),
-                                ),
-                                ValueRef::Blob(value) => Value::Blob(value.to_vec()),
-                            })
-                        })
-                        .collect::<Result<Vec<_>>>()?,
-                ),
-            },
+                        .map(|index| decode_sqlite(row.get_ref(index)?, *maximum))
+                        .collect::<Result<Vec<_>>>()
+                })
+                .transpose()?,
             #[cfg(feature = "postgres")]
             RowSource::Postgres(cursor) => cursor.next()?,
             #[cfg(not(any(feature = "sqlite", feature = "postgres")))]

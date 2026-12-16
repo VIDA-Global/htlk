@@ -5,8 +5,10 @@
 //! Database transactions, not this queue, arbitrate independent store connections.
 //! The bounded queue admits at most 256 waiting operations per shared handle.
 
+#[cfg(all(test, feature = "sqlite"))]
+mod tests;
+use crate::store::db as rusqlite;
 use crate::store::{StorePublicationMetrics, StoreWriteMetrics};
-use crate::store_db as rusqlite;
 use std::{
     path::Path,
     sync::{
@@ -53,6 +55,23 @@ struct WriteMetrics {
     rows: AtomicU64,
 }
 
+fn serve(mut db: rusqlite::Connection, mut receiver: mpsc::Receiver<Message>) {
+    while let Some(message) = receiver.blocking_recv() {
+        match message {
+            Message::Call(operation) => operation(&mut db),
+            Message::Close(reply) => match db.close() {
+                Ok(()) => {
+                    let _ = reply.send(Ok(()));
+                    return;
+                }
+                Err((connection, error)) => {
+                    db = connection;
+                    let _ = reply.send(Err(error));
+                }
+            },
+        }
+    }
+}
 impl Connection {
     pub(crate) async fn open(path: impl AsRef<Path>) -> Result<Self, Error<rusqlite::Error>> {
         let path = path.as_ref().to_owned();
@@ -66,12 +85,12 @@ impl Connection {
     pub(crate) async fn start(
         open: impl FnOnce() -> rusqlite::Result<rusqlite::Connection> + Send + 'static,
     ) -> Result<Self, Error<rusqlite::Error>> {
-        let (sender, mut receiver) = mpsc::channel(256);
+        let (sender, receiver) = mpsc::channel(256);
         let (ready, opened) = oneshot::channel();
         thread::Builder::new()
             .name("htlk-store".into())
             .spawn(move || {
-                let mut db = match open() {
+                let db = match open() {
                     Ok(db) => db,
                     Err(error) => {
                         let _ = ready.send(Err(error));
@@ -81,21 +100,7 @@ impl Connection {
                 if ready.send(Ok(())).is_err() {
                     return;
                 }
-                while let Some(message) = receiver.blocking_recv() {
-                    match message {
-                        Message::Call(operation) => operation(&mut db),
-                        Message::Close(reply) => match db.close() {
-                            Ok(()) => {
-                                let _ = reply.send(Ok(()));
-                                return;
-                            }
-                            Err((connection, error)) => {
-                                db = connection;
-                                let _ = reply.send(Err(error));
-                            }
-                        },
-                    }
-                }
+                serve(db, receiver);
             })
             .map_err(|_| Error::Closed)?;
         opened

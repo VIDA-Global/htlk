@@ -1,9 +1,9 @@
 //! Native PostgreSQL execution, lifecycle, and bounded cursor handling.
 
 use crate::{
-    sqlite_worker,
+    store::db::{self as store_db, Error, OperationMode, Value},
+    store::worker,
     store::{RecordKey, Store, StoreConfig, StoreError},
-    store_db::{self, Error, OperationMode, Value},
     store_postgres_client::{Client, Error as ClientError},
 };
 use postgres::types::{ToSql, Type};
@@ -117,7 +117,7 @@ impl PostgresStore {
         super::store::validate_config(&config)?;
         let maximum =
             i64::try_from(config.limits.max_document_bytes).map_err(|_| StoreError::Invalid)?;
-        let connection = sqlite_worker::Connection::start(move || {
+        let connection = worker::Connection::start(move || {
             Database::connect(settings, initialize, maximum)
                 .map(|db| store_db::Connection::Postgres(Box::new(db)))
         })

@@ -2,19 +2,21 @@
 //! coordinators, not an authenticated host API. It exposes no raw SQL connection.
 //! Database transactions, not actor mailboxes, establish fenced run authority.
 
-use crate::store_db as rusqlite;
-use crate::store_db::{OptionalExtension, TransactionBehavior, params};
+pub(crate) mod db;
+pub(crate) mod worker;
 use crate::{
     failure::FailureCode,
     identity::{RunId, ScopeInstanceId},
     records::RunStatus,
-    sqlite_worker::{Connection, Error as WorkerError},
 };
+use db as rusqlite;
+use db::{OptionalExtension, TransactionBehavior, params};
 use htlk_executable::{
     cbor::{self, Limits, Value},
     digest::Digest,
 };
 use std::{fmt, path::Path, time::Duration};
+use worker::{Connection, Error as WorkerError};
 
 mod ownership;
 mod schema;
