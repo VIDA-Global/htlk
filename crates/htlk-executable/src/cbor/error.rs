@@ -127,69 +127,83 @@ pub enum LimitKind {
     Depth,
 }
 
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Error {
+    fn canonicality_message(&self) -> &'static str {
+        match self.reason {
+            None => "CBOR value does not use its required canonical encoding",
+            Some(CanonicalityReason::NonminimalHeader) => {
+                "CBOR integer or length header is wider than necessary"
+            }
+            Some(CanonicalityReason::IndefiniteLength) => {
+                "The CBOR header uses an indefinite-length marker, which HTLK does not allow"
+            }
+            Some(CanonicalityReason::WideFloat) => {
+                "CBOR floating-point encoding is wider than necessary"
+            }
+            Some(CanonicalityReason::NegativeZero) => {
+                "CBOR encodes negative zero, but canonical encoding requires positive zero"
+            }
+            Some(CanonicalityReason::WideSimple) => {
+                "CBOR Boolean or null encoding is wider than necessary"
+            }
+        }
+    }
+
+    fn write_message(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.kind {
-            ErrorKind::UnexpectedEnd => {
-                f.write_str("CBOR input ended before the value was complete")?
-            }
-            ErrorKind::TrailingData => {
-                f.write_str("CBOR input contains bytes after the complete top-level value")?
-            }
-            ErrorKind::InvalidUtf8 => f.write_str("CBOR text is not valid UTF-8")?,
-            ErrorKind::UnsupportedType => {
-                f.write_str("The CBOR type is not supported by the HTLK profile in this position")?
-            }
-            ErrorKind::IntegerOutOfRange => {
-                f.write_str("CBOR integer is outside the signed 64-bit range")?
-            }
-            ErrorKind::NonFiniteFloat => {
-                f.write_str("CBOR floating-point value is NaN or infinite")?
-            }
-            ErrorKind::NonCanonicalEncoding => f.write_str(match self.reason {
-                None => "CBOR value does not use its required canonical encoding",
-                Some(CanonicalityReason::NonminimalHeader) => {
-                    "CBOR integer or length header is wider than necessary"
-                }
-                Some(CanonicalityReason::IndefiniteLength) => {
-                    "The CBOR header uses an indefinite-length marker, which HTLK does not allow"
-                }
-                Some(CanonicalityReason::WideFloat) => {
-                    "CBOR floating-point encoding is wider than necessary"
-                }
-                Some(CanonicalityReason::NegativeZero) => {
-                    "CBOR encodes negative zero, but canonical encoding requires positive zero"
-                }
-                Some(CanonicalityReason::WideSimple) => {
-                    "CBOR Boolean or null encoding is wider than necessary"
-                }
-            })?,
-            ErrorKind::DuplicateMapKey => f.write_str("CBOR map contains a duplicate key")?,
-            ErrorKind::MapKeyOutOfOrder => {
-                f.write_str("CBOR map keys are not in canonical order")?
-            }
+            ErrorKind::NonCanonicalEncoding => f.write_str(self.canonicality_message()),
             ErrorKind::LimitExceeded {
                 limit: LimitKind::DocumentBytes,
                 maximum,
             } => write!(
                 f,
                 "CBOR document size exceeds the configured maximum of {maximum} bytes"
-            )?,
+            ),
             ErrorKind::LimitExceeded {
                 limit: LimitKind::Depth,
                 maximum,
             } => write!(
                 f,
                 "CBOR nesting exceeds the configured maximum depth of {maximum}"
-            )?,
+            ),
             ErrorKind::InvalidLimits => write!(
                 f,
                 "The configured CBOR depth limit exceeds the supported maximum of {MAX_SUPPORTED_DEPTH}"
-            )?,
+            ),
             ErrorKind::AllocationFailed => {
-                f.write_str("Could not allocate memory to process the CBOR value")?
+                f.write_str("Could not allocate memory to process the CBOR value")
             }
+            kind => f.write_str(kind.input_message()),
         }
+    }
+}
+
+impl ErrorKind {
+    fn input_message(&self) -> &'static str {
+        match self {
+            ErrorKind::UnexpectedEnd => "CBOR input ended before the value was complete",
+            ErrorKind::TrailingData => {
+                "CBOR input contains bytes after the complete top-level value"
+            }
+            ErrorKind::InvalidUtf8 => "CBOR text is not valid UTF-8",
+            ErrorKind::UnsupportedType => {
+                "The CBOR type is not supported by the HTLK profile in this position"
+            }
+            ErrorKind::IntegerOutOfRange => "CBOR integer is outside the signed 64-bit range",
+            ErrorKind::NonFiniteFloat => "CBOR floating-point value is NaN or infinite",
+            ErrorKind::DuplicateMapKey => "CBOR map contains a duplicate key",
+            ErrorKind::MapKeyOutOfOrder => "CBOR map keys are not in canonical order",
+            Self::LimitExceeded { .. }
+            | Self::NonCanonicalEncoding
+            | Self::InvalidLimits
+            | Self::AllocationFailed => unreachable!("not a simple input error"),
+        }
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.write_message(f)?;
         if let Some(offset) = self.offset() {
             write!(f, " at byte {offset}")?;
         }
@@ -203,69 +217,69 @@ impl std::error::Error for Error {}
 mod tests {
     use super::*;
 
+    const CASES: &[(ErrorKind, &str)] = &[
+        (
+            ErrorKind::UnexpectedEnd,
+            "CBOR input ended before the value was complete",
+        ),
+        (
+            ErrorKind::TrailingData,
+            "CBOR input contains bytes after the complete top-level value",
+        ),
+        (ErrorKind::InvalidUtf8, "CBOR text is not valid UTF-8"),
+        (
+            ErrorKind::UnsupportedType,
+            "The CBOR type is not supported by the HTLK profile in this position",
+        ),
+        (
+            ErrorKind::IntegerOutOfRange,
+            "CBOR integer is outside the signed 64-bit range",
+        ),
+        (
+            ErrorKind::NonFiniteFloat,
+            "CBOR floating-point value is NaN or infinite",
+        ),
+        (
+            ErrorKind::NonCanonicalEncoding,
+            "CBOR value does not use its required canonical encoding",
+        ),
+        (
+            ErrorKind::DuplicateMapKey,
+            "CBOR map contains a duplicate key",
+        ),
+        (
+            ErrorKind::MapKeyOutOfOrder,
+            "CBOR map keys are not in canonical order",
+        ),
+        (
+            ErrorKind::LimitExceeded {
+                limit: LimitKind::DocumentBytes,
+                maximum: 1024,
+            },
+            "CBOR document size exceeds the configured maximum of 1024 bytes",
+        ),
+        (
+            ErrorKind::LimitExceeded {
+                limit: LimitKind::Depth,
+                maximum: 64,
+            },
+            "CBOR nesting exceeds the configured maximum depth of 64",
+        ),
+        (
+            ErrorKind::InvalidLimits,
+            "The configured CBOR depth limit exceeds the supported maximum of 128",
+        ),
+        (
+            ErrorKind::AllocationFailed,
+            "Could not allocate memory to process the CBOR value",
+        ),
+    ];
     #[test]
     fn category_prose_with_and_without_offsets() {
-        let cases = [
-            (
-                ErrorKind::UnexpectedEnd,
-                "CBOR input ended before the value was complete",
-            ),
-            (
-                ErrorKind::TrailingData,
-                "CBOR input contains bytes after the complete top-level value",
-            ),
-            (ErrorKind::InvalidUtf8, "CBOR text is not valid UTF-8"),
-            (
-                ErrorKind::UnsupportedType,
-                "The CBOR type is not supported by the HTLK profile in this position",
-            ),
-            (
-                ErrorKind::IntegerOutOfRange,
-                "CBOR integer is outside the signed 64-bit range",
-            ),
-            (
-                ErrorKind::NonFiniteFloat,
-                "CBOR floating-point value is NaN or infinite",
-            ),
-            (
-                ErrorKind::NonCanonicalEncoding,
-                "CBOR value does not use its required canonical encoding",
-            ),
-            (
-                ErrorKind::DuplicateMapKey,
-                "CBOR map contains a duplicate key",
-            ),
-            (
-                ErrorKind::MapKeyOutOfOrder,
-                "CBOR map keys are not in canonical order",
-            ),
-            (
-                ErrorKind::LimitExceeded {
-                    limit: LimitKind::DocumentBytes,
-                    maximum: 1024,
-                },
-                "CBOR document size exceeds the configured maximum of 1024 bytes",
-            ),
-            (
-                ErrorKind::LimitExceeded {
-                    limit: LimitKind::Depth,
-                    maximum: 64,
-                },
-                "CBOR nesting exceeds the configured maximum depth of 64",
-            ),
-            (
-                ErrorKind::InvalidLimits,
-                "The configured CBOR depth limit exceeds the supported maximum of 128",
-            ),
-            (
-                ErrorKind::AllocationFailed,
-                "Could not allocate memory to process the CBOR value",
-            ),
-        ];
-        for (kind, prose) in cases {
+        for (kind, prose) in CASES {
             let error = Error::new(kind.clone());
             assert_eq!(error.to_string(), format!("{prose}."));
-            assert_eq!(error.kind(), &kind);
+            assert_eq!(error.kind(), kind);
             assert_eq!(error.offset(), None);
             let error = error.at(3).at(0);
             assert_eq!(error.to_string(), format!("{prose} at byte 3."));
