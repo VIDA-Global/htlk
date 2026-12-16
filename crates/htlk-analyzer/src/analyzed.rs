@@ -5,6 +5,9 @@ use crate::{
 };
 use htlk_executable::{CanonicalDocument, PolicyDocument, cbor::Limits, digest::Digest};
 
+#[cfg(test)]
+mod tests;
+
 /// Complete semantic analysis tied to the exact immutable document it describes.
 /// Construction is private; inferred plans are neither deserialized nor accepted
 /// as caller-provided proof. Host policy and native implementation admission are
