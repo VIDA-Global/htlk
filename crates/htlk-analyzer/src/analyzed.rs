@@ -67,23 +67,10 @@ pub fn analyze_document(
 ) -> Result<AnalyzedDocument, DocumentAnalysisError> {
     let (policy, structure) = crate::linkage::verify_located(&document, limits)?;
     crate::linkage::mcp_located(&document, limits)?;
-    let schemas = document.native_schemas(options, limits).map_err(|error| {
-        if let LinkageError::SchemaDiagnostic(cause) = &error
-            && let Some(location) = &cause.location
-            && let Ok(location) = crate::diagnostic::location(
-                &format!("/documents/{}", location.document),
-                None,
-                limits,
-            )
-        {
-            return DocumentAnalysisError::LocatedLinkage(Box::new(crate::LinkageDiagnostic {
-                location,
-                related_locations: Vec::new(),
-                error,
-            }));
-        }
-        error.into()
-    })?;
+
+    let schemas = document
+        .native_schemas(options, limits)
+        .map_err(|error| schema_error(error, limits))?;
     let document = std::sync::Arc::new(document);
     let graphs =
         crate::graph::verify_linked_graphs(std::sync::Arc::clone(&document), &schemas, limits)?;
@@ -91,6 +78,39 @@ pub fn analyze_document(
         .envelope(limits)
         .map_err(LinkageError::from)?
         .fingerprint();
+
+    let diagnostics = writer_diagnostics(&document, &graphs, limits)?;
+    Ok(AnalyzedDocument {
+        document,
+        fingerprint,
+        policy,
+        structure,
+        schemas,
+        graphs,
+        limits: limits.clone(),
+        diagnostics,
+    })
+}
+
+fn schema_error(error: LinkageError, limits: &Limits) -> DocumentAnalysisError {
+    if let LinkageError::SchemaDiagnostic(cause) = &error
+        && let Some(location) = &cause.location
+        && let Ok(location) =
+            crate::diagnostic::location(&format!("/documents/{}", location.document), None, limits)
+    {
+        return DocumentAnalysisError::LocatedLinkage(Box::new(crate::LinkageDiagnostic {
+            location,
+            related_locations: Vec::new(),
+            error,
+        }));
+    }
+    error.into()
+}
+fn writer_diagnostics(
+    document: &CanonicalDocument,
+    graphs: &GraphVerification,
+    limits: &Limits,
+) -> Result<Vec<crate::AnalysisDiagnostic>, DocumentAnalysisError> {
     let mut diagnostics = Vec::new();
     let mut report_bytes = 0usize;
     for (scope_use, scope, plan) in graphs.plans() {
@@ -98,7 +118,7 @@ pub fn analyze_document(
             let mut locations = Vec::new();
             for edge in binding.candidates() {
                 let location = crate::diagnostic::expression_location(
-                    &document,
+                    document,
                     scope,
                     scope_use,
                     &crate::ExpressionSite::EdgeBoundary(edge.clone()),
@@ -127,16 +147,7 @@ pub fn analyze_document(
             });
         }
     }
-    Ok(AnalyzedDocument {
-        document,
-        fingerprint,
-        policy,
-        structure,
-        schemas,
-        graphs,
-        limits: limits.clone(),
-        diagnostics,
-    })
+    Ok(diagnostics)
 }
 
 /// Structured stage failure from whole-document semantic analysis.
@@ -186,7 +197,7 @@ impl DocumentAnalysisError {
         document: &CanonicalDocument,
         limits: &Limits,
     ) -> Result<crate::AnalysisDiagnostic, LinkageError> {
-        use crate::{DiagnosticSeverity as S, ScopeVerificationErrorKind as K};
+        use crate::DiagnosticSeverity as S;
         let (code, location, related_locations) = match self {
             Self::LocatedLinkage(e) => (
                 e.error.diagnostic_code(),
@@ -199,14 +210,7 @@ impl DocumentAnalysisError {
                 Vec::new(),
             ),
             Self::Graph(e) => {
-                let code = match &e.cause.kind {
-                    K::Expression(error) => error.diagnostic_code(),
-                    K::Cycle => "C_DEPENDENCY_CYCLE",
-                    K::Unobservable(_) => "C_UNUSED_NODE",
-                    K::MissingCandidate(_) | K::UnconditionalWriters(_) => "C_BINDING",
-                    K::Limit => "C_POLICY",
-                    _ => "C_SCOPE",
-                };
+                let code = graph_code(&e.cause.kind);
                 let (location, related) = if let (Some(scope), Some(scope_use), Some(site)) =
                     (e.scope, &e.scope_use, &e.cause.site)
                 {
@@ -236,5 +240,17 @@ impl DocumentAnalysisError {
         };
         diagnostic.check_limits(limits)?;
         Ok(diagnostic)
+    }
+}
+
+fn graph_code(kind: &crate::ScopeVerificationErrorKind) -> &'static str {
+    use crate::ScopeVerificationErrorKind as K;
+    match kind {
+        K::Expression(error) => error.diagnostic_code(),
+        K::Cycle => "C_DEPENDENCY_CYCLE",
+        K::Unobservable(_) => "C_UNUSED_NODE",
+        K::MissingCandidate(_) | K::UnconditionalWriters(_) => "C_BINDING",
+        K::Limit => "C_POLICY",
+        _ => "C_SCOPE",
     }
 }

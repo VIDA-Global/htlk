@@ -1,14 +1,16 @@
 //! Edge boundary analysis and candidate selection.
 use super::*;
 pub(super) type Candidates = BTreeMap<WaitVertex, (Port, Vec<Identifier>, usize)>;
-fn destination(edge: &crate::Edge) -> WaitVertex {
-    match edge.destination() {
-        EdgeDestination::Input { node, port } => WaitVertex::Input {
-            node: node.clone(),
-            port: port.clone(),
-        },
-        EdgeDestination::Output(port) => WaitVertex::Output(port.clone()),
-        EdgeDestination::Next(port) => WaitVertex::Next(port.clone()),
+impl WaitVertex {
+    pub(crate) fn destination(edge: &crate::Edge) -> WaitVertex {
+        match edge.destination() {
+            EdgeDestination::Input { node, port } => WaitVertex::Input {
+                node: node.clone(),
+                port: port.clone(),
+            },
+            EdgeDestination::Output(port) => WaitVertex::Output(port.clone()),
+            EdgeDestination::Next(port) => WaitVertex::Next(port.clone()),
+        }
     }
 }
 impl ScopeChecker<'_> {
@@ -20,7 +22,7 @@ impl ScopeChecker<'_> {
     ) -> Result<Vec<EdgeBoundaryPlan>, ScopeVerificationError> {
         let mut boundaries = Vec::new();
         for edge in &self.scope.edges {
-            let destination = destination(edge);
+            let destination = WaitVertex::destination(edge);
             let port = self.candidate(groups, &destination, edge)?;
             let source = self.edge_source(edge, &destination)?;
             boundaries.push(self.boundary(edge, &source, port)?);

@@ -113,6 +113,15 @@ pub(crate) fn child_path(expression: &Expression, base: &str, child: usize) -> O
         _ => return None,
     })
 }
+
+use htlk_executable::{DocumentFields, Identifier, ScopeFields};
+type Site<'a> = Result<(String, Option<&'a Expression>), LinkageError>;
+fn node_index(s: &ScopeFields, id: &Identifier) -> Result<usize, LinkageError> {
+    s.nodes
+        .iter()
+        .position(|n| n.id() == id)
+        .ok_or(LinkageError::MissingRecord("node"))
+}
 pub(crate) fn expression_location(
     document: &CanonicalDocument,
     scope: Digest,
@@ -128,76 +137,8 @@ pub(crate) fn expression_location(
         .ok_or(LinkageError::MissingRecord("scope"))?
         .fields();
     let base = format!("/scopes/{scope}");
-    let node_site = |id: &htlk_executable::Identifier| {
-        s.nodes
-            .iter()
-            .position(|n| n.id() == id)
-            .ok_or(LinkageError::MissingRecord("node"))
-    };
-    let (mut path, mut expression) = match site {
-        ExpressionSite::Preconditions => (format!("{base}/preconditions"), Some(&s.preconditions)),
-        ExpressionSite::Postconditions => {
-            (format!("{base}/postconditions"), Some(&s.postconditions))
-        }
-        ExpressionSite::NodeGuard(id)
-        | ExpressionSite::NodePreconditions(id)
-        | ExpressionSite::NodePostconditions(id)
-        | ExpressionSite::Eval(id) => {
-            let index = node_site(id)?;
-            let n = s.nodes[index].fields();
-            let (suffix, e) = match site {
-                ExpressionSite::NodeGuard(_) => ("guard", &n.guard),
-                ExpressionSite::NodePreconditions(_) => ("preconditions", &n.preconditions),
-                ExpressionSite::NodePostconditions(_) => ("postconditions", &n.postconditions),
-                _ => {
-                    let htlk_executable::Operation::Eval(e) = &n.operation else {
-                        return Err(LinkageError::MissingRecord("eval"));
-                    };
-                    ("operation/1", e)
-                }
-            };
-            (format!("{base}/nodes/{index}/{suffix}"), Some(e))
-        }
-        ExpressionSite::EdgeGuard(id) | ExpressionSite::EdgeBoundary(id) => {
-            let index = s
-                .edges
-                .iter()
-                .position(|e| e.id() == id)
-                .ok_or(LinkageError::MissingRecord("edge"))?;
-            if matches!(site, ExpressionSite::EdgeGuard(_)) {
-                (
-                    format!("{base}/edges/{index}/guard"),
-                    Some(s.edges[index].guard()),
-                )
-            } else {
-                (format!("{base}/edges/{index}"), None)
-            }
-        }
-        ExpressionSite::Until => {
-            let ScopeUse::Node { scope: owner, node } = scope_use else {
-                return Err(LinkageError::ScopeInterfaceMismatch);
-            };
-            let owner_fields = f
-                .scopes
-                .get(owner)
-                .ok_or(LinkageError::MissingRecord("scope"))?
-                .fields();
-            let index = owner_fields
-                .nodes
-                .iter()
-                .position(|n| n.id() == node)
-                .ok_or(LinkageError::MissingRecord("node"))?;
-            let htlk_executable::Operation::Loop { until, .. } =
-                &owner_fields.nodes[index].fields().operation
-            else {
-                return Err(LinkageError::ScopeInterfaceMismatch);
-            };
-            (
-                format!("/scopes/{owner}/nodes/{index}/operation/3"),
-                Some(until),
-            )
-        }
-    };
+
+    let (mut path, mut expression) = expression_site(f, s, &base, site, scope_use)?;
     for &child in children {
         let e = expression.ok_or(LinkageError::MissingRecord("expression"))?;
         path =
@@ -207,12 +148,97 @@ pub(crate) fn expression_location(
     location(&path, Some(scope_use.clone()), limits)
 }
 
+fn expression_site<'a>(
+    f: &'a DocumentFields,
+    s: &'a ScopeFields,
+    base: &str,
+    site: &ExpressionSite,
+    scope_use: &ScopeUse,
+) -> Site<'a> {
+    match site {
+        ExpressionSite::Preconditions => {
+            Ok((format!("{base}/preconditions"), Some(&s.preconditions)))
+        }
+        ExpressionSite::Postconditions => {
+            Ok((format!("{base}/postconditions"), Some(&s.postconditions)))
+        }
+        ExpressionSite::NodeGuard(id)
+        | ExpressionSite::NodePreconditions(id)
+        | ExpressionSite::NodePostconditions(id)
+        | ExpressionSite::Eval(id) => node_site(s, base, site, id),
+
+        ExpressionSite::EdgeGuard(id) | ExpressionSite::EdgeBoundary(id) => {
+            edge_site(s, base, site, id)
+        }
+        ExpressionSite::Until => until_site(f, scope_use),
+    }
+}
+fn node_site<'a>(
+    s: &'a ScopeFields,
+    base: &str,
+    site: &ExpressionSite,
+    id: &Identifier,
+) -> Site<'a> {
+    let index = node_index(s, id)?;
+    let n = s.nodes[index].fields();
+    let (suffix, e) = match site {
+        ExpressionSite::NodeGuard(_) => ("guard", &n.guard),
+        ExpressionSite::NodePreconditions(_) => ("preconditions", &n.preconditions),
+        ExpressionSite::NodePostconditions(_) => ("postconditions", &n.postconditions),
+        _ => {
+            let htlk_executable::Operation::Eval(e) = &n.operation else {
+                return Err(LinkageError::MissingRecord("eval"));
+            };
+            ("operation/1", e)
+        }
+    };
+    Ok((format!("{base}/nodes/{index}/{suffix}"), Some(e)))
+}
+fn edge_site<'a>(
+    s: &'a ScopeFields,
+    base: &str,
+    site: &ExpressionSite,
+    id: &Identifier,
+) -> Site<'a> {
+    let index = s
+        .edges
+        .iter()
+        .position(|e| e.id() == id)
+        .ok_or(LinkageError::MissingRecord("edge"))?;
+    Ok(if matches!(site, ExpressionSite::EdgeGuard(_)) {
+        (
+            format!("{base}/edges/{index}/guard"),
+            Some(s.edges[index].guard()),
+        )
+    } else {
+        (format!("{base}/edges/{index}"), None)
+    })
+}
+fn until_site<'a>(f: &'a DocumentFields, scope_use: &ScopeUse) -> Site<'a> {
+    let ScopeUse::Node { scope: owner, node } = scope_use else {
+        return Err(LinkageError::ScopeInterfaceMismatch);
+    };
+    let owner_fields = f
+        .scopes
+        .get(owner)
+        .ok_or(LinkageError::MissingRecord("scope"))?
+        .fields();
+    let index = node_index(owner_fields, node)?;
+    let htlk_executable::Operation::Loop { until, .. } =
+        &owner_fields.nodes[index].fields().operation
+    else {
+        return Err(LinkageError::ScopeInterfaceMismatch);
+    };
+    Ok((
+        format!("/scopes/{owner}/nodes/{index}/operation/3"),
+        Some(until),
+    ))
+}
 pub(crate) fn graph_location(
     document: &CanonicalDocument,
     error: &crate::GraphVerificationError,
     limits: &Limits,
 ) -> Result<(AnalysisLocation, Vec<AnalysisLocation>), LinkageError> {
-    use crate::{ScopeVerificationErrorKind as K, WaitVertex as V};
     let Some(scope) = error.scope else {
         return Ok((location("", error.scope_use.clone(), limits)?, Vec::new()));
     };
@@ -223,55 +249,60 @@ pub(crate) fn graph_location(
         .get(&scope)
         .ok_or(LinkageError::MissingRecord("scope"))?
         .fields();
-    let node_index = |id: &htlk_executable::Identifier| {
-        fields
-            .nodes
-            .iter()
-            .position(|n| n.id() == id)
-            .ok_or(LinkageError::MissingRecord("node"))
-    };
-    let destination = match &error.cause.kind {
-        K::MissingCandidate(v) | K::UnconditionalWriters(v) => Some(v),
-        _ => None,
-    };
-    let path = match (&error.cause.kind, destination) {
-        (_, Some(V::Input { node, port })) => {
-            format!("{base}/nodes/{}/inputs/{port}", node_index(node)?)
-        }
-        (_, Some(V::Output(port))) => format!("{base}/outputs/{port}"),
-        (_, Some(V::Next(port))) => format!("{base}/carried/{port}"),
-        (K::Unobservable(node), _) => format!("{base}/nodes/{}", node_index(node)?),
-        _ => base.clone(),
-    };
-    let mut related = Vec::new();
-    if let K::UnconditionalWriters(_) = &error.cause.kind {
-        let mut bytes = 0usize;
-        for (index, edge) in fields.edges.iter().enumerate() {
-            use htlk_executable::EdgeDestination as D;
-            let vertex = match edge.destination() {
-                D::Input { node, port } => V::Input {
-                    node: node.clone(),
-                    port: port.clone(),
-                },
-                D::Output(port) => V::Output(port.clone()),
-                D::Next(port) => V::Next(port.clone()),
-            };
-            if Some(&vertex) == destination {
-                let path = format!("{base}/edges/{index}");
-                bytes = bytes.saturating_add(path.len() + size_of::<AnalysisLocation>());
-                if bytes > limits.max_document_bytes {
-                    return Err(LinkageError::LimitExceeded {
-                        limit: htlk_executable::cbor::LimitKind::DocumentBytes,
-                        maximum: limits.max_document_bytes,
-                    });
-                }
-                related.push(location(&path, error.scope_use.clone(), limits)?);
-            }
-        }
-    }
+
+    let path = graph_path(fields, &base, &error.cause.kind)?;
+    let related = writer_locations(fields, &base, error, limits)?;
     Ok((location(&path, error.scope_use.clone(), limits)?, related))
 }
 
+fn graph_path(
+    fields: &ScopeFields,
+    base: &str,
+    kind: &crate::ScopeVerificationErrorKind,
+) -> Result<String, LinkageError> {
+    use crate::{ScopeVerificationErrorKind as K, WaitVertex as V};
+    let destination = match kind {
+        K::MissingCandidate(v) | K::UnconditionalWriters(v) => Some(v),
+        _ => None,
+    };
+    let path = match (kind, destination) {
+        (_, Some(V::Input { node, port })) => {
+            format!("{base}/nodes/{}/inputs/{port}", node_index(fields, node)?)
+        }
+        (_, Some(V::Output(port))) => format!("{base}/outputs/{port}"),
+        (_, Some(V::Next(port))) => format!("{base}/carried/{port}"),
+        (K::Unobservable(node), _) => format!("{base}/nodes/{}", node_index(fields, node)?),
+        _ => base.to_owned(),
+    };
+    Ok(path)
+}
+fn writer_locations(
+    fields: &ScopeFields,
+    base: &str,
+    error: &crate::GraphVerificationError,
+    limits: &Limits,
+) -> Result<Vec<AnalysisLocation>, LinkageError> {
+    let mut related = Vec::new();
+    let crate::ScopeVerificationErrorKind::UnconditionalWriters(destination) = &error.cause.kind
+    else {
+        return Ok(related);
+    };
+    let mut bytes = 0usize;
+    for (index, edge) in fields.edges.iter().enumerate() {
+        if &crate::WaitVertex::destination(edge) == destination {
+            let path = format!("{base}/edges/{index}");
+            bytes = bytes.saturating_add(path.len() + size_of::<AnalysisLocation>());
+            if bytes > limits.max_document_bytes {
+                return Err(LinkageError::LimitExceeded {
+                    limit: htlk_executable::cbor::LimitKind::DocumentBytes,
+                    maximum: limits.max_document_bytes,
+                });
+            }
+            related.push(location(&path, error.scope_use.clone(), limits)?);
+        }
+    }
+    Ok(related)
+}
 impl LinkageError {
     /// Specification diagnostic family for this semantic failure.
     pub fn diagnostic_code(&self) -> &'static str {
@@ -284,6 +315,12 @@ impl LinkageError {
             Self::ScopeCycle => "C_DEPENDENCY_CYCLE",
             Self::Graph(htlk_executable::GraphRecordError::InvalidScopeRole) => "C_LOOP",
             Self::ScopeInterfaceMismatch | Self::Graph(_) => "C_SCOPE",
+
+            other => other.interface_code(),
+        }
+    }
+    fn interface_code(&self) -> &'static str {
+        match self {
             Self::FunctionArity | Self::Metadata(_) => "C_LIBRARY",
             Self::TemplateArguments => "C_PROMPT",
             Self::Type(_) | Self::UnreachedSchemaType => "C_TYPE",

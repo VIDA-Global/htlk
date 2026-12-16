@@ -110,6 +110,14 @@ impl From<model::DocumentError> for LinkageError {
             model::DocumentError::Type(e) => Self::Type(e),
             model::DocumentError::Digest(e) => Self::Digest(e),
             model::DocumentError::Json(e) => Self::Json(e),
+
+            other => Self::representation(other),
+        }
+    }
+}
+impl LinkageError {
+    fn representation(e: model::DocumentError) -> Self {
+        match e {
             model::DocumentError::InvalidUriTemplate { offset } => {
                 Self::InvalidUriTemplate { offset }
             }
@@ -135,6 +143,14 @@ impl std::error::Error for LinkageError {
             Self::Inference(e) => Some(e),
             Self::NativeSchema(e) => Some(e),
             Self::Schema(e) => Some(e),
+
+            other => other.model_source(),
+        }
+    }
+}
+impl LinkageError {
+    fn model_source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
             Self::Codec(e) => Some(e),
             Self::Graph(e) => Some(e),
             Self::Metadata(e) => Some(e),
