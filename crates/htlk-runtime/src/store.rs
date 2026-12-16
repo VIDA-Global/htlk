@@ -60,7 +60,7 @@ pub(crate) use execution::{DeadlineObservation, DeadlineTarget};
 #[path = "store_runs.rs"]
 pub(crate) mod runs;
 
-#[path = "store_artifacts.rs"]
+#[path = "store/artifacts/mod.rs"]
 mod artifacts;
 
 #[path = "store_registration.rs"]
