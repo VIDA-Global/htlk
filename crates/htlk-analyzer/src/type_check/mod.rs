@@ -1,5 +1,8 @@
 //! Static expression analysis, separate from evaluation and graph admission.
 
+mod compatibility;
+mod projection;
+mod unification;
 use crate::digest::Digest;
 use crate::{
     BinaryOperator as B, BuiltinType as P, CoreFunction as C, Expression, ExpressionContext,
@@ -1561,116 +1564,6 @@ impl<'a> Checker<'a> {
         }
         Ok(false)
     }
-    fn unify(&mut self, formal: &T, actual: &T, depth: usize) -> Result<(), ExpressionTypeError> {
-        self.step(depth)?;
-        let formal = self.deref(formal)?;
-        let actual = self.deref(actual)?;
-        if formal == actual {
-            return Ok(());
-        }
-        if let K::Var(name) = formal.kind() {
-            if self.occurs(name, &actual, depth + 1)? {
-                return Err(ExpressionTypeError::RecursiveGeneric);
-            }
-            self.bindings.insert(name.clone(), actual);
-            return Ok(());
-        }
-        if matches!(actual.kind(), K::Var(_)) {
-            return self.unify(&actual, &formal, depth + 1);
-        }
-        match (formal.kind(), actual.kind()) {
-            (K::List(a), K::List(b)) | (K::Map(a), K::Map(b)) => self.unify(a, b, depth + 1)?,
-            (K::Record(a), K::Record(b)) => {
-                for (name, expected) in a {
-                    if let Some(value) = self.field(b, name)? {
-                        self.unify(expected.value_type(), value.value_type(), depth + 1)?;
-                    }
-                }
-            }
-            (K::Map(a), K::Record(b)) => {
-                for (_, p) in b {
-                    self.unify(a, p.value_type(), depth + 1)?;
-                }
-            }
-            (
-                K::Function {
-                    parameters: a,
-                    returns: ar,
-                },
-                K::Function {
-                    parameters: b,
-                    returns: br,
-                },
-            ) => {
-                if a.len() != b.len() {
-                    return Err(ExpressionTypeError::CallbackMismatch);
-                }
-                for (a, b) in a.iter().zip(b) {
-                    self.unify(a.value_type(), b.value_type(), depth + 1)?;
-                }
-                self.unify(ar.value_type(), br.value_type(), depth + 1)?;
-            }
-            (K::Union(members), _) => {
-                let members = members
-                    .iter()
-                    .map(|t| self.substitute(t, depth + 1))
-                    .collect::<Result<Vec<_>, _>>()?;
-                let values = if let K::Union(values) = actual.kind() {
-                    values.as_slice()
-                } else {
-                    std::slice::from_ref(&actual)
-                };
-                let mut remaining = Vec::new();
-                let mut known = BTreeSet::new();
-                let mut known_types = Vec::new();
-                let mut candidates = Vec::new();
-                for member in &members {
-                    self.step(depth)?;
-                    if has_variable(member) {
-                        candidates.push(member);
-                    } else {
-                        known_types.push(member);
-                        let encoded = member.encode(TypeContext::Signature, self.limits)?;
-                        self.account(encoded.len())?;
-                        known.insert(encoded);
-                    }
-                }
-                for value in values {
-                    let encoded = value.encode(TypeContext::Signature, self.limits)?;
-                    self.lookup_cost(encoded.len(), known.len())?;
-                    if known.contains(&encoded) {
-                        continue;
-                    }
-                    let mut covered = false;
-                    for member in &known_types {
-                        if self.compatible(value, member, depth + 1)? == Match::Yes {
-                            covered = true;
-                            break;
-                        }
-                    }
-                    if covered {
-                        continue;
-                    }
-                    remaining.push(self.copy_type(value)?);
-                }
-                if !remaining.is_empty() {
-                    if candidates.len() > 1 {
-                        let formal = self.copy_type(&formal)?;
-                        let actual = self.copy_type(&actual)?;
-                        self.deferred.try_reserve(1).map_err(allocation)?;
-                        self.deferred.push((formal, actual, depth));
-                        return Ok(());
-                    }
-                    if let Some(candidate) = candidates.first() {
-                        let combined = self.union(remaining)?;
-                        self.unify(candidate, &combined, depth + 1)?;
-                    }
-                }
-            }
-            _ => (), // Concrete compatibility is checked after all constraints resolve.
-        }
-        Ok(())
-    }
     fn union(&mut self, types: Vec<T>) -> Result<T, ExpressionTypeError> {
         let mut unique = BTreeMap::new();
         let mut pending = types;
@@ -1688,105 +1581,6 @@ impl<'a> Checker<'a> {
             return Ok(unique.into_values().next().expect("one member"));
         }
         self.make(K::Union(unique.into_values().collect()))
-    }
-    fn project(
-        &mut self,
-        port: &Port,
-        step: &PathStep,
-        path: &[usize],
-        depth: usize,
-        schema_context: &mut bool,
-    ) -> Result<Port, ExpressionTypeError> {
-        self.step(depth)?;
-        // Projection execution checks each intermediate for presence. Attaching
-        // that obligation to the final AST node would reject a legitimate absent
-        // final member after a present optional parent.
-        let ty = self.deref(port.value_type())?;
-        let mut optional = false;
-        let mut projected = Vec::new();
-        let members = if let K::Union(types) = ty.kind() {
-            types.as_slice()
-        } else {
-            std::slice::from_ref(&ty)
-        };
-        for member in members {
-            self.step(depth)?;
-            match (member.kind(), step) {
-                (K::Record(fields), PathStep::Field(key)) => {
-                    if let Some(p) = self.field(fields, key)? {
-                        projected.push(self.copy_type(p.value_type())?);
-                        optional |= !p.required();
-                    } else {
-                        optional = true;
-                        if *schema_context {
-                            projected.push(T::builtin(P::Json));
-                        }
-                    }
-                }
-                (K::Map(t), PathStep::Field(_)) | (K::List(t), PathStep::Index(_)) => {
-                    projected.push(self.copy_type(t)?)
-                }
-                (
-                    K::Builtin(
-                        p @ (P::Error
-                        | P::Regex
-                        | P::McpResourceResult
-                        | P::McpPromptResult
-                        | P::McpToolResult),
-                    ),
-                    PathStep::Field(key),
-                ) => {
-                    let shape = self.builtin_record(*p)?;
-                    let K::Record(fields) = shape.kind() else {
-                        unreachable!("builtin record")
-                    };
-                    if let Some(port) = self.field(fields, key)? {
-                        projected.push(self.copy_type(port.value_type())?);
-                        optional |= !port.required();
-                    } else {
-                        optional = true;
-                    }
-                }
-                (K::Builtin(P::Json), _) => {
-                    projected.push(T::builtin(P::Json));
-                    optional |= *schema_context;
-                }
-                (K::Schema(id), _) => {
-                    *schema_context = true;
-                    self.add_check(
-                        path,
-                        RuntimeTypeCheckKind::SchemaProjection {
-                            schema: *id,
-                            step: step.clone(),
-                        },
-                    )?;
-                    projected.push(if self.schemas.is_some() {
-                        self.schema_hint(*id, std::slice::from_ref(step))?
-                            .value_type()
-                            .clone()
-                    } else {
-                        T::builtin(P::Json)
-                    });
-                    optional = true;
-                }
-                _ => (),
-            }
-        }
-        if projected.is_empty() {
-            return Err(ExpressionTypeError::InvalidProjection);
-        }
-        let source = self.copy_type(&ty)?;
-        self.add_check(
-            path,
-            RuntimeTypeCheckKind::Projection {
-                source,
-                step: step.clone(),
-            },
-        )?;
-        Ok(Port::new(
-            self.union(projected)?,
-            !(optional || *schema_context),
-        ))
     }
     fn schema_path(
         &mut self,
@@ -1844,169 +1638,12 @@ impl<'a> Checker<'a> {
         self.charge_type(&ty)?;
         Ok(ty)
     }
-    fn compatible(
-        &mut self,
-        actual: &T,
-        expected: &T,
-        depth: usize,
-    ) -> Result<Match, ExpressionTypeError> {
-        self.step(depth)?;
-        self.charge_type(actual)?;
-        self.charge_type(expected)?;
-        if actual == expected {
-            return Ok(Match::Yes);
-        }
-        if let K::Union(members) = actual.kind() {
-            let results = members
-                .iter()
-                .map(|m| self.compatible(m, expected, depth + 1))
-                .collect::<Result<Vec<_>, _>>()?;
-            return Ok(if results.iter().all(|r| *r == Match::Yes) {
-                Match::Yes
-            } else if results.iter().all(|r| *r == Match::Never) {
-                Match::Never
-            } else {
-                Match::Runtime
-            });
-        }
-        if let K::Union(members) = expected.kind() {
-            let results = members
-                .iter()
-                .map(|m| self.compatible(actual, m, depth + 1))
-                .collect::<Result<Vec<_>, _>>()?;
-            return Ok(if results.contains(&Match::Yes) {
-                Match::Yes
-            } else if results.contains(&Match::Runtime) {
-                Match::Runtime
-            } else {
-                Match::Never
-            });
-        }
-        if self.refined_families(actual)? & self.refined_families(expected)? == 0 {
-            return Ok(Match::Never);
-        }
-        match (actual.kind(), expected.kind()) {
-            (K::Enum(a), K::Enum(b)) => {
-                let mut present = 0;
-                for value in a {
-                    self.lookup_cost(value.len(), b.len())?;
-                    present += usize::from(b.binary_search(value).is_ok());
-                }
-                Ok(if present == a.len() {
-                    Match::Yes
-                } else if present != 0 {
-                    Match::Runtime
-                } else {
-                    Match::Never
-                })
-            }
-            (K::Enum(_), K::Builtin(P::String)) => Ok(Match::Yes),
-            (_, K::Builtin(P::Json)) => Ok(match actual.kind() {
-                K::Builtin(
-                    P::String
-                    | P::Boolean
-                    | P::Null
-                    | P::Regex
-                    | P::McpPromptResult
-                    | P::McpToolResult,
-                )
-                | K::Schema(_) => Match::Yes,
-                _ => Match::Runtime,
-            }),
-            (K::Builtin(P::Json), _) | (K::Schema(_), _) | (_, K::Schema(_)) => Ok(Match::Runtime),
-            (K::List(a), K::List(b)) | (K::Map(a), K::Map(b)) => self.compatible(a, b, depth + 1),
-            (K::Record(a), K::Record(b)) => {
-                let mut result = Match::Yes;
-                for (name, wanted) in b {
-                    let Some(supplied) = self.field(a, name)? else {
-                        if wanted.required() {
-                            return Ok(Match::Never);
-                        }
-                        result = Match::Runtime;
-                        continue;
-                    };
-                    let relation =
-                        self.compatible(supplied.value_type(), wanted.value_type(), depth + 1)?;
-                    if relation == Match::Never && supplied.required() {
-                        return Ok(Match::Never);
-                    }
-                    if relation != Match::Yes || wanted.required() && !supplied.required() {
-                        result = Match::Runtime;
-                    }
-                }
-                Ok(result)
-            }
-            (K::Record(fields), K::Map(item)) => {
-                for (_, port) in fields {
-                    if self.compatible(port.value_type(), item, depth + 1)? == Match::Never
-                        && port.required()
-                    {
-                        return Ok(Match::Never);
-                    }
-                }
-                Ok(Match::Runtime) // Record values may contain undeclared extra fields.
-            }
-            (K::Map(item), K::Record(fields)) => {
-                let mut result = Match::Yes;
-                for (_, port) in fields {
-                    let relation = self.compatible(item, port.value_type(), depth + 1)?;
-                    if relation == Match::Never && port.required() {
-                        return Ok(Match::Never);
-                    }
-                    if relation != Match::Yes || port.required() {
-                        result = Match::Runtime;
-                    }
-                }
-                Ok(result)
-            }
-            (K::Builtin(P::Error | P::Regex), K::Record(_)) => {
-                let names = if matches!(actual.kind(), K::Builtin(P::Error)) {
-                    ["code", "message"]
-                } else {
-                    ["pattern", "flags"]
-                };
-                let record = self.make(K::Record(
-                    names
-                        .into_iter()
-                        .map(|n| (n.into(), Port::new(T::builtin(P::String), true)))
-                        .collect(),
-                ))?;
-                self.compatible(&record, expected, depth + 1)
-            }
-            (K::Record(_), K::Builtin(P::Error)) => {
-                let record = self.make(K::Record(
-                    ["code", "message"]
-                        .into_iter()
-                        .map(|n| (n.into(), Port::new(T::builtin(P::String), true)))
-                        .collect(),
-                ))?;
-                self.compatible(actual, &record, depth + 1)
-            }
-            (
-                K::Function {
-                    parameters: a,
-                    returns: ar,
-                },
-                K::Function {
-                    parameters: b,
-                    returns: br,
-                },
-            ) => {
-                if a.len() != b.len() || br.required() && !ar.required() {
-                    return Ok(Match::Never);
-                }
-                for (actual, expected) in a.iter().zip(b) {
-                    if !expected.required() && actual.required()
-                        || self.compatible(expected.value_type(), actual.value_type(), depth + 1)?
-                            != Match::Yes
-                    {
-                        return Ok(Match::Never);
-                    }
-                }
-                self.compatible(ar.value_type(), br.value_type(), depth + 1)
-            }
-            _ => Ok(Match::Runtime),
-        }
+}
+
+fn alternatives(ty: &T) -> &[T] {
+    match ty.kind() {
+        K::Union(types) => types,
+        _ => std::slice::from_ref(ty),
     }
 }
 
@@ -2040,16 +1677,7 @@ const OBJECT: u16 = 128;
 const JSON: u16 = NULL | BOOL | INT | FLOAT | TEXT | ARRAY | OBJECT;
 fn families(ty: &T) -> u16 {
     match ty.kind() {
-        K::Builtin(p) => match p {
-            P::Null => NULL,
-            P::Boolean => BOOL,
-            P::Integer => INT,
-            P::Float => FLOAT,
-            P::String => TEXT,
-            P::Bytes => BYTES,
-            P::Json => JSON,
-            _ => OBJECT,
-        },
+        K::Builtin(p) => builtin_family(*p),
         K::Enum(_) => TEXT,
         K::Schema(_) => JSON,
         K::List(_) => ARRAY,
@@ -2057,6 +1685,18 @@ fn families(ty: &T) -> u16 {
         K::Union(types) => types.iter().fold(0, |mask, t| mask | families(t)),
         K::Var(_) => u16::MAX,
         K::Function { .. } => 256,
+    }
+}
+fn builtin_family(p: P) -> u16 {
+    match p {
+        P::Null => NULL,
+        P::Boolean => BOOL,
+        P::Integer => INT,
+        P::Float => FLOAT,
+        P::String => TEXT,
+        P::Bytes => BYTES,
+        P::Json => JSON,
+        _ => OBJECT,
     }
 }
 fn comparison(op: B, a: u16, b: u16) -> Match {
