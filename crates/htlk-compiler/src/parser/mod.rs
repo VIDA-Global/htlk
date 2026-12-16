@@ -3,6 +3,8 @@ pub(crate) mod ast;
 mod block;
 mod expression;
 pub(crate) mod lexer;
+#[cfg(test)]
+mod tests;
 mod types;
 use crate::{
     SourceLocation, SourceSpan,

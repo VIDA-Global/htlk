@@ -58,3 +58,23 @@ pub use uri_template::expand_uri_template;
 pub use verified::{
     ExecutableVerificationError, VerifiedExecutable, verify_executable, verify_executable_owned,
 };
+
+#[test]
+fn uri_expansion_uses_exact_argument_names_and_operator_specific_escaping() {
+    let limits = cbor::Limits::default();
+    let arguments = JsonDocument::new(br#"{"x":"a/b ?","y":"+"}"#, &limits).unwrap();
+    let uri = expand_uri_template("urn:{+x}{?y,x}", arguments.value(), &limits).unwrap();
+    assert_eq!(uri, "urn:a/b%20??y=%2B&x=a%2Fb%20%3F");
+    for input in [
+        r#"{"x":"a"}"#,
+        r#"{"x":"a","Y":"b"}"#,
+        r#"{"x":"a","y":1}"#,
+        r#"{"x":"a","y":"b","z":""}"#,
+    ] {
+        let other = JsonDocument::new(input.as_bytes(), &limits).unwrap();
+        assert!(matches!(
+            expand_uri_template("urn:{+x}{?y,x}", other.value(), &limits),
+            Err(LinkageError::McpInterfaceMismatch)
+        ));
+    }
+}

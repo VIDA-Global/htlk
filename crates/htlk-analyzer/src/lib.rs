@@ -48,3 +48,32 @@ pub use type_check::{
     RuntimeTypeCheck, RuntimeTypeCheckKind, check_condition, check_expression,
     check_expression_diagnostic, check_expression_with_options, check_expression_with_schemas,
 };
+
+#[test]
+fn literal_admission_and_matching_share_utf8_limits_and_canonical_flags() {
+    let pattern = "^é.$";
+    let options = RegexOptions {
+        max_pattern_bytes: pattern.len(),
+        ..RegexOptions::default()
+    };
+    for (flags, matches) in [
+        ("", false),
+        ("im", false),
+        ("is", false),
+        ("ms", false),
+        ("ims", true),
+    ] {
+        let compiled = compile_regex(pattern, flags, options).unwrap();
+        assert_eq!(compiled.is_match("x\nÉ\n\ny"), matches, "{flags}");
+    }
+    assert_eq!(
+        validate_regex("^é..$", "", options),
+        Err(RegexError::PatternLimit)
+    );
+    for flags in ["ii", "mi", "x"] {
+        assert_eq!(
+            validate_regex(pattern, flags, options),
+            Err(RegexError::Syntax)
+        );
+    }
+}

@@ -47,3 +47,22 @@ pub use policy::{EvaluatorLimits, PolicyDocument, PolicyError, PolicyFields};
 pub use types::builtin_record_type;
 pub use types::{BuiltinType, Port, TypeContext, TypeError, ValueType, ValueTypeKind};
 pub use uri_template::variables as uri_template_variables;
+
+#[test]
+fn fragment_resolution_preserves_key_spelling_and_array_index_rules() {
+    use cbor::{Limits, Value};
+    let limits = Limits::default();
+    let document = JsonDocument::new(br#"{"a/b":{"01":[null],"1":true}}"#, &limits).unwrap();
+    let pointer = JsonPointer::from_fragment("#/a%7E1b/01/0", &limits).unwrap();
+    assert_eq!(pointer.tokens(), ["a/b", "01", "0"]);
+    assert_eq!(pointer.resolve(&document).unwrap(), &Value::Null);
+    for (suffix, error) in [
+        ("00", JsonPointerError::InvalidIndex { segment: 2 }),
+        ("-", JsonPointerError::MissingTarget { segment: 2 }),
+        ("1", JsonPointerError::MissingTarget { segment: 2 }),
+        ("0/x", JsonPointerError::ScalarTraversal { segment: 3 }),
+    ] {
+        let pointer = JsonPointer::new(&format!("/a~1b/01/{suffix}"), &limits).unwrap();
+        assert_eq!(pointer.resolve(&document), Err(error));
+    }
+}
