@@ -117,7 +117,7 @@ const model = implementation('htlk.model-implementation/0.1\n', [
     'implementation.rs', 'lib.rs', 'document.rs', 'envelope.rs', 'digest.rs',
     'identifier.rs', 'json/mod.rs', 'json/pointer.rs', 'metadata.rs', 'mcp/mod.rs', 'mcp/policy.rs', 'mcp/result.rs', 'options.rs', 'policy.rs',
     'record_accounting.rs', 'uri_template.rs',
-    'expression/mod.rs', 'expression/wire.rs', 'expression/template.rs',
+    'expression/mod.rs', 'expression/error.rs', 'expression/wire.rs', 'expression/template.rs',
     'graph/mod.rs', 'graph/error.rs', 'graph/wire.rs',
     'types/mod.rs', 'types/builtin.rs', 'types/error.rs', 'types/wire.rs',
     'cbor/mod.rs', 'cbor/accounting.rs', 'cbor/decode.rs', 'cbor/encode.rs',

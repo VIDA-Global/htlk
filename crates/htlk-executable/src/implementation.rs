@@ -23,6 +23,7 @@ pub fn implementation_digest() -> Digest {
         include_bytes!("record_accounting.rs"),
         include_bytes!("uri_template.rs"),
         include_bytes!("expression/mod.rs"),
+        include_bytes!("expression/error.rs"),
         include_bytes!("expression/wire.rs"),
         include_bytes!("expression/template.rs"),
         include_bytes!("graph/mod.rs"),

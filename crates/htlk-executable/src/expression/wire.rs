@@ -1,196 +1,8 @@
-use std::fmt::{self, Write as _};
-
-use crate::cbor as htlk_cbor;
-use htlk_cbor::{LimitKind, Limits, Map, Value};
-
 use super::*;
-use crate::digest::ParseDigestError;
-use crate::record_accounting::{EncodingLimitError, RecordAccounting};
-use crate::{BuiltinType, ParseIdentifierError, Port, TypeContext, TypeError, ValueTypeKind};
-
-/// Expression/template representation and conversion failures, plus selected
-/// semantic failures returned by analyzer checks.
-///
-/// Construction normalizes representation and canonical ingress validates it;
-/// neither establishes contextual legality. The analyzer checks reference
-/// permissions and template declaration/slot coverage at their actual use sites,
-/// returning [`Self::ForbiddenReference`] or [`Self::TemplateParameterMismatch`].
-/// Limit failures can be direct conversion errors ([`Self::LimitExceeded`]),
-/// wrapped codec errors ([`Self::Codec`]), or nested through a template parameter's
-/// [`TypeError`] ([`Self::Type`]). Wrapped errors retain their source chains and
-/// codec offsets. Validation retains only static schema descriptions, never
-/// submitted document contents, names, regex patterns, or literal values.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum ExpressionError {
-    /// Underlying canonical CBOR failure, with original offsets.
-    Codec(htlk_cbor::Error),
-    /// Malformed identifier.
-    Identifier(ParseIdentifierError),
-    /// Malformed digest.
-    Digest(ParseDigestError),
-    /// Invalid template parameter port/type record.
-    Type(TypeError),
-    /// Incorrect record/array/scalar shape at a fixed schema site.
-    InvalidShape(&'static str),
-    /// Unknown expression constructor.
-    UnknownConstructor,
-    /// Unknown function-identity form or core function.
-    UnknownFunction,
-    /// Index outside the nonnegative signed-i64 range.
-    InvalidIndex,
-    /// Unknown or repeated regex flags.
-    InvalidRegexFlags,
-    /// Duplicate exact record/argument/parameter name.
-    DuplicateField,
-    /// Canonical ingress violated a normalization rule.
-    NonCanonical(&'static str),
-    /// A reference/outcome category is forbidden at this expression location.
-    ForbiddenReference(&'static str),
-    /// Template parameter type is not string, integer, float, or Boolean.
-    InvalidTemplateParameter,
-    /// Parameter names do not exactly cover distinct template slots.
-    TemplateParameterMismatch,
-    /// Conversion would exceed a codec ceiling.
-    LimitExceeded {
-        /// Exhausted resource.
-        limit: LimitKind,
-        /// Configured ceiling.
-        maximum: usize,
-    },
-    /// Fallible storage reservation failed.
-    AllocationFailed,
-}
-
-impl From<htlk_cbor::Error> for ExpressionError {
-    fn from(e: htlk_cbor::Error) -> Self {
-        Self::Codec(e)
-    }
-}
-impl From<ParseIdentifierError> for ExpressionError {
-    fn from(e: ParseIdentifierError) -> Self {
-        Self::Identifier(e)
-    }
-}
-impl From<ParseDigestError> for ExpressionError {
-    fn from(e: ParseDigestError) -> Self {
-        Self::Digest(e)
-    }
-}
-impl From<TypeError> for ExpressionError {
-    fn from(e: TypeError) -> Self {
-        Self::Type(e)
-    }
-}
-impl From<EncodingLimitError> for ExpressionError {
-    fn from(e: EncodingLimitError) -> Self {
-        Self::LimitExceeded {
-            limit: e.limit,
-            maximum: e.maximum,
-        }
-    }
-}
-impl fmt::Display for ExpressionError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Codec(e) => write!(f, "Could not process the expression or template CBOR representation: {e}"),
-            Self::Identifier(e) => write!(f, "Could not process an expression or template identifier: {e}"),
-            Self::Digest(e) => write!(f, "An expression digest is invalid: {e}."),
-            Self::Type(e) => write!(f, "Could not process a template parameter's port or type: {e}"),
-            Self::InvalidShape(site) => f.write_str(shape_message(site)),
-            Self::UnknownConstructor => f.write_str("The expression constructor is not recognized."),
-            Self::UnknownFunction => f.write_str("The function identity form or core function is not recognized."),
-            Self::InvalidIndex => f.write_str("A projection index must be an integer from 0 through 9223372036854775807."),
-            Self::InvalidRegexFlags => f.write_str("Regex flags may contain i, m, and s, each at most once."),
-            Self::DuplicateField => f.write_str("Expression record fields, render arguments, and template parameters must have unique names."),
-            Self::NonCanonical(rule) => f.write_str(match *rule {
-                "regex flag order" => "Regex flags must appear in i, m, s order.",
-                "get on reference" => "A projection of a named reference must be folded into the reference's path.",
-                "nested get" => "Nested projections must be combined into a single projection path.",
-                "record field UTF-8 order" => "Record fields must be sorted by the UTF-8 bytes of their decoded names.",
-                "template literal segments" => "Template text segments must be nonempty, and adjacent text segments must be joined.",
-                _ => "The expression or template representation is not in canonical form.",
-            }),
-            Self::ForbiddenReference(kind) => f.write_str(match *kind {
-                "input" => "Input references are not permitted at this expression use site.",
-                "output" => "Node output references are not permitted at this expression use site.",
-                "scope_output" => "Proposed output references are not permitted at this expression use site.",
-                "carried" => "Loop-carried value references are not permitted at this expression use site.",
-                "next" => "Proposed next-value references are not permitted at this expression use site.",
-                "node outcome" => "Node outcome inspection is not permitted at this expression use site.",
-                _ => "This reference category is not permitted at this expression use site.",
-            }),
-            Self::InvalidTemplateParameter => {
-                f.write_str("Template parameters must have type string, integer, float, or boolean.")
-            }
-            Self::TemplateParameterMismatch => {
-                f.write_str("Template parameter declarations must exactly cover the distinct substitution slots.")
-            }
-            Self::LimitExceeded { limit: LimitKind::DocumentBytes, maximum } => write!(f, "The expression or template representation exceeds the configured maximum of {maximum} bytes."),
-            Self::LimitExceeded { limit: LimitKind::Depth, maximum } => write!(f, "The expression or template representation exceeds the configured maximum nesting depth of {maximum}."),
-            Self::AllocationFailed => f.write_str("Memory could not be allocated for the expression or template representation."),
-        }
-    }
-}
-fn shape_message(site: &str) -> &'static str {
-    match site {
-        "identifier" => "An expression or template identifier must be text.",
-        "digest" => "An expression digest must be text.",
-        "constructor arity" => {
-            "The tagged array or record field pair has an incorrect number of elements."
-        }
-        "core function arity" => "The core function requires exactly one argument.",
-        "nonempty get path" => "A projection must select at least one field or index.",
-        "scalar literal" => {
-            "A scalar literal must be text, an integer, a float, a boolean, null, or bytes."
-        }
-        "path" => "A projection path must be an array.",
-        "path step" => "A projection path step must be a text field name or an integer index.",
-        "value reference" => "A value reference must be a nonempty tagged array.",
-        "reference tag" => {
-            "A value reference tag must be one of input, output, scope_output, carried, or next."
-        }
-        "function id" => "A function identity must be an array.",
-        "function tag" => "A function identity tag must be text.",
-        "core function" => "A core function name must be text.",
-        "expression" => "An expression must be an array.",
-        "expression tag" => "An expression must begin with a text constructor tag.",
-        "regex pattern" => "A regex pattern must be text.",
-        "regex flags" => "Regex flags must be text.",
-        "expression list" => "Expression elements or arguments must be an array.",
-        "record expression fields" => {
-            "Record expression fields must be an array of name-expression pairs."
-        }
-        "record expression pair" => {
-            "A record expression field must be an array containing its name and expression."
-        }
-        "record key" => "A record expression field name must be text.",
-        "call arguments" => "Function call arguments must be an array.",
-        "render arguments" => "Template render arguments must be a map of names to expressions.",
-        "template record" => "A template record must be a map.",
-        "template fields" => {
-            "A template record must contain exactly the parameters and parts fields."
-        }
-        "template parameters" => "Template parameters must be a map of names to port declarations.",
-        "template parts" => "Template parts must be an array.",
-        "template part" => {
-            "A template part must be text or a two-element slot array containing the slot tag and a parameter name."
-        }
-        _ => "The expression or template representation has an invalid shape.",
-    }
-}
-impl std::error::Error for ExpressionError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Codec(e) => Some(e),
-            Self::Identifier(e) => Some(e),
-            Self::Digest(e) => Some(e),
-            Self::Type(e) => Some(e),
-            _ => None,
-        }
-    }
-}
-
+use crate::cbor::{Limits, Map, Value};
+use crate::record_accounting::RecordAccounting;
+use crate::{BuiltinType, Port, TypeContext, ValueTypeKind};
+use std::fmt::Write as _;
 pub(super) fn allocation(_: std::collections::TryReserveError) -> ExpressionError {
     ExpressionError::AllocationFailed
 }
@@ -287,32 +99,23 @@ impl<'a> Builder<'a> {
         Ok(values)
     }
     fn scalar(&mut self, s: &ScalarLiteral, depth: usize) -> Result<Value, ExpressionError> {
-        match s {
-            ScalarLiteral::String(s) => self.text(s, depth),
-            ScalarLiteral::Integer(n) => {
-                self.accounting.integer(*n, depth)?;
-                Ok(Value::Integer(*n))
-            }
-            ScalarLiteral::Float(n) => {
-                self.accounting.float(*n, depth)?;
-                Ok(Value::Float(*n))
-            }
-            ScalarLiteral::Boolean(b) => {
-                self.accounting.boolean(depth)?;
-                Ok(Value::Bool(*b))
-            }
-            ScalarLiteral::Null => {
-                self.accounting.null(depth)?;
-                Ok(Value::Null)
-            }
-            ScalarLiteral::Bytes(bytes) => {
-                self.accounting.byte_string(bytes, depth)?;
-                let mut copy = Vec::new();
-                copy.try_reserve_exact(bytes.len()).map_err(allocation)?;
-                copy.extend_from_slice(bytes);
-                Ok(Value::Bytes(copy))
-            }
-        }
+        let value = match s {
+            ScalarLiteral::String(s) => return self.text(s, depth),
+            ScalarLiteral::Integer(n) => Value::Integer(*n),
+            ScalarLiteral::Float(n) => Value::Float(*n),
+            ScalarLiteral::Boolean(b) => Value::Bool(*b),
+            ScalarLiteral::Null => Value::Null,
+            ScalarLiteral::Bytes(bytes) => return self.bytes(bytes, depth),
+        };
+        self.accounting.value(&value, depth)?;
+        Ok(value)
+    }
+    fn bytes(&mut self, bytes: &[u8], depth: usize) -> Result<Value, ExpressionError> {
+        self.accounting.byte_string(bytes, depth)?;
+        let mut copy = Vec::new();
+        copy.try_reserve_exact(bytes.len()).map_err(allocation)?;
+        copy.extend_from_slice(bytes);
+        Ok(Value::Bytes(copy))
     }
     fn path(&mut self, path: &[PathStep], depth: usize) -> Result<Value, ExpressionError> {
         self.accounting.collection(path.len(), depth)?;
@@ -331,44 +134,29 @@ impl<'a> Builder<'a> {
         Ok(Value::Array(values))
     }
     fn reference(&mut self, r: &ValueReference, depth: usize) -> Result<Value, ExpressionError> {
-        let (tag, name) = match r {
-            ValueReference::Input(n) => ("input", n),
-            ValueReference::ScopeOutput(n) => ("scope_output", n),
-            ValueReference::Carried(n) => ("carried", n),
-            ValueReference::Next(n) => ("next", n),
+        match r {
+            ValueReference::Input(n) => self.named("input", &[n.as_str()], depth),
+            ValueReference::ScopeOutput(n) => self.named("scope_output", &[n.as_str()], depth),
+            ValueReference::Carried(n) => self.named("carried", &[n.as_str()], depth),
+            ValueReference::Next(n) => self.named("next", &[n.as_str()], depth),
             ValueReference::Output { node, port } => {
-                let mut v = self.tagged("output", 3, depth)?;
-                push(&mut v, self.text(node.as_str(), depth + 1)?)?;
-                push(&mut v, self.text(port.as_str(), depth + 1)?)?;
-                return Ok(Value::Array(v));
-            }
-        };
-        let mut v = self.tagged(tag, 2, depth)?;
-        push(&mut v, self.text(name.as_str(), depth + 1)?)?;
-        Ok(Value::Array(v))
-    }
-    fn function(&mut self, id: &FunctionId, depth: usize) -> Result<Value, ExpressionError> {
-        let mut v = match id {
-            FunctionId::Core(_) => self.tagged("core", 2, depth)?,
-            FunctionId::Library { .. } => self.tagged("library", 3, depth)?,
-        };
-        match id {
-            FunctionId::Core(f) => push(
-                &mut v,
-                self.text(
-                    match f {
-                        CoreFunction::Length => "length",
-                        CoreFunction::Present => "present",
-                    },
-                    depth + 1,
-                )?,
-            )?,
-            FunctionId::Library { library, name } => {
-                push(&mut v, self.text(&digest_text(*library)?, depth + 1)?)?;
-                push(&mut v, self.text(name.as_str(), depth + 1)?)?;
+                self.named("output", &[node.as_str(), port.as_str()], depth)
             }
         }
-        Ok(Value::Array(v))
+    }
+    fn named(&mut self, tag: &str, names: &[&str], depth: usize) -> Result<Value, ExpressionError> {
+        let mut values = self.tagged(tag, names.len() + 1, depth)?;
+        for name in names {
+            push(&mut values, self.text(name, depth + 1)?)?;
+        }
+        Ok(Value::Array(values))
+    }
+    fn function(&mut self, id: &FunctionId, depth: usize) -> Result<Value, ExpressionError> {
+        match id {
+            FunctionId::Core(CoreFunction::Length) => self.named("core", &["length"], depth),
+            FunctionId::Core(CoreFunction::Present) => self.named("core", &["present"], depth),
+            FunctionId::Library { library, name } => self.library("library", *library, name, depth),
+        }
     }
     fn expressions(
         &mut self,
@@ -385,9 +173,6 @@ impl<'a> Builder<'a> {
     fn expr(&mut self, k: &ExpressionKind, depth: usize) -> Result<Value, ExpressionError> {
         use ExpressionKind as K;
         match k {
-            K::Literal(s) => self.literal(s, depth),
-            K::Regex { pattern, flags } => self.regex(pattern, flags, depth),
-            K::Ref { source, path } => self.ref_expr(source, path, depth),
             K::Get { value, path } => self.get_expr(value, path, depth),
             K::List(items) => self.list(items, depth),
             K::Record(fields) => self.record(fields, depth),
@@ -395,19 +180,31 @@ impl<'a> Builder<'a> {
                 function,
                 arguments,
             } => self.call(function, arguments, depth),
-            K::FunctionRef { library, name } => self.function_ref(*library, name, depth),
             K::Render {
                 template,
                 arguments,
             } => self.render(*template, arguments, depth),
-            K::Status(name) => self.outcome("status", name, depth),
-            K::Error(name) => self.outcome("error", name, depth),
             K::Not(child) => self.not(child, depth),
             K::Binary {
                 operator,
                 left,
                 right,
             } => self.binary(*operator, left, right, depth),
+
+            other => self.leaf(other, depth),
+        }
+    }
+    fn leaf(&mut self, k: &ExpressionKind, depth: usize) -> Result<Value, ExpressionError> {
+        use ExpressionKind as K;
+        match k {
+            K::Literal(s) => self.literal(s, depth),
+            K::Regex { pattern, flags } => self.regex(pattern, flags, depth),
+            K::Ref { source, path } => self.ref_expr(source, path, depth),
+            K::FunctionRef { library, name } => self.library("function_ref", *library, name, depth),
+            K::Status(name) => self.outcome("status", name, depth),
+            K::Error(name) => self.outcome("error", name, depth),
+
+            _ => unreachable!("compound expression handled by expr"),
         }
     }
     // Keep large branch-local temporaries out of recursive dispatch frames.
@@ -484,14 +281,23 @@ impl<'a> Builder<'a> {
         self.accounting.collection(fields.len(), d + 1)?;
         let mut pairs = Vec::new();
         for (name, expression) in fields {
-            self.accounting.collection(2, d + 2)?;
-            let mut pair = Vec::new();
-            push(&mut pair, self.text(name, d + 3)?)?;
-            push(&mut pair, self.expr(expression.kind(), d + 3)?)?;
-            push(&mut pairs, Value::Array(pair))?;
+            push(&mut pairs, self.record_pair(name, expression, d + 2)?)?;
         }
         push(&mut v, Value::Array(pairs))?;
         Ok(Value::Array(v))
+    }
+
+    fn record_pair(
+        &mut self,
+        name: &str,
+        expression: &Expression,
+        d: usize,
+    ) -> Result<Value, ExpressionError> {
+        self.accounting.collection(2, d)?;
+        let mut pair = Vec::new();
+        push(&mut pair, self.text(name, d + 1)?)?;
+        push(&mut pair, self.expr(expression.kind(), d + 1)?)?;
+        Ok(Value::Array(pair))
     }
     #[inline(never)]
     fn call(
@@ -509,13 +315,14 @@ impl<'a> Builder<'a> {
         Ok(Value::Array(v))
     }
     #[inline(never)]
-    fn function_ref(
+    fn library(
         &mut self,
+        tag: &str,
         library: Digest,
         name: &Identifier,
         d: usize,
     ) -> Result<Value, ExpressionError> {
-        let mut v = self.tagged("function_ref", 3, d)?;
+        let mut v = self.tagged(tag, 3, d)?;
         push(&mut v, self.text(&digest_text(library)?, d + 1)?)?;
         push(&mut v, self.text(name.as_str(), d + 1)?)?;
         Ok(Value::Array(v))
@@ -529,15 +336,24 @@ impl<'a> Builder<'a> {
     ) -> Result<Value, ExpressionError> {
         let mut v = self.tagged("render", 3, d)?;
         push(&mut v, self.text(&digest_text(template)?, d + 1)?)?;
-        self.accounting.collection(args.len(), d + 1)?;
+
+        push(&mut v, self.render_arguments(args, d + 1)?)?;
+        Ok(Value::Array(v))
+    }
+    fn render_arguments(
+        &mut self,
+        args: &[(Identifier, Expression)],
+        depth: usize,
+    ) -> Result<Value, ExpressionError> {
+        self.accounting.collection(args.len(), depth)?;
         let mut pairs = Vec::new();
         for (name, expr) in args {
-            let key = self.string(name.as_str(), d + 2)?;
-            let value = self.expr(expr.kind(), d + 2)?;
+            let key = self.string(name.as_str(), depth + 1)?;
+            let value = self.expr(expr.kind(), depth + 1)?;
             push(&mut pairs, (key, value))?;
         }
-        push(&mut v, Value::Map(Map::try_from_entries(pairs)?))?;
-        Ok(Value::Array(v))
+
+        Ok(Value::Map(Map::try_from_entries(pairs)?))
     }
     #[inline(never)]
     fn binary(
@@ -621,18 +437,21 @@ fn parse_reference(v: &Value) -> Result<ValueReference, ExpressionError> {
         "reference tag",
     )?;
     arity(v, if tag == "output" { 3 } else { 2 })?;
-    let r = match tag {
-        "input" => ValueReference::Input(name(&v[1])?),
-        "scope_output" => ValueReference::ScopeOutput(name(&v[1])?),
-        "carried" => ValueReference::Carried(name(&v[1])?),
-        "next" => ValueReference::Next(name(&v[1])?),
-        "output" => ValueReference::Output {
+
+    parse_reference_fields(tag, v)
+}
+fn parse_reference_fields(tag: &str, v: &[Value]) -> Result<ValueReference, ExpressionError> {
+    match tag {
+        "input" => name(&v[1]).map(ValueReference::Input),
+        "scope_output" => name(&v[1]).map(ValueReference::ScopeOutput),
+        "carried" => name(&v[1]).map(ValueReference::Carried),
+        "next" => name(&v[1]).map(ValueReference::Next),
+        "output" => Ok(ValueReference::Output {
             node: name(&v[1])?,
             port: name(&v[2])?,
-        },
-        _ => return Err(ExpressionError::InvalidShape("reference tag")),
-    };
-    Ok(r)
+        }),
+        _ => Err(ExpressionError::InvalidShape("reference tag")),
+    }
 }
 fn parse_function(v: &Value) -> Result<FunctionId, ExpressionError> {
     let v = array(v, "function id")?;
@@ -641,43 +460,34 @@ fn parse_function(v: &Value) -> Result<FunctionId, ExpressionError> {
         "function tag",
     )?;
     match tag {
-        "core" => {
-            arity(v, 2)?;
-            Ok(FunctionId::Core(match text(&v[1], "core function")? {
-                "length" => CoreFunction::Length,
-                "present" => CoreFunction::Present,
-                _ => return Err(ExpressionError::UnknownFunction),
-            }))
-        }
-        "library" => {
-            arity(v, 3)?;
-            Ok(FunctionId::Library {
-                library: digest(&v[1])?,
-                name: name(&v[2])?,
-            })
-        }
+        "core" => core_function(v),
+        "library" => library_function(v),
         _ => Err(ExpressionError::UnknownFunction),
     }
 }
 
+fn core_function(v: &[Value]) -> Result<FunctionId, ExpressionError> {
+    arity(v, 2)?;
+    Ok(FunctionId::Core(match text(&v[1], "core function")? {
+        "length" => CoreFunction::Length,
+        "present" => CoreFunction::Present,
+        _ => return Err(ExpressionError::UnknownFunction),
+    }))
+}
+
+fn library_function(v: &[Value]) -> Result<FunctionId, ExpressionError> {
+    arity(v, 3)?;
+    Ok(FunctionId::Library {
+        library: digest(&v[1])?,
+        name: name(&v[2])?,
+    })
+}
 pub(super) fn parse_expression(
     value: &Value,
     limits: &Limits,
     normalize: bool,
 ) -> Result<Expression, ExpressionError> {
-    let v = array(value, "expression")?;
-    let tag = text(
-        v.first()
-            .ok_or(ExpressionError::InvalidShape("expression tag"))?,
-        "expression tag",
-    )?;
-    let n = match tag {
-        "literal" | "list" | "record" | "status" | "error" | "not" => 2,
-        "regex" | "ref" | "get" | "call" | "function_ref" | "render" => 3,
-        _ if BinaryOperator::parse(tag).is_some() => 3,
-        _ => return Err(ExpressionError::UnknownConstructor),
-    };
-    arity(v, n)?;
+    let (tag, v) = expression_parts(value)?;
     match tag {
         "literal" | "regex" | "ref" | "function_ref" | "status" | "error" => {
             parse_leaf(tag, v, normalize)
@@ -697,6 +507,22 @@ pub(super) fn parse_expression(
     }
 }
 
+fn expression_parts(value: &Value) -> Result<(&str, &[Value]), ExpressionError> {
+    let v = array(value, "expression")?;
+    let tag = text(
+        v.first()
+            .ok_or(ExpressionError::InvalidShape("expression tag"))?,
+        "expression tag",
+    )?;
+    let n = match tag {
+        "literal" | "list" | "record" | "status" | "error" | "not" => 2,
+        "regex" | "ref" | "get" | "call" | "function_ref" | "render" => 3,
+        _ if BinaryOperator::parse(tag).is_some() => 3,
+        _ => return Err(ExpressionError::UnknownConstructor),
+    };
+    arity(v, n)?;
+    Ok((tag, v))
+}
 fn wrap(kind: ExpressionKind) -> Expression {
     Expression {
         kind: Box::new(kind),
@@ -720,29 +546,35 @@ fn parse_list(v: &Value, l: &Limits, n: bool) -> Result<Expression, ExpressionEr
 #[inline(never)]
 fn parse_leaf(tag: &str, v: &[Value], normalize: bool) -> Result<Expression, ExpressionError> {
     use ExpressionKind as K;
-    Ok(wrap(match tag {
-        "literal" => K::Literal(parse_scalar(&v[1])?),
-        "regex" => K::Regex {
-            pattern: owned(text(&v[1], "regex pattern")?)?,
-            flags: regex_flags(text(&v[2], "regex flags")?, normalize)?,
-        },
-        "ref" => K::Ref {
-            source: parse_reference(&v[1])?,
-            path: parse_path(&v[2])?,
-        },
-        "function_ref" => K::FunctionRef {
-            library: digest(&v[1])?,
-            name: name(&v[2])?,
-        },
-        "status" | "error" => {
-            if tag == "status" {
-                K::Status(name(&v[1])?)
-            } else {
-                K::Error(name(&v[1])?)
-            }
-        }
-        _ => unreachable!("leaf tag checked by dispatcher"),
-    }))
+
+    let kind = match tag {
+        "literal" => parse_scalar(&v[1]).map(K::Literal),
+        "regex" => parse_regex(v, normalize),
+        "ref" => parse_ref(v),
+        "function_ref" => parse_function_ref(v),
+        "status" => name(&v[1]).map(K::Status),
+        "error" => name(&v[1]).map(K::Error),
+        _ => Err(ExpressionError::UnknownConstructor),
+    };
+    kind.map(wrap)
+}
+fn parse_regex(v: &[Value], normalize: bool) -> Result<ExpressionKind, ExpressionError> {
+    Ok(ExpressionKind::Regex {
+        pattern: owned(text(&v[1], "regex pattern")?)?,
+        flags: regex_flags(text(&v[2], "regex flags")?, normalize)?,
+    })
+}
+fn parse_ref(v: &[Value]) -> Result<ExpressionKind, ExpressionError> {
+    Ok(ExpressionKind::Ref {
+        source: parse_reference(&v[1])?,
+        path: parse_path(&v[2])?,
+    })
+}
+fn parse_function_ref(v: &[Value]) -> Result<ExpressionKind, ExpressionError> {
+    Ok(ExpressionKind::FunctionRef {
+        library: digest(&v[1])?,
+        name: name(&v[2])?,
+    })
 }
 #[inline(never)]
 fn parse_expressions(v: &Value, l: &Limits, n: bool) -> Result<Vec<Expression>, ExpressionError> {
@@ -754,46 +586,28 @@ fn parse_expressions(v: &Value, l: &Limits, n: bool) -> Result<Vec<Expression>, 
 }
 #[inline(never)]
 fn parse_get(v: &[Value], l: &Limits, n: bool) -> Result<Expression, ExpressionError> {
-    let base = parse_expression(&v[1], l, n)?;
-    let mut path = parse_path(&v[2])?;
+    let mut base = parse_expression(&v[1], l, n)?;
+
+    let path = parse_path(&v[2])?;
     if path.is_empty() {
         return Err(ExpressionError::InvalidShape("nonempty get path"));
     }
-    let kind = match *base.kind {
-        ExpressionKind::Ref {
-            source,
-            path: mut before,
-        } => {
-            if !n {
-                return Err(ExpressionError::NonCanonical("get on reference"));
-            }
-            before.try_reserve(path.len()).map_err(allocation)?;
-            before.append(&mut path);
-            ExpressionKind::Ref {
-                source,
-                path: before,
-            }
+    let (before, reason) = match base.kind.as_mut() {
+        ExpressionKind::Ref { path, .. } => (path, "get on reference"),
+        ExpressionKind::Get { path, .. } => (path, "nested get"),
+        _ => {
+            return Ok(wrap(ExpressionKind::Get {
+                value: Box::new(base),
+                path,
+            }));
         }
-        ExpressionKind::Get {
-            value,
-            path: mut before,
-        } => {
-            if !n {
-                return Err(ExpressionError::NonCanonical("nested get"));
-            }
-            before.try_reserve(path.len()).map_err(allocation)?;
-            before.append(&mut path);
-            ExpressionKind::Get {
-                value,
-                path: before,
-            }
-        }
-        _ => ExpressionKind::Get {
-            value: Box::new(base),
-            path,
-        },
     };
-    Ok(wrap(kind))
+    if !n {
+        return Err(ExpressionError::NonCanonical(reason));
+    }
+    before.try_reserve(path.len()).map_err(allocation)?;
+    before.extend(path);
+    Ok(base)
 }
 #[inline(never)]
 fn parse_record(v: &Value, l: &Limits, n: bool) -> Result<Expression, ExpressionError> {
@@ -809,6 +623,11 @@ fn parse_record(v: &Value, l: &Limits, n: bool) -> Result<Expression, Expression
             ),
         )?;
     }
+
+    check_fields(&mut fields, n)?;
+    Ok(wrap(ExpressionKind::Record(fields)))
+}
+fn check_fields(fields: &mut [(String, Expression)], n: bool) -> Result<(), ExpressionError> {
     if n {
         fields.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     }
@@ -820,7 +639,7 @@ fn parse_record(v: &Value, l: &Limits, n: bool) -> Result<Expression, Expression
             return Err(ExpressionError::NonCanonical("record field UTF-8 order"));
         }
     }
-    Ok(wrap(ExpressionKind::Record(fields)))
+    Ok(())
 }
 #[inline(never)]
 fn parse_call(v: &[Value], l: &Limits, n: bool) -> Result<Expression, ExpressionError> {

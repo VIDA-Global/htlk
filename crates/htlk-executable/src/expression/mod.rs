@@ -1,5 +1,6 @@
 //! Canonical expression descriptions and prompt templates, without evaluation.
 
+mod error;
 mod template;
 mod wire;
 
@@ -9,8 +10,8 @@ use htlk_cbor::{FiniteFloat, Limits, Value};
 use crate::Identifier;
 use crate::digest::Digest;
 
+pub use error::ExpressionError;
 pub use template::{PromptTemplate, TemplatePart};
-pub use wire::ExpressionError;
 
 /// The owning expression location, chosen by the consuming schema.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
