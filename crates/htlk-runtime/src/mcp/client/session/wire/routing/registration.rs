@@ -1,6 +1,7 @@
 //! Preserve the correlated reply while independently recording task and URL evidence.
 use super::super::notifications::ProgressLease;
 use super::*;
+use crate::mcp::client::interactions::Source;
 use tokio::time::Instant;
 struct Registration<'a> {
     id: &'a McpRequestId,
@@ -184,7 +185,16 @@ impl Wire {
             .map_err(|_| fail(FailureCode::McpIdentity))?;
         let host = McpInteractionHost::new((*self.config).clone())?;
         let ids = host
-            .receive_url_required(&self.owner, server, session.id, id.clone(), error, context)
+            .receive_url_required(
+                Source {
+                    owner: &self.owner,
+                    server,
+                    session: session.id,
+                },
+                id.clone(),
+                error,
+                context,
+            )
             .await?;
         for id in &ids {
             self.url_event("htlk/url_interaction", *id)?;

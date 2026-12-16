@@ -1,5 +1,6 @@
 //! Record delivery intent before the first send and any eligible HTTP retry.
 use super::*;
+use crate::mcp::client::interactions::Target;
 struct Delivery<'a> {
     persistence: &'a McpClientPersistence,
     server: Digest,
@@ -79,8 +80,10 @@ impl Wire {
         host.authorize(
             self.owner.host(),
             &self.owner,
-            server,
-            &record,
+            Target {
+                server,
+                record: &record,
+            },
             McpClientAction::Deliver,
             Some(&acceptance.result),
         )?;

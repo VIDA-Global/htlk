@@ -50,9 +50,12 @@ pub use receiver::*;
 pub use tasks::*;
 mod services;
 mod subscriptions;
-mod url_interactions;
 mod work;
 mod workers;
+pub use interactions::url::{
+    McpStoredUrlInteraction, McpStoredUrlRequiredError, McpUrlAddress, McpUrlCompletion,
+    McpUrlConsent, McpUrlPage, McpUrlRequest, McpUrlRequiredError, validate_url_completion,
+};
 pub use interactions::{
     McpAwaitReply, McpClientAction, McpClientAuthorization, McpClientAuthorizer,
     McpInteractionHost, McpInteractionPage, McpInteractionReceipt, McpInteractionResponse,
@@ -72,10 +75,6 @@ pub use services::{
     McpServiceLimits,
 };
 pub use subscriptions::{McpSubscriptionConsumer, McpSubscriptionHost, McpSubscriptionReport};
-pub use url_interactions::{
-    McpStoredUrlInteraction, McpStoredUrlRequiredError, McpUrlAddress, McpUrlCompletion,
-    McpUrlConsent, McpUrlPage, McpUrlRequest, McpUrlRequiredError, validate_url_completion,
-};
 pub use work::{McpHostWork, McpHostWorkEvidence, McpHostWorkReceipt};
 
 /// Observable reason a session stopped receiving. This remains inspectable even

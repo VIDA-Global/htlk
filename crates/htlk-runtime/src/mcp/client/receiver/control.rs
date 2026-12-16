@@ -1,5 +1,6 @@
 //! Authorize each durable observation and recover cancellation receipts before mutating state.
 use super::*;
+use crate::mcp::client::interactions::Target;
 type Reply = Result<Option<JsonDocument>, RuntimeFailure>;
 struct Envelope<'a> {
     request: &'a JsonDocument,
@@ -128,8 +129,10 @@ impl McpTaskReceiver {
                 self.host.authorize(
                     owner.host(),
                     owner,
-                    server,
-                    &record,
+                    Target {
+                        server,
+                        record: &record,
+                    },
                     McpClientAction::Cancel,
                     None,
                 )?;
@@ -207,8 +210,10 @@ impl McpTaskReceiver {
         self.host.authorize(
             owner.host(),
             owner,
-            server,
-            &record,
+            Target {
+                server,
+                record: &record,
+            },
             if method == "tasks/cancel" {
                 McpClientAction::Cancel
             } else {
@@ -226,8 +231,10 @@ impl McpTaskReceiver {
             self.host.authorize(
                 owner.host(),
                 owner,
-                server,
-                &record,
+                Target {
+                    server,
+                    record: &record,
+                },
                 McpClientAction::Deliver,
                 Some(result.payload()),
             )?;

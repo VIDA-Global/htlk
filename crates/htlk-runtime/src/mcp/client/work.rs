@@ -1,5 +1,6 @@
 //! One durable, ancestor-accounted host operation, separate from callback execution.
 use super::*;
+use crate::mcp::client::interactions::Target;
 use crate::mcp::{as_map, get};
 use crate::store::McpStoredInteraction;
 
@@ -276,8 +277,10 @@ impl McpHostWork {
         self.host.authorize(
             self.owner.host(),
             &self.owner,
-            self.host.server(&self.owner, old).await?,
-            old,
+            Target {
+                server: self.host.server(&self.owner, old).await?,
+                record: old,
+            },
             McpClientAction::Dispatch,
             Some(descriptor),
         )?;
@@ -347,8 +350,10 @@ impl McpInteractionHost {
         self.authorize(
             actor,
             owner,
-            self.server(owner, &record).await?,
-            &record,
+            Target {
+                server: self.server(owner, &record).await?,
+                record: &record,
+            },
             McpClientAction::Inspect,
             None,
         )?;
@@ -375,8 +380,10 @@ impl McpInteractionHost {
         self.authorize(
             actor,
             owner,
-            self.server(owner, &record).await?,
-            &record,
+            Target {
+                server: self.server(owner, &record).await?,
+                record: &record,
+            },
             McpClientAction::Inspect,
             None,
         )?;

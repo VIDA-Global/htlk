@@ -1,5 +1,6 @@
 //! Replay only the saved reply. A transport failure cannot recall the handler.
 use super::*;
+use crate::mcp::client::interactions::Target;
 impl Wire {
     pub(super) async fn await_callback(
         &self,
@@ -118,10 +119,13 @@ impl Wire {
         host.authorize(
             self.owner.host(),
             &self.owner,
-            self.server
-                .digest(&self.limits)
-                .map_err(|_| fail(FailureCode::McpIdentity))?,
-            record,
+            Target {
+                server: self
+                    .server
+                    .digest(&self.limits)
+                    .map_err(|_| fail(FailureCode::McpIdentity))?,
+                record,
+            },
             McpClientAction::Deliver,
             Some(&reply),
         )?;

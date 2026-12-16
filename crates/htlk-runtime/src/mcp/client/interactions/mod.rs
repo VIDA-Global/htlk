@@ -6,6 +6,19 @@ use crate::{
     store::{McpStoredInteraction, McpWorkClaim, McpWorkState},
 };
 
+mod admission;
+mod completion;
+pub(super) mod url;
+mod urls;
+pub(super) struct Source<'a> {
+    pub owner: &'a McpOwner,
+    pub server: Digest,
+    pub session: Digest,
+}
+pub(super) struct Target<'a> {
+    pub server: Digest,
+    pub record: &'a McpStoredInteraction,
+}
 /// A distinct authority purpose; replying to a form is not approval of a tool call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum McpClientAction {
@@ -166,336 +179,6 @@ impl McpInteractionHost {
             limits,
         })
     }
-    /// Lists authorized URL lifecycle addresses for event-driven or polling hosts.
-    /// No URL or remote completion ID is disclosed by this page.
-    ///
-    /// # Errors
-    /// Returns invalid paging bounds, denial, corruption, or storage failure.
-    pub async fn list_urls(
-        &self,
-        actor: &HostContext,
-        owner: &McpOwner,
-        after: Option<Digest>,
-        maximum: usize,
-    ) -> Result<McpUrlPage, RuntimeFailure> {
-        self.authorizer.authorize(
-            actor,
-            McpClientAuthorization {
-                origin: None,
-                action: McpClientAction::List,
-                owner,
-                server: None,
-                interaction_id: None,
-                request_digest: None,
-                labels: &SecurityLabels::default(),
-                request: None,
-                response: None,
-            },
-        )?;
-        let addresses = self
-            .persistence
-            .store
-            .mcp_url_addresses(owner, after, maximum)
-            .await
-            .map_err(|e| fail(e.code()))?;
-        let next = (addresses.len() == maximum)
-            .then(|| addresses.last().map(|a| a.0))
-            .flatten();
-        let mut interactions = Vec::new();
-        for (interaction_id, server, session) in addresses {
-            let address = McpUrlAddress {
-                interaction_id,
-                server,
-                session,
-            };
-            match self.inspect_url(actor, owner, address).await {
-                Ok(_) => interactions.push(address),
-                Err(error) if error.code() == FailureCode::Policy => {}
-                Err(error) => return Err(error),
-            }
-        }
-        Ok(McpUrlPage { interactions, next })
-    }
-    /// Inspects the full protected URL and exact server/session identity before
-    /// consent. Expiry, disconnect, human consent and server completion remain
-    /// independently observable; this operation performs no navigation or retry.
-    ///
-    /// # Errors
-    /// Returns denial, cross-scope/missing identity, bounds, corruption or storage failure.
-    pub async fn inspect_url(
-        &self,
-        actor: &HostContext,
-        owner: &McpOwner,
-        address: McpUrlAddress,
-    ) -> Result<McpStoredUrlInteraction, RuntimeFailure> {
-        let record = self.url_record(owner, address).await?;
-        self.authorize_url(actor, owner, &record, McpClientAction::Inspect, None)?;
-        if record.request.params().as_bytes().len() > self.limits.max_document_bytes {
-            return Err(fail(FailureCode::Input));
-        }
-        Ok(record)
-    }
-    /// Submits an addressed URL consent decision using the inspected parameter
-    /// digest. Callback replies use the existing callback ledger; requirements
-    /// from an RPC error save only local consent, without sending a fabricated RPC
-    /// reply or reissuing the original operation. `cancel` is an explicit dismissal.
-    ///
-    /// # Errors
-    /// Returns denial, invalid content/action, stale authority, expiry or key conflict.
-    pub async fn respond_url(
-        &self,
-        actor: &HostContext,
-        owner: &McpOwner,
-        address: McpUrlAddress,
-        decision: McpInteractionResponse<'_>,
-    ) -> Result<McpInteractionReceipt, RuntimeFailure> {
-        let record = self.url_record(owner, address).await?;
-        self.check_consent(actor, owner, &record, &decision)?;
-        let reply_digest = if let Some(callback) = record.callback_id {
-            let callback_record = self.record(owner, callback).await?;
-            self.respond(
-                actor,
-                owner,
-                callback,
-                McpInteractionResponse {
-                    request_digest: callback_record.request_digest,
-                    ..decision
-                },
-            )
-            .await?
-            .reply_digest
-        } else {
-            self.save_consent(actor, owner, address, decision).await?
-        };
-        Ok(McpInteractionReceipt {
-            interaction_id: address.interaction_id,
-            reply_digest,
-        })
-    }
-    fn check_consent(
-        &self,
-        actor: &HostContext,
-        owner: &McpOwner,
-        record: &McpStoredUrlInteraction,
-        decision: &McpInteractionResponse<'_>,
-    ) -> Result<(), RuntimeFailure> {
-        if record.request.params().digest() != decision.request_digest {
-            return Err(fail(FailureCode::Digest));
-        }
-        if self
-            .config
-            .handler(McpClientService::ElicitationUrl)
-            .is_none()
-        {
-            return Err(fail(FailureCode::Policy));
-        }
-        McpUrlConsent::from_result(&decision.result).map_err(|_| fail(FailureCode::Input))?;
-        self.authorize_url(
-            actor,
-            owner,
-            record,
-            McpClientAction::Reply,
-            Some(&decision.result),
-        )
-    }
-    async fn save_consent(
-        &self,
-        actor: &HostContext,
-        owner: &McpOwner,
-        address: McpUrlAddress,
-        decision: McpInteractionResponse<'_>,
-    ) -> Result<Digest, RuntimeFailure> {
-        let McpInteractionResponse {
-            request_digest,
-            result,
-            idempotency_key,
-        } = decision;
-        let labels = self.authorizer.result_labels(actor, owner, &result)?;
-        self.persistence
-            .store
-            .submit_mcp_url_consent(
-                owner,
-                address.server,
-                address.session,
-                address.interaction_id,
-                request_digest,
-                actor,
-                idempotency_key,
-                result,
-                labels,
-                self.persistence.clock.now_ms()?,
-            )
-            .await
-            .map_err(|e| fail(e.code()))
-    }
-    /// Inspects exact original URL-required error evidence. Later consent/completion
-    /// cannot rewrite the error, grant retry authority or modify delivery facts.
-    ///
-    /// # Errors
-    /// Returns denial, missing/cross-scope evidence, bounds, corruption or storage failure.
-    pub async fn inspect_url_required_error(
-        &self,
-        actor: &HostContext,
-        owner: &McpOwner,
-        server: Digest,
-        session: Digest,
-        request_id: McpRequestId,
-    ) -> Result<McpStoredUrlRequiredError, RuntimeFailure> {
-        let record = self
-            .persistence
-            .store
-            .mcp_url_required_error(owner, server, session, request_id)
-            .await
-            .map_err(|e| fail(e.code()))?;
-        self.authorizer.authorize(
-            actor,
-            McpClientAuthorization {
-                origin: record.origin.as_ref(),
-                action: McpClientAction::Inspect,
-                owner,
-                server: Some(server),
-                interaction_id: None,
-                request_digest: Some(record.error.document().digest()),
-                labels: &record.labels,
-                request: None,
-                response: Some(record.error.document()),
-            },
-        )?;
-        if record.error.as_bytes().len() > self.limits.max_document_bytes {
-            return Err(fail(FailureCode::Input));
-        }
-        Ok(record)
-    }
-    async fn url_record(
-        &self,
-        owner: &McpOwner,
-        address: McpUrlAddress,
-    ) -> Result<McpStoredUrlInteraction, RuntimeFailure> {
-        self.persistence
-            .store
-            .mcp_url_interaction(
-                owner,
-                address.server,
-                address.session,
-                address.interaction_id,
-            )
-            .await
-            .map_err(|e| fail(e.code()))
-    }
-    fn authorize_url(
-        &self,
-        actor: &HostContext,
-        owner: &McpOwner,
-        record: &McpStoredUrlInteraction,
-        action: McpClientAction,
-        response: Option<&JsonDocument>,
-    ) -> Result<(), RuntimeFailure> {
-        self.authorizer.authorize(
-            actor,
-            McpClientAuthorization {
-                origin: record.origin.as_ref(),
-                action,
-                owner,
-                server: Some(record.server),
-                interaction_id: Some(record.id),
-                request_digest: Some(record.request.params().digest()),
-                labels: &record.labels,
-                request: None,
-                response,
-            },
-        )
-    }
-    #[allow(clippy::too_many_arguments)]
-    pub(super) async fn receive_url_required(
-        &self,
-        owner: &McpOwner,
-        server: Digest,
-        session: Digest,
-        request_id: McpRequestId,
-        error: &McpRpcError,
-        context: Option<&crate::mcp::McpAttemptContext>,
-    ) -> Result<Vec<Digest>, RuntimeFailure> {
-        if self
-            .config
-            .handler(McpClientService::ElicitationUrl)
-            .is_none()
-        {
-            return Err(fail(FailureCode::Policy));
-        }
-        let required = McpUrlRequiredError::parse(
-            error,
-            self.config.limits.requests_per_session,
-            &self.limits,
-        )?
-        .ok_or_else(|| fail(FailureCode::McpProtocol))?;
-        let base = context.map_or_else(SecurityLabels::default, |context| context.labels.clone());
-        let mut labels = self
-            .authorizer
-            .request_labels(owner, server, error.document())?
-            .union(&base, &self.limits)
-            .map_err(|_| fail(FailureCode::Profile))?;
-        let origin = context.map(|context| context.origin.clone());
-        self.authorizer.authorize(
-            owner.host(),
-            McpClientAuthorization {
-                origin: origin.as_ref(),
-                action: McpClientAction::Dispatch,
-                owner,
-                server: Some(server),
-                interaction_id: None,
-                request_digest: Some(error.document().digest()),
-                labels: &labels,
-                request: Some(error.document()),
-                response: None,
-            },
-        )?;
-        for request in required.interactions() {
-            labels = labels
-                .union(
-                    &self
-                        .authorizer
-                        .request_labels(owner, server, request.params())?,
-                    &self.limits,
-                )
-                .map_err(|_| fail(FailureCode::Profile))?;
-        }
-        for request in required.interactions() {
-            self.authorizer.authorize(
-                owner.host(),
-                McpClientAuthorization {
-                    origin: origin.as_ref(),
-                    action: McpClientAction::Dispatch,
-                    owner,
-                    server: Some(server),
-                    interaction_id: None,
-                    request_digest: Some(request.params().digest()),
-                    labels: &labels,
-                    request: Some(request.params()),
-                    response: None,
-                },
-            )?;
-        }
-        let now = self.persistence.clock.now_ms()?;
-        let deadline = now
-            .checked_add(self.config.limits.timeout_ms as i64)
-            .ok_or_else(|| fail(FailureCode::Profile))?;
-        self.persistence
-            .store
-            .record_mcp_url_required_error(
-                owner,
-                server,
-                session,
-                request_id,
-                error.clone(),
-                origin,
-                labels,
-                context.map_or(deadline, |context| deadline.min(context.deadline_ms)),
-                now,
-                self.config.limits.requests_per_session,
-            )
-            .await
-            .map_err(|e| fail(e.code()))
-    }
     /// Enumerates durable interactions for a headless/polling frontend, using the
     /// same identity and authorization contract as live interaction events.
     ///
@@ -539,8 +222,10 @@ impl McpInteractionHost {
             match self.authorize(
                 actor,
                 owner,
-                server,
-                &record,
+                Target {
+                    server,
+                    record: &record,
+                },
                 McpClientAction::Inspect,
                 None,
             ) {
@@ -578,8 +263,10 @@ impl McpInteractionHost {
         self.authorize(
             actor,
             owner,
-            server,
-            &record,
+            Target {
+                server,
+                record: &record,
+            },
             McpClientAction::Inspect,
             None,
         )?;
@@ -634,8 +321,10 @@ impl McpInteractionHost {
         self.authorize(
             actor,
             owner,
-            server,
-            &record,
+            Target {
+                server,
+                record: &record,
+            },
             McpClientAction::Reply,
             Some(&result),
         )?;
@@ -693,8 +382,10 @@ impl McpInteractionHost {
         self.authorize(
             actor,
             owner,
-            self.server(owner, &record).await?,
-            &record,
+            Target {
+                server: self.server(owner, &record).await?,
+                record: &record,
+            },
             McpClientAction::Cancel,
             None,
         )?;
@@ -721,8 +412,10 @@ impl McpInteractionHost {
         self.authorize(
             actor,
             owner,
-            self.server(owner, &record).await?,
-            &record,
+            Target {
+                server: self.server(owner, &record).await?,
+                record: &record,
+            },
             McpClientAction::Reconcile,
             None,
         )?;
@@ -732,93 +425,6 @@ impl McpInteractionHost {
             .await
             .map(|_| ())
             .map_err(|e| fail(e.code()))
-    }
-    #[allow(clippy::too_many_arguments)]
-    pub(super) async fn receive(
-        &self,
-        owner: &McpOwner,
-        server: Digest,
-        session: Digest,
-        origin: Option<McpOperationOrigin>,
-        parent: Option<Digest>,
-        base_labels: SecurityLabels,
-        raw: Vec<u8>,
-        deadline: i64,
-    ) -> Result<McpStoredInteraction, RuntimeFailure> {
-        let request =
-            JsonDocument::new(&raw, &self.limits).map_err(|_| fail(FailureCode::McpProtocol))?;
-        validate_client_request(&request, &self.config, &self.limits)
-            .map_err(|_| fail(FailureCode::McpProtocol))?;
-        let labels = self
-            .authorizer
-            .request_labels(owner, server, &request)?
-            .union(&base_labels, &self.limits)
-            .map_err(|_| fail(FailureCode::Profile))?;
-        self.authorizer.authorize(
-            owner.host(),
-            McpClientAuthorization {
-                origin: origin.as_ref(),
-                action: McpClientAction::Dispatch,
-                owner,
-                server: Some(server),
-                interaction_id: None,
-                request_digest: Some(request.digest()),
-                labels: &labels,
-                request: Some(&request),
-                response: None,
-            },
-        )?;
-        let now = self.persistence.clock.now_ms()?;
-        if parent.is_some() {
-            return self
-                .persistence
-                .store
-                .receive_mcp_child_interaction(
-                    owner,
-                    session,
-                    origin,
-                    parent,
-                    raw,
-                    labels,
-                    deadline,
-                    now,
-                    self.config.limits.requests_per_session,
-                )
-                .await
-                .map_err(|e| fail(e.code()));
-        }
-        match owner.scope() {
-            McpOwnerScope::Host(_) => {
-                self.persistence
-                    .store
-                    .receive_mcp_interaction(
-                        owner,
-                        session,
-                        raw,
-                        labels,
-                        deadline,
-                        now,
-                        self.config.limits.requests_per_session,
-                    )
-                    .await
-            }
-            McpOwnerScope::Run(_) => {
-                self.persistence
-                    .store
-                    .receive_run_mcp_interaction(
-                        owner,
-                        session,
-                        origin,
-                        raw,
-                        labels,
-                        deadline,
-                        now,
-                        self.config.limits.requests_per_session,
-                    )
-                    .await
-            }
-        }
-        .map_err(|e| fail(e.code()))
     }
     pub(super) async fn begin(
         &self,
@@ -836,97 +442,6 @@ impl McpInteractionHost {
             )
             .await
             .map_err(|e| fail(e.code()))
-    }
-    pub(super) async fn finish(
-        &self,
-        owner: &McpOwner,
-        record: &McpStoredInteraction,
-        mut outcome: McpServiceOutcome,
-    ) -> Result<McpStoredInteraction, RuntimeFailure> {
-        let request = JsonDocument::new(&record.request, &self.limits)
-            .map_err(|_| fail(FailureCode::McpProtocol))?;
-        let result_document = match &outcome.result {
-            Ok(result) => result,
-            Err(error) => error.document(),
-        };
-        outcome.labels = outcome
-            .labels
-            .union(
-                &self
-                    .authorizer
-                    .result_labels(owner.host(), owner, result_document)?,
-                &self.limits,
-            )
-            .map_err(|_| fail(FailureCode::Profile))?;
-        let rejected = if let Ok(result) = &outcome.result
-            && (outcome.delivery != McpWorkDelivery::Completed
-                || validate_client_result(&request, result, &self.config, &self.limits).is_err())
-        {
-            let rejected = response(&request, Ok(result), &self.limits).ok();
-            outcome.result = Err(rpc_error(
-                -32603,
-                "Invalid host-service result.",
-                &self.limits,
-            )?);
-            rejected
-        } else {
-            None
-        };
-        let reply = response(&request, outcome.result.as_ref(), &self.limits)?;
-        let usage = outcome
-            .usage
-            .map(|usage| usage.to_value(&self.limits))
-            .transpose()?;
-        let retention = 16.min(self.persistence.store.config().max_page_size);
-        if let Some(rejected) = rejected {
-            let _ = self
-                .persistence
-                .store
-                .retain_mcp_late_reply(
-                    owner,
-                    record.id,
-                    rejected,
-                    outcome.labels.clone(),
-                    outcome.delivery,
-                    usage.clone(),
-                    retention,
-                )
-                .await;
-        }
-        let saved = self
-            .persistence
-            .store
-            .complete_mcp_work(
-                owner,
-                record.id,
-                owner.host(),
-                &format!("host-handler:{}", record.id),
-                reply.clone(),
-                outcome.labels.clone(),
-                usage.clone(),
-                outcome.delivery,
-                self.persistence.clock.now_ms()?,
-            )
-            .await;
-        match saved {
-            Ok(record) => Ok(record),
-            Err(error) => {
-                let _ = self
-                    .persistence
-                    .store
-                    .retain_mcp_late_reply(
-                        owner,
-                        record.id,
-                        reply,
-                        outcome.labels,
-                        outcome.delivery,
-                        usage,
-                        retention,
-                    )
-                    .await;
-                Err(fail(error.code()))
-            }
-        }
     }
     pub(super) async fn record(
         &self,
@@ -955,11 +470,11 @@ impl McpInteractionHost {
         &self,
         actor: &HostContext,
         owner: &McpOwner,
-        server: Digest,
-        record: &McpStoredInteraction,
+        target: Target<'_>,
         action: McpClientAction,
         result: Option<&JsonDocument>,
     ) -> Result<(), RuntimeFailure> {
+        let Target { server, record } = target;
         self.authorizer.authorize(
             actor,
             McpClientAuthorization {
@@ -1073,6 +588,24 @@ pub(super) fn response(
             None
         }
     });
+    let payload = related_payload(request, method, value, limits)?;
+    JsonDocument::from_value(
+        &obj([
+            ("jsonrpc", Value::Text("2.0".into())),
+            ("id", id),
+            (key, payload.value().clone()),
+        ])?,
+        limits,
+    )
+    .map(|document| document.as_bytes().to_vec())
+    .map_err(|_| fail(FailureCode::McpProtocol))
+}
+fn related_payload(
+    request: &JsonDocument,
+    method: Option<&str>,
+    value: &Value,
+    limits: &Limits,
+) -> Result<JsonDocument, RuntimeFailure> {
     let payload =
         JsonDocument::from_value(value, limits).map_err(|_| fail(FailureCode::McpProtocol))?;
     let payload = if !method.is_some_and(|method| method.starts_with("tasks/"))
@@ -1087,14 +620,5 @@ pub(super) fn response(
     } else {
         payload
     };
-    JsonDocument::from_value(
-        &obj([
-            ("jsonrpc", Value::Text("2.0".into())),
-            ("id", id),
-            (key, payload.value().clone()),
-        ])?,
-        limits,
-    )
-    .map(|document| document.as_bytes().to_vec())
-    .map_err(|_| fail(FailureCode::McpProtocol))
+    Ok(payload)
 }

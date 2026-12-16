@@ -1,6 +1,7 @@
 //! Task admission/control never occupies the sole reader or a waiting handler's
 //! execution worker. SQLite is the source of truth for cancellation and replay.
 use super::*;
+use crate::mcp::client::interactions::Source;
 use crate::mcp::client::interactions::{response, rpc_error};
 
 mod acceptance;
@@ -147,14 +148,13 @@ impl Wire {
             .map_err(|_| fail(FailureCode::McpIdentity))?;
         let record = host
             .receive(
-                &wire.owner,
-                server,
-                session.id,
-                context.origin.clone(),
-                context.parent_interaction,
-                context.labels.clone(),
+                Source {
+                    owner: &wire.owner,
+                    server,
+                    session: session.id,
+                },
+                context,
                 raw.clone(),
-                context.deadline_ms,
             )
             .await?;
         let acceptance = self

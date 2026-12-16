@@ -1,5 +1,7 @@
 //! Reconcile durable callback claims before running an authorized service handler.
 use super::*;
+use crate::mcp::client::interactions::Source;
+use crate::mcp::client::interactions::Target;
 impl Wire {
     pub(in crate::mcp::client::session::wire) async fn run_callback(
         self: &Arc<Self>,
@@ -54,14 +56,13 @@ impl Wire {
             .map_err(|_| fail(FailureCode::McpIdentity))?;
         let record = host
             .receive(
-                &self.owner,
-                server,
-                session.id,
-                context.origin.clone(),
-                context.parent_interaction,
-                context.labels.clone(),
+                Source {
+                    owner: &self.owner,
+                    server,
+                    session: session.id,
+                },
+                context,
                 raw,
-                context.deadline_ms,
             )
             .await?;
         let url_id = self.track_url(kind, server, session.id, record.id).await?;
@@ -73,8 +74,10 @@ impl Wire {
         host.authorize(
             self.owner.host(),
             &self.owner,
-            server,
-            &record,
+            Target {
+                server,
+                record: &record,
+            },
             McpClientAction::Dispatch,
             None,
         )?;

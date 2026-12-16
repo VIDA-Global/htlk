@@ -7,6 +7,7 @@ use super::{
     McpClientAction, McpClientConfig, McpClientPersistence, McpClientService, McpInteractionHost,
     McpOwner, McpRequestId, McpRpcError, validate_client_request,
 };
+use crate::mcp::client::interactions::Target;
 use crate::{
     failure::{FailureCode, RuntimeFailure},
     mcp::{McpCancellation, as_map, fail, obj},
@@ -240,8 +241,10 @@ impl McpTaskReceiver {
         self.host.authorize(
             owner.host(),
             owner,
-            server,
-            &record,
+            Target {
+                server,
+                record: &record,
+            },
             McpClientAction::Dispatch,
             None,
         )?;
