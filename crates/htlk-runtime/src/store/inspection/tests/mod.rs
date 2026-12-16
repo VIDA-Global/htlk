@@ -79,7 +79,8 @@ fn sqlite_frozen_snapshots_paging_filters_and_independent_changes() {
 fn sqlite_initialization_is_one_boundary_and_expiry_does_not_hold_content() {
     actix::System::new().block_on(async {
         let store = Store::in_memory(StoreConfig::default()).await.unwrap();
-        initialization_and_expiry(&store).await;
+        let (artifact, expired) = initialization_and_expiry(&store).await;
+        expiry::sqlite_projection_damage(&store, &artifact, &expired).await;
     });
 }
 

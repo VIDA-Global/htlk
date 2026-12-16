@@ -6,16 +6,23 @@ use crate::{
     run::PreparedRun,
 };
 use htlk_executable::{BuiltinType, PortTable, ValueType};
-pub(super) async fn initialization_and_expiry(store: &Store) {
+pub(super) async fn initialization_and_expiry(
+    store: &Store,
+) -> (PreparedArtifact, InspectionSnapshot) {
     let (run, admitted) = initialize(store).await;
     let artifact = publish(store, &run, &admitted).await;
     let retained = store.open_inspection_snapshot(&run, None).await.unwrap();
     let expired = expire(store, &run, &artifact, &retained).await;
     check_lazy_reads(store, &artifact, &retained, &expired).await;
     check_tombstone(store, &artifact, &expired).await;
+    (artifact, expired)
 }
 
-async fn check_tombstone(store: &Store, artifact: &PreparedArtifact, expired: &InspectionSnapshot) {
+pub(super) async fn sqlite_projection_damage(
+    store: &Store,
+    artifact: &PreparedArtifact,
+    expired: &InspectionSnapshot,
+) {
     let id = artifact.metadata().artifact_id();
     for family in ["artifact", "tombstone"] {
         for change in ["final=0", "revision=0"] {
@@ -30,6 +37,10 @@ async fn check_tombstone(store: &Store, artifact: &PreparedArtifact, expired: &I
             integrity::restore(store).await;
         }
     }
+}
+
+async fn check_tombstone(store: &Store, artifact: &PreparedArtifact, expired: &InspectionSnapshot) {
+    let id = artifact.metadata().artifact_id();
     let key = RecordKey {
         family: RecordFamily::Tombstone,
         id: id.to_string(),
