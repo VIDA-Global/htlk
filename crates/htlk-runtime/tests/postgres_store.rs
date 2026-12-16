@@ -449,18 +449,51 @@ fn statement_and_total_operation_deadlines_cannot_publish_a_delayed_transition()
     for operation_deadline in [false, true] {
         actix::System::new().block_on(async {
             let mut settings = settings();
-            let observer = PostgresStore::initialize(settings.clone(),StoreConfig::default()).await.unwrap();
-            let run = seed(); observer.create_run(run.clone()).await.unwrap();
-            admin(&settings,|db,_| db.batch_execute("CREATE FUNCTION delay_authority() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(1); RETURN NEW; END $$; CREATE TRIGGER delay_authority BEFORE UPDATE ON runs FOR EACH ROW EXECUTE FUNCTION delay_authority();").unwrap());
-            if operation_deadline { settings.operation_timeout=Duration::from_millis(50); }
-            else { settings.statement_timeout=Duration::from_millis(50); }
-            let store = PostgresStore::open(settings.clone(),StoreConfig::default()).await.unwrap();
+            let observer = PostgresStore::initialize(settings.clone(), StoreConfig::default())
+                .await
+                .unwrap();
+            let run = seed();
+            observer.create_run(run.clone()).await.unwrap();
+            // The same deadline covers opening and validating the schema.
+            let deadline = Duration::from_millis(250);
+            if operation_deadline {
+                settings.operation_timeout = deadline;
+            } else {
+                settings.statement_timeout = deadline;
+            }
+            let store = PostgresStore::open(settings.clone(), StoreConfig::default())
+                .await
+                .unwrap();
+            // A sequence survives rollback, so an unrelated connection or setup
+            // failure cannot count as interrupting the delayed update.
+            admin(&settings, |db, _| {
+                db.batch_execute(
+                    "CREATE SEQUENCE entered_update;
+                 CREATE FUNCTION delay_authority() RETURNS trigger LANGUAGE plpgsql AS $$
+                 BEGIN
+                    PERFORM nextval('entered_update');
+                    PERFORM pg_sleep(1);
+                    RETURN NEW;
+                 END $$;
+                 CREATE TRIGGER delay_authority BEFORE UPDATE ON runs
+                 FOR EACH ROW EXECUTE FUNCTION delay_authority();",
+                )
+                .unwrap()
+            });
             let at = Instant::now();
-            assert_eq!(store.acquire(&run.run_id,"delayed".into(),2,100).await,Err(StoreError::Database));
-            assert!(at.elapsed()<Duration::from_millis(750));
-            assert_eq!(observer.run_header(&run.run_id).await.unwrap().fence,0);
-            assert_eq!(observer.journal(&run.run_id,0,10).await.unwrap().len(),1);
-            store.close().await.unwrap(); observer.close().await.unwrap();
+            assert_eq!(
+                store.acquire(&run.run_id, "delayed".into(), 2, 100).await,
+                Err(StoreError::Database)
+            );
+            assert!(at.elapsed() < Duration::from_millis(750));
+            assert!(admin(&settings, |db, _| db
+                .query_one("SELECT is_called FROM entered_update", &[])
+                .unwrap()
+                .get::<_, bool>(0)));
+            assert_eq!(observer.run_header(&run.run_id).await.unwrap().fence, 0);
+            assert_eq!(observer.journal(&run.run_id, 0, 10).await.unwrap().len(), 1);
+            store.close().await.unwrap();
+            observer.close().await.unwrap();
         });
     }
 }
