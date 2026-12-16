@@ -216,17 +216,19 @@ impl Wire {
         Err(fail(FailureCode::McpTransport))
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn start_task_callback(
         self: &Arc<Self>,
-        host: McpInteractionHost,
-        mut context: McpInteractionContext,
-        request: JsonDocument,
-        raw: Vec<u8>,
-        deadline: tokio::time::Instant,
-        reservation: tokio::sync::OwnedSemaphorePermit,
+        callback: callbacks::Callback,
         receiver: McpTaskReceiver,
     ) {
+        let callbacks::Callback {
+            host,
+            mut context,
+            request,
+            raw,
+            deadline,
+            reservation,
+        } = callback;
         let wire = self.clone();
         tokio::spawn(async move {
             let _reservation = reservation;
