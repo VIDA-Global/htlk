@@ -790,5 +790,4 @@ fn array(value: &Value) -> Result<&[Value], StoreError> {
 }
 
 #[cfg(test)]
-#[path = "store_inspection_tests.rs"]
 mod tests;

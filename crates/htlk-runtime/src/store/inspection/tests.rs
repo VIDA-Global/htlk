@@ -1,7 +1,7 @@
 use super::*;
 
 #[cfg(feature = "postgres")]
-#[path = "../tests/support/commit_proxy.rs"]
+#[path = "../../../tests/support/commit_proxy.rs"]
 #[allow(dead_code)]
 mod commit_proxy;
 

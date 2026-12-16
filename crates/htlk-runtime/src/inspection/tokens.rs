@@ -110,28 +110,49 @@ fn entity(v: &Value) -> Result<EntityId> {
         .first()
         .ok_or(InspectionError::InvalidReference)
         .and_then(string)?;
+    match (tag, a.len()) {
+        ("run", 1) => Ok(EntityId::Run),
+        ("record", 2) => Ok(EntityId::Record(key(&a[1])?)),
+        ("event", 2) => {
+            let seq = number(&a[1])?;
+            if seq <= 0 {
+                return Err(InspectionError::InvalidReference);
+            }
+            Ok(EntityId::Event(seq))
+        }
+        _ => definition(tag, a),
+    }
+}
+fn definition(tag: &str, a: &[Value]) -> Result<EntityId> {
     let invalid = || InspectionError::InvalidReference;
     Ok(match (tag, a.len()) {
-        ("run", 1) => EntityId::Run,
         ("graph", 2) => EntityId::Graph(digest(&a[1])?),
         ("scope_definition", 3) => EntityId::ScopeDefinition {
             executable: digest(&a[1])?,
             scope: digest(&a[2])?,
         },
-        ("node_definition", 4) => EntityId::NodeDefinition {
-            executable: digest(&a[1])?,
-            scope: digest(&a[2])?,
-            node: string(&a[3])?.parse().map_err(|_| invalid())?,
-        },
-        ("edge_definition", 4) => EntityId::EdgeDefinition {
-            executable: digest(&a[1])?,
-            scope: digest(&a[2])?,
-            edge: string(&a[3])?.parse().map_err(|_| invalid())?,
-        },
-        ("record", 2) => EntityId::Record(key(&a[1])?),
-        ("event", 2) if number(&a[1])? > 0 => EntityId::Event(number(&a[1])?),
+        ("node_definition" | "edge_definition", 4) => member(tag, a)?,
         _ => return Err(invalid()),
     })
+}
+fn member(tag: &str, a: &[Value]) -> Result<EntityId> {
+    let executable = digest(&a[1])?;
+    let scope = digest(&a[2])?;
+    let name = string(&a[3])?;
+    let invalid = |_| InspectionError::InvalidReference;
+    if tag == "node_definition" {
+        Ok(EntityId::NodeDefinition {
+            executable,
+            scope,
+            node: name.parse().map_err(invalid)?,
+        })
+    } else {
+        Ok(EntityId::EdgeDefinition {
+            executable,
+            scope,
+            edge: name.parse().map_err(invalid)?,
+        })
+    }
 }
 pub(super) fn reference_value(r: &Reference) -> Value {
     array(vec![
@@ -160,11 +181,9 @@ impl Reference {
     pub fn decode(bytes: &[u8], limits: &Limits) -> Result<Self> {
         let value = decode(bytes, limits)?;
         let a = fields(&value, 6)?;
-        if string(&a[0])? != "htlk.inspection.reference.1" || string(&a[1])?.is_empty() {
-            return Err(InspectionError::InvalidReference);
-        }
+        let namespace = reference_namespace(a)?;
         Ok(Self {
-            namespace: string(&a[1])?.into(),
+            namespace,
             run: RunId::new(string(&a[2])?.into(), limits)
                 .map_err(|_| InspectionError::InvalidReference)?,
             position: number(&a[3])?,
@@ -176,6 +195,12 @@ impl Reference {
             },
         })
     }
+}
+fn reference_namespace(a: &[Value]) -> Result<String> {
+    if string(&a[0])? != "htlk.inspection.reference.1" || string(&a[1])?.is_empty() {
+        return Err(InspectionError::InvalidReference);
+    }
+    Ok(string(&a[1])?.into())
 }
 impl Cursor {
     /// Encode a bounded versioned continuation. Possession grants no authority.
@@ -289,33 +314,43 @@ pub(super) fn relation_query(
         array(vec![
             text("relations.1"),
             reference_value(reference),
-            text(relation_name(kind)),
+            text(relation_name(kind)?),
         ]),
         limits,
     )
 }
-fn relation_name(kind: RelationKind) -> &'static str {
+fn relation_name(kind: RelationKind) -> Result<&'static str> {
     // Explicit versioned spellings, independent of Rust discriminant assignment.
-    match kind {
-        RelationKind::AuthoredChild => "authored_child",
-        RelationKind::AuthoredDataflow(DataflowEnd::Source) => "authored_source",
-        RelationKind::AuthoredDataflow(DataflowEnd::Destination) => "authored_destination",
-        RelationKind::ExecutionParent => "execution_parent",
-        RelationKind::WaitRequest => "wait_request",
-        RelationKind::Bindings => "bindings",
-        RelationKind::OriginExecutable => "origin_executable",
-        RelationKind::DefinitionUse => "definition_use",
-        RelationKind::ExecutionChild => "execution_child",
-        RelationKind::InstanceOf => "instance_of",
-        RelationKind::Attempts => "attempts",
-        RelationKind::Waits => "waits",
-        RelationKind::Produces => "produces",
-        RelationKind::SelectedArtifact => "selected_artifact",
-        RelationKind::SelectedEdge => "selected_edge",
-        RelationKind::Causes => "causes",
-        RelationKind::Provenance => "provenance",
-        RelationKind::Reuses => "reuses",
-    }
+    const NAMES: &[(RelationKind, &str)] = &[
+        (RelationKind::AuthoredChild, "authored_child"),
+        (
+            RelationKind::AuthoredDataflow(DataflowEnd::Source),
+            "authored_source",
+        ),
+        (
+            RelationKind::AuthoredDataflow(DataflowEnd::Destination),
+            "authored_destination",
+        ),
+        (RelationKind::ExecutionParent, "execution_parent"),
+        (RelationKind::WaitRequest, "wait_request"),
+        (RelationKind::Bindings, "bindings"),
+        (RelationKind::OriginExecutable, "origin_executable"),
+        (RelationKind::DefinitionUse, "definition_use"),
+        (RelationKind::ExecutionChild, "execution_child"),
+        (RelationKind::InstanceOf, "instance_of"),
+        (RelationKind::Attempts, "attempts"),
+        (RelationKind::Waits, "waits"),
+        (RelationKind::Produces, "produces"),
+        (RelationKind::SelectedArtifact, "selected_artifact"),
+        (RelationKind::SelectedEdge, "selected_edge"),
+        (RelationKind::Causes, "causes"),
+        (RelationKind::Provenance, "provenance"),
+        (RelationKind::Reuses, "reuses"),
+    ];
+    NAMES
+        .iter()
+        .find_map(|(relation, name)| (*relation == kind).then_some(*name))
+        .ok_or(InspectionError::InvalidRequest)
 }
 pub(super) fn history_query(
     reference: &Reference,
@@ -443,12 +478,12 @@ pub(super) fn relation_value(
     source: &Reference,
     target: &Reference,
     relation: RelationKind,
-) -> Value {
-    array(vec![
+) -> Result<Value> {
+    Ok(array(vec![
         reference_value(source),
         reference_value(target),
-        text(relation_name(relation)),
-    ])
+        text(relation_name(relation)?),
+    ]))
 }
 pub(super) fn history_value(
     reference: &Reference,

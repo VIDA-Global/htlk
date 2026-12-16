@@ -32,8 +32,7 @@ const MCP_URL_SCHEMA: &str = include_str!("mcp/url/schema.sql");
 const MCP_SUBSCRIPTIONS_SCHEMA: &str = include_str!("mcp/subscriptions/schema.sql");
 const MCP_TASKS_SCHEMA: &str = include_str!("mcp/tasks/schema.sql");
 const MCP_REMOTE_TASKS_SCHEMA: &str = include_str!("mcp/remote/schema.sql");
-const INSPECTION_SCHEMA: &str = include_str!("../store_inspection.sql");
-#[path = "../store_inspection.rs"]
+const INSPECTION_SCHEMA: &str = include_str!("inspection/schema.sql");
 mod inspection;
 pub(crate) use inspection::ProjectionBatch;
 #[cfg(any(feature = "sqlite", feature = "postgres"))]

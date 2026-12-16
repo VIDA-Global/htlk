@@ -328,8 +328,8 @@ Test-source references describe coverage; CI artifacts establish results for a c
 | Protected logical/source/history views, causal diagnostics and synthetic joins | `tests/runtime_inspection.rs`, `tests/runtime_sources.rs`, `tests/runtime_alignment.rs`. |
 | Saved audit promises, immutable tombstones, shared bytes, expired-ID nonrevival | `tests/runtime_retention.rs`. |
 | Transaction rollback, fences, CAS/finality, incompatible schema rejection, bounded replay/outbox | SQLite unit tests in `crates/htlk-runtime/src/store*.rs`; integration replay and stress suites. |
-| Committed historical pins, frozen headers/records, initialization/rollback boundaries, independent feeds, expiry without byte holds | `crates/htlk-runtime/src/store_inspection_tests.rs`, shared SQLite/PostgreSQL contracts and independent journal reconstruction. |
-| Current discovery/structure/content decisions, token scope, authored vs recorded relations, original reuse/loop/extension identities, cross-run artifacts and lazy bytes | `crates/htlk-runtime/src/inspection_tests.rs`; the facade doctests the public example in `docs/executable-api.md`. |
+| Committed historical pins, frozen headers/records, initialization/rollback boundaries, independent feeds, expiry without byte holds | `crates/htlk-runtime/src/store/inspection/tests.rs`, shared SQLite/PostgreSQL contracts and independent journal reconstruction. |
+| Current discovery/structure/content decisions, token scope, authored vs recorded relations, original reuse/loop/extension identities, cross-run artifacts and lazy bytes | `crates/htlk-runtime/src/inspection/tests.rs`; the facade doctests the public example in `docs/executable-api.md`. |
 | Concurrent host reply cannot create false invariant failure; stable impossible states still fail | Deterministic interleavings and deadline negative controls in `crates/htlk-runtime/src/execution/step/tests.rs`. |
 
 MCP HTTP authentication is qualified by
@@ -429,8 +429,8 @@ inline rustdoc, can change native identities. Markdown content included from an
 unchanged Rust path is not itself an explicit source contribution. Never refresh a
 golden just to conceal an unexplained mismatch.
 
-Inspection implementation contributions include `store_inspection.rs`, its SQLite
-schema, and `inspection.rs`, `inspection_navigation.rs`, `inspection_tokens.rs` in
+Inspection implementation contributions include the `store/inspection/` modules,
+their SQL schema, and the `inspection/` implementation modules in
 the same order in both source lists. Test-only source modules are not implementation
 contributions. A changed native profile changes compiled executable fingerprints;
 source package/module pins depend on source bytes and do not change merely because
