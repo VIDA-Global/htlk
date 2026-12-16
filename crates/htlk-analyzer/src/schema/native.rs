@@ -85,7 +85,7 @@ impl NativeSchemas {
         let uris: Vec<_> = catalog.retrieval_uris().collect();
         catalog.reference_closure(&uris, limits)?;
         let mut documents = BTreeMap::new();
-        let mut projection_admission = crate::schema_projection::ProjectionAdmission::default();
+        let mut projection_admission = super::projection::ProjectionAdmission::default();
         let mut plan_size = PlanSize { total: 0, limits };
         for uri in &uris {
             let document = catalog
@@ -143,7 +143,7 @@ impl NativeSchemas {
                     .map(Json::String)
                     .collect();
                 map.insert(
-                    crate::schema_projection::DECLARED_FIELDS.into(),
+                    super::projection::DECLARED_FIELDS.into(),
                     Json::Array(fields),
                 );
                 if pointer.tokens().is_empty() || map.contains_key("$id") {
@@ -341,7 +341,7 @@ impl NativeSchemas {
             .schema_types
             .get(schema)
             .ok_or(NativeSchemaError::UnknownRoot)?;
-        crate::schema_hints::projection_hint(&self.catalog, uri, path, limits)
+        super::hints::projection_hint(&self.catalog, uri, path, limits)
     }
     /// Writes native evaluation annotations for an already valid root instance.
     /// Runtime integrations supply a bounded writer and meter value conversion.

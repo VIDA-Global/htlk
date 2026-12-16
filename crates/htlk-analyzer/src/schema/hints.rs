@@ -4,7 +4,7 @@ use crate::{
     BuiltinType as P, JsonPointer, NativeSchemaError as Error, PathStep, Port, SchemaCatalog,
     SchemaResourceError, TypeContext, ValueType as T, ValueTypeKind as K,
 };
-use htlk_cbor::{Limits, Value};
+use htlk_cbor::{Limits, Map, Value};
 use htlk_executable::cbor as htlk_cbor;
 use std::collections::BTreeSet;
 const NULL: u8 = 1;
@@ -29,27 +29,21 @@ pub(crate) fn projection_hint(
     };
     let mask = walker.walk(uri, &pointer, path, 0)?;
     if let Some(port) = walker.shape(uri, &pointer, path, 0)? {
-        let size = port.value_type().encode(TypeContext::Value, limits)?.len();
-        walker.charge(size)?;
+        walker.charge_type(port.value_type())?;
         return Ok((port, walker.bytes));
     }
+
+    let ty = family_type(mask, limits)?;
+    Ok((Port::new(ty, path.is_empty()), walker.bytes))
+}
+
+fn family_type(mask: u8, limits: &Limits) -> Result<T, Error> {
     // An empty present-value family can still describe a legitimately absent
     // optional property (for example properties: {x:false}); preserve its checks.
     if mask == ANY || mask == 0 {
-        return Ok((
-            Port::new(T::builtin(P::Json), path.is_empty()),
-            walker.bytes,
-        ));
+        return Ok(T::builtin(P::Json));
     }
-    let mut types = Vec::new();
-    for (bit, primitive) in [(NULL, P::Null), (BOOL, P::Boolean), (STRING, P::String)] {
-        if mask & bit != 0 {
-            types.push(T::builtin(primitive));
-        }
-    }
-    if mask & NUMBER != 0 {
-        types.extend([T::builtin(P::Integer), T::builtin(P::Float)]);
-    }
+    let mut types = scalar_types(mask);
     if mask & ARRAY != 0 {
         types.push(T::new(
             K::List(Box::new(T::builtin(P::Json))),
@@ -69,7 +63,25 @@ pub(crate) fn projection_hint(
     } else {
         T::new(K::Union(types), TypeContext::Value, limits)?
     };
-    Ok((Port::new(ty, path.is_empty()), walker.bytes))
+    Ok(ty)
+}
+fn scalar_types(mask: u8) -> Vec<T> {
+    let mut types = Vec::new();
+    for (bit, primitive) in [(NULL, P::Null), (BOOL, P::Boolean), (STRING, P::String)] {
+        if mask & bit != 0 {
+            types.push(T::builtin(primitive));
+        }
+    }
+    if mask & NUMBER != 0 {
+        types.extend([T::builtin(P::Integer), T::builtin(P::Float)]);
+    }
+    types
+}
+struct Location<'a> {
+    uri: &'a str,
+    pointer: &'a JsonPointer,
+    schema: &'a Map,
+    depth: usize,
 }
 struct Walker<'a> {
     catalog: &'a SchemaCatalog,
@@ -131,6 +143,20 @@ impl Walker<'_> {
             let target = self.catalog.resolve(uri, pointer, reference, self.limits)?;
             return self.shape(target.retrieval_uri(), target.pointer(), path, depth + 1);
         }
+
+        let location = Location {
+            uri,
+            pointer,
+            schema,
+            depth,
+        };
+        let required = self.required_names(schema)?;
+        match path.split_first() {
+            Some((step, rest)) => self.step_shape(&location, step, rest, &required),
+            None => self.declared_shape(&location, &required),
+        }
+    }
+    fn required_names<'s>(&mut self, schema: &'s Map) -> Result<BTreeSet<&'s str>, Error> {
         let mut required_names = BTreeSet::new();
         if let Some(Value::Array(names)) = schema.get("required") {
             for name in names {
@@ -140,86 +166,124 @@ impl Walker<'_> {
                 }
             }
         }
-        if let Some((step, rest)) = path.split_first() {
-            let (keyword, token, required) = match step {
-                PathStep::Field(name) => {
-                    let Some(Value::Map(properties)) = schema.get("properties") else {
-                        return Ok(None);
-                    };
-                    if properties.get(name).is_none() {
-                        return Ok(None);
-                    }
-                    let required = required_names.contains(name.as_str());
-                    ("properties", name.clone(), required)
+        Ok(required_names)
+    }
+    fn step_shape(
+        &mut self,
+        loc: &Location<'_>,
+        step: &PathStep,
+        rest: &[PathStep],
+        required: &BTreeSet<&str>,
+    ) -> Result<Option<Port>, Error> {
+        let (child, required) = match step {
+            PathStep::Field(name) => {
+                if !declares(loc.schema, name) {
+                    return Ok(None);
                 }
-                PathStep::Index(index) => {
-                    if let Some(Value::Array(prefix)) = schema.get("prefixItems")
-                        && usize::try_from(*index).is_ok_and(|i| i < prefix.len())
-                    {
-                        let parent = self.child(pointer, "prefixItems")?;
-                        let child = self.child(&parent, &index.to_string())?;
-                        return self.shape(uri, &child, rest, depth + 1);
-                    }
-                    if schema.get("items").is_none() {
-                        return Ok(None);
-                    }
-                    let child = self.child(pointer, "items")?;
-                    return self.shape(uri, &child, rest, depth + 1);
-                }
-            };
-            let parent = self.child(pointer, keyword)?;
-            let child = self.child(&parent, &token)?;
-            return Ok(self
-                .shape(uri, &child, rest, depth + 1)?
-                .map(|p| Port::new(p.value_type().clone(), required && p.required())));
+                (
+                    self.property(loc.pointer, name)?,
+                    required.contains(name.as_str()),
+                )
+            }
+            PathStep::Index(index) => {
+                let Some(child) = self.item(loc, *index)? else {
+                    return Ok(None);
+                };
+                return self.shape(loc.uri, &child, rest, loc.depth + 1);
+            }
+        };
+        Ok(self
+            .shape(loc.uri, &child, rest, loc.depth + 1)?
+            .map(|p| Port::new(p.value_type().clone(), required && p.required())))
+    }
+    fn property(&mut self, pointer: &JsonPointer, name: &str) -> Result<JsonPointer, Error> {
+        let parent = self.child(pointer, "properties")?;
+        self.child(&parent, name)
+    }
+    fn item(&mut self, loc: &Location<'_>, index: u64) -> Result<Option<JsonPointer>, Error> {
+        if let Some(Value::Array(prefix)) = loc.schema.get("prefixItems")
+            && usize::try_from(index).is_ok_and(|i| i < prefix.len())
+        {
+            let parent = self.child(loc.pointer, "prefixItems")?;
+            return self.child(&parent, &index.to_string()).map(Some);
         }
+        if loc.schema.get("items").is_some() {
+            return self.child(loc.pointer, "items").map(Some);
+        }
+        Ok(None)
+    }
+    fn declared_shape(
+        &mut self,
+        loc: &Location<'_>,
+        required: &BTreeSet<&str>,
+    ) -> Result<Option<Port>, Error> {
+        let schema = loc.schema;
         let Some(Value::Text(kind)) = schema.get("type") else {
             return Ok(None);
         };
+
         let ty = match kind.as_str() {
-            "string" => T::builtin(P::String),
-            "boolean" => T::builtin(P::Boolean),
-            "null" => T::builtin(P::Null),
-            "integer" | "number" => T::new(
-                K::Union(vec![T::builtin(P::Integer), T::builtin(P::Float)]),
-                TypeContext::Value,
-                self.limits,
-            )?,
-            "array" => {
-                if schema.get("prefixItems").is_some() {
+            "array" if schema.get("prefixItems").is_some() => return Ok(None),
+            "array" => self.array_type(loc)?,
+            "object" => self.object_type(loc, required)?,
+            name => {
+                let mask = named_mask(name);
+                if mask == ANY {
                     return Ok(None);
                 }
-                let item = if schema.get("items").is_some() {
-                    let child = self.child(pointer, "items")?;
-                    self.shape(uri, &child, &[], depth + 1)?
-                        .map(|p| p.value_type().clone())
-                        .unwrap_or_else(|| T::builtin(P::Json))
-                } else {
-                    T::builtin(P::Json)
-                };
-                T::new(K::List(Box::new(item)), TypeContext::Value, self.limits)?
+                family_type(mask, self.limits)?
             }
-            "object" => {
-                let mut fields = Vec::new();
-                if let Some(Value::Map(properties)) = schema.get("properties") {
-                    let parent = self.child(pointer, "properties")?;
-                    for (name, _) in properties.iter() {
-                        self.charge(name.len())?;
-                        let child = self.child(&parent, name)?;
-                        let ty = self
-                            .shape(uri, &child, &[], depth + 1)?
-                            .map(|p| p.value_type().clone())
-                            .unwrap_or_else(|| T::builtin(P::Json));
-                        let required = required_names.contains(name);
-                        fields.push((name.to_owned(), Port::new(ty, required)));
-                    }
-                }
-                T::new(K::Record(fields), TypeContext::Value, self.limits)?
-            }
-            _ => return Ok(None),
         };
-        self.charge(ty.encode(TypeContext::Value, self.limits)?.len())?;
+        self.charge_type(&ty)?;
         Ok(Some(Port::new(ty, true)))
+    }
+    fn charge_type(&mut self, ty: &T) -> Result<(), Error> {
+        self.charge(ty.encode(TypeContext::Value, self.limits)?.len())
+    }
+
+    fn array_type(&mut self, loc: &Location<'_>) -> Result<T, Error> {
+        let Location {
+            schema,
+            pointer,
+            uri,
+            depth,
+        } = *loc;
+        let item = if schema.get("items").is_some() {
+            let child = self.child(pointer, "items")?;
+            self.shape(uri, &child, &[], depth + 1)?
+                .map(|p| p.value_type().clone())
+                .unwrap_or_else(|| T::builtin(P::Json))
+        } else {
+            T::builtin(P::Json)
+        };
+        T::new(K::List(Box::new(item)), TypeContext::Value, self.limits).map_err(Into::into)
+    }
+    fn object_type(
+        &mut self,
+        loc: &Location<'_>,
+        required_names: &BTreeSet<&str>,
+    ) -> Result<T, Error> {
+        let Location {
+            schema,
+            pointer,
+            uri,
+            depth,
+        } = *loc;
+        let mut fields = Vec::new();
+        if let Some(Value::Map(properties)) = schema.get("properties") {
+            let parent = self.child(pointer, "properties")?;
+            for (name, _) in properties.iter() {
+                self.charge(name.len())?;
+                let child = self.child(&parent, name)?;
+                let ty = self
+                    .shape(uri, &child, &[], depth + 1)?
+                    .map(|p| p.value_type().clone())
+                    .unwrap_or_else(|| T::builtin(P::Json));
+                let required = required_names.contains(name);
+                fields.push((name.to_owned(), Port::new(ty, required)));
+            }
+        }
+        T::new(K::Record(fields), TypeContext::Value, self.limits).map_err(Into::into)
     }
     fn charge(&mut self, bytes: usize) -> Result<(), Error> {
         // Include a one-byte visit marker in the derived byte budget.
@@ -291,6 +355,35 @@ impl Walker<'_> {
             Value::Map(map) => map,
             _ => return Err(Error::InvalidSchema),
         };
+
+        let loc = Location {
+            uri,
+            pointer,
+            schema,
+            depth,
+        };
+        self.object_mask(&loc, path)
+    }
+    fn object_mask(&mut self, loc: &Location<'_>, path: &[PathStep]) -> Result<u8, Error> {
+        let Location {
+            schema,
+            uri,
+            pointer,
+            depth,
+        } = *loc;
+        let own = self.local_mask(schema)?;
+        let mut result = self.projected_mask(loc, path, own)?;
+        if let Some(Value::Text(reference)) = schema.get("$ref") {
+            self.charge(reference.len())?;
+            let target = self.catalog.resolve(uri, pointer, reference, self.limits)?;
+            result &= self.walk(target.retrieval_uri(), target.pointer(), path, depth + 1)?;
+        }
+        // A dynamic reference may rebind. Its initial target cannot establish a
+        // universal family constraint, so leave it to native checked validation.
+
+        self.applicators(loc, path, result)
+    }
+    fn local_mask(&mut self, schema: &Map) -> Result<u8, Error> {
         let mut own = type_mask(schema.get("type"));
         if let Some(value) = schema.get("const") {
             own &= value_mask(value);
@@ -303,51 +396,55 @@ impl Walker<'_> {
             }
             own &= allowed;
         }
-        let mut result = if let Some((step, rest)) = path.split_first() {
-            match step {
-                PathStep::Field(name) if own & OBJECT != 0 => {
-                    self.charge(name.len())?;
-                    if let Some(Value::Map(properties)) = schema.get("properties")
-                        && properties.get(name).is_some()
-                    {
-                        let parent = self.child(pointer, "properties")?;
-                        let child = self.child(&parent, name)?;
-                        self.walk(uri, &child, rest, depth + 1)?
-                    } else if schema.get("patternProperties").is_some() {
-                        ANY
-                    } else if schema.get("additionalProperties").is_some() {
-                        let child = self.child(pointer, "additionalProperties")?;
-                        self.walk(uri, &child, rest, depth + 1)?
-                    } else {
-                        ANY
-                    }
-                }
-                PathStep::Index(index) if own & ARRAY != 0 => {
-                    if let Some(Value::Array(prefix)) = schema.get("prefixItems")
-                        && usize::try_from(*index).is_ok_and(|i| i < prefix.len())
-                    {
-                        let parent = self.child(pointer, "prefixItems")?;
-                        let child = self.child(&parent, &index.to_string())?;
-                        self.walk(uri, &child, rest, depth + 1)?
-                    } else if schema.get("items").is_some() {
-                        let child = self.child(pointer, "items")?;
-                        self.walk(uri, &child, rest, depth + 1)?
-                    } else {
-                        ANY
-                    }
-                }
-                _ => 0,
-            }
-        } else {
-            own
+        Ok(own)
+    }
+    fn projected_mask(
+        &mut self,
+        loc: &Location<'_>,
+        path: &[PathStep],
+        own: u8,
+    ) -> Result<u8, Error> {
+        let Some((step, rest)) = path.split_first() else {
+            return Ok(own);
         };
-        if let Some(Value::Text(reference)) = schema.get("$ref") {
-            self.charge(reference.len())?;
-            let target = self.catalog.resolve(uri, pointer, reference, self.limits)?;
-            result &= self.walk(target.retrieval_uri(), target.pointer(), path, depth + 1)?;
+        let child = match step {
+            PathStep::Field(name) if own & OBJECT != 0 => self.field_target(loc, name)?,
+            PathStep::Index(index) if own & ARRAY != 0 => self.item(loc, *index)?,
+            _ => return Ok(0),
+        };
+        match child {
+            Some(child) => self.walk(loc.uri, &child, rest, loc.depth + 1),
+            None => Ok(ANY),
         }
-        // A dynamic reference may rebind. Its initial target cannot establish a
-        // universal family constraint, so leave it to native checked validation.
+    }
+    fn field_target(
+        &mut self,
+        loc: &Location<'_>,
+        name: &str,
+    ) -> Result<Option<JsonPointer>, Error> {
+        self.charge(name.len())?;
+        if declares(loc.schema, name) {
+            return self.property(loc.pointer, name).map(Some);
+        }
+        if loc.schema.get("patternProperties").is_some()
+            || loc.schema.get("additionalProperties").is_none()
+        {
+            return Ok(None);
+        }
+        self.child(loc.pointer, "additionalProperties").map(Some)
+    }
+    fn applicators(
+        &mut self,
+        loc: &Location<'_>,
+        path: &[PathStep],
+        mut result: u8,
+    ) -> Result<u8, Error> {
+        let Location {
+            schema,
+            pointer,
+            uri,
+            depth,
+        } = *loc;
         for keyword in ["allOf", "anyOf", "oneOf"] {
             if let Some(Value::Array(children)) = schema.get(keyword) {
                 let parent = self.child(pointer, keyword)?;
@@ -378,17 +475,24 @@ fn value_mask(value: &Value) -> u8 {
         Value::Bytes(_) => 0,
     }
 }
+
+fn declares(schema: &Map, name: &str) -> bool {
+    matches!(schema.get("properties"),Some(Value::Map(properties)) if properties.get(name).is_some())
+}
+fn named_mask(name: &str) -> u8 {
+    match name {
+        "null" => NULL,
+        "boolean" => BOOL,
+        "integer" | "number" => NUMBER,
+        "string" => STRING,
+        "array" => ARRAY,
+        "object" => OBJECT,
+        _ => ANY,
+    }
+}
 fn type_mask(value: Option<&Value>) -> u8 {
     match value {
-        Some(Value::Text(name)) => match name.as_str() {
-            "null" => NULL,
-            "boolean" => BOOL,
-            "integer" | "number" => NUMBER,
-            "string" => STRING,
-            "array" => ARRAY,
-            "object" => OBJECT,
-            _ => ANY,
-        },
+        Some(Value::Text(name)) => named_mask(name),
         Some(Value::Array(values)) => values
             .iter()
             .fold(0, |mask, value| mask | type_mask(Some(value))),

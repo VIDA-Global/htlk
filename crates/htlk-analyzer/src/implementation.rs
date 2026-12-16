@@ -15,9 +15,9 @@ pub fn implementation_digest() -> Digest {
         include_bytes!("type_check/compatibility.rs"),include_bytes!("type_check/unification.rs"),include_bytes!("type_check/projection.rs"),
         include_bytes!("type_check/accounting.rs"),include_bytes!("type_check/resolution.rs"),
         include_bytes!("type_check/inference.rs"),include_bytes!("type_check/calls.rs"),
-        include_bytes!("native_schema.rs"),include_bytes!("schema_catalog.rs"),include_bytes!("schema_hints.rs"),
-        include_bytes!("schema_locations.rs"),include_bytes!("schema_resources.rs"),include_bytes!("schema_projection.rs"),
-        include_bytes!("schema_inference.rs"),include_bytes!("schema_inference/merge.rs"),include_bytes!("schema_inference/wire.rs"),
+        include_bytes!("schema/mod.rs"),include_bytes!("schema/native.rs"),include_bytes!("schema/catalog.rs"),include_bytes!("schema/hints.rs"),
+        include_bytes!("schema/locations.rs"),include_bytes!("schema/resources.rs"),include_bytes!("schema/projection.rs"),
+        include_bytes!("schema/inference/mod.rs"),include_bytes!("schema/inference/merge.rs"),include_bytes!("schema/inference/wire.rs"),
         include_bytes!("mcp_protocol.rs"),include_bytes!("../assets/mcp-2025-11-25.schema.json"),
         b"jsonschema=0.62.0;regex=1.13.2;regex-automata=0.4.19;regex-syntax=0.8.12;iri-string=0.7.14;serde=1.0.230;serde_json=1.0.157",
     ];

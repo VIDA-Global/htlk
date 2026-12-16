@@ -14,14 +14,8 @@ mod implementation;
 mod linkage;
 mod linked;
 mod mcp_protocol;
-mod native_schema;
 mod regex;
-mod schema_catalog;
-mod schema_hints;
-mod schema_inference;
-mod schema_locations;
-mod schema_projection;
-mod schema_resources;
+mod schema;
 mod structure;
 mod type_check;
 
@@ -44,22 +38,8 @@ pub use mcp_protocol::{
     McpDescriptorKind, McpMessageKind, McpValidationError, validate_mcp_descriptor,
     validate_mcp_message,
 };
-pub use native_schema::{
-    NativeSchemaDiagnostic, NativeSchemaError, NativeSchemaOptions, NativeSchemas,
-    SchemaDiagnosticLocation,
-};
 pub use regex::{RegexError, RegexOptions, compile_regex, validate_regex};
-pub use schema_catalog::{
-    ResolvedSchema, SchemaCatalog, SchemaClosure, SchemaReference, SchemaReferenceKind,
-};
-pub use schema_inference::{
-    InferenceContext, InferenceError, InferenceLimits, InferencePolicy, InferenceRevision,
-    InferenceSample, InferenceSampleKind, SCHEMA_INFERENCE_PROFILE, SampleObservation,
-    infer_schema,
-};
-pub use schema_locations::{JSON_SCHEMA_DIALECT, SchemaLocationError, SchemaLocations};
-pub use schema_projection::DECLARED_FIELDS;
-pub use schema_resources::{SchemaResourceError, SchemaResources, embedded_schema_base};
+pub use schema::*;
 pub use structure::{StructuralLimit, StructuralSummary};
 pub use type_check::CallbackCompatibility;
 pub use type_check::callback_compatibility;
