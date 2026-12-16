@@ -1,4 +1,5 @@
 use super::*;
+mod projection;
 use crate::{
     identity::{RunId, ScopeInstanceId},
     store::{RecordFamily, RecordKey, RecordWrite, RunSeed, Transition, TransitionContext},
