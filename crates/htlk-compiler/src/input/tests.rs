@@ -72,6 +72,33 @@ const CATALOGS: &str = r#"{
 }"#;
 
 #[test]
+fn catalog_reuse_rechecks_both_canonical_bytes_and_nesting() {
+    let catalog = MCPCatalogInputs::from_json(CATALOGS.as_bytes(), &Limits::default()).unwrap();
+    let bytes = CATALOGS
+        .split_ascii_whitespace()
+        .map(str::len)
+        .sum::<usize>();
+    let exact = Limits {
+        max_document_bytes: bytes,
+        max_depth: 3,
+    };
+    catalog.check_limits(&exact).unwrap();
+    for smaller in [
+        Limits {
+            max_document_bytes: bytes - 1,
+            ..exact
+        },
+        Limits {
+            max_depth: 2,
+            ..exact
+        },
+    ] {
+        let error = catalog.check_limits(&smaller).unwrap_err();
+        assert_eq!(error.diagnostics[0].code, "C_SOURCE_LIMIT");
+    }
+}
+
+#[test]
 fn catalog_admission_checks_unselected_resources_and_protocol_versions() {
     let limits = Limits::default();
     MCPCatalogInputs::from_json(CATALOGS.as_bytes(), &limits).unwrap();

@@ -250,6 +250,71 @@ fn bundle_with_sources(sources: &[(&str, &str)]) -> SourceBundle {
 }
 
 #[test]
+fn dispatch_preserves_executable_bytes_and_original_source_identity() {
+    let (compiler, document) = compiler();
+    let source = r#"ir_version="0.1" graph test.empty{inputs={} outputs={} nodes{} edges{}}"#;
+    let bundle = bundle_with_sources(&[("main", source)]);
+    let catalogs = catalogs();
+    let expected = document
+        .envelope(&Limits::default())
+        .unwrap()
+        .encode(&Limits::default())
+        .unwrap();
+    let inline = compiler.compile_ir(source, &catalogs).unwrap();
+    let module = compiler.compile_ir(&bundle, &catalogs).unwrap();
+    assert_eq!(inline.executable_bytes(), expected);
+    assert_eq!(module.executable_bytes(), expected);
+    assert_eq!(inline.source_map[0].span.source, SourceLocation::Inline);
+    assert_eq!(
+        module.source_map[0].span.source,
+        SourceLocation::Module {
+            package_digest: bundle.entry.package_digest,
+            module_path: "main".into(),
+            source_path: "src/main.htlk".into(),
+        }
+    );
+}
+
+#[test]
+fn incomplete_edges_and_wait_deadlines_fail_at_the_authored_input() {
+    let (compiler, _) = compiler();
+    let catalogs = catalogs();
+    for (nodes, edges, family) in [
+        ("", "edge x{from=inputs.x}", "C_SYNTAX"),
+        ("", "edge x{to=outputs.x}", "C_SYNTAX"),
+        ("", "edge x{from=inputs.x from=inputs.y}", "C_DUPLICATE"),
+        (r#"w=wait(boolean){topic="approval"}"#, "", "C_SCOPE"),
+        (
+            r#"w=wait(boolean){topic="approval" timeout_ms=-1}"#,
+            "",
+            "C_POLICY",
+        ),
+        (
+            r#"w=wait(boolean){topic="approval" timeout_ms=1.5}"#,
+            "",
+            "C_SYNTAX",
+        ),
+        (
+            r#"w=wait(boolean){topic="approval" timeout_ms=9223372036854775808}"#,
+            "",
+            "C_SYNTAX",
+        ),
+    ] {
+        let source = format!(
+            r#"ir_version="0.1" graph test.invalid{{inputs={{}} outputs={{}} nodes{{{nodes}}} edges{{{edges}}}}}"#
+        );
+        let failure = compiler.compile_ir(source.as_str(), &catalogs).unwrap_err();
+        let diagnostic = &failure.diagnostics[0];
+        assert_eq!(diagnostic.code, family, "{source}");
+        let DiagnosticLocation::SourceSpan(span) = &diagnostic.location else {
+            panic!("{failure}")
+        };
+        assert_eq!(span.source, SourceLocation::Inline);
+        assert!(source.get(span.start_byte..span.end_byte).is_some());
+    }
+}
+
+#[test]
 fn module_validation_distinguishes_unvisited_bodies_from_snapshot_headers() {
     let (compiler, _) = compiler();
     let main = r#"ir_version="0.1" graph test.empty{inputs={} outputs={} nodes{} edges{}}"#;
