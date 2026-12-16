@@ -1,6 +1,9 @@
 //! Experimental MCP protocol tasks. These are remote operations, unrelated to
 //! workflow graph task syntax. Creation, acceptance and operation results remain
 //! distinct; no operation in this module retries a task-creating tools/call.
+mod inventory;
+mod negotiation;
+mod time;
 use super::{McpClientReply, McpClientSession};
 use htlk_analyzer::{
     McpDescriptorKind, McpMessageKind, validate_mcp_descriptor, validate_mcp_message,
@@ -11,6 +14,7 @@ use htlk_executable::{
     digest::Digest,
 };
 use std::{collections::BTreeSet, fmt, sync::Arc, time::Duration};
+use time::{Timestamp, timestamp};
 
 use crate::mcp::{McpCancellation, McpRequest};
 
@@ -190,29 +194,9 @@ impl McpTaskState {
             .map_err(|_| McpTaskError::InvalidResponse)?;
         let fields = map(document.value())?;
         let id = text(fields, "taskId")?.to_owned();
-        let status = match text(fields, "status")? {
-            "working" => McpTaskStatus::Working,
-            "input_required" => McpTaskStatus::InputRequired,
-            "completed" => McpTaskStatus::Completed,
-            "failed" => McpTaskStatus::Failed,
-            "cancelled" => McpTaskStatus::Cancelled,
-            _ => return Err(McpTaskError::InvalidResponse),
-        };
-        let created = timestamp(text(fields, "createdAt")?)?;
-        let updated = timestamp(text(fields, "lastUpdatedAt")?)?;
-        if updated < created {
-            return Err(McpTaskError::InvalidResponse);
-        }
-        let ttl_ms = match fields.get("ttl") {
-            Some(Value::Null) => None,
-            Some(Value::Integer(n)) if *n >= 0 => Some(*n as u64),
-            _ => return Err(McpTaskError::InvalidResponse),
-        };
-        let poll_interval_ms = match fields.get("pollInterval") {
-            None => None,
-            Some(Value::Integer(n)) if *n >= 0 => Some(*n as u64),
-            _ => return Err(McpTaskError::InvalidResponse),
-        };
+        let status = status(fields)?;
+        let (created, updated) = timestamps(fields)?;
+        let (ttl_ms, poll_interval_ms) = durations(fields)?;
         Ok(Self {
             document,
             id,
@@ -318,118 +302,39 @@ impl fmt::Debug for McpRemoteTask {
     }
 }
 
+fn status(fields: &Map) -> Result<McpTaskStatus, McpTaskError> {
+    let status = match text(fields, "status")? {
+        "working" => McpTaskStatus::Working,
+        "input_required" => McpTaskStatus::InputRequired,
+        "completed" => McpTaskStatus::Completed,
+        "failed" => McpTaskStatus::Failed,
+        "cancelled" => McpTaskStatus::Cancelled,
+        _ => return Err(McpTaskError::InvalidResponse),
+    };
+    Ok(status)
+}
+fn timestamps(fields: &Map) -> Result<(Timestamp, Timestamp), McpTaskError> {
+    let created = timestamp(text(fields, "createdAt")?)?;
+    let updated = timestamp(text(fields, "lastUpdatedAt")?)?;
+    if updated < created {
+        return Err(McpTaskError::InvalidResponse);
+    }
+    Ok((created, updated))
+}
+fn durations(fields: &Map) -> Result<(Option<u64>, Option<u64>), McpTaskError> {
+    let ttl_ms = match fields.get("ttl") {
+        Some(Value::Null) => None,
+        Some(Value::Integer(n)) if *n >= 0 => Some(*n as u64),
+        _ => return Err(McpTaskError::InvalidResponse),
+    };
+    let poll_interval_ms = match fields.get("pollInterval") {
+        None => None,
+        Some(Value::Integer(n)) if *n >= 0 => Some(*n as u64),
+        _ => return Err(McpTaskError::InvalidResponse),
+    };
+    Ok((ttl_ms, poll_interval_ms))
+}
 impl McpClientSession {
-    /// Interprets only the negotiated server's task capabilities. Receiving
-    /// sampling/elicitation tasks is a separate, installed durable client service.
-    ///
-    /// # Errors
-    /// Returns invalid response if a task capability has an invalid shape.
-    pub fn task_capabilities(&self) -> Result<McpTaskCapabilities, McpTaskError> {
-        let caps = map(self.initialization().value())?
-            .get("capabilities")
-            .ok_or(McpTaskError::InvalidResponse)?;
-        let Some(tasks) = map(caps)?.get("tasks") else {
-            return Ok(McpTaskCapabilities::default());
-        };
-        let tasks = map(tasks)?;
-        let leaf = |key| -> Result<bool, McpTaskError> {
-            tasks.get(key).map(map).transpose().map(|v| v.is_some())
-        };
-        let tool_call = match tasks.get("requests") {
-            None => false,
-            Some(requests) => match map(requests)?.get("tools") {
-                None => false,
-                Some(tools) => map(tools)?.get("call").map(map).transpose()?.is_some(),
-            },
-        };
-        Ok(McpTaskCapabilities {
-            tool_call,
-            list: leaf("list")?,
-            cancel: leaf("cancel")?,
-        })
-    }
-
-    /// Validates and freezes descriptor taskSupport plus server capability rules
-    /// before any request. `params` must contain the matching name and optional
-    /// argument/_meta maps, with no preexisting task augmentation.
-    ///
-    /// # Errors
-    /// Returns unsupported/invalid selection or malformed descriptor/parameters.
-    pub fn prepare_tool_task_call(
-        &self,
-        descriptor: &JsonDocument,
-        params: JsonDocument,
-        mode: McpToolTaskMode,
-    ) -> Result<McpPreparedToolCall, McpTaskError> {
-        validate_mcp_descriptor(
-            McpDescriptorKind::Tool,
-            descriptor,
-            self.representation_limits(),
-        )
-        .map_err(|_| McpTaskError::InvalidInput)?;
-        let frozen_descriptor = descriptor.clone();
-        let descriptor = map(descriptor.value()).map_err(|_| McpTaskError::InvalidInput)?;
-        let support = match descriptor.get("execution") {
-            None => "forbidden",
-            Some(execution) => match map(execution)?.get("taskSupport") {
-                None => "forbidden",
-                Some(Value::Text(value)) => value.as_str(),
-                _ => return Err(McpTaskError::InvalidInput),
-            },
-        };
-        let task = matches!(mode, McpToolTaskMode::Task { .. });
-        if (task && (!self.task_capabilities()?.tool_call || support == "forbidden"))
-            || (!task && support == "required")
-        {
-            return Err(McpTaskError::Unsupported);
-        }
-        if !matches!(support, "required" | "optional" | "forbidden") {
-            return Err(McpTaskError::InvalidInput);
-        }
-        let fields = map(params.value()).map_err(|_| McpTaskError::InvalidInput)?;
-        if fields.get("name") != descriptor.get("name")
-            || fields.get("task").is_some()
-            || fields
-                .get("arguments")
-                .is_some_and(|v| !matches!(v, Value::Map(_)))
-            || fields
-                .get("_meta")
-                .is_some_and(|v| !matches!(v, Value::Map(_)))
-        {
-            return Err(McpTaskError::InvalidInput);
-        }
-        if let Some(Value::Map(meta)) = fields.get("_meta")
-            && meta
-                .get("progressToken")
-                .is_some_and(|v| !matches!(v, Value::Integer(_) | Value::Text(_)))
-        {
-            return Err(McpTaskError::InvalidInput);
-        }
-        let mut entries: Vec<_> = fields
-            .iter()
-            .map(|(k, v)| (k.to_owned(), v.clone()))
-            .collect();
-        if let McpToolTaskMode::Task { ttl_ms } = mode {
-            let task = match ttl_ms {
-                None => object(vec![])?,
-                Some(ms) => object(vec![(
-                    "ttl".into(),
-                    Value::Integer(i64::try_from(ms).map_err(|_| McpTaskError::InvalidInput)?),
-                )])?,
-            };
-            entries.push(("task".into(), task));
-        }
-        let params = JsonDocument::from_value(&object(entries)?, self.representation_limits())
-            .map_err(|_| McpTaskError::InvalidInput)?;
-        Ok(McpPreparedToolCall {
-            session: self.clone(),
-            descriptor: frozen_descriptor,
-            params,
-            mode,
-            logical_key: self.fresh_task_key(),
-        })
-    }
-
     /// Explicitly attaches an already-authorized, previously persisted task state
     /// to this epoch. Performs no creation or lookup. The embedding host must check
     /// principal, server identity and reconnect authority before calling this.
@@ -462,144 +367,7 @@ impl McpClientSession {
         task.check_retention()?;
         Ok(task)
     }
-
-    /// Gets one bounded tasks/list page. A page is an observation, not authority
-    /// to adopt other principals' work. Cursors remain opaque, including empty ones.
-    pub async fn task_list_page(
-        &self,
-        cursor: Option<&str>,
-        limits: McpTaskLimits,
-        cancellation: Arc<McpCancellation>,
-    ) -> Result<McpTaskReply<McpTaskPage>, McpTaskError> {
-        if !self.task_capabilities()?.list {
-            return Err(McpTaskError::Unsupported);
-        }
-        let params = object(
-            cursor
-                .map(|s| vec![("cursor".into(), Value::Text(s.into()))])
-                .unwrap_or_default(),
-        )?;
-        let reply = rpc(
-            self,
-            "tasks/list",
-            params,
-            limits,
-            cancellation,
-            self.representation_limits(),
-        )
-        .await?;
-        let value = success(&reply)
-            .map(|document| {
-                validate_mcp_message(
-                    McpMessageKind::TaskList,
-                    document,
-                    self.representation_limits(),
-                )
-                .map_err(|_| McpTaskError::InvalidResponse)?;
-                let fields = map(document.value())?;
-                let Some(Value::Array(values)) = fields.get("tasks") else {
-                    return Err(McpTaskError::InvalidResponse);
-                };
-                if values.len() > limits.items.min(self.client_limits().catalog_items) {
-                    return Err(McpTaskError::Limit);
-                }
-                let mut ids = BTreeSet::new();
-                let mut tasks = Vec::with_capacity(values.len());
-                for value in values {
-                    let state = state(value, self.representation_limits())?;
-                    if !ids.insert(state.id.clone()) {
-                        return Err(McpTaskError::InvalidResponse);
-                    }
-                    tasks.push(state);
-                }
-                let next_cursor = match fields.get("nextCursor") {
-                    None => None,
-                    Some(Value::Text(value)) => Some(value.clone()),
-                    _ => return Err(McpTaskError::InvalidResponse),
-                };
-                Ok(McpTaskPage { tasks, next_cursor })
-            })
-            .transpose();
-        Ok(McpTaskReply { reply, value })
-    }
-
-    /// Enumerates tasks under cumulative page, item, byte and absolute-time bounds.
-    /// Repeated opaque cursors and duplicate task identities stop enumeration with
-    /// an explicit partial inventory. No task is adopted or executed by listing.
-    pub async fn list_remote_tasks(
-        &self,
-        limits: McpTaskLimits,
-        cancellation: Arc<McpCancellation>,
-    ) -> Result<McpTaskInventory, McpTaskError> {
-        let end = deadline(self, limits);
-        let pages = limits.requests.min(self.client_limits().catalog_pages);
-        let items = limits.items.min(self.client_limits().catalog_items);
-        let mut inventory = McpTaskInventory {
-            tasks: vec![],
-            complete: false,
-            stop: None,
-            last_reply: None,
-        };
-        let mut cursor = None;
-        let mut cursors = BTreeSet::new();
-        let mut identities = BTreeSet::new();
-        let mut bytes = 0usize;
-        for _ in 0..pages {
-            let next_limits = match remaining(limits, end) {
-                Ok(limits) => limits,
-                Err(error) => {
-                    inventory.stop = Some(error);
-                    return Ok(inventory);
-                }
-            };
-            // Release the previous response's reservation before dispatch.
-            inventory.last_reply = None;
-            let page = self
-                .task_list_page(cursor.as_deref(), next_limits, cancellation.clone())
-                .await?;
-            bytes = bytes
-                .checked_add(reply_bytes(&page.reply))
-                .ok_or(McpTaskError::Limit)?;
-            let admitted = match &page.value {
-                Ok(Some(page)) => Some(page),
-                _ => None,
-            };
-            if bytes > limits.total_bytes.min(self.client_limits().retained_bytes) {
-                inventory.stop = Some(McpTaskError::Limit);
-            } else if let Some(admitted) = admitted {
-                if inventory.tasks.len().saturating_add(admitted.tasks.len()) > items {
-                    inventory.stop = Some(McpTaskError::Limit);
-                } else if admitted
-                    .tasks
-                    .iter()
-                    .any(|task| identities.contains(task.task_id()))
-                {
-                    inventory.stop = Some(McpTaskError::InvalidResponse);
-                } else {
-                    for task in &admitted.tasks {
-                        identities.insert(task.id.clone());
-                        inventory.tasks.push(task.clone());
-                    }
-                    match &admitted.next_cursor {
-                        None => inventory.complete = true,
-                        Some(next) if !cursors.insert(next.clone()) => {
-                            inventory.stop = Some(McpTaskError::InvalidResponse)
-                        }
-                        Some(next) => cursor = Some(next.clone()),
-                    }
-                }
-            }
-            let failed = !matches!(page.value, Ok(Some(_)));
-            inventory.last_reply = Some(page);
-            if failed || inventory.complete || inventory.stop.is_some() {
-                return Ok(inventory);
-            }
-        }
-        inventory.stop = Some(McpTaskError::Limit);
-        Ok(inventory)
-    }
 }
-
 impl McpPreparedToolCall {
     /// Pins a host-selected stable work key across repeated preparation/restart.
     /// Once its durable intent exists it never grants another creating send.
@@ -1359,103 +1127,4 @@ fn retention_deadline(
         now.checked_add(duration)
             .ok_or(McpTaskError::InvalidResponse)?,
     ))
-}
-
-// Normalized full-precision fractional spelling preserves timestamp ordering even
-// beyond clock nanosecond precision. Trailing zeros have no semantic significance.
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
-struct Timestamp {
-    seconds: i64,
-    fraction: String,
-}
-impl Timestamp {
-    fn nanos(&self) -> i128 {
-        let mut nanos = 0i128;
-        for at in 0..9 {
-            nanos =
-                nanos * 10 + i128::from(self.fraction.as_bytes().get(at).map_or(0, |b| b - b'0'));
-        }
-        i128::from(self.seconds) * 1_000_000_000 + nanos
-    }
-}
-// RFC3339 with calendar validation and timezone offsets.
-// No network date parser, locale dependence or unchecked server-time arithmetic.
-fn timestamp(input: &str) -> Result<Timestamp, McpTaskError> {
-    let bad = || McpTaskError::InvalidResponse;
-    let b = input.as_bytes();
-    if !input.is_ascii()
-        || b.len() < 20
-        || b[4] != b'-'
-        || b[7] != b'-'
-        || !matches!(b[10], b'T' | b't')
-        || b[13] != b':'
-        || b[16] != b':'
-    {
-        return Err(bad());
-    }
-    let number = |start: usize, end: usize| -> Result<i64, McpTaskError> {
-        let digits = b.get(start..end).ok_or_else(bad)?;
-        if !digits.iter().all(u8::is_ascii_digit) {
-            return Err(bad());
-        }
-        input[start..end].parse().map_err(|_| bad())
-    };
-    let year = number(0, 4)?;
-    let month = number(5, 7)?;
-    let day = number(8, 10)?;
-    let hour = number(11, 13)?;
-    let minute = number(14, 16)?;
-    let second = number(17, 19)?;
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-    let days = match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 => {
-            if leap {
-                29
-            } else {
-                28
-            }
-        }
-        _ => return Err(bad()),
-    };
-    if !(1..=days).contains(&day) || hour > 23 || minute > 59 || second > 60 {
-        return Err(bad());
-    }
-    let mut at = 19;
-    let mut fraction = String::new();
-    if b.get(at) == Some(&b'.') {
-        at += 1;
-        let start = at;
-        while b.get(at).is_some_and(u8::is_ascii_digit) {
-            at += 1;
-        }
-        if at == start {
-            return Err(bad());
-        }
-        fraction = input[start..at].trim_end_matches('0').to_owned();
-    }
-    let offset = match b.get(at) {
-        Some(b'Z' | b'z') if at + 1 == b.len() => 0,
-        Some(sign @ (b'+' | b'-')) if at + 6 == b.len() && b[at + 3] == b':' => {
-            let h = number(at + 1, at + 3)?;
-            let m = number(at + 4, at + 6)?;
-            if h > 23 || m > 59 {
-                return Err(bad());
-            }
-            (h * 60 + m) * 60 * if *sign == b'+' { 1 } else { -1 }
-        }
-        _ => return Err(bad()),
-    };
-    let y = year - i64::from(month <= 2);
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = month + if month > 2 { -3 } else { 9 };
-    let doy = (153 * mp + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146097 + doe - 719468;
-    Ok(Timestamp {
-        seconds: days * 86400 + hour * 3600 + minute * 60 + second - offset,
-        fraction,
-    })
 }
