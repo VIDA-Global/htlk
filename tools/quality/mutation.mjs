@@ -17,7 +17,7 @@ if (import.meta.main) {
   if (!Array.isArray(planned)) throw new Error('Invalid mutation discovery');
   if (!planned.length) report('No mutation candidates in this patch.');
   else {
-    const { status } = spawnSync('cargo', [...args, '--test-workspace', '--', '--lib', '--locked'], { stdio: 'inherit' });
+    const { status } = spawnSync('cargo', [...args, '--test-workspace=true', '--', '--lib', '--locked'], { stdio: 'inherit' });
     if (![0, 2].includes(status)) throw new Error(`Mutation run failed: ${status}`);
     const results = JSON.parse(readFileSync('mutants.out/outcomes.json'));
     const percent = score(planned.length, results);
