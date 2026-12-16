@@ -129,30 +129,11 @@ impl PolicyDocument {
         cost_unit.push_str(cost);
         let defaults = ExecutionLimits::from_value(field(m, "defaults"), limits)?;
         validate_defaults(&defaults)?;
-        let e = closed(
-            field(m, "evaluator_limits"),
-            &[
-                "max_collection_visits",
-                "max_expression_depth",
-                "max_output_bytes",
-                "max_regex_bytes",
-                "max_regex_compiled_bytes",
-                "max_steps",
-                "max_value_bytes",
-            ],
-        )?;
         let fields = PolicyFields {
             cost_unit,
             defaults,
-            evaluator_limits: EvaluatorLimits {
-                max_expression_depth: integer(e, "max_expression_depth")?,
-                max_value_bytes: integer(e, "max_value_bytes")?,
-                max_collection_visits: integer(e, "max_collection_visits")?,
-                max_regex_bytes: integer(e, "max_regex_bytes")?,
-                max_regex_compiled_bytes: integer(e, "max_regex_compiled_bytes")?,
-                max_output_bytes: integer(e, "max_output_bytes")?,
-                max_steps: integer(e, "max_steps")?,
-            },
+
+            evaluator_limits: EvaluatorLimits::parse(field(m, "evaluator_limits"))?,
             maximum_scope_depth: integer(m, "maximum_scope_depth")?,
             maximum_expanded_nodes: integer(m, "maximum_expanded_nodes")?,
         };
@@ -275,5 +256,31 @@ impl std::error::Error for PolicyError {
             Self::Options(e) => Some(e),
             _ => None,
         }
+    }
+}
+
+impl EvaluatorLimits {
+    fn parse(value: &Value) -> Result<Self, PolicyError> {
+        let e = closed(
+            value,
+            &[
+                "max_collection_visits",
+                "max_expression_depth",
+                "max_output_bytes",
+                "max_regex_bytes",
+                "max_regex_compiled_bytes",
+                "max_steps",
+                "max_value_bytes",
+            ],
+        )?;
+        Ok(Self {
+            max_expression_depth: integer(e, "max_expression_depth")?,
+            max_value_bytes: integer(e, "max_value_bytes")?,
+            max_collection_visits: integer(e, "max_collection_visits")?,
+            max_regex_bytes: integer(e, "max_regex_bytes")?,
+            max_regex_compiled_bytes: integer(e, "max_regex_compiled_bytes")?,
+            max_output_bytes: integer(e, "max_output_bytes")?,
+            max_steps: integer(e, "max_steps")?,
+        })
     }
 }

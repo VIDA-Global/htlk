@@ -90,19 +90,35 @@ impl fmt::Display for MetadataError {
             Self::Digest(e) => write!(f, "metadata digest: {e}"),
             Self::Type(e) => write!(f, "signature metadata: {e}"),
             Self::ToolResultPolicy(e) => write!(f, "tool result policy: {e}"),
-            Self::InvalidShape(site) => write!(f, "invalid metadata shape: {site}"),
-            Self::MissingField(field) => write!(f, "missing metadata field: {field}"),
-            Self::UnknownField(record) => write!(f, "unknown field in metadata record: {record}"),
-            Self::UnsupportedCoreVersion => f.write_str("unsupported evaluator-core version"),
-            Self::UnsupportedMcpVersion => f.write_str("unsupported MCP protocol version"),
-            Self::UnsupportedTransport => f.write_str("unsupported MCP transport"),
-            Self::UnknownBindingKind => f.write_str("unknown MCP binding kind"),
-            Self::DuplicateTypeParameter => f.write_str("duplicate generic-variable declaration"),
-            Self::UndeclaredTypeVariable => f.write_str("undeclared generic variable in signature"),
             Self::LimitExceeded { limit, maximum } => {
                 write!(f, "metadata limit exceeded: {limit:?} ({maximum})")
             }
             Self::AllocationFailed => f.write_str("metadata allocation failed"),
+
+            other => other.schema_message(f),
+        }
+    }
+}
+impl MetadataError {
+    fn schema_message(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidShape(site) => write!(f, "invalid metadata shape: {site}"),
+            Self::MissingField(field) => write!(f, "missing metadata field: {field}"),
+            Self::UnknownField(record) => write!(f, "unknown field in metadata record: {record}"),
+
+            other => f.write_str(other.category()),
+        }
+    }
+    fn category(&self) -> &'static str {
+        match self {
+            Self::UnsupportedCoreVersion => "unsupported evaluator-core version",
+            Self::UnsupportedMcpVersion => "unsupported MCP protocol version",
+            Self::UnsupportedTransport => "unsupported MCP transport",
+            Self::UnknownBindingKind => "unknown MCP binding kind",
+            Self::DuplicateTypeParameter => "duplicate generic-variable declaration",
+            Self::UndeclaredTypeVariable => "undeclared generic variable in signature",
+
+            _ => unreachable!("contextual metadata error"),
         }
     }
 }
@@ -698,15 +714,32 @@ impl Record for EngineIdentity {
         })
     }
 }
+
+impl ExecutionProfile {
+    fn engines(&self, b: &mut Builder<'_>, l: &Limits) -> Result<(), MetadataError> {
+        b.child("regex_engine", self.regex_engine.to_value(l)?)?;
+        b.child("schema_validator", self.schema_validator.to_value(l)?)?;
+        b.child("uri_template_engine", self.uri_template_engine.to_value(l)?)?;
+        Ok(())
+    }
+    fn check_versions(m: &Map) -> Result<(), MetadataError> {
+        if text(field(m, "core_version"), "core_version")? != CORE_VERSION {
+            return Err(MetadataError::UnsupportedCoreVersion);
+        }
+        if text(field(m, "mcp_protocol_version"), "mcp_protocol_version")? != MCP_PROTOCOL_VERSION {
+            return Err(MetadataError::UnsupportedMcpVersion);
+        }
+        Ok(())
+    }
+}
 impl Record for ExecutionProfile {
     fn build(&self, l: &Limits) -> Result<Value, MetadataError> {
         let mut b = Builder::new(7, l)?;
         b.text("core_version", CORE_VERSION)?;
         b.digest("core_digest", self.core_digest)?;
         b.text("mcp_protocol_version", MCP_PROTOCOL_VERSION)?;
-        b.child("regex_engine", self.regex_engine.to_value(l)?)?;
-        b.child("schema_validator", self.schema_validator.to_value(l)?)?;
-        b.child("uri_template_engine", self.uri_template_engine.to_value(l)?)?;
+
+        self.engines(&mut b, l)?;
         b.digest("policy_document", self.policy_document)?;
         b.finish()
     }
@@ -724,12 +757,8 @@ impl Record for ExecutionProfile {
                 "uri_template_engine",
             ],
         )?;
-        if text(field(m, "core_version"), "core_version")? != CORE_VERSION {
-            return Err(MetadataError::UnsupportedCoreVersion);
-        }
-        if text(field(m, "mcp_protocol_version"), "mcp_protocol_version")? != MCP_PROTOCOL_VERSION {
-            return Err(MetadataError::UnsupportedMcpVersion);
-        }
+
+        Self::check_versions(m)?;
         Ok(Self {
             core_digest: digest(m, "core_digest")?,
             policy_document: digest(m, "policy_document")?,
@@ -742,26 +771,9 @@ impl Record for ExecutionProfile {
 impl Record for FunctionSignature {
     fn build(&self, l: &Limits) -> Result<Value, MetadataError> {
         let mut b = Builder::new(3, l)?;
-        b.accounting.text("type_parameters", 1)?;
-        b.accounting.collection(self.type_parameters.len(), 1)?;
-        let mut names = Vec::new();
-        for name in &self.type_parameters {
-            b.accounting.text(name.as_str(), 2)?;
-            push(&mut names, Value::Text(owned(name.as_str())?))?;
-        }
-        push(
-            &mut b.fields,
-            (owned("type_parameters")?, Value::Array(names)),
-        )?;
-        b.accounting.text("parameters", 1)?;
-        b.accounting.collection(self.parameters.len(), 1)?;
-        let mut params = Vec::new();
-        for port in &self.parameters {
-            let value = port.to_value(TypeContext::Signature, l)?;
-            b.accounting.value(&value, 2)?;
-            push(&mut params, value)?;
-        }
-        push(&mut b.fields, (owned("parameters")?, Value::Array(params)))?;
+
+        self.build_names(&mut b)?;
+        self.build_parameters(&mut b, l)?;
         b.child("returns", self.returns.to_value(TypeContext::Signature, l)?)?;
         self.validate_declarations()?;
         b.finish()
@@ -772,13 +784,8 @@ impl Record for FunctionSignature {
             "function signature",
             &["parameters", "returns", "type_parameters"],
         )?;
-        let mut type_parameters = Vec::new();
-        for name in array(field(m, "type_parameters"), "type_parameters")? {
-            push(
-                &mut type_parameters,
-                text(name, "type parameter")?.parse::<Identifier>()?,
-            )?;
-        }
+
+        let type_parameters = Self::parse_names(m)?;
         let mut parameters = Vec::new();
         for port in array(field(m, "parameters"), "parameters")? {
             push(
@@ -796,6 +803,42 @@ impl Record for FunctionSignature {
     }
 }
 impl FunctionSignature {
+    fn build_names(&self, b: &mut Builder<'_>) -> Result<(), MetadataError> {
+        b.accounting.text("type_parameters", 1)?;
+        b.accounting.collection(self.type_parameters.len(), 1)?;
+        let mut names = Vec::new();
+        for name in &self.type_parameters {
+            b.accounting.text(name.as_str(), 2)?;
+            push(&mut names, Value::Text(owned(name.as_str())?))?;
+        }
+        push(
+            &mut b.fields,
+            (owned("type_parameters")?, Value::Array(names)),
+        )?;
+        Ok(())
+    }
+    fn build_parameters(&self, b: &mut Builder<'_>, l: &Limits) -> Result<(), MetadataError> {
+        b.accounting.text("parameters", 1)?;
+        b.accounting.collection(self.parameters.len(), 1)?;
+        let mut params = Vec::new();
+        for port in &self.parameters {
+            let value = port.to_value(TypeContext::Signature, l)?;
+            b.accounting.value(&value, 2)?;
+            push(&mut params, value)?;
+        }
+        push(&mut b.fields, (owned("parameters")?, Value::Array(params)))?;
+        Ok(())
+    }
+    fn parse_names(m: &Map) -> Result<Vec<Identifier>, MetadataError> {
+        let mut type_parameters = Vec::new();
+        for name in array(field(m, "type_parameters"), "type_parameters")? {
+            push(
+                &mut type_parameters,
+                text(name, "type parameter")?.parse::<Identifier>()?,
+            )?;
+        }
+        Ok(type_parameters)
+    }
     fn validate_declarations(&self) -> Result<(), MetadataError> {
         let mut declared = BTreeSet::new();
         for name in &self.type_parameters {
@@ -806,20 +849,15 @@ impl FunctionSignature {
         Ok(())
     }
 }
-impl Record for Library {
-    fn build(&self, l: &Limits) -> Result<Value, MetadataError> {
-        let mut b = Builder::new(4, l)?;
-        b.text("library_id", &self.library_id)?;
-        b.text("version", &self.version)?;
-        b.digest("implementation_digest", self.implementation_digest)?;
+
+impl Library {
+    fn build_functions(&self, b: &mut Builder<'_>, l: &Limits) -> Result<(), MetadataError> {
         b.accounting.text("functions", 1)?;
         b.accounting.collection(self.functions.len(), 1)?;
         let mut functions = Vec::new();
         for (name, signature) in &self.functions {
-            b.accounting.text(name.as_str(), 2)?;
-            let value = signature.to_value(l)?;
-            b.accounting.value(&value, 2)?;
-            push(&mut functions, (owned(name.as_str())?, value))?;
+            let entry = b.function(name, signature, l)?;
+            push(&mut functions, entry)?;
         }
         push(
             &mut b.fields,
@@ -828,6 +866,30 @@ impl Record for Library {
                 Value::Map(Map::try_from_entries(functions)?),
             ),
         )?;
+        Ok(())
+    }
+}
+impl Builder<'_> {
+    fn function(
+        &mut self,
+        name: &Identifier,
+        signature: &FunctionSignature,
+        l: &Limits,
+    ) -> Result<(String, Value), MetadataError> {
+        self.accounting.text(name.as_str(), 2)?;
+        let value = signature.to_value(l)?;
+        self.accounting.value(&value, 2)?;
+
+        Ok((owned(name.as_str())?, value))
+    }
+}
+impl Record for Library {
+    fn build(&self, l: &Limits) -> Result<Value, MetadataError> {
+        let mut b = Builder::new(4, l)?;
+        b.text("library_id", &self.library_id)?;
+        b.text("version", &self.version)?;
+        b.digest("implementation_digest", self.implementation_digest)?;
+        self.build_functions(&mut b, l)?;
         b.finish()
     }
     fn parse(v: &Value, l: &Limits) -> Result<Self, MetadataError> {
@@ -888,58 +950,24 @@ impl Record for ServerIdentity {
         })
     }
 }
-impl Record for McpBinding {
-    fn build(&self, l: &Limits) -> Result<Value, MetadataError> {
-        let mut b = Builder::new(
-            if matches!(self.kind, McpBindingKind::Tool { .. }) {
-                7
-            } else {
-                4
-            },
-            l,
-        )?;
-        b.child("server", self.server.to_value(l)?)?;
-        b.digest("descriptor", self.descriptor)?;
-        match &self.kind {
+
+impl McpBindingKind {
+    fn build_fields(&self, b: &mut Builder<'_>, l: &Limits) -> Result<(), MetadataError> {
+        match self {
             McpBindingKind::Tool {
                 name,
                 input_schema,
                 output_schema,
                 result_policy,
-            } => {
-                b.text("kind", "tool")?;
-                b.text("name", name)?;
-                b.digest("input_schema", *input_schema)?;
-                b.child(
-                    "output_schema",
-                    match output_schema {
-                        Some(id) => Value::Text(digest_text(*id)?),
-                        None => Value::Null,
-                    },
-                )?;
-                b.child("result_policy", result_policy.to_value(l)?)?;
+            } => b.tool(name, *input_schema, *output_schema, result_policy, l),
+            Self::Resource { uri } => b.named_binding("resource", "uri", uri),
+            Self::Template { uri_template } => {
+                b.named_binding("template", "uri_template", uri_template)
             }
-            McpBindingKind::Resource { uri } => {
-                b.text("kind", "resource")?;
-                b.text("uri", uri)?;
-            }
-            McpBindingKind::Template { uri_template } => {
-                b.text("kind", "template")?;
-                b.text("uri_template", uri_template)?;
-            }
-            McpBindingKind::Prompt { name } => {
-                b.text("kind", "prompt")?;
-                b.text("name", name)?;
-            }
+            Self::Prompt { name } => b.named_binding("prompt", "name", name),
         }
-        b.finish()
     }
-    fn parse(v: &Value, l: &Limits) -> Result<Self, MetadataError> {
-        let m = map(v, "MCP binding")?;
-        let kind = text(
-            m.get("kind").ok_or(MetadataError::MissingField("kind"))?,
-            "kind",
-        )?;
+    fn fields(kind: &str) -> Result<&'static [&'static str], MetadataError> {
         let fields: &[&'static str] = match kind {
             "tool" => &[
                 "descriptor",
@@ -955,33 +983,86 @@ impl Record for McpBinding {
             "prompt" => &["descriptor", "kind", "name", "server"],
             _ => return Err(MetadataError::UnknownBindingKind),
         };
+
+        Ok(fields)
+    }
+    fn parse(m: &Map, kind: &str, l: &Limits) -> Result<Self, MetadataError> {
+        match kind {
+            "tool" => Self::parse_tool(m, l),
+            "resource" => string(m, "uri").map(|uri| Self::Resource { uri }),
+            "template" => {
+                string(m, "uri_template").map(|uri_template| Self::Template { uri_template })
+            }
+            "prompt" => string(m, "name").map(|name| Self::Prompt { name }),
+            _ => Err(MetadataError::UnknownBindingKind),
+        }
+    }
+    fn parse_tool(m: &Map, l: &Limits) -> Result<Self, MetadataError> {
+        Ok(Self::Tool {
+            name: string(m, "name")?,
+            input_schema: digest(m, "input_schema")?,
+            output_schema: match field(m, "output_schema") {
+                Value::Null => None,
+                _ => Some(digest(m, "output_schema")?),
+            },
+            result_policy: Box::new(ToolResultPolicy::from_value(field(m, "result_policy"), l)?),
+        })
+    }
+}
+impl Builder<'_> {
+    fn named_binding(&mut self, kind: &str, key: &str, value: &str) -> Result<(), MetadataError> {
+        self.text("kind", kind)?;
+        self.text(key, value)
+    }
+    fn tool(
+        &mut self,
+        name: &str,
+        input_schema: Digest,
+        output_schema: Option<Digest>,
+        result_policy: &ToolResultPolicy,
+        l: &Limits,
+    ) -> Result<(), MetadataError> {
+        self.text("kind", "tool")?;
+        self.text("name", name)?;
+        self.digest("input_schema", input_schema)?;
+        self.child(
+            "output_schema",
+            match output_schema {
+                Some(id) => Value::Text(digest_text(id)?),
+                None => Value::Null,
+            },
+        )?;
+        self.child("result_policy", result_policy.to_value(l)?)?;
+
+        Ok(())
+    }
+}
+impl Record for McpBinding {
+    fn build(&self, l: &Limits) -> Result<Value, MetadataError> {
+        let mut b = Builder::new(
+            if matches!(self.kind, McpBindingKind::Tool { .. }) {
+                7
+            } else {
+                4
+            },
+            l,
+        )?;
+        b.child("server", self.server.to_value(l)?)?;
+        b.digest("descriptor", self.descriptor)?;
+        self.kind.build_fields(&mut b, l)?;
+        b.finish()
+    }
+    fn parse(v: &Value, l: &Limits) -> Result<Self, MetadataError> {
+        let m = map(v, "MCP binding")?;
+        let kind = text(
+            m.get("kind").ok_or(MetadataError::MissingField("kind"))?,
+            "kind",
+        )?;
+        let fields = McpBindingKind::fields(kind)?;
         closed(v, "MCP binding", fields)?;
         let server = ServerIdentity::parse(field(m, "server"), l)?;
         let descriptor = digest(m, "descriptor")?;
-        let kind = match kind {
-            "tool" => McpBindingKind::Tool {
-                name: string(m, "name")?,
-                input_schema: digest(m, "input_schema")?,
-                output_schema: match field(m, "output_schema") {
-                    Value::Null => None,
-                    _ => Some(digest(m, "output_schema")?),
-                },
-                result_policy: Box::new(ToolResultPolicy::from_value(
-                    field(m, "result_policy"),
-                    l,
-                )?),
-            },
-            "resource" => McpBindingKind::Resource {
-                uri: string(m, "uri")?,
-            },
-            "template" => McpBindingKind::Template {
-                uri_template: string(m, "uri_template")?,
-            },
-            "prompt" => McpBindingKind::Prompt {
-                name: string(m, "name")?,
-            },
-            _ => unreachable!("kind checked above"),
-        };
+        let kind = McpBindingKind::parse(m, kind, l)?;
         Ok(Self {
             server,
             descriptor,
