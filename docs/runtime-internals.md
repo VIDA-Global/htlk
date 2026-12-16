@@ -382,7 +382,7 @@ the journal sequence **after all external-work scans**. A concurrent accepted ho
 reply may have removed an observed wait while also enabling work. A changed sequence
 requires a fresh reduction. Stable impossible states still fail; genuine future
 timers/open requests remain blocked. Deterministic interleaving and deadline
-controls live in `crates/htlk-runtime/src/execution/step_tests.rs`.
+controls live in `crates/htlk-runtime/src/execution/step/tests.rs`.
 
 Deadline/cancellation stops fence acceptance before signalling attempts. Calculation
 and deadline control share recursive stop semantics. Stale results trigger a fresh
