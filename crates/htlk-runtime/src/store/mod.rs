@@ -49,7 +49,7 @@ pub use mcp::{
     McpReceivedTaskStatus, McpRemoteTaskRecord, McpReplySubmission, McpStoredInteraction,
     McpStoredSession, McpStoredSubscription, McpSubscriptionAction, McpSubscriptionClaim,
     McpSubscriptionIntent, McpSubscriptionLimits, McpSubscriptionOperation, McpSubscriptionOutcome,
-    McpSubscriptionState, McpWorkClaim, McpWorkState,
+    McpSubscriptionRestore, McpSubscriptionState, McpWorkClaim, McpWorkState,
 };
 mod partitions;
 #[path = "../store_retention.rs"]

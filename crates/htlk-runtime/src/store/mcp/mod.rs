@@ -31,7 +31,8 @@ mod subscriptions;
 mod url;
 pub use subscriptions::{
     McpStoredSubscription, McpSubscriptionAction, McpSubscriptionClaim, McpSubscriptionIntent,
-    McpSubscriptionLimits, McpSubscriptionOperation, McpSubscriptionOutcome, McpSubscriptionState,
+    McpSubscriptionLimits, McpSubscriptionOperation, McpSubscriptionOutcome,
+    McpSubscriptionRestore, McpSubscriptionState,
 };
 
 /// Durable session identity. Epochs never repeat within a store, and the session

@@ -417,6 +417,10 @@ the durable journal records both epochs and the gap count. Old uncertainty remai
 historical evidence. Stable consumer keys and intent survive process restart; remote
 replay or uninterrupted delivery is not implied.
 
+For direct store calls use `restore_mcp_subscription(owner, restore, budget, now_ms)`.
+Set `McpSubscriptionRestore` fields `id`, `previous_session` and `session` from
+the selected record and the newly authorized session.
+
 `McpSubscriptionLimits` bounds resource rows, consumer tombstones, retained operation
 claims, accounted key/row bytes, and transitions per command. Inspection and mutation
 are trusted embedding-host APIs: authenticate frontends before granting access to

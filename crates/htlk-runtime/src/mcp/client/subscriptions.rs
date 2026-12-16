@@ -11,7 +11,7 @@ use crate::{
     mcp::{McpCancellation, McpDelivery},
     store::{
         McpStoredSubscription, McpSubscriptionAction, McpSubscriptionClaim, McpSubscriptionIntent,
-        McpSubscriptionLimits, McpSubscriptionOutcome,
+        McpSubscriptionLimits, McpSubscriptionOutcome, McpSubscriptionRestore,
     },
 };
 use htlk_executable::{
@@ -193,9 +193,11 @@ impl McpSubscriptionHost {
             .store
             .restore_mcp_subscription(
                 session.owner(),
-                id,
-                previous_session,
-                durable,
+                McpSubscriptionRestore {
+                    id,
+                    previous_session,
+                    session: durable,
+                },
                 self.limits,
                 self.now()?,
             )

@@ -33,6 +33,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Changed
 
+- **Breaking (0.2.0):** `SqliteStore::restore_mcp_subscription` takes
+  `McpSubscriptionRestore` for the subscription and both session identities.
 - **Breaking (0.2.0):** `SqliteStore::complete_mcp_work` and `submit_mcp_reply`
   take `McpReplySubmission`; `retain_mcp_late_reply` takes `McpLateEvidence`.
 - **Breaking (0.2.0):** `SqliteStore::receive_mcp_interaction` and
