@@ -8,6 +8,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Security
 
+- Reject conflicting URL consent records for MCP callbacks. Only the saved
+  callback reply can establish consent, including after a restart.
+
 - Update the native profile to use serde 1.0.230 and serde_json 1.0.157,
   addressing RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659.
   Recompile native executables for the updated implementation identity.

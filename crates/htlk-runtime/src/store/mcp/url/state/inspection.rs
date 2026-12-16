@@ -18,6 +18,10 @@ pub(in super::super) fn inspect(
     let row = rows.next()?.ok_or(StoreError::Missing)?;
     let mut stored = decode(row, scope, id, limits)?;
     if let Some(callback) = stored.callback_id {
+        // A callback cannot also have an independent URL consent receipt.
+        if stored.consent != McpUrlConsent::Pending {
+            return Err(StoreError::Corrupt);
+        }
         apply_callback(db, scope, callback, &mut stored, limits)?;
     }
     Ok(stored)
@@ -149,7 +153,7 @@ fn apply_evidence(
     let fields = check_params(&original, &stored.request, limits)?;
     stored.labels = merge_labels(&stored.labels, &protection, limits)?;
     if let Some(reply) = reply {
-        stored.consent = resolve(callback, reply, fields, stored.consent, limits)?;
+        stored.consent = resolve(callback, reply, fields, limits)?;
     } else if callback.get::<_, Option<String>>(2)?.is_some() {
         return Err(StoreError::Corrupt);
     }
@@ -198,7 +202,6 @@ fn resolve(
     callback: &Row<'_>,
     reply: Vec<u8>,
     original: &Map,
-    mut consent: McpUrlConsent,
     limits: &Limits,
 ) -> Result<McpUrlConsent, StoreError> {
     if Some(hash_bytes(&reply).to_string()) != callback.get::<_, Option<String>>(2)? {
@@ -209,17 +212,11 @@ fn resolve(
         return Err(StoreError::Corrupt);
     };
     check_envelope(fields, original)?;
-    if let Some(result) = fields.get("result") {
-        let observed = McpUrlConsent::from_result(
-            &JsonDocument::from_value(result, limits).map_err(|_| StoreError::Corrupt)?,
-        )
-        .map_err(|_| StoreError::Corrupt)?;
-        if consent != McpUrlConsent::Pending && consent != observed {
-            return Err(StoreError::Corrupt);
-        }
-        consent = observed;
-    }
-    Ok(consent)
+    let Some(result) = fields.get("result") else {
+        return Ok(McpUrlConsent::Pending);
+    };
+    let result = JsonDocument::from_value(result, limits).map_err(|_| StoreError::Corrupt)?;
+    McpUrlConsent::from_result(&result).map_err(|_| StoreError::Corrupt)
 }
 fn check_envelope(fields: &Map, original: &Map) -> Result<(), StoreError> {
     if fields.get("jsonrpc") != Some(&Value::Text("2.0".into()))
