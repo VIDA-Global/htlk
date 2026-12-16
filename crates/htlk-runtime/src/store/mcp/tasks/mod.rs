@@ -1,4 +1,4 @@
-//! Child of store_mcp: durable receiver tasks reuse the real owner, epoch and
+//! durable receiver tasks reuse the real owner, epoch and
 //! interaction authority checks in the same SQLite write transaction.
 use super::*;
 use htlk_executable::cbor::Map;

@@ -1,4 +1,4 @@
-//! Fenced URL-elicitation store facade. Declare as a child of `store_mcp` so
+//! Fenced URL-elicitation store facade. Shares the MCP store so
 //! transactions reuse its actual host/run authority and session checks.
 use super::*;
 use crate::mcp::client::{
@@ -6,7 +6,6 @@ use crate::mcp::client::{
     McpUrlConsent, McpUrlRequest, McpUrlRequiredError,
 };
 use crate::store::db as state_db;
-#[path = "store_mcp_url_state.rs"]
 mod state;
 
 fn checked_scope<'a>(

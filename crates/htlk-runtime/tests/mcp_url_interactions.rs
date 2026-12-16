@@ -18,7 +18,7 @@ use std::{
 };
 
 // Include the actual SQL core for explicit corruption/transaction fault injection.
-#[path = "../src/store_mcp_url_state.rs"]
+#[path = "../src/store/mcp/url/state.rs"]
 mod state;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);

@@ -1,4 +1,4 @@
-//! Child of store_mcp: subscription transactions reuse its independent authority
+//! subscription transactions reuse its independent authority
 //! checks. Claims are uncertain before RPC dispatch, including abandoned futures.
 use super::*;
 

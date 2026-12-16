@@ -27,11 +27,11 @@ const REGISTRATION_SCHEMA: &str = include_str!("../store_registration.sql");
 const ARTIFACT_SCHEMA: &str = include_str!("../store_artifacts.sql");
 const RUN_SCHEMA: &str = include_str!("../store_runs.sql");
 const LATE_SCHEMA: &str = include_str!("../store_late.sql");
-const MCP_SCHEMA: &str = include_str!("../store_mcp.sql");
-const MCP_URL_SCHEMA: &str = include_str!("../store_mcp_url.sql");
-const MCP_SUBSCRIPTIONS_SCHEMA: &str = include_str!("../store_mcp_subscriptions.sql");
-const MCP_TASKS_SCHEMA: &str = include_str!("../store_mcp_tasks.sql");
-const MCP_REMOTE_TASKS_SCHEMA: &str = include_str!("../store_mcp_remote_tasks.sql");
+const MCP_SCHEMA: &str = include_str!("mcp/schema.sql");
+const MCP_URL_SCHEMA: &str = include_str!("mcp/url/schema.sql");
+const MCP_SUBSCRIPTIONS_SCHEMA: &str = include_str!("mcp/subscriptions/schema.sql");
+const MCP_TASKS_SCHEMA: &str = include_str!("mcp/tasks/schema.sql");
+const MCP_REMOTE_TASKS_SCHEMA: &str = include_str!("mcp/remote/schema.sql");
 const INSPECTION_SCHEMA: &str = include_str!("../store_inspection.sql");
 #[path = "../store_inspection.rs"]
 mod inspection;
@@ -42,7 +42,6 @@ pub use inspection::{
     HistoricalRecord, InspectionArtifactState, InspectionChange, InspectionRunFilter,
     InspectionRunPage, InspectionSnapshot, StorePosition,
 };
-#[path = "../store_mcp.rs"]
 mod mcp;
 pub use mcp::{
     McpJournalFact, McpLateReply, McpOwnerUsage, McpReceivedTask, McpReceivedTaskLimits,
