@@ -38,43 +38,10 @@ impl DocumentAnalysis for CanonicalDocument {
     fn schema_catalog(&self, limits: &Limits) -> Result<SchemaCatalog, Error> {
         self.to_value(limits)?;
         let f = self.fields();
-        let mut roots = BTreeMap::new();
-        for binding in f.bindings.values() {
-            for id in binding.schema_roots() {
-                if let std::collections::btree_map::Entry::Vacant(entry) = roots.entry(id) {
-                    let document = f
-                        .documents
-                        .get(&id)
-                        .ok_or(Error::MissingRecord("tool schema document"))?;
-                    let base = crate::embedded_schema_base(document, limits)?;
-                    if f.schema_uris.get(&base) != Some(&id) {
-                        return Err(Error::SchemaRootMismatch);
-                    }
-                    entry.insert(base);
-                }
-            }
-        }
-        let mut bytes = 0usize;
-        for (uri, id) in &f.schema_uris {
-            let document = f
-                .documents
-                .get(id)
-                .ok_or(Error::MissingRecord("schema URI document"))?;
-            for n in [uri.len(), document.as_bytes().len()] {
-                bytes = bytes.checked_add(n).ok_or(Error::LimitExceeded {
-                    limit: LimitKind::DocumentBytes,
-                    maximum: limits.max_document_bytes,
-                })?;
-                check(bytes, limits.max_document_bytes, LimitKind::DocumentBytes)?;
-            }
-        }
-        let mut documents = Vec::new();
-        for (uri, id) in &f.schema_uris {
-            let snapshot = JsonDocument::decode(f.documents[id].as_bytes(), limits)?;
-            documents.try_reserve(1).map_err(allocation)?;
-            documents.push((owned(uri)?, snapshot));
-        }
-        let catalog = SchemaCatalog::new(documents, limits)?;
+
+        let roots = embedded_roots(f, limits)?;
+        bound_catalog(f, limits)?;
+        let catalog = build_catalog(f, limits)?;
         let mut root_uris = Vec::new();
         root_uris
             .try_reserve_exact(roots.len())
@@ -84,17 +51,7 @@ impl DocumentAnalysis for CanonicalDocument {
         if closure.retrieval_uris().len() != f.schema_uris.len() {
             return Err(Error::UnreachableRecord("schema URI"));
         }
-        let mut used_documents: BTreeSet<_> = f.schema_uris.values().copied().collect();
-        used_documents.insert(f.profile.policy_document());
-        used_documents.extend(f.bindings.values().map(McpBinding::descriptor));
-        used_documents.extend(
-            f.bindings
-                .values()
-                .filter_map(McpBinding::inference_evidence),
-        );
-        if f.documents.keys().any(|id| !used_documents.contains(id)) {
-            return Err(Error::UnreachableRecord("JSON document"));
-        }
+        check_document_use(f)?;
         Ok(catalog)
     }
     fn native_schemas(
@@ -139,6 +96,90 @@ impl DocumentAnalysis for CanonicalDocument {
     }
 }
 
+fn embedded_roots(f: &DocumentFields, limits: &Limits) -> Result<BTreeMap<Digest, String>, Error> {
+    let mut roots = BTreeMap::new();
+    for binding in f.bindings.values() {
+        for id in binding.schema_roots() {
+            if let std::collections::btree_map::Entry::Vacant(entry) = roots.entry(id) {
+                let document = f
+                    .documents
+                    .get(&id)
+                    .ok_or(Error::MissingRecord("tool schema document"))?;
+                let base = crate::embedded_schema_base(document, limits)?;
+                if f.schema_uris.get(&base) != Some(&id) {
+                    return Err(Error::SchemaRootMismatch);
+                }
+                entry.insert(base);
+            }
+        }
+    }
+    Ok(roots)
+}
+fn bound_catalog(f: &DocumentFields, limits: &Limits) -> Result<(), Error> {
+    let mut bytes = 0usize;
+    for (uri, id) in &f.schema_uris {
+        let document = f
+            .documents
+            .get(id)
+            .ok_or(Error::MissingRecord("schema URI document"))?;
+        for n in [uri.len(), document.as_bytes().len()] {
+            bytes = bytes.checked_add(n).ok_or(Error::LimitExceeded {
+                limit: LimitKind::DocumentBytes,
+                maximum: limits.max_document_bytes,
+            })?;
+            check(bytes, limits.max_document_bytes, LimitKind::DocumentBytes)?;
+        }
+    }
+    Ok(())
+}
+fn build_catalog(f: &DocumentFields, limits: &Limits) -> Result<SchemaCatalog, Error> {
+    let mut documents = Vec::new();
+    for (uri, id) in &f.schema_uris {
+        let snapshot = JsonDocument::decode(f.documents[id].as_bytes(), limits)?;
+        documents.try_reserve(1).map_err(allocation)?;
+        documents.push((owned(uri)?, snapshot));
+    }
+    SchemaCatalog::new(documents, limits).map_err(Into::into)
+}
+fn check_document_use(f: &DocumentFields) -> Result<(), Error> {
+    let mut used_documents: BTreeSet<_> = f.schema_uris.values().copied().collect();
+    used_documents.insert(f.profile.policy_document());
+    used_documents.extend(f.bindings.values().map(McpBinding::descriptor));
+    used_documents.extend(
+        f.bindings
+            .values()
+            .filter_map(McpBinding::inference_evidence),
+    );
+    if f.documents.keys().any(|id| !used_documents.contains(id)) {
+        return Err(Error::UnreachableRecord("JSON document"));
+    }
+    Ok(())
+}
+fn selection(binding: &McpBinding) -> (crate::McpDescriptorKind, &'static str, &str) {
+    use crate::McpDescriptorKind as K;
+    match binding.kind() {
+        McpBindingKind::Tool { name, .. } => (K::Tool, "tool", name),
+        McpBindingKind::Resource { uri } => (K::Resource, "resource", uri),
+        McpBindingKind::Template { uri_template } => {
+            (K::ResourceTemplate, "template", uri_template)
+        }
+        McpBindingKind::Prompt { name } => (K::Prompt, "prompt", name),
+    }
+}
+fn validate_descriptor(
+    document: &CanonicalDocument,
+    binding: &McpBinding,
+    kind: crate::McpDescriptorKind,
+    limits: &Limits,
+) -> Result<(), Error> {
+    let descriptor = document
+        .fields()
+        .documents
+        .get(&binding.descriptor())
+        .ok_or(Error::MissingRecord("descriptor document"))?;
+    crate::validate_mcp_descriptor(kind, descriptor, limits)?;
+    Ok(())
+}
 fn validate_mcp(
     document: &CanonicalDocument,
     limits: &Limits,
@@ -153,24 +194,12 @@ fn validate_mcp(
         *path = Some(format!("/bindings/{id}"));
         related.clear();
         related.push(format!("/documents/{}", binding.descriptor()));
-        use crate::McpDescriptorKind as K;
-        let (kind, tag, selected) = match binding.kind() {
-            McpBindingKind::Tool { name, .. } => (K::Tool, "tool", name),
-            McpBindingKind::Resource { uri } => (K::Resource, "resource", uri),
-            McpBindingKind::Template { uri_template } => {
-                (K::ResourceTemplate, "template", uri_template)
-            }
-            McpBindingKind::Prompt { name } => (K::Prompt, "prompt", name),
-        };
+
+        let (kind, tag, selected) = selection(binding);
         if checked.insert((tag, binding.descriptor())) {
-            let descriptor = document
-                .fields()
-                .documents
-                .get(&binding.descriptor())
-                .ok_or(Error::MissingRecord("descriptor document"))?;
-            crate::validate_mcp_descriptor(kind, descriptor, limits)?;
+            validate_descriptor(document, binding, kind, limits)?;
         }
-        let key = (binding.server().digest(limits)?, tag, selected.as_str());
+        let key = (binding.server().digest(limits)?, tag, selected);
         if let Some((previous, previous_binding)) =
             selections.insert(key, (binding.descriptor(), *id))
             && previous != binding.descriptor()
@@ -192,25 +221,30 @@ pub(crate) fn mcp_located(
 ) -> Result<(), crate::DocumentAnalysisError> {
     let mut path = None;
     let mut related = Vec::new();
-    validate_mcp(document, limits, &mut path, &mut related).map_err(|error| {
-        if let Some(path) = path
-            && let Ok(location) = crate::diagnostic::location(&path, None, limits)
-        {
-            return crate::DocumentAnalysisError::LocatedLinkage(Box::new(
-                crate::LinkageDiagnostic {
-                    location,
-                    related_locations: related
-                        .iter()
-                        .filter_map(|p| crate::diagnostic::location(p, None, limits).ok())
-                        .collect(),
-                    error,
-                },
-            ));
-        }
-        error.into()
-    })
-}
 
+    validate_mcp(document, limits, &mut path, &mut related)
+        .map_err(|error| located(error, path, related, limits))
+}
+fn located(
+    error: Error,
+    path: Option<String>,
+    related: Vec<String>,
+    limits: &Limits,
+) -> crate::DocumentAnalysisError {
+    if let Some(path) = path
+        && let Ok(location) = crate::diagnostic::location(&path, None, limits)
+    {
+        return crate::DocumentAnalysisError::LocatedLinkage(Box::new(crate::LinkageDiagnostic {
+            location,
+            related_locations: related
+                .iter()
+                .filter_map(|p| crate::diagnostic::location(p, None, limits).ok())
+                .collect(),
+            error,
+        }));
+    }
+    error.into()
+}
 pub(crate) fn verify(
     document: &CanonicalDocument,
     l: &Limits,
@@ -226,26 +260,10 @@ pub(crate) fn verify_located(
 ) -> Result<(PolicyDocument, StructuralSummary), crate::DocumentAnalysisError> {
     let mut path = None;
     let mut related = Vec::new();
-    verify_inner(document, l, &mut path, &mut related).map_err(|error| {
-        if let Some(path) = path
-            && let Ok(location) = crate::diagnostic::location(&path, None, l)
-        {
-            let related_locations = related
-                .iter()
-                .filter_map(|p| crate::diagnostic::location(p, None, l).ok())
-                .collect();
-            return crate::DocumentAnalysisError::LocatedLinkage(Box::new(
-                crate::LinkageDiagnostic {
-                    location,
-                    related_locations,
-                    error,
-                },
-            ));
-        }
-        error.into()
-    })
-}
 
+    verify_inner(document, l, &mut path, &mut related)
+        .map_err(|error| located(error, path, related, l))
+}
 fn verify_inner(
     document: &CanonicalDocument,
     l: &Limits,
@@ -254,6 +272,21 @@ fn verify_inner(
 ) -> Result<(PolicyDocument, StructuralSummary), Error> {
     document.to_value(l)?;
     let f = document.fields();
+
+    validate_roles(f, path)?;
+    let policy = validate_metadata(f, l, path)?;
+    let mut links = Links::new(f, l, path, related)?;
+    links.scopes()?;
+    links.exact()?;
+    links.descriptors(l)?;
+    links.signatures()?;
+    *path = Some(format!("/documents/{}", f.profile.policy_document()));
+    related.clear();
+    let summary = crate::structure::analyze(f, policy.fields())?;
+    Ok((policy, summary))
+}
+
+fn validate_roles(f: &DocumentFields, path: &mut Option<String>) -> Result<(), Error> {
     *path = Some("/root_scope".into());
     let roles = scope_roles(f, path)?;
     for (id, scope) in &f.scopes {
@@ -275,6 +308,13 @@ fn verify_inner(
             )?;
         }
     }
+    Ok(())
+}
+fn validate_metadata(
+    f: &DocumentFields,
+    l: &Limits,
+    path: &mut Option<String>,
+) -> Result<PolicyDocument, Error> {
     *path = Some("/profile/policy_document".into());
     let policy = f
         .documents
@@ -291,39 +331,83 @@ fn verify_inner(
         *path = Some(format!("/templates/{id}"));
         crate::context::template(template)?;
     }
-    let mut used = Used::default();
-    let mut schema_roots = BTreeSet::new();
-    let mut template_variables = BTreeMap::new();
-    for (id, binding) in &f.bindings {
-        *path = Some(format!("/bindings/{id}"));
-        if let McpBindingKind::Template { uri_template } = binding.kind() {
-            template_variables.insert(*id, uri_template_variables(uri_template, l)?);
+    Ok(policy)
+}
+struct Links<'a, 'p> {
+    fields: &'a DocumentFields,
+    path: &'p mut Option<String>,
+    related: &'p mut Vec<String>,
+    schema_roots: BTreeSet<Digest>,
+    template_variables: BTreeMap<Digest, BTreeSet<&'a str>>,
+    used: Used,
+}
+impl<'a, 'p> Links<'a, 'p> {
+    fn new(
+        f: &'a DocumentFields,
+        l: &Limits,
+        path: &'p mut Option<String>,
+        related: &'p mut Vec<String>,
+    ) -> Result<Self, Error> {
+        let mut schema_roots = BTreeSet::new();
+        let mut template_variables = BTreeMap::new();
+        for (id, binding) in &f.bindings {
+            *path = Some(format!("/bindings/{id}"));
+            if let McpBindingKind::Template { uri_template } = binding.kind() {
+                template_variables.insert(*id, uri_template_variables(uri_template, l)?);
+            }
+            schema_roots.extend(binding.schema_roots());
         }
-        schema_roots.extend(binding.schema_roots());
+        Ok(Self {
+            fields: f,
+            path,
+            related,
+            schema_roots,
+            template_variables,
+            used: Used::default(),
+        })
     }
-    for (scope_id, scope) in &f.scopes {
-        let base = format!("/scopes/{scope_id}");
-        *path = Some(base.clone());
-        related.clear();
-        let s = scope.fields();
+    fn scopes(&mut self) -> Result<(), Error> {
+        let f = self.fields;
+        for (scope_id, scope) in &f.scopes {
+            let base = format!("/scopes/{scope_id}");
+            *self.path = Some(base.clone());
+            self.related.clear();
+            let s = scope.fields();
+
+            self.scope_interface(s, &base)?;
+            for (index, node) in s.nodes.iter().enumerate() {
+                self.node(node.fields(), &format!("{base}/nodes/{index}"))?;
+            }
+        }
+        Ok(())
+    }
+    fn scope_interface(&mut self, s: &ScopeFields, base: &str) -> Result<(), Error> {
+        let f = self.fields;
+        let path = &mut *self.path;
         for (name, table) in [
             ("inputs", &s.inputs),
             ("outputs", &s.outputs),
             ("carried", &s.carried),
         ] {
-            type_documents(table, f, &schema_roots, &format!("{base}/{name}"), path)?;
+            type_documents(
+                table,
+                f,
+                &self.schema_roots,
+                &format!("{base}/{name}"),
+                path,
+            )?;
         }
         expression(
             &s.preconditions,
             f,
-            &mut used,
+            &mut self.used,
             &format!("{base}/preconditions"),
             path,
         )?;
         expression(
             &s.postconditions,
             f,
-            &mut used,
+            &mut self.used,
             &format!("{base}/postconditions"),
             path,
         )?;
@@ -331,129 +415,158 @@ fn verify_inner(
             expression(
                 edge.guard(),
                 f,
-                &mut used,
+                &mut self.used,
                 &format!("{base}/edges/{index}/guard"),
                 path,
             )?;
         }
-        for (index, node) in s.nodes.iter().enumerate() {
-            let node_path = format!("{base}/nodes/{index}");
-            *path = Some(node_path.clone());
-            related.clear();
-            let n = node.fields();
-            type_documents(
-                &n.inputs,
-                f,
-                &schema_roots,
-                &format!("{node_path}/inputs"),
-                path,
-            )?;
-            type_documents(
-                &n.outputs,
-                f,
-                &schema_roots,
-                &format!("{node_path}/outputs"),
-                path,
-            )?;
-            for (field, e) in [
-                ("guard", &n.guard),
-                ("preconditions", &n.preconditions),
-                ("postconditions", &n.postconditions),
-            ] {
-                expression(e, f, &mut used, &format!("{node_path}/{field}"), path)?;
-            }
-            *path = Some(format!("{node_path}/operation"));
-            related.clear();
-            match &n.operation {
-                Operation::Eval(e) => {
-                    expression(e, f, &mut used, &format!("{node_path}/operation/1"), path)?
-                }
-                Operation::Mcp { binding, .. } => {
-                    let b = f
-                        .bindings
-                        .get(binding)
-                        .ok_or(Error::MissingRecord("binding"))?;
-                    used.bindings.insert(*binding);
-                    related.push(format!("/bindings/{binding}"));
-                    binding::ports(n, b, f)?;
-                    if let Some(variables) = template_variables.get(binding) {
-                        binding::template_ports(n, variables)?;
-                    }
-                }
-                Operation::Scope(d) | Operation::Loop { body: d, .. } => {
-                    let target = f
-                        .scopes
-                        .get(d)
-                        .ok_or(Error::MissingRecord("scope"))?
-                        .fields();
-                    related.push(format!("/scopes/{d}"));
-                    if n.inputs != target.inputs || n.outputs != target.outputs {
-                        return Err(Error::ScopeInterfaceMismatch);
-                    }
-                    if let Operation::Loop {
-                        initializers,
-                        until,
-                        ..
-                    } = &n.operation
-                    {
-                        if initializers.len() != target.carried.len() {
-                            return Err(Error::ScopeInterfaceMismatch);
-                        }
-                        for (carried, input) in initializers {
-                            let source = n
-                                .inputs
-                                .get(input.as_str())
-                                .ok_or(Error::ScopeInterfaceMismatch)?;
-                            if target.carried.get(carried.as_str()) != Some(source) {
-                                return Err(Error::ScopeInterfaceMismatch);
-                            }
-                        }
-                        expression(
-                            until,
-                            f,
-                            &mut used,
-                            &format!("{node_path}/operation/3"),
-                            path,
-                        )?;
-                    }
-                }
-                Operation::Wait { .. } => (),
-            }
-        }
+        Ok(())
     }
-    *path = None;
-    related.clear();
-    exact(&used.bindings, f.bindings.keys(), "binding")?;
-    exact(&used.templates, f.templates.keys(), "template")?;
-    exact(&used.libraries, f.libraries.keys(), "library")?;
-    for (id, binding) in &f.bindings {
-        *path = Some(format!("/bindings/{id}"));
+    fn node(&mut self, n: &NodeFields, node_path: &str) -> Result<(), Error> {
+        let f = self.fields;
+        let path = &mut *self.path;
+        let related = &mut *self.related;
+        *path = Some(node_path.to_owned());
         related.clear();
-        if f.documents.contains_key(&binding.descriptor()) {
-            related.push(format!("/documents/{}", binding.descriptor()));
+        type_documents(
+            &n.inputs,
+            f,
+            &self.schema_roots,
+            &format!("{node_path}/inputs"),
+            path,
+        )?;
+        type_documents(
+            &n.outputs,
+            f,
+            &self.schema_roots,
+            &format!("{node_path}/outputs"),
+            path,
+        )?;
+        for (field, e) in [
+            ("guard", &n.guard),
+            ("preconditions", &n.preconditions),
+            ("postconditions", &n.postconditions),
+        ] {
+            expression(e, f, &mut self.used, &format!("{node_path}/{field}"), path)?;
         }
-        binding::descriptor(binding, f, l)?;
+        *path = Some(format!("{node_path}/operation"));
+        related.clear();
+        match &n.operation {
+            Operation::Eval(e) => expression(
+                e,
+                f,
+                &mut self.used,
+                &format!("{node_path}/operation/1"),
+                path,
+            ),
+            Operation::Mcp { binding, .. } => self.mcp(n, binding),
+            Operation::Scope(d) | Operation::Loop { body: d, .. } => self.nested(n, d, node_path),
+            Operation::Wait { .. } => Ok(()),
+        }
     }
-    for (id, lib) in &f.libraries {
-        for (name, sig) in lib.functions() {
-            *path = Some(format!("/libraries/{id}/functions/{name}"));
-            related.clear();
-            crate::context::signature(sig)?;
-            for port in sig
-                .parameters()
-                .iter()
-                .chain(std::iter::once(sig.returns()))
-            {
-                type_refs(port.value_type(), f, &schema_roots)?;
+    fn mcp(&mut self, n: &NodeFields, binding: &Digest) -> Result<(), Error> {
+        let f = self.fields;
+        let b = f
+            .bindings
+            .get(binding)
+            .ok_or(Error::MissingRecord("binding"))?;
+        self.used.bindings.insert(*binding);
+        self.related.push(format!("/bindings/{binding}"));
+        binding::ports(n, b, f)?;
+        if let Some(variables) = self.template_variables.get(binding) {
+            binding::template_ports(n, variables)?;
+        }
+        Ok(())
+    }
+    fn nested(&mut self, n: &NodeFields, d: &Digest, node_path: &str) -> Result<(), Error> {
+        let f = self.fields;
+        let target = f
+            .scopes
+            .get(d)
+            .ok_or(Error::MissingRecord("scope"))?
+            .fields();
+        self.related.push(format!("/scopes/{d}"));
+        if n.inputs != target.inputs || n.outputs != target.outputs {
+            return Err(Error::ScopeInterfaceMismatch);
+        }
+        if let Operation::Loop {
+            initializers,
+            until,
+            ..
+        } = &n.operation
+        {
+            check_initializers(initializers, n, target)?;
+            expression(
+                until,
+                f,
+                &mut self.used,
+                &format!("{node_path}/operation/3"),
+                self.path,
+            )?;
+        }
+        Ok(())
+    }
+    fn exact(&mut self) -> Result<(), Error> {
+        let f = self.fields;
+        let used = &self.used;
+        *self.path = None;
+        self.related.clear();
+        exact(&used.bindings, f.bindings.keys(), "binding")?;
+        exact(&used.templates, f.templates.keys(), "template")?;
+        exact(&used.libraries, f.libraries.keys(), "library")?;
+        Ok(())
+    }
+    fn descriptors(&mut self, l: &Limits) -> Result<(), Error> {
+        let f = self.fields;
+        for (id, binding) in &f.bindings {
+            *self.path = Some(format!("/bindings/{id}"));
+            self.related.clear();
+            if f.documents.contains_key(&binding.descriptor()) {
+                self.related
+                    .push(format!("/documents/{}", binding.descriptor()));
+            }
+            binding::descriptor(binding, f, l)?;
+        }
+        Ok(())
+    }
+    fn signatures(&mut self) -> Result<(), Error> {
+        let f = self.fields;
+        for (id, lib) in &f.libraries {
+            for (name, sig) in lib.functions() {
+                *self.path = Some(format!("/libraries/{id}/functions/{name}"));
+                self.related.clear();
+                crate::context::signature(sig)?;
+                for port in sig
+                    .parameters()
+                    .iter()
+                    .chain(std::iter::once(sig.returns()))
+                {
+                    type_refs(port.value_type(), f, &self.schema_roots)?;
+                }
             }
         }
+        Ok(())
     }
-    *path = Some(format!("/documents/{}", f.profile.policy_document()));
-    related.clear();
-    let summary = crate::structure::analyze(f, policy.fields())?;
-    Ok((policy, summary))
 }
-
+fn check_initializers(
+    initializers: &[(Identifier, Identifier)],
+    n: &NodeFields,
+    target: &ScopeFields,
+) -> Result<(), Error> {
+    if initializers.len() != target.carried.len() {
+        return Err(Error::ScopeInterfaceMismatch);
+    }
+    for (carried, input) in initializers {
+        let source = n
+            .inputs
+            .get(input.as_str())
+            .ok_or(Error::ScopeInterfaceMismatch)?;
+        if target.carried.get(carried.as_str()) != Some(source) {
+            return Err(Error::ScopeInterfaceMismatch);
+        }
+    }
+    Ok(())
+}
 fn scope_roles(
     f: &DocumentFields,
     path: &mut Option<String>,
@@ -470,21 +583,7 @@ fn scope_roles(
         }
         *known |= role;
         if let std::collections::btree_map::Entry::Vacant(entry) = adjacency.entry(id) {
-            let children: Vec<_> = scope
-                .fields()
-                .nodes
-                .iter()
-                .enumerate()
-                .filter_map(|(index, n)| match &n.fields().operation {
-                    Operation::Scope(d) => {
-                        Some((*d, 1, format!("/scopes/{id}/nodes/{index}/operation/1")))
-                    }
-                    Operation::Loop { body, .. } => {
-                        Some((*body, 2, format!("/scopes/{id}/nodes/{index}/operation/1")))
-                    }
-                    _ => None,
-                })
-                .collect();
+            let children = scope_children(scope, id);
             work.extend(children.iter().cloned());
             entry.insert(
                 children
@@ -497,6 +596,29 @@ fn scope_roles(
     if roles.len() != f.scopes.len() {
         return Err(Error::UnreachableRecord("scope"));
     }
+
+    check_cycles(f, &adjacency)?;
+    Ok(roles)
+}
+fn scope_children(scope: &Scope, id: Digest) -> Vec<(Digest, u8, String)> {
+    scope
+        .fields()
+        .nodes
+        .iter()
+        .enumerate()
+        .filter_map(|(index, n)| match &n.fields().operation {
+            Operation::Scope(d) => Some((*d, 1, format!("/scopes/{id}/nodes/{index}/operation/1"))),
+            Operation::Loop { body, .. } => {
+                Some((*body, 2, format!("/scopes/{id}/nodes/{index}/operation/1")))
+            }
+            _ => None,
+        })
+        .collect()
+}
+fn check_cycles(
+    f: &DocumentFields,
+    adjacency: &BTreeMap<Digest, Vec<(Digest, u8)>>,
+) -> Result<(), Error> {
     let mut degree: BTreeMap<_, usize> = f.scopes.keys().map(|d| (*d, 0)).collect();
     for children in adjacency.values() {
         for (d, _) in children {
@@ -521,7 +643,7 @@ fn scope_roles(
     if count != f.scopes.len() {
         return Err(Error::ScopeCycle);
     }
-    Ok(roles)
+    Ok(())
 }
 #[derive(Default)]
 struct Used {
@@ -553,47 +675,12 @@ fn expression(
         E::Call {
             function: FunctionId::Library { library, name },
             arguments,
-        } => {
-            let lib = f
-                .libraries
-                .get(library)
-                .ok_or(Error::MissingRecord("library"))?;
-            let sig = lib
-                .function(name.as_str())
-                .ok_or(Error::MissingRecord("function"))?;
-            if sig.parameters().len() != arguments.len() {
-                return Err(Error::FunctionArity);
-            }
-            used.libraries.insert(*library);
-        }
-        E::FunctionRef { library, name } => {
-            let lib = f
-                .libraries
-                .get(library)
-                .ok_or(Error::MissingRecord("library"))?;
-            if lib.function(name.as_str()).is_none() {
-                return Err(Error::MissingRecord("function"));
-            }
-            used.libraries.insert(*library);
-        }
+        } => function(f, used, library, name, Some(arguments.len()))?,
+        E::FunctionRef { library, name } => function(f, used, library, name, None)?,
         E::Render {
             template,
             arguments,
-        } => {
-            let t = f
-                .templates
-                .get(template)
-                .ok_or(Error::MissingRecord("template"))?;
-            if t.parameters().len() != arguments.len()
-                || t.parameters()
-                    .iter()
-                    .zip(arguments)
-                    .any(|((p, _), (a, _))| p != a)
-            {
-                return Err(Error::TemplateArguments);
-            }
-            used.templates.insert(*template);
-        }
+        } => render(f, used, template, arguments)?,
         _ => (),
     }
     for (index, child) in e.children().enumerate() {
@@ -605,6 +692,48 @@ fn expression(
             path,
         )?;
     }
+    Ok(())
+}
+
+fn render(
+    f: &DocumentFields,
+    used: &mut Used,
+    template: &Digest,
+    arguments: &[(Identifier, Expression)],
+) -> Result<(), Error> {
+    let t = f
+        .templates
+        .get(template)
+        .ok_or(Error::MissingRecord("template"))?;
+    if t.parameters().len() != arguments.len()
+        || t.parameters()
+            .iter()
+            .zip(arguments)
+            .any(|((p, _), (a, _))| p != a)
+    {
+        return Err(Error::TemplateArguments);
+    }
+    used.templates.insert(*template);
+    Ok(())
+}
+fn function(
+    f: &DocumentFields,
+    used: &mut Used,
+    library: &Digest,
+    name: &Identifier,
+    arity: Option<usize>,
+) -> Result<(), Error> {
+    let lib = f
+        .libraries
+        .get(library)
+        .ok_or(Error::MissingRecord("library"))?;
+    let sig = lib
+        .function(name.as_str())
+        .ok_or(Error::MissingRecord("function"))?;
+    if arity.is_some_and(|n| sig.parameters().len() != n) {
+        return Err(Error::FunctionArity);
+    }
+    used.libraries.insert(*library);
     Ok(())
 }
 fn type_documents(
