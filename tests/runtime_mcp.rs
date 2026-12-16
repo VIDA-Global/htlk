@@ -33,6 +33,7 @@ struct FaultAdapter {
     descriptors: BTreeMap<Digest, JsonDocument>,
     replies: Mutex<VecDeque<Option<Vec<u8>>>>,
     requests: Mutex<Vec<Value>>,
+    dispatched: tokio::sync::Notify,
     release: AtomicBool,
 }
 impl McpAdapter for FaultAdapter {
@@ -52,6 +53,7 @@ impl McpAdapter for FaultAdapter {
     ) -> McpFuture<'a, Vec<u8>> {
         Box::pin(async move {
             self.requests.lock().unwrap().push(request.params);
+            self.dispatched.notify_one();
             let reply = self
                 .replies
                 .lock()
@@ -108,6 +110,7 @@ fn owner_takeover_never_replays_unsafe_possibly_sent_work_or_accepts_late_succes
         let adapter = Arc::new(FaultAdapter {
             descriptors: result.canonical_document.fields().bindings.values().map(|b|(b.descriptor(),result.canonical_document.fields().documents[&b.descriptor()].clone())).collect(),
             replies: Mutex::new(VecDeque::from([None])), requests: Mutex::new(vec![]), release: AtomicBool::new(false),
+            dispatched: tokio::sync::Notify::new(),
         });
         let clock = Arc::new(MovingClock(AtomicI64::new(1000)));
         let store = SqliteStore::in_memory(StoreConfig::default()).await.unwrap();
@@ -117,10 +120,12 @@ fn owner_takeover_never_replays_unsafe_possibly_sent_work_or_accepts_late_succes
         let config = ExecutionConfig{lease_ms:100,poll_interval:Duration::from_millis(1),..Default::default()};
         let engine = ExecutionEngine::launch(runtime.clone(),config.clone()).unwrap();
         let run = runtime.start_run(&caller,result.fingerprint,&BTreeMap::new(),"start",None).await.unwrap();
-        for _ in 0..1000 {
-            if !adapter.requests.lock().unwrap().is_empty(){break}
-            actix::clock::sleep(Duration::from_millis(1)).await;
-        }
+        // Advance the coordinator clock only after the adapter observes the
+        // request. Database setup latency is independent of the simulated lease.
+        tokio::time::timeout(
+            Duration::from_millis(support::store::io_budget_ms(5000)),
+            adapter.dispatched.notified(),
+        ).await.expect("adapter never received the request before takeover");
         assert_eq!(adapter.requests.lock().unwrap().len(),1);
         engine.shutdown().await.unwrap();
         clock.0.store(1200,Ordering::SeqCst);
@@ -187,6 +192,7 @@ fn declared_contract_rejection_retries_only_with_explicit_safe_policy_and_spends
                     ),
                 ])),
                 requests: Mutex::new(vec![]),
+                dispatched: tokio::sync::Notify::new(),
                 release: AtomicBool::new(false),
             });
             let store = SqliteStore::in_memory(StoreConfig::default())
@@ -807,7 +813,7 @@ fn decision_brief_accepts_at_each_bound_and_falls_back_after_loop_limit() {
 fn decision_brief_handles_retrieval_schema_empty_question_and_explicit_stop() {
     actix::System::new().block_on(async {
         for mode in ["retrieval","schema","empty","stop"]{
-            let (compiler,registry)=support::native_compiler_with_timeouts(10000,1000);let graph=compiler.compile_source(include_str!("../specs/examples/decision_brief.htlk"),&catalogs()).unwrap();let raw=if mode=="retrieval"{br#"{"content":[],"isError":true,"structuredContent":{}}"#.to_vec()}else{br#"{"content":[],"structuredContent":{}}"#.to_vec()};let adapter=Arc::new(FaultAdapter{descriptors:graph.canonical_document.fields().bindings.values().map(|b|(b.descriptor(),graph.canonical_document.fields().documents[&b.descriptor()].clone())).collect(),replies:Mutex::new(if mode=="stop"{VecDeque::from([None])}else{VecDeque::from([Some(raw.clone()),Some(raw)])}),requests:Mutex::new(vec![]),release:AtomicBool::new(false)});let runtime=Arc::new(Runtime::new(SqliteStore::in_memory(StoreConfig::default()).await.unwrap(),Arc::new(registry),Arc::new(Policy{approval:false,version:AtomicUsize::new(1)}),RuntimeConfig::default()).unwrap().with_clock(Arc::new(Clock)).with_mcp(adapter.clone()));let caller=HostContext::new("alice".into(),&Limits::default()).unwrap();runtime.register_graph(&caller,&graph.executable_bytes,&[]).await.unwrap();let engine=ExecutionEngine::launch(runtime.clone(),ExecutionConfig{poll_interval:Duration::from_millis(1),..Default::default()}).unwrap();let question=if mode=="empty"{""}else{"Should we run a pilot?"};let run=runtime.start_run(&caller,graph.fingerprint,&BTreeMap::from([("question".parse().unwrap(),InputValue::Inline(Value::Text(question.into())))]),"start",None).await.unwrap();
+            let (compiler,registry)=support::native_compiler_with_timeouts(10000,1000);let graph=compiler.compile_source(include_str!("../specs/examples/decision_brief.htlk"),&catalogs()).unwrap();let raw=if mode=="retrieval"{br#"{"content":[],"isError":true,"structuredContent":{}}"#.to_vec()}else{br#"{"content":[],"structuredContent":{}}"#.to_vec()};let adapter=Arc::new(FaultAdapter{dispatched:tokio::sync::Notify::new(),descriptors:graph.canonical_document.fields().bindings.values().map(|b|(b.descriptor(),graph.canonical_document.fields().documents[&b.descriptor()].clone())).collect(),replies:Mutex::new(if mode=="stop"{VecDeque::from([None])}else{VecDeque::from([Some(raw.clone()),Some(raw)])}),requests:Mutex::new(vec![]),release:AtomicBool::new(false)});let runtime=Arc::new(Runtime::new(SqliteStore::in_memory(StoreConfig::default()).await.unwrap(),Arc::new(registry),Arc::new(Policy{approval:false,version:AtomicUsize::new(1)}),RuntimeConfig::default()).unwrap().with_clock(Arc::new(Clock)).with_mcp(adapter.clone()));let caller=HostContext::new("alice".into(),&Limits::default()).unwrap();runtime.register_graph(&caller,&graph.executable_bytes,&[]).await.unwrap();let engine=ExecutionEngine::launch(runtime.clone(),ExecutionConfig{poll_interval:Duration::from_millis(1),..Default::default()}).unwrap();let question=if mode=="empty"{""}else{"Should we run a pilot?"};let run=runtime.start_run(&caller,graph.fingerprint,&BTreeMap::from([("question".parse().unwrap(),InputValue::Inline(Value::Text(question.into())))]),"start",None).await.unwrap();
             // Reaching this barrier includes the complete graph's transactional
             // admission/reduction, not just the eventual MCP RPC itself.
             if mode=="stop"{let patience=if support::store::postgres_selected(){Duration::from_secs(80)}else{Duration::from_secs(2)};tokio::time::timeout(patience,async{loop{if !adapter.requests.lock().unwrap().is_empty(){break}actix::clock::sleep(Duration::from_millis(2)).await;}}).await.expect("first MCP dispatch did not reach the cancellation barrier");assert_eq!(runtime.cancel_run(&caller,&run.run_id,"explicit stop","stop").await.unwrap().status,RunStatus::Cancelled);adapter.release.store(true,Ordering::SeqCst);}
@@ -825,7 +831,7 @@ fn decision_brief_handles_retrieval_schema_empty_question_and_explicit_stop() {
 fn mcp_postcondition_rejection_retries_only_under_explicit_code_and_trusted_replay() {
     actix::System::new().block_on(async {
         for safe in [false,true]{
-            let (compiler,registry)=support::native_compiler_with_timeouts(10000,1000);let graph=compiler.compile_source(r#"ir_version="0.1" graph test.post_retry{inputs={}outputs={value=json}nodes{args=eval(json,{query="question"}) lookup=call(mcp.tool("research","lookup")){retry{max_attempts=2 on=["E_POSTCONDITIONS"] backoff_ms=[0]}postconditions=outputs.value.data.evidence_text=="accepted"}}edges{edge args{from=args.outputs.value to=lookup.inputs.arguments}edge value{from=lookup.outputs.value to=outputs.value}}}"#,&catalogs()).unwrap();let adapter=Arc::new(FaultAdapter{descriptors:graph.canonical_document.fields().bindings.values().map(|b|(b.descriptor(),graph.canonical_document.fields().documents[&b.descriptor()].clone())).collect(),replies:Mutex::new(VecDeque::from([Some(br#"{"content":[],"structuredContent":{"evidence_text":"rejected"}}"#.to_vec()),Some(br#"{"content":[],"structuredContent":{"evidence_text":"accepted"}}"#.to_vec())])),requests:Mutex::new(vec![]),release:AtomicBool::new(false)});let policy:Arc<dyn RuntimePolicy>=if safe{Arc::new(Policy{approval:false,version:AtomicUsize::new(1)})}else{Arc::new(UnsafePolicy)};let runtime=Arc::new(Runtime::new(SqliteStore::in_memory(StoreConfig::default()).await.unwrap(),Arc::new(registry),policy,RuntimeConfig::default()).unwrap().with_clock(Arc::new(Clock)).with_mcp(adapter.clone()));let caller=HostContext::new("alice".into(),&Limits::default()).unwrap();runtime.register_graph(&caller,&graph.executable_bytes,&[]).await.unwrap();let engine=ExecutionEngine::launch(runtime.clone(),ExecutionConfig{poll_interval:Duration::from_millis(1),..Default::default()}).unwrap();let run=runtime.start_run(&caller,graph.fingerprint,&BTreeMap::new(),"start",None).await.unwrap();let view=terminal(&runtime,&caller,&run.run_id).await;assert_eq!(view.header.status,if safe{RunStatus::Succeeded}else{RunStatus::Failed});let requests=adapter.requests.lock().unwrap().clone();assert_eq!(requests.len(),if safe{2}else{1});assert!(requests.windows(2).all(|r|r[0]==r[1]));if !safe{let node=runtime.inspect_node(&caller,&run.run_id,htlk::runtime::identity::InvocationId::new(view.header.root_scope,&"lookup".parse().unwrap(),&Limits::default()).unwrap()).await.unwrap();assert_eq!(node.failure.unwrap().code(),htlk::runtime::failure::FailureCode::Postconditions);}engine.shutdown().await.unwrap();
+            let (compiler,registry)=support::native_compiler_with_timeouts(10000,1000);let graph=compiler.compile_source(r#"ir_version="0.1" graph test.post_retry{inputs={}outputs={value=json}nodes{args=eval(json,{query="question"}) lookup=call(mcp.tool("research","lookup")){retry{max_attempts=2 on=["E_POSTCONDITIONS"] backoff_ms=[0]}postconditions=outputs.value.data.evidence_text=="accepted"}}edges{edge args{from=args.outputs.value to=lookup.inputs.arguments}edge value{from=lookup.outputs.value to=outputs.value}}}"#,&catalogs()).unwrap();let adapter=Arc::new(FaultAdapter{dispatched:tokio::sync::Notify::new(),descriptors:graph.canonical_document.fields().bindings.values().map(|b|(b.descriptor(),graph.canonical_document.fields().documents[&b.descriptor()].clone())).collect(),replies:Mutex::new(VecDeque::from([Some(br#"{"content":[],"structuredContent":{"evidence_text":"rejected"}}"#.to_vec()),Some(br#"{"content":[],"structuredContent":{"evidence_text":"accepted"}}"#.to_vec())])),requests:Mutex::new(vec![]),release:AtomicBool::new(false)});let policy:Arc<dyn RuntimePolicy>=if safe{Arc::new(Policy{approval:false,version:AtomicUsize::new(1)})}else{Arc::new(UnsafePolicy)};let runtime=Arc::new(Runtime::new(SqliteStore::in_memory(StoreConfig::default()).await.unwrap(),Arc::new(registry),policy,RuntimeConfig::default()).unwrap().with_clock(Arc::new(Clock)).with_mcp(adapter.clone()));let caller=HostContext::new("alice".into(),&Limits::default()).unwrap();runtime.register_graph(&caller,&graph.executable_bytes,&[]).await.unwrap();let engine=ExecutionEngine::launch(runtime.clone(),ExecutionConfig{poll_interval:Duration::from_millis(1),..Default::default()}).unwrap();let run=runtime.start_run(&caller,graph.fingerprint,&BTreeMap::new(),"start",None).await.unwrap();let view=terminal(&runtime,&caller,&run.run_id).await;assert_eq!(view.header.status,if safe{RunStatus::Succeeded}else{RunStatus::Failed});let requests=adapter.requests.lock().unwrap().clone();assert_eq!(requests.len(),if safe{2}else{1});assert!(requests.windows(2).all(|r|r[0]==r[1]));if !safe{let node=runtime.inspect_node(&caller,&run.run_id,htlk::runtime::identity::InvocationId::new(view.header.root_scope,&"lookup".parse().unwrap(),&Limits::default()).unwrap()).await.unwrap();assert_eq!(node.failure.unwrap().code(),htlk::runtime::failure::FailureCode::Postconditions);}engine.shutdown().await.unwrap();
         }
     })
 }
