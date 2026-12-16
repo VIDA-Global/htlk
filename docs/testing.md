@@ -329,7 +329,7 @@ Test-source references describe coverage; CI artifacts establish results for a c
 | Saved audit promises, immutable tombstones, shared bytes, expired-ID nonrevival | `tests/runtime_retention.rs`. |
 | Transaction rollback, fences, CAS/finality, incompatible schema rejection, bounded replay/outbox | SQLite unit tests in `crates/htlk-runtime/src/store*.rs`; integration replay and stress suites. |
 | Committed historical pins, frozen headers/records, initialization/rollback boundaries, independent feeds, expiry without byte holds | `crates/htlk-runtime/src/store/inspection/tests/`, shared SQLite/PostgreSQL contracts and independent journal reconstruction. |
-| Current discovery/structure/content decisions, token scope, authored vs recorded relations, original reuse/loop/extension identities, cross-run artifacts and lazy bytes | `crates/htlk-runtime/src/inspection/tests.rs`; the facade doctests the public example in `docs/executable-api.md`. |
+| Current discovery/structure/content decisions, token scope, authored vs recorded relations, original reuse/loop/extension identities, cross-run artifacts and lazy bytes | `crates/htlk-runtime/src/inspection/tests/`; the facade doctests the public example in `docs/executable-api.md`. |
 | Concurrent host reply cannot create false invariant failure; stable impossible states still fail | Deterministic interleavings and deadline negative controls in `crates/htlk-runtime/src/execution/step/tests.rs`. |
 
 MCP HTTP authentication is qualified by
