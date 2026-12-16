@@ -132,17 +132,11 @@ impl McpProgress {
         validate_mcp_message(McpMessageKind::ProgressNotification, document, limits)
             .map_err(|_| fail(FailureCode::McpProtocol))?;
         let params = as_map(get(as_map(document.value())?, "params")?)?;
-        let number = |v: &Value| match v {
-            Value::Integer(n) => Ok(*n as f64),
-            Value::Float(n) => Ok(n.get()),
-            _ => Err(fail(FailureCode::McpProtocol)),
-        };
+        Self::from_params(params)
+    }
+    fn from_params(params: &Map) -> Result<Self, RuntimeFailure> {
         let token = McpProgressToken::from_value(get(params, "progressToken")?)?;
-        let progress = number(get(params, "progress")?)?;
-        let total = params.get("total").map(number).transpose()?;
-        if progress < 0.0 || total.is_some_and(|n| n < progress) {
-            return Err(fail(FailureCode::McpProtocol));
-        }
+        let (progress, total) = progress_bounds(params)?;
         let message = match params.get("message") {
             Some(Value::Text(s)) => Some(s.clone()),
             None => None,
@@ -155,6 +149,19 @@ impl McpProgress {
             message,
         })
     }
+}
+fn progress_bounds(params: &Map) -> Result<(f64, Option<f64>), RuntimeFailure> {
+    let number = |v: &Value| match v {
+        Value::Integer(n) => Ok(*n as f64),
+        Value::Float(n) => Ok(n.get()),
+        _ => Err(fail(FailureCode::McpProtocol)),
+    };
+    let progress = number(get(params, "progress")?)?;
+    let total = params.get("total").map(number).transpose()?;
+    if progress < 0.0 || total.is_some_and(|n| n < progress) {
+        return Err(fail(FailureCode::McpProtocol));
+    }
+    Ok((progress, total))
 }
 
 /// Remote subscription disposition at receipt time, not permission to read a URI.
@@ -355,18 +362,14 @@ pub(crate) fn envelope(
     .map_err(|_| fail(FailureCode::Input))
 }
 pub(crate) fn logging_level(value: &Value) -> Result<McpLoggingLevel, RuntimeFailure> {
-    match value {
-        Value::Text(value) => match value.as_str() {
-            "debug" => Ok(McpLoggingLevel::Debug),
-            "info" => Ok(McpLoggingLevel::Info),
-            "notice" => Ok(McpLoggingLevel::Notice),
-            "warning" => Ok(McpLoggingLevel::Warning),
-            "error" => Ok(McpLoggingLevel::Error),
-            "critical" => Ok(McpLoggingLevel::Critical),
-            "alert" => Ok(McpLoggingLevel::Alert),
-            "emergency" => Ok(McpLoggingLevel::Emergency),
-            _ => Err(fail(FailureCode::McpProtocol)),
-        },
-        _ => Err(fail(FailureCode::McpProtocol)),
-    }
+    use McpLoggingLevel::*;
+    let Value::Text(level) = value else {
+        return Err(fail(FailureCode::McpProtocol));
+    };
+    [
+        Debug, Info, Notice, Warning, Error, Critical, Alert, Emergency,
+    ]
+    .into_iter()
+    .find(|candidate| candidate.as_str() == level)
+    .ok_or_else(|| fail(FailureCode::McpProtocol))
 }
