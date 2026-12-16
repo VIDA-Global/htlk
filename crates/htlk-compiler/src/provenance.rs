@@ -1,8 +1,8 @@
 //! Map normalized expression children to their original operands.
 use crate::{
     SourceMapEntry,
-    ast::{Expr, ExprKind},
     executable::{Expression, ExpressionKind},
+    parser::ast::{Expr, ExprKind},
 };
 
 pub(crate) fn expression(path: &str, e: &Expression, source: &Expr, out: &mut Vec<SourceMapEntry>) {

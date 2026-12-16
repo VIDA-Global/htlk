@@ -6,7 +6,6 @@ pub use htlk_analyzer as analyzer;
 /// Canonical executable records and bounded wire construction.
 pub use htlk_executable as executable;
 
-mod ast;
 mod bundle;
 mod catalogs;
 mod compiler;
@@ -15,7 +14,6 @@ mod input_value;
 mod inspect;
 mod join;
 pub use join::{JoinEdge, JoinEndpoint, JoinInput, JoinOperand, JoinOutput, JoinSpec};
-mod lexer;
 mod lower;
 mod modules;
 mod parser;

@@ -262,7 +262,7 @@ impl SourceBundle {
                     if bytes > f.max_source_bytes {
                         return Err(fail("C_SOURCE_LIMIT", "source byte limit exceeded"));
                     }
-                    crate::lexer::check_header(
+                    crate::parser::lexer::check_header(
                         source,
                         SourceLocation::Module {
                             package_digest: *pin,

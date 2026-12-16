@@ -6,10 +6,10 @@ use crate::executable::{
 };
 use crate::{
     Compiler, Diagnostic, DiagnosticLocation, MCPCatalogInputs, SourceMapEntry,
-    ast::*,
     catalogs::CatalogKind,
     diagnostic::{Result, fail},
     executable::*,
+    parser::ast::*,
 };
 use budget::FrontendBudget;
 use std::collections::{BTreeMap, BTreeSet};

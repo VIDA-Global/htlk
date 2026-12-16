@@ -1,9 +1,9 @@
 //! Exact module import traversal; no directory or package-name searching.
 use crate::{
     Compiler, DiagnosticLocation, MCPCatalogInputs, SourceSpan,
-    ast::{DeclKind, Module},
     bundle::{ModuleRef, SourceBundle, module_path},
     diagnostic::{Result, fail},
+    parser::ast::{DeclKind, Module},
 };
 use std::collections::BTreeMap;
 

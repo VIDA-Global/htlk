@@ -1,14 +1,16 @@
 //! Recursive-descent source parser. All recursive entries enforce a finite depth.
+pub(crate) mod ast;
+pub(crate) mod lexer;
 use crate::{
     SourceLocation, SourceSpan,
-    ast::*,
     catalogs::CatalogKind,
     diagnostic::{Result, fail},
     executable::{
         BinaryOperator as Op, PathStep, ScalarLiteral,
         cbor::{FiniteFloat, Limits},
     },
-    lexer::{Token, at},
+    parser::ast::*,
+    parser::lexer::{Token, at},
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -19,7 +21,7 @@ pub(crate) fn parse(
     max_depth: usize,
     limits: &Limits,
 ) -> Result<Module> {
-    let tokens = crate::lexer::lex(source, location.clone(), max_tokens, limits)?;
+    let tokens = lexer::lex(source, location.clone(), max_tokens, limits)?;
     let mut p = Parser {
         tokens,
         pos: 0,
