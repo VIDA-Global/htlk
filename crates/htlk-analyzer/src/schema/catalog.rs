@@ -31,69 +31,43 @@ impl SchemaCatalog {
     /// Returns invalid schema/resource metadata, conflicting claims, or aggregate
     /// resource failures. Every document and derived child index is bounded too.
     pub fn new(mut documents: Vec<(String, JsonDocument)>, limits: &Limits) -> Result<Self, Error> {
-        limits
-            .validate()
-            .map_err(crate::JsonError::from)
-            .map_err(SchemaLocationError::from)?;
-        check(
-            documents.len(),
-            limits.max_document_bytes,
-            LimitKind::DocumentBytes,
-        )?;
-        let mut accounting = Accounting { limits, bytes: 0 };
-        for (uri, document) in &documents {
-            check(
-                uri.len(),
-                limits.max_document_bytes,
-                LimitKind::DocumentBytes,
-            )?;
-            check(
-                document.as_bytes().len(),
-                limits.max_document_bytes,
-                LimitKind::DocumentBytes,
-            )?;
-            accounting.record(Some(uri))?;
-            accounting.bytes(document.as_bytes().len())?;
-        }
-        documents.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-        for pair in documents.windows(2) {
-            if pair[0].0 == pair[1].0 && pair[0].1.as_bytes() != pair[1].1.as_bytes() {
-                return Err(Error::RetrievalConflict);
-            }
-        }
-        documents.dedup_by(|a, b| a.0 == b.0);
-        let mut entries: Vec<Entry> = Vec::new();
-        let mut resources: BTreeMap<String, usize> = BTreeMap::new();
+        let mut accounting = bound_documents(&documents, limits)?;
+        coalesce(&mut documents)?;
+        let mut catalog = Self {
+            entries: Vec::new(),
+            resources: BTreeMap::new(),
+        };
         for (retrieval, document) in documents {
             let index = SchemaResources::new(&document, &retrieval, limits)?;
             index.stored_metadata(|text| accounting.record(text))?;
-            for (uri, root) in index.resources() {
-                if let Some(previous) = resources.get(uri) {
-                    let previous = &entries[*previous];
-                    let old_root = previous.index.resolve_absolute(uri, limits)?;
-                    if previous.index.base_uri(old_root) != index.base_uri(root)
-                        || old_root.resolve(&previous.document)? != root.resolve(&document)?
-                    {
-                        return Err(Error::ResourceConflict);
-                    }
-                    // Input order cannot select a different representative:
-                    // equivalent resource copies use the first sorted retrieval.
-                } else {
-                    accounting.record(Some(uri))?;
-                    let mut key = String::new();
-                    key.try_reserve_exact(uri.len()).map_err(allocation)?;
-                    key.push_str(uri);
-                    resources.insert(key, entries.len());
-                }
-            }
-            entries.try_reserve(1).map_err(allocation)?;
-            entries.push(Entry {
-                retrieval,
-                document,
-                index,
-            });
+            catalog.insert(
+                Entry {
+                    retrieval,
+                    document,
+                    index,
+                },
+                &mut accounting,
+            )?;
         }
-        Ok(Self { entries, resources })
+        Ok(catalog)
+    }
+    fn insert(&mut self, entry: Entry, accounting: &mut Accounting<'_>) -> Result<(), Error> {
+        for (uri, root) in entry.index.resources() {
+            if let Some(previous) = self.resources.get(uri) {
+                // Equivalent resource copies use the first sorted retrieval.
+                self.entries[*previous].check_copy(uri, root, &entry, accounting.limits)?;
+            } else {
+                accounting.record(Some(uri))?;
+                let mut key = String::new();
+                key.try_reserve_exact(uri.len()).map_err(allocation)?;
+                key.push_str(uri);
+                self.resources.insert(key, self.entries.len());
+            }
+        }
+
+        self.entries.try_reserve(1).map_err(allocation)?;
+        self.entries.push(entry);
+        Ok(())
     }
     /// Supplied retrieval URIs in exact string order, after identical duplicates coalesce.
     pub fn retrieval_uris(&self) -> impl Iterator<Item = &str> {
@@ -183,6 +157,11 @@ impl SchemaCatalog {
                 .map_err(|_| Error::UnknownDocument)?;
             work.enqueue(i, &self.entries[i])?;
         }
+
+        let pending = self.discover(&mut work)?;
+        self.finish(work, pending)
+    }
+    fn discover<'a>(&'a self, work: &mut ClosureWork<'a, '_>) -> Result<Vec<Pending<'a>>, Error> {
         let mut pending = Vec::new();
         while let Some(i) = work.pending.pop_first() {
             let entry = &self.entries[i];
@@ -192,67 +171,71 @@ impl SchemaCatalog {
                 let Value::Map(m) = pointer.resolve(&entry.document)? else {
                     continue;
                 };
-                for kind in [SchemaReferenceKind::DynamicRef, SchemaReferenceKind::Ref] {
-                    let Some(value) = m.get(kind.as_str()) else {
-                        continue;
-                    };
-                    let Value::Text(reference) = value else {
-                        return Err(Error::InvalidReference(kind.as_str()));
-                    };
-                    work.accounting.record(None)?;
-                    let uri = entry.index.reference_uri(pointer, reference, limits)?;
-                    work.accounting.bytes(uri.len())?;
-                    let resource = uri.split_once('#').map_or(uri.as_str(), |(r, _)| r);
-                    if !work.resources.contains_key(resource)
-                        && let Ok(target) = self
-                            .entries
-                            .binary_search_by(|e| e.retrieval.as_str().cmp(resource))
-                    {
-                        work.enqueue(target, &self.entries[target])?;
-                    }
-                    // A referenced resource can become known through a later
-                    // reached document. Check missing targets after discovery.
-                    pending.try_reserve(1).map_err(allocation)?;
-                    pending.push((i, pointer, kind, reference.as_str(), uri));
-                }
+
+                self.scan(i, pointer, m, work, &mut pending)?;
             }
         }
+        Ok(pending)
+    }
+    fn scan<'a>(
+        &'a self,
+        i: usize,
+        pointer: &'a JsonPointer,
+        m: &'a htlk_cbor::Map,
+        work: &mut ClosureWork<'a, '_>,
+        pending: &mut Vec<Pending<'a>>,
+    ) -> Result<(), Error> {
+        let entry = &self.entries[i];
+        let limits = work.accounting.limits;
+        for kind in [SchemaReferenceKind::DynamicRef, SchemaReferenceKind::Ref] {
+            let Some(value) = m.get(kind.as_str()) else {
+                continue;
+            };
+            let Value::Text(reference) = value else {
+                return Err(Error::InvalidReference(kind.as_str()));
+            };
+            work.accounting.record(None)?;
+            let uri = entry.index.reference_uri(pointer, reference, limits)?;
+            work.accounting.bytes(uri.len())?;
+            let resource = uri.split_once('#').map_or(uri.as_str(), |(r, _)| r);
+
+            self.follow(resource, work)?;
+            // A referenced resource can become known through a later
+            // reached document. Check missing targets after discovery.
+            pending.try_reserve(1).map_err(allocation)?;
+
+            pending.push(Pending {
+                source: i,
+                pointer,
+                kind,
+                reference,
+                uri,
+            });
+        }
+        Ok(())
+    }
+    fn follow<'a>(&'a self, resource: &str, work: &mut ClosureWork<'a, '_>) -> Result<(), Error> {
+        if !work.resources.contains_key(resource)
+            && let Ok(target) = self
+                .entries
+                .binary_search_by(|e| e.retrieval.as_str().cmp(resource))
+        {
+            work.enqueue(target, &self.entries[target])?;
+        }
+        Ok(())
+    }
+    fn finish<'a>(
+        &'a self,
+        mut work: ClosureWork<'a, '_>,
+        pending: Vec<Pending<'a>>,
+    ) -> Result<SchemaClosure<'a>, Error> {
         let mut references = Vec::new();
         references
             .try_reserve_exact(pending.len())
             .map_err(allocation)?;
-        for (source, pointer, kind, reference, uri) in pending {
-            let resource = uri.split_once('#').map_or(uri.as_str(), |(r, _)| r);
-            let target = if self.entries[source].index.has_resource(resource) {
-                source
-            } else {
-                *work.resources.get(resource).ok_or(Error::MissingResource)?
-            };
-            let entry = &self.entries[target];
-            let fragment = uri.split_once('#').map_or("", |(_, fragment)| fragment);
-            if fragment.starts_with('/')
-                || fragment
-                    .get(..3)
-                    .is_some_and(|s| s.eq_ignore_ascii_case("%2f"))
-            {
-                // Joining a short reference to a long resource-root pointer must
-                // not amplify work beyond the closure's aggregate allowance.
-                let root = entry.index.resolve_absolute(resource, limits)?;
-                account_pointer(&mut work.accounting, root)?;
-            }
-            let target_pointer = entry.index.resolve_absolute(&uri, limits)?;
-            references.push(SchemaReference {
-                source_retrieval: &self.entries[source].retrieval,
-                source_pointer: pointer,
-                kind,
-                reference,
-                target: ResolvedSchema {
-                    retrieval: &entry.retrieval,
-                    document: &entry.document,
-                    digest: entry.index.document_digest(),
-                    pointer: target_pointer,
-                },
-            });
+
+        for reference in pending {
+            references.push(self.resolve_pending(reference, &mut work)?);
         }
         references.sort_unstable_by(|a, b| {
             a.source_retrieval
@@ -274,8 +257,117 @@ impl SchemaCatalog {
             references,
         })
     }
-}
 
+    fn resolve_pending<'a>(
+        &'a self,
+        pending: Pending<'a>,
+        work: &mut ClosureWork<'a, '_>,
+    ) -> Result<SchemaReference<'a>, Error> {
+        let Pending {
+            source,
+            pointer,
+            kind,
+            reference,
+            uri,
+        } = pending;
+        let limits = work.accounting.limits;
+        let resource = uri.split_once('#').map_or(uri.as_str(), |(r, _)| r);
+        let target = if self.entries[source].index.has_resource(resource) {
+            source
+        } else {
+            *work.resources.get(resource).ok_or(Error::MissingResource)?
+        };
+        let entry = &self.entries[target];
+        let fragment = uri.split_once('#').map_or("", |(_, fragment)| fragment);
+        if fragment.starts_with('/')
+            || fragment
+                .get(..3)
+                .is_some_and(|s| s.eq_ignore_ascii_case("%2f"))
+        {
+            // Joining a short reference to a long resource-root pointer must
+            // not amplify work beyond the closure's aggregate allowance.
+            let root = entry.index.resolve_absolute(resource, limits)?;
+            account_pointer(&mut work.accounting, root)?;
+        }
+        let target_pointer = entry.index.resolve_absolute(&uri, limits)?;
+        Ok(SchemaReference {
+            source_retrieval: &self.entries[source].retrieval,
+            source_pointer: pointer,
+            kind,
+            reference,
+            target: ResolvedSchema {
+                retrieval: &entry.retrieval,
+                document: &entry.document,
+                digest: entry.index.document_digest(),
+                pointer: target_pointer,
+            },
+        })
+    }
+}
+struct Pending<'a> {
+    source: usize,
+    pointer: &'a JsonPointer,
+    kind: SchemaReferenceKind,
+    reference: &'a str,
+    uri: String,
+}
+impl Entry {
+    fn check_copy(
+        &self,
+        uri: &str,
+        root: &JsonPointer,
+        other: &Entry,
+        limits: &Limits,
+    ) -> Result<(), Error> {
+        let old_root = self.index.resolve_absolute(uri, limits)?;
+        if self.index.base_uri(old_root) != other.index.base_uri(root)
+            || old_root.resolve(&self.document)? != root.resolve(&other.document)?
+        {
+            return Err(Error::ResourceConflict);
+        }
+        Ok(())
+    }
+}
+fn bound_documents<'l>(
+    documents: &[(String, JsonDocument)],
+    limits: &'l Limits,
+) -> Result<Accounting<'l>, Error> {
+    limits
+        .validate()
+        .map_err(crate::JsonError::from)
+        .map_err(SchemaLocationError::from)?;
+    check(
+        documents.len(),
+        limits.max_document_bytes,
+        LimitKind::DocumentBytes,
+    )?;
+    let mut accounting = Accounting { limits, bytes: 0 };
+    for (uri, document) in documents {
+        check(
+            uri.len(),
+            limits.max_document_bytes,
+            LimitKind::DocumentBytes,
+        )?;
+        check(
+            document.as_bytes().len(),
+            limits.max_document_bytes,
+            LimitKind::DocumentBytes,
+        )?;
+        accounting.record(Some(uri))?;
+        accounting.bytes(document.as_bytes().len())?;
+    }
+    Ok(accounting)
+}
+fn coalesce(documents: &mut Vec<(String, JsonDocument)>) -> Result<(), Error> {
+    documents.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    for pair in documents.windows(2) {
+        if pair[0].0 == pair[1].0 && pair[0].1.as_bytes() != pair[1].1.as_bytes() {
+            return Err(Error::RetrievalConflict);
+        }
+    }
+    documents.dedup_by(|a, b| a.0 == b.0);
+    Ok(())
+}
 struct ClosureWork<'a, 'l> {
     accounting: Accounting<'l>,
     reached: BTreeSet<usize>,

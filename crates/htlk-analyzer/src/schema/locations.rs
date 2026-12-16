@@ -2,7 +2,7 @@
 
 use crate::digest::Digest;
 use crate::{JsonDocument, JsonError, JsonPointer, JsonPointerError};
-use htlk_cbor::{LimitKind, Limits, Value};
+use htlk_cbor::{LimitKind, Limits, Map, Value};
 use htlk_executable::cbor as htlk_cbor;
 use std::fmt;
 
@@ -56,52 +56,8 @@ impl SchemaLocations {
         builder.push(document.value(), &[], &[])?;
         let mut pointers = Vec::new();
         while let Some((value, pointer)) = builder.work.pop() {
-            match value {
-                Value::Bool(_) => (),
-                Value::Map(m) => {
-                    if let Some(dialect) = m.get("$schema") {
-                        let Value::Text(dialect) = dialect else {
-                            return Err(SchemaLocationError::InvalidKeyword("$schema"));
-                        };
-                        // An empty URI fragment selects the same dialect resource.
-                        if dialect.strip_suffix('#').unwrap_or(dialect) != JSON_SCHEMA_DIALECT {
-                            return Err(SchemaLocationError::UnsupportedDialect);
-                        }
-                    }
-                    for keyword in SINGLE {
-                        if let Some(child) = m.get(keyword) {
-                            builder.push(child, pointer.tokens(), &[keyword])?;
-                        }
-                    }
-                    for keyword in ARRAYS {
-                        if let Some(v) = m.get(keyword) {
-                            let Value::Array(children) = v else {
-                                return Err(SchemaLocationError::InvalidKeyword(keyword));
-                            };
-                            if children.is_empty() {
-                                return Err(SchemaLocationError::InvalidKeyword(keyword));
-                            }
-                            for (i, child) in children.iter().enumerate() {
-                                builder.push(
-                                    child,
-                                    pointer.tokens(),
-                                    &[keyword, &i.to_string()],
-                                )?;
-                            }
-                        }
-                    }
-                    for keyword in MAPS {
-                        if let Some(v) = m.get(keyword) {
-                            let Value::Map(children) = v else {
-                                return Err(SchemaLocationError::InvalidKeyword(keyword));
-                            };
-                            for (name, child) in children.iter() {
-                                builder.push(child, pointer.tokens(), &[keyword, name])?;
-                            }
-                        }
-                    }
-                }
-                _ => return Err(SchemaLocationError::InvalidSchema),
+            if let Value::Map(schema) = value {
+                builder.visit(schema, &pointer)?;
             }
             pointers.try_reserve(1).map_err(allocation)?;
             pointers.push(pointer);
@@ -134,6 +90,46 @@ struct Builder<'a, 'd> {
     work: Vec<(&'d Value, JsonPointer)>,
 }
 impl<'d> Builder<'_, 'd> {
+    fn visit(&mut self, m: &'d Map, pointer: &JsonPointer) -> Result<(), SchemaLocationError> {
+        check_dialect(m)?;
+        for keyword in SINGLE {
+            if let Some(child) = m.get(keyword) {
+                self.push(child, pointer.tokens(), &[keyword])?;
+            }
+        }
+
+        self.arrays(m, pointer)?;
+        self.maps(m, pointer)
+    }
+    fn arrays(&mut self, m: &'d Map, pointer: &JsonPointer) -> Result<(), SchemaLocationError> {
+        for keyword in ARRAYS {
+            if let Some(v) = m.get(keyword) {
+                let Value::Array(children) = v else {
+                    return Err(SchemaLocationError::InvalidKeyword(keyword));
+                };
+                if children.is_empty() {
+                    return Err(SchemaLocationError::InvalidKeyword(keyword));
+                }
+                for (i, child) in children.iter().enumerate() {
+                    self.push(child, pointer.tokens(), &[keyword, &i.to_string()])?;
+                }
+            }
+        }
+        Ok(())
+    }
+    fn maps(&mut self, m: &'d Map, pointer: &JsonPointer) -> Result<(), SchemaLocationError> {
+        for keyword in MAPS {
+            if let Some(v) = m.get(keyword) {
+                let Value::Map(children) = v else {
+                    return Err(SchemaLocationError::InvalidKeyword(keyword));
+                };
+                for (name, child) in children.iter() {
+                    self.push(child, pointer.tokens(), &[keyword, name])?;
+                }
+            }
+        }
+        Ok(())
+    }
     fn push(
         &mut self,
         value: &'d Value,
@@ -143,6 +139,19 @@ impl<'d> Builder<'_, 'd> {
         if !matches!(value, Value::Map(_) | Value::Bool(_)) {
             return Err(SchemaLocationError::InvalidSchema);
         }
+
+        let length = self.pointer_length(parent, suffix)?;
+        let pointer = self.pointer(parent, suffix, length)?;
+        self.work.try_reserve(1).map_err(allocation)?;
+        self.work.push((value, pointer));
+        Ok(())
+    }
+
+    fn pointer_length(
+        &mut self,
+        parent: &[String],
+        suffix: &[&str],
+    ) -> Result<usize, SchemaLocationError> {
         let depth = add(
             parent.len(),
             suffix.len(),
@@ -162,6 +171,22 @@ impl<'d> Builder<'_, 'd> {
             self.limits.max_document_bytes,
             LimitKind::DocumentBytes,
         )?;
+
+        let length = self.encoded_length(parent, suffix)?;
+        // Encoded pointer bytes conservatively bound all retained token text.
+        self.bytes = add(
+            self.bytes,
+            length,
+            self.limits.max_document_bytes,
+            LimitKind::DocumentBytes,
+        )?;
+        Ok(length)
+    }
+    fn encoded_length(
+        &self,
+        parent: &[String],
+        suffix: &[&str],
+    ) -> Result<usize, SchemaLocationError> {
         let mut length = 0;
         for token in parent
             .iter()
@@ -183,13 +208,14 @@ impl<'d> Builder<'_, 'd> {
                 )?;
             }
         }
-        // Encoded pointer bytes conservatively bound all retained token text.
-        self.bytes = add(
-            self.bytes,
-            length,
-            self.limits.max_document_bytes,
-            LimitKind::DocumentBytes,
-        )?;
+        Ok(length)
+    }
+    fn pointer(
+        &self,
+        parent: &[String],
+        suffix: &[&str],
+        length: usize,
+    ) -> Result<JsonPointer, SchemaLocationError> {
         let mut text = String::new();
         text.try_reserve_exact(length).map_err(allocation)?;
         for token in parent
@@ -206,11 +232,20 @@ impl<'d> Builder<'_, 'd> {
                 }
             }
         }
-        let pointer = JsonPointer::new(&text, self.limits)?;
-        self.work.try_reserve(1).map_err(allocation)?;
-        self.work.push((value, pointer));
-        Ok(())
+        JsonPointer::new(&text, self.limits).map_err(Into::into)
     }
+}
+fn check_dialect(m: &Map) -> Result<(), SchemaLocationError> {
+    if let Some(dialect) = m.get("$schema") {
+        let Value::Text(dialect) = dialect else {
+            return Err(SchemaLocationError::InvalidKeyword("$schema"));
+        };
+        // An empty URI fragment selects the same dialect resource.
+        if dialect.strip_suffix('#').unwrap_or(dialect) != JSON_SCHEMA_DIALECT {
+            return Err(SchemaLocationError::UnsupportedDialect);
+        }
+    }
+    Ok(())
 }
 fn add(a: usize, b: usize, maximum: usize, limit: LimitKind) -> Result<usize, SchemaLocationError> {
     let value = a
