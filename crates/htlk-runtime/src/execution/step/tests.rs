@@ -104,35 +104,7 @@ fn ports(name: &str, ty: BuiltinType) -> PortTable {
     )
     .unwrap()
 }
-async fn waiting_run() -> (Arc<Runtime>, HostContext, RunLease, WaitId) {
-    let limits = Limits::default();
-    let policy = PolicyDocument::new(
-        PolicyFields {
-            cost_unit: "credits".into(),
-            defaults: ExecutionLimits::new()
-                .with_timeout_ms(1000)
-                .unwrap()
-                .with_attempt_timeout_ms(100)
-                .unwrap()
-                .with_max_concurrency(1)
-                .unwrap(),
-            evaluator_limits: EvaluatorLimits {
-                max_expression_depth: 64,
-                max_value_bytes: 65536,
-                max_collection_visits: 10000,
-                max_regex_bytes: 1024,
-                max_regex_compiled_bytes: 4096,
-                max_output_bytes: 65536,
-                max_steps: 100000,
-            },
-            maximum_scope_depth: 32,
-            maximum_expanded_nodes: 1000,
-        },
-        &limits,
-    )
-    .unwrap();
-    let mut registry = NativeRegistry::new(&limits).unwrap();
-    let profile = registry.link_policy(&policy).unwrap();
+fn review_nodes(limits: &Limits) -> (NodeFields, NodeFields) {
     let mut review = NodeFields::new(
         "review".parse().unwrap(),
         Operation::Wait {
@@ -151,20 +123,24 @@ async fn waiting_run() -> (Arc<Runtime>, HostContext, RunLease, WaitId) {
                     source: ValueReference::Input("answer".parse().unwrap()),
                     path: vec![],
                 },
-                &limits,
+                limits,
             )
             .unwrap(),
         ),
     );
     consume.inputs = ports("answer", BuiltinType::Boolean);
     consume.outputs = ports("value", BuiltinType::Boolean);
-    let scope = Scope::new(
+    (review, consume)
+}
+fn review_scope(limits: &Limits) -> Scope {
+    let (review, consume) = review_nodes(limits);
+    Scope::new(
         ScopeFields {
             inputs: ports("request", BuiltinType::Json),
             outputs: ports("result", BuiltinType::Boolean),
             nodes: vec![
-                Node::new(review, &limits).unwrap(),
-                Node::new(consume, &limits).unwrap(),
+                Node::new(review, limits).unwrap(),
+                Node::new(consume, limits).unwrap(),
             ],
             edges: vec![
                 Edge::new(
@@ -197,21 +173,56 @@ async fn waiting_run() -> (Arc<Runtime>, HostContext, RunLease, WaitId) {
             ],
             ..ScopeFields::default()
         },
-        &limits,
+        limits,
+    )
+    .unwrap()
+}
+fn review_graph(limits: &Limits) -> (NativeRegistry, Vec<u8>) {
+    let policy = PolicyDocument::new(
+        PolicyFields {
+            cost_unit: "credits".into(),
+            defaults: ExecutionLimits::new()
+                .with_timeout_ms(1000)
+                .unwrap()
+                .with_attempt_timeout_ms(100)
+                .unwrap()
+                .with_max_concurrency(1)
+                .unwrap(),
+            evaluator_limits: EvaluatorLimits {
+                max_expression_depth: 64,
+                max_value_bytes: 65536,
+                max_collection_visits: 10000,
+                max_regex_bytes: 1024,
+                max_regex_compiled_bytes: 4096,
+                max_output_bytes: 65536,
+                max_steps: 100000,
+            },
+            maximum_scope_depth: 32,
+            maximum_expanded_nodes: 1000,
+        },
+        limits,
     )
     .unwrap();
-    let root = scope.digest(&limits).unwrap();
+    let mut registry = NativeRegistry::new(limits).unwrap();
+    let profile = registry.link_policy(&policy).unwrap();
+    let scope = review_scope(limits);
+    let root = scope.digest(limits).unwrap();
     let mut fields = DocumentFields::new("test.reply_race".into(), profile, root);
     fields.scopes.insert(root, scope);
     fields
         .documents
         .insert(policy.digest(), policy.document().clone());
-    let bytes = CanonicalDocument::new(fields, &limits)
+    let bytes = CanonicalDocument::new(fields, limits)
         .unwrap()
-        .envelope(&limits)
+        .envelope(limits)
         .unwrap()
-        .encode(&limits)
+        .encode(limits)
         .unwrap();
+    (registry, bytes)
+}
+async fn waiting_run() -> (Arc<Runtime>, HostContext, RunLease, WaitId) {
+    let limits = Limits::default();
+    let (registry, bytes) = review_graph(&limits);
     // Single-record pages exercise the complete paginated observation boundary.
     let store = SqliteStore::in_memory(StoreConfig {
         max_page_size: 1,
@@ -505,61 +516,95 @@ fn host_reply_during_external_work_scans_invalidates_the_entire_progress_observa
                 "{stage:?}: {progress:?}"
             );
             assert!(runtime.quiescent.lock().unwrap().is_empty());
-            for _ in 0..32 {
-                if matches!(
-                    recovery::drive(runtime.clone(), lease.clone(), false, 1)
-                        .await
-                        .unwrap(),
-                    Progress::Terminal
-                ) {
-                    break;
-                }
-            }
-            let header = runtime.store.run_header(lease.run_id()).await.unwrap();
-            assert_eq!(header.status, RunStatus::Succeeded);
-            let root = runtime
-                .store
-                .record(lease.run_id(), &key(RecordFamily::Scope, header.root_scope))
-                .await
-                .unwrap();
-            let output = entry(field(field(&root.payload, "outputs").unwrap(), "result").unwrap())
-                .unwrap()
-                .unwrap();
-            assert_eq!(
-                runtime.read_artifact(&context, output).await.unwrap().value,
-                Value::Bool(false)
-            );
-            let accepted = runtime
-                .store
-                .record(lease.run_id(), &key(RecordFamily::Wait, wait))
-                .await
-                .unwrap();
-            assert!(accepted.final_record);
-            assert_eq!(string(&accepted.payload, "state").unwrap(), "accepted");
-            let terminal = runtime.store.run_header(lease.run_id()).await.unwrap();
-            assert_eq!(
-                runtime
-                    .submit_reply(&context, wait, Value::Bool(false), "reply")
-                    .await
-                    .unwrap()
-                    .disposition,
-                "accepted"
-            );
-            assert_eq!(
-                runtime
-                    .submit_reply(&context, wait, Value::Bool(true), "reply")
-                    .await
-                    .unwrap_err()
-                    .code(),
-                FailureCode::IdempotencyConflict
-            );
-            assert_eq!(
-                runtime.store.run_header(lease.run_id()).await.unwrap(),
-                terminal
-            );
-            assert_replay(&runtime, &lease).await;
+            assert_completed_reply(runtime, context, lease, wait).await;
         }
     });
+}
+async fn assert_completed_reply(
+    runtime: Arc<Runtime>,
+    context: HostContext,
+    lease: RunLease,
+    wait: WaitId,
+) {
+    for _ in 0..32 {
+        if matches!(
+            recovery::drive(runtime.clone(), lease.clone(), false, 1)
+                .await
+                .unwrap(),
+            Progress::Terminal
+        ) {
+            break;
+        }
+    }
+    let header = runtime.store.run_header(lease.run_id()).await.unwrap();
+    assert_eq!(header.status, RunStatus::Succeeded);
+    let root = runtime
+        .store
+        .record(lease.run_id(), &key(RecordFamily::Scope, header.root_scope))
+        .await
+        .unwrap();
+    let output = entry(field(field(&root.payload, "outputs").unwrap(), "result").unwrap())
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        runtime.read_artifact(&context, output).await.unwrap().value,
+        Value::Bool(false)
+    );
+    let accepted = runtime
+        .store
+        .record(lease.run_id(), &key(RecordFamily::Wait, wait))
+        .await
+        .unwrap();
+    assert!(accepted.final_record);
+    assert_eq!(string(&accepted.payload, "state").unwrap(), "accepted");
+    let terminal = runtime.store.run_header(lease.run_id()).await.unwrap();
+    assert_eq!(
+        runtime
+            .submit_reply(&context, wait, Value::Bool(false), "reply")
+            .await
+            .unwrap()
+            .disposition,
+        "accepted"
+    );
+    assert_eq!(
+        runtime
+            .submit_reply(&context, wait, Value::Bool(true), "reply")
+            .await
+            .unwrap_err()
+            .code(),
+        FailureCode::IdempotencyConflict
+    );
+    assert_eq!(
+        runtime.store.run_header(lease.run_id()).await.unwrap(),
+        terminal
+    );
+    assert_replay(&runtime, &lease).await;
+}
+async fn cancel_wait_only(runtime: &Arc<Runtime>, lease: &RunLease, wait: WaitId) {
+    // Fault injection: an active wait invocation with a terminal cancelled wait
+    // has neither runnable work nor an external event that can unblock it.
+    let record = runtime
+        .store
+        .record(lease.run_id(), &key(RecordFamily::Wait, wait))
+        .await
+        .unwrap();
+    commit(
+        runtime,
+        lease,
+        "break-wait".into(),
+        vec![update(
+            &record,
+            replace(
+                &record.payload,
+                [("state", Value::Text("cancelled".into()))],
+            )
+            .unwrap(),
+            true,
+        )],
+        None,
+    )
+    .await
+    .unwrap();
 }
 #[test]
 fn stable_open_wait_blocks_but_stable_impossible_wait_state_still_fails_invariant() {
@@ -574,30 +619,7 @@ fn stable_open_wait_blocks_but_stable_impossible_wait_state_still_fails_invarian
             runtime.store.run_header(lease.run_id()).await.unwrap(),
             before
         );
-        // Fault injection: an active wait invocation with a terminal cancelled wait
-        // has neither runnable work nor an external event that can unblock it.
-        let record = runtime
-            .store
-            .record(lease.run_id(), &key(RecordFamily::Wait, wait))
-            .await
-            .unwrap();
-        commit(
-            &runtime,
-            &lease,
-            "break-wait".into(),
-            vec![update(
-                &record,
-                replace(
-                    &record.payload,
-                    [("state", Value::Text("cancelled".into()))],
-                )
-                .unwrap(),
-                true,
-            )],
-            None,
-        )
-        .await
-        .unwrap();
+        cancel_wait_only(&runtime, &lease, wait).await;
         let stable = runtime.store.run_header(lease.run_id()).await.unwrap();
         assert_eq!(
             tick(runtime.clone(), lease.clone(), 1)
@@ -676,24 +698,7 @@ fn due_node_and_run_deadlines_are_progress_not_quiescence_or_invariant_failures(
                     RunStatus::Running
                 );
             } else {
-                // Whole-run deadline enforcement must remain responsive even when
-                // the last execution observation reported an open external wait.
-                super::super::control::enforce(runtime.clone(), lease.clone())
-                    .await
-                    .unwrap();
-                let header = runtime.store.run_header(lease.run_id()).await.unwrap();
-                assert_eq!(header.status, RunStatus::Failed);
-                let root = runtime
-                    .store
-                    .record(lease.run_id(), &key(RecordFamily::Scope, header.root_scope))
-                    .await
-                    .unwrap();
-                assert_eq!(
-                    failure(&root.payload, &runtime.config.limits)
-                        .unwrap()
-                        .code(),
-                    FailureCode::Timeout
-                );
+                assert_run_timeout(&runtime, &lease).await;
             }
             let wait = runtime
                 .store
@@ -705,4 +710,24 @@ fn due_node_and_run_deadlines_are_progress_not_quiescence_or_invariant_failures(
             assert_replay(&runtime, &lease).await;
         }
     });
+}
+async fn assert_run_timeout(runtime: &Arc<Runtime>, lease: &RunLease) {
+    // Whole-run deadline enforcement must remain responsive even when
+    // the last execution observation reported an open external wait.
+    super::super::control::enforce(runtime.clone(), lease.clone())
+        .await
+        .unwrap();
+    let header = runtime.store.run_header(lease.run_id()).await.unwrap();
+    assert_eq!(header.status, RunStatus::Failed);
+    let root = runtime
+        .store
+        .record(lease.run_id(), &key(RecordFamily::Scope, header.root_scope))
+        .await
+        .unwrap();
+    assert_eq!(
+        failure(&root.payload, &runtime.config.limits)
+            .unwrap()
+            .code(),
+        FailureCode::Timeout
+    );
 }
