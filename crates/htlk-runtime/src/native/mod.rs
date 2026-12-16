@@ -71,6 +71,8 @@ const CORE: &[&[u8]] = &[
     include_bytes!("../store/execution/deadlines.rs"),
     include_bytes!("../store/execution/receipts.rs"),
     include_bytes!("../execution/mod.rs"),
+    include_bytes!("../execution/discovery.rs"),
+    include_bytes!("../execution/coordinator.rs"),
     include_bytes!("../execution/model.rs"),
     include_bytes!("../execution/checkpoint.rs"),
     include_bytes!("../execution/frame.rs"),
