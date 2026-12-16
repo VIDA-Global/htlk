@@ -57,7 +57,6 @@ pub use partitions::{PartitionPositions, StorePartitions};
 mod execution;
 pub(crate) use execution::{DeadlineObservation, DeadlineTarget};
 
-#[path = "../store_runs.rs"]
 pub(crate) mod runs;
 
 mod artifacts;

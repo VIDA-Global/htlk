@@ -1,6 +1,8 @@
 //! Durable host receipt and initial run publication transactions.
+mod publication;
 use super::*;
 use crate::{identity::ArtifactId, records::ManifestEntry, run::PreparedRun};
+use publication::Publication;
 use std::sync::Arc;
 
 pub(crate) struct HostRequest {
@@ -22,6 +24,39 @@ pub(crate) struct RunIdBlock {
     namespace: String,
     remaining: std::ops::RangeInclusive<i64>,
 }
+impl RunIdBlock {
+    fn allocate(db: &mut rusqlite::Connection) -> Result<Self, StoreError> {
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (namespace, previous) = tx.query_row(
+            "SELECT namespace,next_run FROM runtime_identity WHERE singleton=1",
+            [],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
+        )?;
+        Self::validate(&namespace, previous)?;
+        let next = previous.checked_add(1).ok_or(StoreError::Invalid)?;
+        let end = previous.saturating_add(64);
+        tx.execute(
+            "UPDATE runtime_identity SET next_run=?1 WHERE singleton=1",
+            [end],
+        )?;
+        tx.commit()?;
+        Ok(RunIdBlock {
+            namespace,
+            remaining: next..=end,
+        })
+    }
+    fn validate(namespace: &str, previous: i64) -> Result<(), StoreError> {
+        if namespace.len() != 32
+            || !namespace
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            || previous < 0
+        {
+            return Err(StoreError::Corrupt);
+        }
+        Ok(())
+    }
+}
 impl SqliteStore {
     pub(crate) async fn coordinator_time(&self, observed: i64) -> Result<i64, StoreError> {
         timestamp(observed)?;
@@ -38,33 +73,7 @@ impl SqliteStore {
         {
             *block = Some(
                 self.connection
-                    .call(move |db| -> Result<RunIdBlock, StoreError> {
-                        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                        let (namespace, previous) = tx.query_row(
-                            "SELECT namespace,next_run FROM runtime_identity WHERE singleton=1",
-                            [],
-                            |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
-                        )?;
-                        if namespace.len() != 32
-                            || !namespace
-                                .bytes()
-                                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-                            || previous < 0
-                        {
-                            return Err(StoreError::Corrupt);
-                        }
-                        let next = previous.checked_add(1).ok_or(StoreError::Invalid)?;
-                        let end = previous.saturating_add(64);
-                        tx.execute(
-                            "UPDATE runtime_identity SET next_run=?1 WHERE singleton=1",
-                            [end],
-                        )?;
-                        tx.commit()?;
-                        Ok(RunIdBlock {
-                            namespace,
-                            remaining: next..=end,
-                        })
-                    })
+                    .call(RunIdBlock::allocate)
                     .await
                     .map_err(StoreError::from_worker)?,
             );
@@ -106,55 +115,16 @@ impl SqliteStore {
         request.check(&self.config.limits)?;
         let limits = self.config.limits.clone();
         artifacts::prepare_blobs(&mut prepared.artifacts, &limits)?;
-        self.connection.call(move|db|->Result<RunId,StoreError>{
-            let tx=db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let (observed, not_after_ms) = match time {
-                AdmissionTime::Relative(observed) => (observed, None),
-                AdmissionTime::Absolute { not_after_ms, observed, clock } => {
-                    let current = clock.now_ms().map_err(|_| StoreError::Invalid)?;
-                    timestamp(current)?;
-                    (current.max(observed), Some(not_after_ms))
-                }
-            };
-            let now=observed_time(&tx,observed)?;
-            if let Some(old)=receipt(&tx,&request,now,&limits,not_after_ms.is_some())?{tx.commit()?;return Ok(old)}
-            if not_after_ms.is_some_and(|deadline| now >= deadline) {
-                return Err(StoreError::Deadline(FailureCode::Timeout));
-            }
-            let expires=now.checked_add(retention).ok_or(StoreError::Invalid)?;
-            if retention<=0{return Err(StoreError::Invalid)}
-            let graph:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM graphs WHERE fingerprint=?1)",[prepared.fingerprint.to_string()],|r|r.get(0))?;
-            if !graph{return Err(StoreError::Missing)}
-            let root=prepared.root()?;
-            let inserted=tx.execute("INSERT OR IGNORE INTO runs(run_id,fingerprint,root_scope,status,sequence,fence,last_time_ms) VALUES(?1,?2,?3,'running',1,0,?4)",params![prepared.run_id.as_str(),prepared.fingerprint.to_string(),root.to_string(),now])?;
-            if inserted!=1{return Err(StoreError::Conflict)}
-            let created=cbor::encode(&Value::Array(vec![Value::Text(prepared.fingerprint.to_string()),Value::Text(root.to_string())]),&limits)?;
-            append_event(&tx,prepared.run_id.as_str(),1,EventMeta{kind:"run_created",actor:&request.principal,timestamp:now,causation:"start_run",command:None},&created,&limits)?;
-            let records=prepared.initial_records(now,not_after_ms)?;
-            artifacts::stage_blobs(&tx,&prepared.artifacts)?;
-            let failed=prepared.failure.is_some();
-            let mut transition=Transition{context:TransitionContext{command_id:request.key.clone(),actor:request.principal.clone(),causation:request.method.clone(),timestamp_ms:now},writes:records,next_status:if failed{Some(RunStatus::Failed)}else{None},root:None,expected_fingerprint:Some(prepared.fingerprint)};
-            let body=transitions::transition_body(&mut transition,&limits)?;
-            for write in &transition.writes {
-                if write.expected_revision.is_some(){return Err(StoreError::Invalid)}
-                artifacts::check_artifact_write(&tx,&prepared.run_id,write,&limits)?;
-                let payload=cbor::encode(&write.payload,&limits)?;
-                transitions::write_checkpoint(&tx, &prepared.run_id, write, 1, &payload)?;
-            }
-            // Existing artifact aliases must still be accepted and present when
-            // the new active manifest becomes a retention root.
-            for (_,entry) in prepared.inputs.entries(){
-                if let ManifestEntry::Value{artifact_id,content_digest,security_labels}=entry {
-                    check_input_reference(&tx,*artifact_id,*content_digest,security_labels,&limits)?;
-                }
-            }
-            let host=Value::Array(vec![Value::Text(request.principal.clone()),Value::Text(request.method.clone()),Value::Text(request.target.clone()),Value::Text(request.key.clone()),Value::Text(request.digest.to_string()),Value::Integer(expires)]);
-            let payload=cbor::encode(&Value::Array(vec![body,host]),&limits)?;
-            tx.execute("UPDATE runs SET status=?2,sequence=2,last_time_ms=?3 WHERE run_id=?1",params![prepared.run_id.as_str(),if failed{"failed"}else{"running"},now])?;
-            append_event(&tx,prepared.run_id.as_str(),2,EventMeta{kind:"run_initialized",actor:&request.principal,timestamp:now,causation:&request.method,command:Some(&request.key)},&payload,&limits)?;
-            tx.execute("INSERT INTO host_receipts(principal,method,target,idempotency_key,request_digest,run_id,expires_at_ms) VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(principal,method,target,idempotency_key) DO UPDATE SET request_digest=excluded.request_digest,run_id=excluded.run_id,expires_at_ms=excluded.expires_at_ms",params![request.principal,request.method,request.target,request.key,request.digest.to_string(),prepared.run_id.as_str(),expires])?;
-            tx.commit()?;Ok(prepared.run_id)
-        }).await.map_err(StoreError::from_worker)
+        let publication = Publication {
+            prepared,
+            request,
+            limits,
+            retention,
+        };
+        self.connection
+            .call(move |db| publication.apply(db, time))
+            .await
+            .map_err(StoreError::from_worker)
     }
 }
 impl HostRequest {
@@ -220,46 +190,6 @@ fn receipt(
         RunId::new(run, limits).map_err(|_| StoreError::Corrupt)?,
     ))
 }
-fn check_input_reference(
-    tx: &rusqlite::Transaction<'_>,
-    id: ArtifactId,
-    content: crate::identity::ValueDigest,
-    labels: &crate::records::SecurityLabels,
-    limits: &Limits,
-) -> Result<(), StoreError> {
-    if retention::expired(tx, id, limits)?.is_some() {
-        return Err(StoreError::Expired);
-    }
-    let mut statement =
-        tx.prepare("SELECT payload,final FROM records WHERE family='artifact' AND record_id=?1")?;
-    let mut rows = statement.query([id.to_string()])?;
-    let row = rows.next()?.ok_or(StoreError::Missing)?;
-    if !row.get::<_, bool>(1)? {
-        return Err(StoreError::Corrupt);
-    }
-    let value = cbor::decode(
-        row.get_ref(0)?.as_blob().map_err(|_| StoreError::Corrupt)?,
-        limits,
-    )?;
-    let metadata = crate::artifact::ArtifactMetadata::from_value(&value, limits)
-        .map_err(|_| StoreError::Corrupt)?;
-    if metadata.artifact_id() != id
-        || metadata.content_digest() != content
-        || metadata.security_labels() != labels
-    {
-        return Err(StoreError::Corrupt);
-    }
-    let bytes_present: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM value_blobs WHERE blob_digest=?1)",
-        [metadata.storage_reference().to_string()],
-        |r| r.get(0),
-    )?;
-    if !bytes_present {
-        return Err(StoreError::Corrupt);
-    }
-    Ok(())
-}
-
 #[cfg(all(test, feature = "sqlite"))]
 mod tests {
     use super::*;
