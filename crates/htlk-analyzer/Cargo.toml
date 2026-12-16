@@ -14,6 +14,10 @@ categories = ["compilers", "development-tools"]
 [package.metadata.docs.rs]
 all-features = true
 
+[package.metadata.cargo-machete]
+# Pin the transitive regex implementation recorded in the native identity.
+ignored = ["regex-automata", "regex-syntax"]
+
 [dependencies]
 htlk-executable.workspace = true
 jsonschema.workspace = true
