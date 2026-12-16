@@ -65,7 +65,6 @@ mod artifacts;
 
 mod registration;
 
-#[path = "../store_replay.rs"]
 mod replay;
 mod transitions;
 pub use replay::{ReplayState, ReplayedStartReceipt};
