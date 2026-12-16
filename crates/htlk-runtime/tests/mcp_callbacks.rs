@@ -241,14 +241,7 @@ fn sampling_and_addressed_elicitation_finish_inside_one_tool_without_reader_leas
                 }
                 let result = if kind == "form" {
                     assert!(
-                        host.respond(
-                            &caller,
-                            &owner,
-                            id,
-                            request_digest,
-                            doc(r#"{"action":"accept","content":{"amount":99}}"#),
-                            "bad"
-                        )
+                        host.respond(&caller,&owner,id,McpInteractionResponse{request_digest,result: doc(r#"{"action":"accept","content":{"amount":99}}"#),idempotency_key: "bad"})
                         .await
                         .is_err()
                     );
@@ -257,11 +250,11 @@ fn sampling_and_addressed_elicitation_finish_inside_one_tool_without_reader_leas
                     doc(r#"{"action":"accept"}"#)
                 };
                 let receipt = host
-                    .respond(&caller, &owner, id, request_digest, result.clone(), kind)
+                    .respond(&caller,&owner,id,McpInteractionResponse{request_digest,result: result.clone(),idempotency_key: kind})
                     .await
                     .unwrap();
                 let repeated = host
-                    .respond(&caller, &owner, id, request_digest, result, kind)
+                    .respond(&caller,&owner,id,McpInteractionResponse{request_digest,result,idempotency_key: kind})
                     .await
                     .unwrap();
                 assert_eq!(receipt, repeated);

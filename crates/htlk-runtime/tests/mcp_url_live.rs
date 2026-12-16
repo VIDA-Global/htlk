@@ -363,9 +363,11 @@ fn required_errors_open_addressed_interactions_before_same_stream_completions_an
                             &actor("bob"),
                             &f.owner,
                             address,
-                            view.request.params().digest(),
-                            doc(r#"{"action":"accept"}"#),
-                            "forbidden"
+                            McpInteractionResponse {
+                                request_digest: view.request.params().digest(),
+                                result: doc(r#"{"action":"accept"}"#),
+                                idempotency_key: "forbidden"
+                            }
                         )
                         .await
                         .is_err()
@@ -376,9 +378,13 @@ fn required_errors_open_addressed_interactions_before_same_stream_completions_an
                             &actor("alice"),
                             &f.owner,
                             address,
-                            view.request.params().digest(),
-                            doc(r#"{"action":"accept","content":{"secret":"forbidden"}}"#),
-                            "invalid"
+                            McpInteractionResponse {
+                                request_digest: view.request.params().digest(),
+                                result: doc(
+                                    r#"{"action":"accept","content":{"secret":"forbidden"}}"#
+                                ),
+                                idempotency_key: "invalid"
+                            }
                         )
                         .await
                         .is_err()
@@ -389,9 +395,11 @@ fn required_errors_open_addressed_interactions_before_same_stream_completions_an
                         &actor("alice"),
                         &f.owner,
                         address,
-                        view.request.params().digest(),
-                        doc(r#"{"action":"accept"}"#),
-                        &address.interaction_id.to_string(),
+                        McpInteractionResponse {
+                            request_digest: view.request.params().digest(),
+                            result: doc(r#"{"action":"accept"}"#),
+                            idempotency_key: &address.interaction_id.to_string(),
+                        },
                     )
                     .await
                     .unwrap();
@@ -401,9 +409,11 @@ fn required_errors_open_addressed_interactions_before_same_stream_completions_an
                             &actor("alice"),
                             &f.owner,
                             address,
-                            view.request.params().digest(),
-                            doc(r#"{"action":"accept"}"#),
-                            &address.interaction_id.to_string()
+                            McpInteractionResponse {
+                                request_digest: view.request.params().digest(),
+                                result: doc(r#"{"action":"accept"}"#),
+                                idempotency_key: &address.interaction_id.to_string()
+                            }
                         )
                         .await
                         .unwrap(),
@@ -556,14 +566,7 @@ fn form_and_url_frontends_share_addressed_replies_but_acceptance_is_not_completi
                             assert_eq!(url.callback_id, Some(id));
                             assert_eq!(url.completed_ms, None);
                             f.host
-                                .respond_url(
-                                    &actor("alice"),
-                                    &f.owner,
-                                    address,
-                                    url.request.params().digest(),
-                                    doc(r#"{"action":"accept"}"#),
-                                    "url-consent",
-                                )
+                                .respond_url(&actor("alice"),&f.owner,address,McpInteractionResponse{request_digest: url.request.params().digest(),result: doc(r#"{"action":"accept"}"#),idempotency_key: "url-consent"})
                                 .await
                                 .unwrap();
                             url_address = Some(address);
@@ -578,28 +581,14 @@ fn form_and_url_frontends_share_addressed_replies_but_acceptance_is_not_completi
                             );
                             assert!(
                                 f.host
-                                    .respond(
-                                        &actor("alice"),
-                                        &f.owner,
-                                        id,
-                                        view.record.request_digest,
-                                        doc(
+                                    .respond(&actor("alice"),&f.owner,id,McpInteractionResponse{request_digest: view.record.request_digest,result: doc(
                                             r#"{"action":"accept","content":{"choice":"invalid"}}"#
-                                        ),
-                                        "bad-form"
-                                    )
+                                        ),idempotency_key: "bad-form"})
                                     .await
                                     .is_err()
                             );
                             f.host
-                                .respond(
-                                    &actor("alice"),
-                                    &f.owner,
-                                    id,
-                                    view.record.request_digest,
-                                    doc(r#"{"action":"accept","content":{"choice":"ok"}}"#),
-                                    "form-consent",
-                                )
+                                .respond(&actor("alice"),&f.owner,id,McpInteractionResponse{request_digest: view.record.request_digest,result: doc(r#"{"action":"accept","content":{"choice":"ok"}}"#),idempotency_key: "form-consent"})
                                 .await
                                 .unwrap();
                         }
@@ -726,17 +715,21 @@ fn racing_authenticated_frontends_share_one_url_consent_receipt_without_retrying
                 &caller,
                 &f.owner,
                 address,
-                record.request.params().digest(),
-                doc(r#"{"action":"accept"}"#),
-                "interactive"
+                McpInteractionResponse {
+                    request_digest: record.request.params().digest(),
+                    result: doc(r#"{"action":"accept"}"#),
+                    idempotency_key: "interactive"
+                }
             ),
             f.host.respond_url(
                 &caller,
                 &f.owner,
                 address,
-                record.request.params().digest(),
-                doc(r#"{"action":"decline"}"#),
-                "headless"
+                McpInteractionResponse {
+                    request_digest: record.request.params().digest(),
+                    result: doc(r#"{"action":"decline"}"#),
+                    idempotency_key: "headless"
+                }
             ),
         );
         assert_eq!(
@@ -761,9 +754,11 @@ fn racing_authenticated_frontends_share_one_url_consent_receipt_without_retrying
                     &caller,
                     &f.owner,
                     address,
-                    record.request.params().digest(),
-                    result.clone(),
-                    key
+                    McpInteractionResponse {
+                        request_digest: record.request.params().digest(),
+                        result: result.clone(),
+                        idempotency_key: key
+                    }
                 )
                 .await
                 .unwrap(),
@@ -821,9 +816,11 @@ fn idle_http_url_callback_does_not_guess_the_only_pending_operation_as_its_paren
                     &actor("alice"),
                     &f.owner,
                     address,
-                    record.request.params().digest(),
-                    doc(r#"{"action":"accept"}"#),
-                    "independent-consent",
+                    McpInteractionResponse {
+                        request_digest: record.request.params().digest(),
+                        result: doc(r#"{"action":"accept"}"#),
+                        idempotency_key: "independent-consent",
+                    },
                 )
                 .await
                 .unwrap();

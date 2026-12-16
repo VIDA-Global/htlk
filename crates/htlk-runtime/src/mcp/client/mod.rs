@@ -55,7 +55,8 @@ mod work;
 mod workers;
 pub use interactions::{
     McpAwaitReply, McpClientAction, McpClientAuthorization, McpClientAuthorizer,
-    McpInteractionHost, McpInteractionPage, McpInteractionReceipt, McpInteractionView,
+    McpInteractionHost, McpInteractionPage, McpInteractionReceipt, McpInteractionResponse,
+    McpInteractionView,
 };
 pub use notifications::{
     McpCatalogChanged, McpNotification, McpNotificationIgnored, McpNotificationReply, McpProgress,

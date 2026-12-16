@@ -507,7 +507,9 @@ nesting allowance conservatively bounds active callbacks, including parallel one
 The `htlk/interaction` event identifies the interaction, request digest, and kind;
 it contains no question/answer values. A polling/headless frontend can enumerate the
 same identities with `list`. An authenticated frontend calls `inspect`,
-then `respond` with the exact digest and an idempotency key. Responses are validated
+then `respond(actor, owner, id, decision)`. Build `McpInteractionResponse` with
+the inspected `request_digest`, the `result` document, and an owner-scoped
+`idempotency_key` reused only for retries of that decision. Responses are validated
 against the original request schema and mode. The same API is used by terminal,
 API, and CLI frontends. New human replies require a live original session; saved
 receipts remain historical facts. `cancel` and `reconcile` have distinct grants.
@@ -532,8 +534,9 @@ tracking. The callback event adds `url_interaction_id` to its usual callback ide
 `McpInteractionHost::list_urls` supplies the same `McpUrlAddress` values to polling
 hosts. Call `inspect_url` to authorize and inspect the full URL, server/session
 identity, request digest, protection, consent, deadline, session closure and optional
-server completion timestamp. Submit `respond_url` with that parameter digest and an
-idempotency key. Callback-originated responses still use the existing callback
+server completion timestamp. Pass `respond_url(actor, owner, address, decision)`
+an `McpInteractionResponse` whose `request_digest` is the URL parameter digest.
+Callback-originated responses still use the existing callback
 ledger; error-originated consent saves a local receipt without fabricating a reply
 to the original outgoing request. Decline and cancel are valid decisions too.
 

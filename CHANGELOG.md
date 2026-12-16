@@ -33,6 +33,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Changed
 
+- **Breaking (0.2.0):** `McpInteractionHost::respond` and `respond_url` now take
+  `McpInteractionResponse` in place of the final three arguments: request digest,
+  result document and idempotency key.
 - **Breaking (0.2.0):** `Runtime::start_run_not_after` and
   `Runtime::reconcile_run_start` take `RunStartRequest` followed by the deadline.
   The deadline remains mandatory for absolute starts and optional for reconciliation.

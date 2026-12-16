@@ -124,6 +124,16 @@ pub struct McpInteractionPage {
     pub next: Option<Digest>,
 }
 
+/// A human decision bound to the exact protected request the actor inspected.
+pub struct McpInteractionResponse<'a> {
+    /// Original callback digest, or the URL parameter digest for `respond_url`.
+    pub request_digest: Digest,
+    /// Result to validate against the original request mode and schema.
+    pub result: JsonDocument,
+    /// Stable owner-scoped key for retries of this decision.
+    pub idempotency_key: &'a str,
+}
+
 /// Common interaction API for interactive and headless hosts. It uses the same
 /// current authorizer, immutable request digest, generation checks, and receipts.
 #[derive(Clone)]
@@ -232,18 +242,44 @@ impl McpInteractionHost {
     ///
     /// # Errors
     /// Returns denial, invalid content/action, stale authority, expiry or key conflict.
-    #[allow(clippy::too_many_arguments)]
     pub async fn respond_url(
         &self,
         actor: &HostContext,
         owner: &McpOwner,
         address: McpUrlAddress,
-        request_digest: Digest,
-        result: JsonDocument,
-        idempotency_key: &str,
+        decision: McpInteractionResponse<'_>,
     ) -> Result<McpInteractionReceipt, RuntimeFailure> {
         let record = self.url_record(owner, address).await?;
-        if record.request.params().digest() != request_digest {
+        self.check_consent(actor, owner, &record, &decision)?;
+        let reply_digest = if let Some(callback) = record.callback_id {
+            let callback_record = self.record(owner, callback).await?;
+            self.respond(
+                actor,
+                owner,
+                callback,
+                McpInteractionResponse {
+                    request_digest: callback_record.request_digest,
+                    ..decision
+                },
+            )
+            .await?
+            .reply_digest
+        } else {
+            self.save_consent(actor, owner, address, decision).await?
+        };
+        Ok(McpInteractionReceipt {
+            interaction_id: address.interaction_id,
+            reply_digest,
+        })
+    }
+    fn check_consent(
+        &self,
+        actor: &HostContext,
+        owner: &McpOwner,
+        record: &McpStoredUrlInteraction,
+        decision: &McpInteractionResponse<'_>,
+    ) -> Result<(), RuntimeFailure> {
+        if record.request.params().digest() != decision.request_digest {
             return Err(fail(FailureCode::Digest));
         }
         if self
@@ -253,43 +289,44 @@ impl McpInteractionHost {
         {
             return Err(fail(FailureCode::Policy));
         }
-        McpUrlConsent::from_result(&result).map_err(|_| fail(FailureCode::Input))?;
-        self.authorize_url(actor, owner, &record, McpClientAction::Reply, Some(&result))?;
-        let reply_digest = if let Some(callback) = record.callback_id {
-            let callback_record = self.record(owner, callback).await?;
-            self.respond(
-                actor,
+        McpUrlConsent::from_result(&decision.result).map_err(|_| fail(FailureCode::Input))?;
+        self.authorize_url(
+            actor,
+            owner,
+            record,
+            McpClientAction::Reply,
+            Some(&decision.result),
+        )
+    }
+    async fn save_consent(
+        &self,
+        actor: &HostContext,
+        owner: &McpOwner,
+        address: McpUrlAddress,
+        decision: McpInteractionResponse<'_>,
+    ) -> Result<Digest, RuntimeFailure> {
+        let McpInteractionResponse {
+            request_digest,
+            result,
+            idempotency_key,
+        } = decision;
+        let labels = self.authorizer.result_labels(actor, owner, &result)?;
+        self.persistence
+            .store
+            .submit_mcp_url_consent(
                 owner,
-                callback,
-                callback_record.request_digest,
-                result,
+                address.server,
+                address.session,
+                address.interaction_id,
+                request_digest,
+                actor,
                 idempotency_key,
+                result,
+                labels,
+                self.persistence.clock.now_ms()?,
             )
-            .await?
-            .reply_digest
-        } else {
-            let labels = self.authorizer.result_labels(actor, owner, &result)?;
-            self.persistence
-                .store
-                .submit_mcp_url_consent(
-                    owner,
-                    address.server,
-                    address.session,
-                    address.interaction_id,
-                    request_digest,
-                    actor,
-                    idempotency_key,
-                    result,
-                    labels,
-                    self.persistence.clock.now_ms()?,
-                )
-                .await
-                .map_err(|e| fail(e.code()))?
-        };
-        Ok(McpInteractionReceipt {
-            interaction_id: address.interaction_id,
-            reply_digest,
-        })
+            .await
+            .map_err(|e| fail(e.code()))
     }
     /// Inspects exact original URL-required error evidence. Later consent/completion
     /// cannot rewrite the error, grant retry authority or modify delivery facts.
@@ -577,16 +614,18 @@ impl McpInteractionHost {
     ///
     /// # Errors
     /// Returns purpose/schema/authority/deadline/key conflicts or storage failure.
-    #[allow(clippy::too_many_arguments)]
     pub async fn respond(
         &self,
         actor: &HostContext,
         owner: &McpOwner,
         id: Digest,
-        request_digest: Digest,
-        result: JsonDocument,
-        idempotency_key: &str,
+        decision: McpInteractionResponse<'_>,
     ) -> Result<McpInteractionReceipt, RuntimeFailure> {
+        let McpInteractionResponse {
+            request_digest,
+            result,
+            idempotency_key,
+        } = decision;
         let record = self.record(owner, id).await?;
         if record.request_digest != request_digest {
             return Err(fail(FailureCode::Digest));
@@ -600,16 +639,7 @@ impl McpInteractionHost {
             McpClientAction::Reply,
             Some(&result),
         )?;
-        let request = JsonDocument::new(&record.request, &self.limits)
-            .map_err(|_| fail(FailureCode::McpProtocol))?;
-        let kind = validate_client_request(&request, &self.config, &self.limits)
-            .map_err(|_| fail(FailureCode::Input))?;
-        if !matches!(kind, McpIncomingKind::Form | McpIncomingKind::Url) {
-            return Err(fail(FailureCode::Policy));
-        }
-        validate_client_result(&request, &result, &self.config, &self.limits)
-            .map_err(|_| fail(FailureCode::Input))?;
-        let reply = response(&request, Ok(&result), &self.limits)?;
+        let reply = self.human_reply(&record, &result)?;
         let labels = self.authorizer.result_labels(actor, owner, &result)?;
         let saved = self
             .persistence
@@ -631,6 +661,22 @@ impl McpInteractionHost {
                 .reply_digest
                 .ok_or_else(|| fail(FailureCode::Invariant))?,
         })
+    }
+    fn human_reply(
+        &self,
+        record: &McpStoredInteraction,
+        result: &JsonDocument,
+    ) -> Result<Vec<u8>, RuntimeFailure> {
+        let request = JsonDocument::new(&record.request, &self.limits)
+            .map_err(|_| fail(FailureCode::McpProtocol))?;
+        let kind = validate_client_request(&request, &self.config, &self.limits)
+            .map_err(|_| fail(FailureCode::Input))?;
+        if !matches!(kind, McpIncomingKind::Form | McpIncomingKind::Url) {
+            return Err(fail(FailureCode::Policy));
+        }
+        validate_client_result(&request, result, &self.config, &self.limits)
+            .map_err(|_| fail(FailureCode::Input))?;
+        response(&request, Ok(result), &self.limits)
     }
     /// Commits cancellation under current authority. The callback executor observes
     /// the same durable disposition; no unknown external work is refunded.
