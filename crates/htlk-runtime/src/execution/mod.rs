@@ -12,11 +12,10 @@ pub use extension::{CloseWait, ExtensionReceipt, ExtensionRequest};
 mod host;
 mod inspection;
 mod mcp;
-mod mcp_evidence;
-mod mcp_recovery;
-pub use mcp_evidence::{McpEvidenceKind, McpEvidencePayload, McpEvidenceView};
-mod mcp_samples;
-pub use mcp_samples::{McpInferenceSelection, ProtectedInferenceRevision};
+pub use mcp::{
+    McpEvidenceKind, McpEvidencePayload, McpEvidenceView, McpInferenceSelection,
+    ProtectedInferenceRevision,
+};
 mod recovery;
 mod retry;
 pub use inspection::{

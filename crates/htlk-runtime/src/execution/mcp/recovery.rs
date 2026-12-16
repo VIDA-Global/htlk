@@ -1,5 +1,5 @@
 //! Authorized adoption of an already saved graph response, without provider I/O.
-use super::{mcp, model::*, step::ScopeState};
+use crate::execution::{mcp, model::*, step::ScopeState};
 use crate::{
     HostContext, Runtime, RuntimeError,
     failure::FailureCode,

@@ -1,4 +1,7 @@
 //! Durable MCP attempts, intent-before-send, response-before-acceptance and safe retry.
+mod evidence;
+mod recovery;
+mod samples;
 use super::{
     checkpoint::NodeCompletion,
     model::*,
@@ -11,10 +14,12 @@ use crate::{
     mcp::{McpCancellation, McpDeduplication, McpDelivery, McpOutcome, McpPolicy, McpRequest},
     store::{RecordFamily, RunLease, StoredRecord},
 };
+pub use evidence::{McpEvidenceKind, McpEvidencePayload, McpEvidenceView};
 use htlk_executable::{
     ExecutionLimits, JsonDocument, McpBinding, McpBindingKind, Node, Operation,
     cbor::{Map, Value},
 };
+pub use samples::{McpInferenceSelection, ProtectedInferenceRevision};
 use std::{collections::BTreeSet, sync::Arc};
 pub(super) async fn operate(
     runtime: &Arc<Runtime>,
@@ -184,7 +189,7 @@ async fn operate_inner(
                 }
                 let result = if matches!(binding.kind(), McpBindingKind::Tool { .. }) {
                     let attempt_id: AttemptId = attempt.key.id.parse().map_err(|_| err())?;
-                    let evidence_id = super::mcp_evidence::record_id(&attempt.key.id);
+                    let evidence_id = evidence::record_id(&attempt.key.id);
                     let saved = match runtime
                         .store
                         .record(
@@ -199,7 +204,7 @@ async fn operate_inner(
                     };
                     let raw_digest = digest(&response.payload, "raw_digest")?;
                     if let Some(saved) = &saved
-                        && let Some(code) = super::mcp_evidence::validate_record(
+                        && let Some(code) = evidence::validate_record(
                             saved,
                             invocation,
                             attempt_id,
@@ -211,8 +216,7 @@ async fn operate_inner(
                         return fail_attempt(runtime, lease, node, record, &attempt, code, &policy)
                             .await;
                     }
-                    let assessed =
-                        super::mcp_evidence::assess(runtime, &scope.executable, binding, raw);
+                    let assessed = evidence::assess(runtime, &scope.executable, binding, raw);
                     if saved.is_some()
                         && let Err(error) = &assessed
                     {
@@ -227,12 +231,14 @@ async fn operate_inner(
                         )
                         .await;
                     }
-                    let evidence = super::mcp_evidence::record_value(
-                        (invocation, attempt_id),
+                    let evidence = evidence::Observation {
+                        identity: (invocation, attempt_id),
                         binding,
                         raw_digest,
-                        assessed.as_ref(),
                         delivery,
+                    }
+                    .record_value(
+                        assessed.as_ref(),
                         &labels(&record.payload, &runtime.config.limits)?,
                         &runtime.config.limits,
                     )?;
@@ -681,7 +687,7 @@ async fn operate_inner(
                 .max(1),
         );
         let dispatch_deadline = node_deadline.min(now.saturating_add(timeout as i64));
-        let graph_attempt = super::mcp_recovery::attempt_reference(
+        let graph_attempt = recovery::attempt_reference(
             crate::mcp::client::McpOperationOrigin {
                 run_id: lease.run_id().clone(),
                 invocation_id: invocation,

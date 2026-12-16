@@ -1,6 +1,6 @@
 //! Explicit authorized sample selection from genuine recorded MCP invocations.
 
-use super::{mcp_evidence::tool_binding_for_view as binding_for_view, model::*};
+use crate::execution::{mcp::evidence::tool_binding_for_view as binding_for_view, model::*};
 use crate::{
     HostContext, Runtime, RuntimeError,
     artifact::ArtifactProducer,
@@ -184,7 +184,10 @@ impl Batch<'_> {
         });
         Ok(())
     }
-    async fn binding(&mut self, view: &super::NodeView) -> Result<InferenceContext, RuntimeError> {
+    async fn binding(
+        &mut self,
+        view: &crate::execution::NodeView,
+    ) -> Result<InferenceContext, RuntimeError> {
         let (_, document) = self.runtime.source_document(view.origin_executable).await?;
         let binding = binding_for_view(&document, view, &self.runtime.config.limits)?;
         let selected_context = sample_context(binding, &self.runtime.config.limits)?;
@@ -200,7 +203,7 @@ impl Batch<'_> {
     async fn success(
         &mut self,
         selection: &McpInferenceSelection,
-        view: &super::NodeView,
+        view: &crate::execution::NodeView,
     ) -> Result<(String, JsonDocument, bool), RuntimeError> {
         let id = output(view)?;
         let artifact = self.runtime.read_artifact(self.context, id).await?;
@@ -218,7 +221,7 @@ impl Batch<'_> {
     async fn tool_error(
         &mut self,
         selection: &McpInferenceSelection,
-        view: &super::NodeView,
+        view: &crate::execution::NodeView,
     ) -> Result<(String, JsonDocument, bool), RuntimeError> {
         let attempt = view
             .attempts
@@ -285,7 +288,7 @@ fn sample_context(
     };
     Ok(selected_context)
 }
-fn uncertain(view: &super::NodeView) -> bool {
+fn uncertain(view: &crate::execution::NodeView) -> bool {
     view.attempts.iter().any(|attempt| {
         attempt.dispatch_state == "possibly_sent"
             || attempt.delivery == Some(McpDelivery::PossiblySent)
@@ -293,7 +296,7 @@ fn uncertain(view: &super::NodeView) -> bool {
                 && attempt.delivery == Some(McpDelivery::ResponseReceived))
     })
 }
-fn output(view: &super::NodeView) -> Result<crate::identity::ArtifactId, RuntimeError> {
+fn output(view: &crate::execution::NodeView) -> Result<crate::identity::ArtifactId, RuntimeError> {
     if view.status != "succeeded" {
         return Err(RuntimeError::failure(FailureCode::Input));
     }
@@ -306,7 +309,7 @@ fn output(view: &super::NodeView) -> Result<crate::identity::ArtifactId, Runtime
 fn check_producer(
     metadata: &crate::artifact::ArtifactMetadata,
     selection: &McpInferenceSelection,
-    view: &super::NodeView,
+    view: &crate::execution::NodeView,
 ) -> Result<(), RuntimeError> {
     if !matches!(metadata.producer(), ArtifactProducer::NodeOutput { invocation_id, port }
                         if *invocation_id == selection.invocation_id && port.as_str() == "value")
