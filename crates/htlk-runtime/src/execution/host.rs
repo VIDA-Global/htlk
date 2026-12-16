@@ -638,8 +638,7 @@ async fn apply(
             control::stop(
                 &runtime,
                 &lease,
-                None,
-                None,
+                control::Target::Run,
                 FailureCode::Cancelled,
                 true,
                 vec![record],

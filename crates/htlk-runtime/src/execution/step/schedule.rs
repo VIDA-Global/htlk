@@ -259,8 +259,7 @@ impl Tick<'_> {
         control::stop(
             runtime,
             lease,
-            None,
-            Some(&record.key.id),
+            control::Target::Invocation(record.key.id.clone()),
             code,
             false,
             vec![],

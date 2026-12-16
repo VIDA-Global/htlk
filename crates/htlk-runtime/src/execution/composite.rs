@@ -552,8 +552,7 @@ pub(super) async fn close_iteration(
         super::control::stop(
             runtime,
             lease,
-            Some(&scope.id.to_string()),
-            None,
+            crate::execution::control::Target::Scope(scope.id.to_string()),
             FailureCode::Timeout,
             false,
             vec![],

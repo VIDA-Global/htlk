@@ -56,7 +56,15 @@ pub(super) async fn drive(
             ),
         ) => Err(error),
         Err(error) => {
-            control::stop(&runtime, &lease, None, None, error.code(), false, vec![]).await?;
+            control::stop(
+                &runtime,
+                &lease,
+                control::Target::Run,
+                error.code(),
+                false,
+                vec![],
+            )
+            .await?;
             Ok(Progress::Terminal)
         }
         result => result,

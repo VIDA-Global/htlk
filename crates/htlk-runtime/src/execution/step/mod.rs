@@ -308,8 +308,7 @@ async fn stop_scope(
     super::control::stop(
         runtime,
         lease,
-        Some(&scope.id.to_string()),
-        None,
+        crate::execution::control::Target::Scope(scope.id.to_string()),
         code,
         false,
         vec![],
