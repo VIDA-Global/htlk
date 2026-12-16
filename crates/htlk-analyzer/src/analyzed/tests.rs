@@ -5,7 +5,146 @@ mod support;
 use super::{NativeSchemaOptions, analyze_document};
 use crate::{DiagnosticSeverity, ScopeUse};
 use htlk_executable::{cbor::Limits, *};
+use std::error::Error;
 use support::{conditional_scope, document, ports};
+
+#[test]
+fn focused_linkage_and_independent_verification_agree_on_the_exact_root() {
+    let limits = Limits::default();
+    let source = document(conditional_scope(true));
+    let wire = source.to_value(&limits).unwrap();
+    let linked = crate::LinkedDocument::from_value(&wire, &limits).unwrap();
+    let analyzed =
+        analyze_document(source.clone(), NativeSchemaOptions::default(), &limits).unwrap();
+    assert_eq!(linked.document(), &source);
+    assert_eq!(linked.policy(), analyzed.policy());
+    assert_eq!(linked.structural_summary(), analyzed.structural_summary());
+    assert_eq!(
+        linked.encode(&limits).unwrap(),
+        source.envelope(&limits).unwrap().payload()
+    );
+    let graphs = crate::verify_graphs(&source, analyzed.schemas(), &limits).unwrap();
+    let plan = graphs.plan(&ScopeUse::Root).unwrap();
+    let [binding] = plan.bindings() else {
+        panic!("one output binding")
+    };
+    assert_eq!(
+        binding.destination(),
+        &crate::WaitVertex::Output("result".parse().unwrap())
+    );
+    assert!(binding.required());
+    assert!(binding.needs_uniqueness_check());
+    assert!(!binding.may_overlap());
+    assert_eq!(
+        binding.candidates(),
+        &["a".parse().unwrap(), "b".parse().unwrap()]
+    );
+}
+
+#[test]
+fn missing_nested_scope_fails_before_graph_planning_and_preserves_its_cause() {
+    let limits = Limits::default();
+    let valid = analyze_document(
+        document(ScopeFields::default()),
+        NativeSchemaOptions::default(),
+        &limits,
+    )
+    .unwrap();
+    let missing = digest::Digest::from_bytes([8; 32]);
+    let node = Node::new(
+        NodeFields::new("child".parse().unwrap(), Operation::Scope(missing)),
+        &limits,
+    )
+    .unwrap();
+    let source = document(ScopeFields {
+        nodes: vec![node],
+        ..Default::default()
+    });
+    let graph = crate::verify_graphs(&source, valid.schemas(), &limits)
+        .err()
+        .unwrap();
+    assert_eq!(graph.scope_use, None);
+    assert_eq!(graph.scope, None);
+    let cause = graph.source().unwrap().source().unwrap();
+    assert!(cause.is::<crate::LinkageError>());
+    assert!(graph.to_string().contains(&graph.cause.to_string()));
+    let unlocated = crate::DocumentAnalysisError::from(graph)
+        .diagnostic(&source, &limits)
+        .unwrap();
+    assert!(unlocated.location.pointer.tokens().is_empty());
+    let error = analyze_document(source.clone(), NativeSchemaOptions::default(), &limits)
+        .err()
+        .unwrap();
+    let located = error
+        .source()
+        .unwrap()
+        .downcast_ref::<crate::LinkageDiagnostic>()
+        .unwrap();
+    assert_eq!(
+        located
+            .source()
+            .unwrap()
+            .downcast_ref::<crate::LinkageError>(),
+        Some(&located.error)
+    );
+    assert!(located.to_string().contains(&located.error.to_string()));
+    let report = error.diagnostic(&source, &limits).unwrap();
+    assert_eq!(report.code, "C_NAME");
+    assert_eq!(report.location, located.location);
+    for maximum in [1, report.location.pointer.to_string().len()] {
+        let tight = Limits {
+            max_document_bytes: maximum,
+            ..limits
+        };
+        assert!(
+            matches!(error.diagnostic(&source, &tight), Err(crate::LinkageError::LimitExceeded { maximum: n, .. }) if n == maximum)
+        );
+    }
+}
+
+fn equals(left: Expression, right: Expression) -> Expression {
+    Expression::new(
+        ExpressionKind::Binary {
+            operator: BinaryOperator::Eq,
+            left: Box::new(left),
+            right: Box::new(right),
+        },
+        &Limits::default(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn literal_and_complement_proofs_are_symmetric_but_not_general_boolean_inference() {
+    let limits = Limits::default();
+    let scope = conditional_scope(true);
+    let flag = scope.edges[0].guard().clone();
+    let inverse = scope.edges[1].guard().clone();
+    let yes = Expression::literal(ScalarLiteral::Boolean(true));
+    let no = Expression::literal(ScalarLiteral::Boolean(false));
+    let positive = equals(yes.clone(), flag.clone());
+    let negative = equals(flag.clone(), no.clone());
+    let tautology = equals(flag.clone(), flag.clone());
+    let other = equals(inverse.clone(), no);
+    for (left, right, overlap) in [
+        (inverse.clone(), flag.clone(), false),
+        (positive.clone(), negative, false),
+        (positive.clone(), equals(flag, yes), true),
+        (positive.clone(), other, true),
+        (positive, tautology.clone(), true),
+        (inverse, tautology, true),
+    ] {
+        let mut fields = scope.clone();
+        fields.edges[0] = fields.edges[0].clone().with_guard(left);
+        fields.edges[1] = fields.edges[1].clone().with_guard(right);
+        let result =
+            analyze_document(document(fields), NativeSchemaOptions::default(), &limits).unwrap();
+        assert_eq!(result.diagnostics().len(), usize::from(overlap));
+        let binding = &result.graphs().plan(&ScopeUse::Root).unwrap().bindings()[0];
+        assert_eq!(binding.may_overlap(), overlap);
+        assert!(binding.needs_uniqueness_check());
+    }
+}
 
 #[test]
 fn overlap_reports_name_each_writer_once_in_canonical_order() {
