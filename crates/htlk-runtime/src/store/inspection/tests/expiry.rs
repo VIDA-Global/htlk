@@ -12,6 +12,54 @@ pub(super) async fn initialization_and_expiry(store: &Store) {
     let retained = store.open_inspection_snapshot(&run, None).await.unwrap();
     let expired = expire(store, &run, &artifact, &retained).await;
     check_lazy_reads(store, &artifact, &retained, &expired).await;
+    check_tombstone(store, &artifact, &expired).await;
+}
+
+async fn check_tombstone(store: &Store, artifact: &PreparedArtifact, expired: &InspectionSnapshot) {
+    let id = artifact.metadata().artifact_id();
+    for family in ["artifact", "tombstone"] {
+        for change in ["final=0", "revision=0"] {
+            let sql = format!(
+                "UPDATE inspection_changes SET {change} WHERE record_number IN (SELECT record_number FROM inspection_record_keys WHERE family='{family}')"
+            );
+            integrity::inject(store, &sql).await;
+            assert!(matches!(
+                store.inspection_artifact(expired, id).await,
+                Err(StoreError::Corrupt)
+            ));
+            integrity::restore(store).await;
+        }
+    }
+    let key = RecordKey {
+        family: RecordFamily::Tombstone,
+        id: id.to_string(),
+    };
+    let original = store.inspection_record(expired, &key).await.unwrap();
+    let Value::Map(fields) = &original.payload else {
+        panic!()
+    };
+    for (key, value) in [
+        ("expired_at_ms", Value::Null),
+        ("expired_at_ms", Value::Integer(-1)),
+        ("reason", Value::Text("unverified".into())),
+        ("artifact_id", Value::Text("other".into())),
+    ] {
+        let entries = fields
+            .iter()
+            .map(|(k, v)| (k.into(), if k == key { value.clone() } else { v.clone() }));
+        let payload = Value::Map(cbor::Map::try_from_entries(entries).unwrap());
+        let changed = StoredRecord {
+            payload,
+            ..original.clone()
+        };
+        assert_eq!(expiry(changed, id), Err(StoreError::Corrupt));
+    }
+    let malformed = StoredRecord {
+        payload: Value::Null,
+        ..original.clone()
+    };
+    assert_eq!(expiry(malformed, id), Err(StoreError::Corrupt));
+    assert_eq!(expiry(original, id), Ok(20));
 }
 async fn initialize(store: &Store) -> (RunId, VerifiedExecutable<'static>) {
     let limits = Limits::default();

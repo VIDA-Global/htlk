@@ -47,6 +47,8 @@ mod batch;
 #[cfg(feature = "sqlite")]
 mod expiry;
 mod frozen;
+#[cfg(feature = "sqlite")]
+mod integrity;
 #[cfg(feature = "postgres")]
 mod postgres;
 use batch::batch_abort_contract;
