@@ -1,4 +1,6 @@
 //! Canonical, source-independent analysis reports.
+#[cfg(test)]
+mod tests;
 use crate::{ExpressionSite, LinkageError, ScopeUse};
 use htlk_executable::{
     CanonicalDocument, Expression, ExpressionKind as E, JsonPointer, cbor::Limits, digest::Digest,

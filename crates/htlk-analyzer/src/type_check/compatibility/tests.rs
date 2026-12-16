@@ -64,6 +64,21 @@ fn choices(values: &[&str]) -> Ty {
 }
 
 #[test]
+fn error_and_regex_records_have_distinct_required_string_fields() {
+    let error = Ty::builtin(B::Error);
+    let regex = Ty::builtin(B::Regex);
+    for name in ["code", "message"] {
+        boundary(error.clone(), record(name, B::String, true), Static);
+        boundary(error.clone(), record(name, B::Integer, true), Disjoint);
+        boundary(record(name, B::String, true), error.clone(), Disjoint);
+    }
+    for name in ["pattern", "flags"] {
+        boundary(regex.clone(), record(name, B::String, true), Static);
+        boundary(error.clone(), record(name, B::String, true), Disjoint);
+    }
+}
+
+#[test]
 fn enum_intersection_requires_checking_only_for_partial_overlap() {
     let allowed = choices(&["blue", "green"]);
     boundary(choices(&["green"]), allowed.clone(), Static);
