@@ -14,11 +14,6 @@ pub mod identity;
 pub mod influence;
 pub mod inspection;
 pub mod mcp;
-mod mcp_content;
-mod mcp_control;
-mod mcp_extract;
-mod mcp_normalize;
-mod mcp_protocol;
 mod native;
 pub mod records;
 pub mod retention;
@@ -37,15 +32,15 @@ pub use evaluate::{
     EvaluationValue, evaluate, evaluate_condition,
 };
 pub use inspection::{InspectionContext, InspectionError, InspectionPolicy, Inspector};
-pub use mcp_content::{link_mcp_content_library, mcp_content_library};
-pub use mcp_extract::{
+pub use mcp::content::{link_mcp_content_library, mcp_content_library};
+pub use mcp::extract::{
     ExtractedCandidate, ExtractionDiagnostic, ExtractionError, ExtractionReport, ExtractionSource,
     ExtractionStatus, ExtractionUsage, TextExtractionMethod, extract_mcp_json,
 };
-pub use mcp_normalize::{
+pub use mcp::normalize::{
     NormalizedToolResult, ToolNormalizationError, ToolResultFailure, normalize_mcp_tool_result,
 };
-pub use mcp_protocol::{
+pub use mcp::protocol::{
     validate_mcp_prompt_result, validate_mcp_tool_result, validate_resource_snapshot,
 };
 pub use native::{

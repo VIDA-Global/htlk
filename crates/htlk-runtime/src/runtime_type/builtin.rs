@@ -99,7 +99,7 @@ fn regex(value: &Value, meter: &mut EvaluationMeter<'_>) -> Result<bool, Error> 
 }
 fn resource(value: &Value, meter: &mut EvaluationMeter<'_>) -> Result<bool, Error> {
     inspect_collections(value, meter)?;
-    match crate::mcp_protocol::snapshot_shape(value, meter.codec_limits()) {
+    match crate::mcp::protocol::snapshot_shape(value, meter.codec_limits()) {
         Ok(_) => Ok(true),
         Err(McpValidationError::SnapshotShape | McpValidationError::SnapshotIdentity) => Ok(false),
         Err(McpValidationError::Codec(e)) => Err(e.into()),

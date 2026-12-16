@@ -396,7 +396,7 @@ pub struct Runtime {
     cache: Mutex<BTreeMap<Digest, Arc<VerifiedExecutable<'static>>>>,
     pub(crate) execution: Mutex<Option<actix::WeakAddr<crate::execution::Supervisor>>>,
     pub(crate) mcp: Option<Arc<dyn crate::mcp::McpAdapter>>,
-    pub(crate) mcp_control: crate::mcp_control::McpControl,
+    pub(crate) mcp_control: crate::mcp::control::McpControl,
     // Rebuildable scheduler observation: valid only at this exact journal sequence
     // and before the earliest timer. Never serialized or used to execute work.
     pub(crate) quiescent: Mutex<BTreeMap<crate::identity::RunId, (i64, i64)>>,

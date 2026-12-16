@@ -13,7 +13,12 @@ use htlk_executable::{
 use std::{collections::BTreeMap, future::Future, pin::Pin, sync::Arc, time::Duration};
 
 pub mod client;
+pub(crate) mod content;
+pub(crate) mod control;
+pub(crate) mod extract;
 mod native_sessions;
+pub(crate) mod normalize;
+pub(crate) mod protocol;
 use native_sessions::NativeSessions;
 
 /// An externally enforced, trusted-adapter-verified duplicate suppression contract.

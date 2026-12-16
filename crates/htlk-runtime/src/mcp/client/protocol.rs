@@ -218,7 +218,7 @@ pub(super) fn sampling_service(params: &Map) -> McpClientService {
 fn binary(content: &Value, limits: &Limits) -> Result<(), RuntimeFailure> {
     for block in blocks(content) {
         let block = as_map(block)?;
-        crate::mcp_protocol::content_binary(block, limits)
+        crate::mcp::protocol::content_binary(block, limits)
             .map_err(|_| fail(FailureCode::McpProtocol))?;
         if block.get("type") == Some(&Value::Text("tool_result".into())) {
             binary(get(block, "content")?, limits)?;
