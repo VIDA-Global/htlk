@@ -75,6 +75,8 @@ const CORE: &[&[u8]] = &[
     include_bytes!("../execution/checkpoint.rs"),
     include_bytes!("../execution/frame.rs"),
     include_bytes!("../execution/step/mod.rs"),
+    include_bytes!("../execution/step/schedule.rs"),
+    include_bytes!("../execution/step/batch.rs"),
     include_bytes!("../execution/step/selection.rs"),
     include_bytes!("../execution/working.rs"),
     include_bytes!("../execution/composite.rs"),
