@@ -695,8 +695,10 @@ async fn operate_inner(
             },
             scope.executable.fingerprint(),
             *binding_id,
-            lease.fence(),
-            dispatch_deadline,
+            recovery::Dispatch {
+                fence: lease.fence(),
+                deadline_ms: dispatch_deadline,
+            },
             &attempt.payload,
             &runtime.config.limits,
         )?;
