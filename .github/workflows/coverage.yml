@@ -90,7 +90,8 @@ jobs:
         run: |
           mkdir -p target/coverage
           cargo +${{ matrix.toolchain }} llvm-cov report --workspace --json --output-path target/coverage/coverage.json
-          cargo +${{ matrix.toolchain }} llvm-cov report --workspace --lcov --output-path target/coverage/lcov.info
+          # Patch evidence includes changed Rust test modules under src/.
+          cargo +${{ matrix.toolchain }} llvm-cov report --workspace --no-default-ignore-filename-regex --lcov --output-path target/coverage/lcov.info
           cargo +${{ matrix.toolchain }} llvm-cov report --workspace --html --output-dir target/coverage
 
       - name: Enforce per-crate coverage

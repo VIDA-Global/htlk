@@ -32,7 +32,7 @@ and run the primary instrumented suite from [testing](testing.md#running-locally
 Before cleaning its profiles, run:
 
 ```console
-cargo +1.98.0 llvm-cov report --workspace --lcov --output-path target/coverage/lcov.info
+cargo +1.98.0 llvm-cov report --workspace --no-default-ignore-filename-regex --lcov --output-path target/coverage/lcov.info
 node tools/quality/patch.mjs "$base" target/coverage/lcov.info
 git diff "$base" HEAD -- 'crates/*/src/*.rs' 'src/*.rs' > target/quality.patch
 node tools/quality/mutation.mjs target/quality.patch
@@ -44,7 +44,9 @@ node tools/quality/mutation.mjs target/quality.patch
   Each crate requires 95% lines, 95% functions and 90% branches, except
   `htlk-executable` (98%, 97%, 95% respectively) and the facade (100% for
   applicable metrics). Changed lines with LCOV counts require 95%
-  coverage on PRs. Missing file evidence fails; inspect the report for sources
+  coverage on PRs. The LCOV export includes `tests.rs` and `tests/` modules
+  under `src/` because the patch check covers those files too. The per-crate
+  thresholds use the standard JSON report. Missing file evidence fails; inspect the report for sources
   containing only declarations. Unmapped lines don't count toward the percentage.
 - Mutation testing runs all-feature workspace library tests for candidates found
   in the diff. Catch at least 85% of viable mutants; timeouts and incomplete runs

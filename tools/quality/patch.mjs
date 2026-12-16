@@ -4,18 +4,28 @@ import { git, policy, report } from './policy.mjs';
 
 export function patch(diff, lcov) {
   const files = new Map();
-  let hits;
+  const sources = new Set();
+  let hits, mapped;
   for (const line of lcov.split('\n')) {
     if (line.startsWith('SF:')) {
-      const file = relative('.', line.slice(3));
-      if (hits || files.has(file)) throw new Error(`Invalid LCOV record: ${file}`);
+      const source = line.slice(3);
+      const file = relative('.', source);
+      if (hits || !source || sources.has(source)) throw new Error(`Invalid LCOV record: ${file}`);
+      sources.add(source);
+      // A #[path] import can compile the same source as both src/x.rs and
+      // tests/../src/x.rs. Count each physical line once across those builds.
+      mapped = files.get(file) ?? new Map();
+      files.set(file, mapped);
       hits = new Map();
-      files.set(file, hits);
     } else if (line.startsWith('DA:')) {
       const match = /^DA:(\d+),(\d+)(?:,.*)?$/.exec(line);
       if (!hits || !match || hits.has(+match[1])) throw new Error(`Invalid LCOV line: ${line}`);
       hits.set(+match[1], +match[2]);
-    } else if (line === 'end_of_record') hits = undefined;
+    } else if (line === 'end_of_record') {
+      if (!hits) throw new Error('Unexpected LCOV terminator');
+      for (const [number, count] of hits) mapped.set(number, Math.max(mapped.get(number) ?? 0, count));
+      hits = undefined;
+    }
   }
   if (hits || !files.size) throw new Error('Incomplete LCOV');
   let file, total = 0;
