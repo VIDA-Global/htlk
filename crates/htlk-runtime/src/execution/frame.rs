@@ -2,8 +2,7 @@
 use super::{artifacts::WorkerArtifactResolver, checkpoint::InvocationCheckpoint, model::*};
 use crate::{
     EvaluationContext, EvaluationError, EvaluationMeter, EvaluationOutcome, EvaluationValue,
-    HostContext, RuntimePolicy,
-    artifact::access::ArtifactReader,
+    HostContext, Runtime, RuntimePolicy,
     failure::RuntimeFailure,
     identity::{ArtifactId, RunId, ScopeInstanceId},
     influence::{
@@ -42,18 +41,16 @@ pub(super) struct Frame {
 }
 impl Frame {
     pub fn new(
-        reader: ArtifactReader,
-        policy: Arc<dyn RuntimePolicy>,
-        limits: Limits,
+        runtime: &Runtime,
         context: HostContext,
         run: RunId,
         scope: ScopeInstanceId,
         base: SecurityLabels,
     ) -> Self {
         Self {
-            artifacts: WorkerArtifactResolver::new(reader, context.clone()),
-            policy,
-            limits,
+            artifacts: WorkerArtifactResolver::new(runtime.artifact_reader(), context.clone()),
+            policy: Arc::clone(&runtime.policy),
+            limits: runtime.config.limits.clone(),
             context,
             run,
             scope,
@@ -87,14 +84,23 @@ impl Frame {
         Ok(())
     }
     pub fn bind(&mut self, reference: ValueReference, slot: Slot, labels: SecurityLabels) {
-        self.values.insert(reference.clone(), slot);
-        self.influence.references.insert(
+        self.bind_influenced(
             reference,
+            slot,
             ReferenceInfluence {
                 labels,
                 cause: None,
             },
         );
+    }
+    fn bind_influenced(
+        &mut self,
+        reference: ValueReference,
+        slot: Slot,
+        influence: ReferenceInfluence,
+    ) {
+        self.values.insert(reference.clone(), slot);
+        self.influence.references.insert(reference, influence);
     }
     pub fn siblings(
         &mut self,
@@ -107,17 +113,15 @@ impl Frame {
                 continue;
             };
             let checkpoint = InvocationCheckpoint::parse(record, &self.limits)?;
-            let influence = checkpoint.influence().clone();
-            let cause = checkpoint.cause(scope_definition, index, &self.limits)?;
+            let influence = ReferenceInfluence {
+                labels: checkpoint.influence().clone(),
+                cause: checkpoint.cause(scope_definition, index, &self.limits)?,
+            };
             self.outcomes
                 .insert(definition.id().clone(), checkpoint.outcome());
-            self.influence.outcomes.insert(
-                definition.id().clone(),
-                ReferenceInfluence {
-                    labels: influence.clone(),
-                    cause: cause.clone(),
-                },
-            );
+            self.influence
+                .outcomes
+                .insert(definition.id().clone(), influence.clone());
             for (port, _) in definition.fields().outputs.iter() {
                 let slot = match checkpoint.output(port)? {
                     SourceState::Value(id) => Slot::Artifact(id),
@@ -125,7 +129,7 @@ impl Frame {
                     SourceState::Unavailable(_) => Slot::Unavailable,
                     SourceState::Pending => Slot::Pending,
                 };
-                self.bind(
+                self.bind_influenced(
                     ValueReference::Output {
                         node: definition.id().clone(),
                         port: port.clone(),
@@ -133,17 +137,20 @@ impl Frame {
                     slot,
                     influence.clone(),
                 );
-                if let Some(reference) =
-                    self.influence.references.get_mut(&ValueReference::Output {
-                        node: definition.id().clone(),
-                        port: port.clone(),
-                    })
-                {
-                    reference.cause = cause.clone();
-                }
             }
         }
         Ok(())
+    }
+    fn artifact(
+        &self,
+        id: ArtifactId,
+        meter: &mut EvaluationMeter<'_>,
+    ) -> Result<EvaluationValue, EvaluationError> {
+        let value = self.artifacts.read_on_worker(id).map_err(|failure| {
+            self.fault.replace(Some(failure));
+            EvaluationError::UnavailableSource
+        })?;
+        Ok(EvaluationValue::Present(meter.copy_value(&value)?))
     }
     pub fn evaluate(
         &self,
@@ -189,16 +196,7 @@ impl EvaluationContext for Frame {
             Slot::Pending => Ok(EvaluationValue::Pending),
             Slot::Unavailable => Err(EvaluationError::UnavailableSource),
             Slot::Value(value) => Ok(EvaluationValue::Present(meter.copy_value(value)?)),
-            Slot::Artifact(id) => {
-                let value = match self.artifacts.read_on_worker(*id) {
-                    Ok(value) => value,
-                    Err(failure) => {
-                        self.fault.replace(Some(failure));
-                        return Err(EvaluationError::UnavailableSource);
-                    }
-                };
-                Ok(EvaluationValue::Present(meter.copy_value(&value)?))
-            }
+            Slot::Artifact(id) => self.artifact(*id, meter),
         }
     }
     fn outcome(&self, node: &Identifier) -> Option<&EvaluationOutcome> {

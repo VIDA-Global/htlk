@@ -118,14 +118,15 @@ pub(super) fn failure(value: &Value, limits: &Limits) -> Result<RuntimeFailure, 
     RuntimeFailure::from_value(field(value, "failure")?, limits).map_err(|_| err())
 }
 pub(super) fn use_site(value: &Value) -> Result<htlk_analyzer::ScopeUse, RuntimeError> {
-    match field(value, "scope_use")? {
-        Value::Array(a) if a.len() == 1 && text(&a[0])? == "root" => {
-            Ok(htlk_analyzer::ScopeUse::Root)
-        }
-        Value::Array(a) if a.len() == 3 && text(&a[0])? == "node" => {
+    let Value::Array(parts) = field(value, "scope_use")? else {
+        return Err(err());
+    };
+    match parts.as_slice() {
+        [Value::Text(tag)] if tag == "root" => Ok(htlk_analyzer::ScopeUse::Root),
+        [Value::Text(tag), Value::Text(scope), Value::Text(node)] if tag == "node" => {
             Ok(htlk_analyzer::ScopeUse::Node {
-                scope: text(&a[1])?.parse().map_err(|_| err())?,
-                node: text(&a[2])?.parse().map_err(|_| err())?,
+                scope: scope.parse().map_err(|_| err())?,
+                node: node.parse().map_err(|_| err())?,
             })
         }
         _ => Err(err()),

@@ -12,9 +12,7 @@ pub(in crate::execution) async fn frame(
     let (inputs, ports) = own.unwrap_or((&scope.record.payload, &scope.definition.fields().inputs));
     let base = labels(inputs, &runtime.config.limits)?;
     let mut frame = Frame::new(
-        runtime.artifact_reader(),
-        Arc::clone(&runtime.policy),
-        runtime.config.limits.clone(),
+        runtime,
         scope.context.clone(),
         lease.run_id().clone(),
         scope.id,
