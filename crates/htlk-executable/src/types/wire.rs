@@ -1,137 +1,9 @@
-use std::fmt::{self, Write as _};
-
-use crate::cbor as htlk_cbor;
-use htlk_cbor::{LimitKind, Limits, Map, Value};
-
-use super::{BuiltinType, Port, TypeContext, ValueType, ValueTypeKind};
-use crate::digest::{Digest, ParseDigestError};
-use crate::record_accounting::{EncodingLimitError, RecordAccounting};
-use crate::{Identifier, ParseIdentifierError};
-
-/// A canonical type/port construction or decoding failure.
-///
-/// Descriptions and field names in errors are fixed schema terms, not submitted
-/// values. Codec, identifier, and digest failures remain available as sources.
-/// Display provides user-facing explanations; classify errors by their variants.
-/// Consumers classifying all resource-limit failures must handle both
-/// [`Self::LimitExceeded`] during conversion and [`Self::Codec`] wrapping
-/// [`htlk_cbor::ErrorKind::LimitExceeded`] during codec operations.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum TypeError {
-    /// Underlying canonical CBOR failure, including input byte offsets.
-    Codec(htlk_cbor::Error),
-    /// A record/array/scalar has the wrong shape at the named schema site.
-    InvalidShape(&'static str),
-    /// Text is not a supported canonical built-in type name (aliases are not accepted).
-    UnknownBuiltin,
-    /// A tagged type array uses an unknown constructor.
-    UnknownConstructor,
-    /// A port contains an undeclared metadata field.
-    UnknownPortField,
-    /// A required port metadata field is missing.
-    MissingPortField(&'static str),
-    /// A union has fewer than two distinct normalized members.
-    UnionCardinality,
-    /// An enum contains no members.
-    EmptyEnum,
-    /// An enum repeats the same exact string.
-    DuplicateEnumMember,
-    /// The canonical record violates the stated ordering/normalization rule.
-    NonCanonical(&'static str),
-    /// A signature-only constructor appeared in ordinary value context.
-    SignatureOnly(&'static str),
-    /// A signature variable's identifier is malformed.
-    Identifier(ParseIdentifierError),
-    /// A schema digest is malformed.
-    Digest(ParseDigestError),
-    /// Building the canonical representation would exceed a codec limit.
-    LimitExceeded {
-        /// Resource whose ceiling was exceeded.
-        limit: LimitKind,
-        /// Configured ceiling.
-        maximum: usize,
-    },
-    /// Reserving conversion/normalization storage failed.
-    AllocationFailed,
-}
-
-impl From<htlk_cbor::Error> for TypeError {
-    fn from(error: htlk_cbor::Error) -> Self {
-        Self::Codec(error)
-    }
-}
-
-impl From<EncodingLimitError> for TypeError {
-    fn from(error: EncodingLimitError) -> Self {
-        Self::LimitExceeded {
-            limit: error.limit,
-            maximum: error.maximum,
-        }
-    }
-}
-
-impl fmt::Display for TypeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Codec(error) => write!(f, "Could not process the type or port representation: {error}"),
-            Self::InvalidShape(site) => f.write_str(match *site {
-                "type" => "A type must be a built-in type name or a tagged constructor array.",
-                "type constructor" => "A type constructor array must begin with a text constructor name.",
-                "constructor arity" => "The type constructor has an incorrect number of arguments.",
-                "port record" => "A port must be a map containing type and required fields.",
-                "required boolean" => "The port's required field must be a boolean.",
-                "record fields" => "Record fields must be a map from field names to port declarations.",
-                "enum members" => "Enum members must be an array of strings.",
-                "enum member" => "Each enum member must be a string.",
-                "union members" => "Union members must be an array of type descriptions.",
-                "schema digest" => "A schema type must contain a digest encoded as text.",
-                "type variable" => "A type variable must contain an identifier encoded as text.",
-                "function parameters" => "Function parameters must be an array of port declarations.",
-                _ => "The type or port representation has an invalid shape.",
-            }),
-            Self::UnknownBuiltin => f.write_str("The type name is not a supported canonical built-in type name."),
-            Self::UnknownConstructor => f.write_str("The type constructor is not supported."),
-            Self::UnknownPortField => f.write_str("A port may contain only type and required fields."),
-            Self::MissingPortField(field) => f.write_str(match *field {
-                "type" => "The port is missing its type field.",
-                "required" => "The port is missing its required field.",
-                _ => "The port is missing a required metadata field.",
-            }),
-            Self::UnionCardinality => f.write_str("A union must contain at least two distinct types after normalization."),
-            Self::EmptyEnum => f.write_str("An enum must contain at least one string member."),
-            Self::DuplicateEnumMember => f.write_str("An enum must not contain duplicate string members."),
-            Self::NonCanonical(rule) => f.write_str(match *rule {
-                "enum UTF-8 ordering" => "Enum members must be sorted by their UTF-8 bytes.",
-                "nested union" => "A canonical union must be flattened rather than contain another union directly.",
-                "union encoded-byte ordering/uniqueness" => "Union members must be distinct and sorted by their canonical encoded bytes.",
-                _ => "The type representation does not follow the required canonical form.",
-            }),
-            Self::SignatureOnly(kind) => f.write_str(match *kind {
-                "var" => "Type variables are only permitted in signature declarations.",
-                "function" => "Function types are only permitted in signature declarations.",
-                _ => "This type constructor is only permitted in signature declarations.",
-            }),
-            Self::Identifier(error) => write!(f, "Could not process the type variable's identifier: {error}"),
-            Self::Digest(error) => write!(f, "The schema type has an invalid digest: {error}"),
-            Self::LimitExceeded { limit: LimitKind::DocumentBytes, maximum } => write!(f, "The type representation exceeds the configured maximum of {maximum} bytes."),
-            Self::LimitExceeded { limit: LimitKind::Depth, maximum } => write!(f, "The type representation exceeds the configured maximum depth of {maximum}."),
-            Self::AllocationFailed => f.write_str("Could not allocate memory to construct or normalize the type or port representation."),
-        }
-    }
-}
-
-impl std::error::Error for TypeError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Codec(error) => Some(error),
-            Self::Identifier(error) => Some(error),
-            Self::Digest(error) => Some(error),
-            _ => None,
-        }
-    }
-}
-
+use super::{BuiltinType, Port, TypeContext, TypeError, ValueType, ValueTypeKind};
+use crate::Identifier;
+use crate::cbor::{Limits, Map, Value};
+use crate::digest::Digest;
+use crate::record_accounting::RecordAccounting;
+use std::fmt::Write as _;
 fn allocation(_: std::collections::TryReserveError) -> TypeError {
     TypeError::AllocationFailed
 }
@@ -200,41 +72,47 @@ impl<'a> Builder<'a> {
         use ValueTypeKind as K;
         match kind {
             K::Builtin(builtin) => self.text(builtin.as_str(), depth),
-            K::List(child) | K::Map(child) => {
-                let mut values = self.tagged(
-                    if matches!(kind, K::List(_)) {
-                        "list"
-                    } else {
-                        "map"
-                    },
-                    2,
-                    depth,
-                )?;
-                push(&mut values, self.ty(&child.kind, depth + 1)?)?;
-                Ok(Value::Array(values))
-            }
+
+            K::List(child) => self.container("list", child, depth),
+            K::Map(child) => self.container("map", child, depth),
             K::Record(fields) => self.record(fields, depth),
             K::Union(members) => self.union(members, depth),
             K::Enum(members) => self.enumeration(members, depth),
-            K::Schema(digest) => {
-                let mut values = self.tagged("schema", 2, depth)?;
-                let mut text = String::new();
-                text.try_reserve_exact(71).map_err(allocation)?;
-                write!(&mut text, "{digest}").expect("String formatting cannot fail");
-                push(&mut values, self.text(&text, depth + 1)?)?;
-                Ok(Value::Array(values))
-            }
-            K::Var(name) => {
-                signature(self.context, "var")?;
-                let mut values = self.tagged("var", 2, depth)?;
-                push(&mut values, self.text(name.as_str(), depth + 1)?)?;
-                Ok(Value::Array(values))
-            }
+
+            K::Schema(digest) => self.schema(digest, depth),
+            K::Var(name) => self.variable(name, depth),
             K::Function {
                 parameters,
                 returns,
             } => self.function(parameters, returns, depth),
         }
+    }
+
+    fn container(
+        &mut self,
+        tag: &str,
+        child: &ValueType,
+        depth: usize,
+    ) -> Result<Value, TypeError> {
+        let mut values = self.tagged(tag, 2, depth)?;
+        push(&mut values, self.ty(&child.kind, depth + 1)?)?;
+        Ok(Value::Array(values))
+    }
+
+    fn schema(&mut self, digest: &Digest, depth: usize) -> Result<Value, TypeError> {
+        let mut values = self.tagged("schema", 2, depth)?;
+        let mut text = String::new();
+        text.try_reserve_exact(71).map_err(allocation)?;
+        write!(&mut text, "{digest}").expect("String formatting cannot fail");
+        push(&mut values, self.text(&text, depth + 1)?)?;
+        Ok(Value::Array(values))
+    }
+
+    fn variable(&mut self, name: &Identifier, depth: usize) -> Result<Value, TypeError> {
+        signature(self.context, "var")?;
+        let mut values = self.tagged("var", 2, depth)?;
+        push(&mut values, self.text(name.as_str(), depth + 1)?)?;
+        Ok(Value::Array(values))
     }
 
     // Separate collection branches keep the recursive dispatch frame small.
@@ -363,11 +241,16 @@ pub(super) fn parse_type(
     limits: &Limits,
     normalize: bool,
 ) -> Result<ValueType, TypeError> {
-    use ValueTypeKind as K;
     if let Value::Text(name) = value {
         return Ok(ValueType::builtin(BuiltinType::parse(name)?));
     }
     let values = array(value, "type")?;
+
+    let tag = constructor(values)?;
+    let kind = parse_constructor(tag, values, context, limits, normalize)?;
+    Ok(ValueType { kind })
+}
+fn constructor(values: &[Value]) -> Result<&str, TypeError> {
     let Some(first) = values.first() else {
         return Err(TypeError::InvalidShape("type constructor"));
     };
@@ -380,36 +263,50 @@ pub(super) fn parse_type(
     if values.len() != expected {
         return Err(TypeError::InvalidShape("constructor arity"));
     }
-    let kind = match tag {
-        "list" | "map" => {
-            let child = Box::new(parse_type(&values[1], context, limits, normalize)?);
-            if tag == "list" {
-                K::List(child)
-            } else {
-                K::Map(child)
-            }
-        }
-        "record" => parse_record(&values[1], context, limits, normalize)?,
-        "enum" => parse_enum(&values[1], normalize)?,
-        "union" => parse_union(&values[1], context, limits, normalize)?,
-        "schema" => K::Schema(
-            text(&values[1], "schema digest")?
-                .parse::<Digest>()
-                .map_err(TypeError::Digest)?,
-        ),
-        "var" => {
-            signature(context, "var")?;
-            K::Var(
-                Identifier::try_from(text(&values[1], "type variable")?)
-                    .map_err(TypeError::Identifier)?,
-            )
-        }
-        "function" => parse_function(&values[1], &values[2], context, limits, normalize)?,
-        _ => unreachable!("constructor checked above"),
-    };
-    Ok(ValueType { kind })
-}
 
+    Ok(tag)
+}
+fn parse_constructor(
+    tag: &str,
+    values: &[Value],
+    context: TypeContext,
+    limits: &Limits,
+    normalize: bool,
+) -> Result<ValueTypeKind, TypeError> {
+    match tag {
+        "list" | "map" => parse_container(tag, &values[1], context, limits, normalize),
+        "record" => parse_record(&values[1], context, limits, normalize),
+        "enum" => parse_enum(&values[1], normalize),
+        "union" => parse_union(&values[1], context, limits, normalize),
+        "schema" => text(&values[1], "schema digest")?
+            .parse::<Digest>()
+            .map(ValueTypeKind::Schema)
+            .map_err(TypeError::Digest),
+        "var" => parse_variable(&values[1], context),
+        "function" => parse_function(&values[1], &values[2], context, limits, normalize),
+        _ => Err(TypeError::UnknownConstructor),
+    }
+}
+fn parse_container(
+    tag: &str,
+    value: &Value,
+    context: TypeContext,
+    limits: &Limits,
+    normalize: bool,
+) -> Result<ValueTypeKind, TypeError> {
+    let child = Box::new(parse_type(value, context, limits, normalize)?);
+    Ok(if tag == "list" {
+        ValueTypeKind::List(child)
+    } else {
+        ValueTypeKind::Map(child)
+    })
+}
+fn parse_variable(value: &Value, context: TypeContext) -> Result<ValueTypeKind, TypeError> {
+    signature(context, "var")?;
+    Identifier::try_from(text(value, "type variable")?)
+        .map(ValueTypeKind::Var)
+        .map_err(TypeError::Identifier)
+}
 // Keep branch-local collection/sort temporaries out of the recursive dispatch
 // frame, including in optimized builds.
 #[inline(never)]
@@ -442,6 +339,11 @@ fn parse_enum(value: &Value, normalize: bool) -> Result<ValueTypeKind, TypeError
     for item in items {
         push(&mut members, owned(text(item, "enum member")?)?)?;
     }
+
+    check_enum_order(&mut members, normalize)?;
+    Ok(ValueTypeKind::Enum(members))
+}
+fn check_enum_order(members: &mut [String], normalize: bool) -> Result<(), TypeError> {
     if normalize {
         members.sort_unstable();
     }
@@ -453,7 +355,7 @@ fn parse_enum(value: &Value, normalize: bool) -> Result<ValueTypeKind, TypeError
             return Err(TypeError::NonCanonical("enum UTF-8 ordering"));
         }
     }
-    Ok(ValueTypeKind::Enum(members))
+    Ok(())
 }
 
 #[inline(never)]
@@ -476,6 +378,15 @@ fn parse_union(
             push(&mut members, member)?;
         }
     }
+
+    canonical_union(members, context, limits, normalize)
+}
+fn canonical_union(
+    members: Vec<ValueType>,
+    context: TypeContext,
+    limits: &Limits,
+    normalize: bool,
+) -> Result<ValueTypeKind, TypeError> {
     let mut keyed = Vec::new();
     for member in members {
         let bytes = member.encode(context, limits)?;

@@ -29,6 +29,8 @@ pub fn implementation_digest() -> Digest {
         include_bytes!("graph/error.rs"),
         include_bytes!("graph/wire.rs"),
         include_bytes!("types/mod.rs"),
+        include_bytes!("types/builtin.rs"),
+        include_bytes!("types/error.rs"),
         include_bytes!("types/wire.rs"),
         include_bytes!("cbor/mod.rs"),
         include_bytes!("cbor/accounting.rs"),
