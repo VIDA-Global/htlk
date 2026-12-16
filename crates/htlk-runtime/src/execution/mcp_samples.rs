@@ -81,156 +81,31 @@ impl Runtime {
         policy: &InferencePolicy,
     ) -> Result<ProtectedInferenceRevision, RuntimeError> {
         policy.document(&self.config.limits)?;
-        if selections.len() > policy.limits.samples {
-            return Err(htlk_analyzer::InferenceError::Limit {
-                resource: "samples",
-                selected_samples: 0,
-            }
-            .into());
-        }
-        let selection_bytes = selections
-            .iter()
-            .try_fold(0usize, |sum, selection| {
-                sum.checked_add(selection.run_id.as_str().len())
-                    .and_then(|sum| sum.checked_add(71))
-            })
-            .filter(|bytes| *bytes <= policy.limits.sample_bytes);
-        if selection_bytes.is_none() {
-            return Err(htlk_analyzer::InferenceError::Limit {
-                resource: "sample_bytes",
-                selected_samples: 0,
-            }
-            .into());
-        }
+        check_selection(selections, policy)?;
         let mut samples = Vec::new();
         samples
             .try_reserve_exact(selections.len())
             .map_err(|_| RuntimeError::failure(FailureCode::Budget))?;
-        let mut protection = SecurityLabels::default();
-        let mut uncertain_effect = false;
-        let mut bytes = 0usize;
-        let mut expected = None;
+        let mut batch = Batch {
+            runtime: self,
+            context,
+            policy,
+            samples,
+            protection: SecurityLabels::default(),
+            uncertain_effect: false,
+            bytes: 0,
+            expected: None,
+        };
         for selection in selections {
-            let view = self
-                .inspect_node(context, &selection.run_id, selection.invocation_id)
-                .await?;
-            let (_, document) = self.source_document(view.origin_executable).await?;
-            let binding = binding_for_view(&document, &view, &self.config.limits)?;
-            let selected_context = InferenceContext {
-                server: binding
-                    .server()
-                    .digest(&self.config.limits)
-                    .map_err(|_| err())?,
-                descriptor: binding.descriptor(),
-                extraction_policy: binding
-                    .result_policy()
-                    .ok_or_else(err)?
-                    .extraction
-                    .digest(&self.config.limits)
-                    .map_err(|error| {
-                        RuntimeError::from(crate::ToolNormalizationError::Model(error))
-                    })?,
-            };
-            if expected.is_some_and(|expected| expected != selected_context) {
-                return Err(htlk_analyzer::InferenceError::Context.into());
-            }
-            expected = Some(selected_context);
-            protection = protection.union(&view.labels, &self.config.limits)?;
-            uncertain_effect |= view.attempts.iter().any(|attempt| {
-                attempt.dispatch_state == "possibly_sent"
-                    || attempt.delivery == Some(McpDelivery::PossiblySent)
-                    || (attempt.failure_code.is_some()
-                        && attempt.delivery == Some(McpDelivery::ResponseReceived))
-            });
-            let (reference, data, successful) = match policy.sample_kind {
-                InferenceSampleKind::Success => {
-                    if view.status != "succeeded" {
-                        return Err(RuntimeError::failure(FailureCode::Input));
-                    }
-                    let outputs = view.outputs.as_ref().ok_or_else(err)?;
-                    let id = string(field(outputs, "value")?, "artifact_id")?
-                        .parse()
-                        .map_err(|_| err())?;
-                    let artifact = self.read_artifact(context, id).await?;
-                    if !matches!(artifact.metadata.producer(), ArtifactProducer::NodeOutput { invocation_id, port }
-                        if *invocation_id == selection.invocation_id && port.as_str() == "value")
-                        || artifact.metadata.validation_profile() != view.origin_executable
-                        || !matches!(
-                            artifact.metadata.value_type().kind(),
-                            ValueTypeKind::Builtin(BuiltinType::McpToolResult)
-                        )
-                    {
-                        return Err(RuntimeError::failure(FailureCode::Digest));
-                    }
-                    protection = protection
-                        .union(artifact.metadata.security_labels(), &self.config.limits)?;
-                    let envelope = McpToolResult::from_value(&artifact.value, &self.config.limits)
-                        .map_err(crate::ToolNormalizationError::Model)?;
-                    let data = selected_data(envelope.value())?;
-                    let source = format!("artifact:{id}");
-                    let value = bounded_sample(
-                        data,
-                        &source,
-                        &mut bytes,
-                        policy,
-                        &self.config.limits,
-                        samples.len(),
-                    )?;
-                    (source, value, true)
-                }
-                InferenceSampleKind::ToolError => {
-                    let attempt = view
-                        .attempts
-                        .last()
-                        .ok_or_else(|| RuntimeError::failure(FailureCode::Input))?;
-                    let evidence = self
-                        .inspect_mcp_evidence(
-                            context,
-                            &selection.run_id,
-                            selection.invocation_id,
-                            attempt.attempt_id,
-                            self.config.limits.max_document_bytes,
-                        )
-                        .await?;
-                    protection = protection.union(&evidence.labels, &self.config.limits)?;
-                    uncertain_effect |= evidence.effect_outcome_uncertain;
-                    let normalized = evidence.normalized.as_ref().ok_or_else(|| {
-                        RuntimeError::failure(
-                            evidence
-                                .reconstruction_failure
-                                .unwrap_or(FailureCode::OutputMissing),
-                        )
-                    })?;
-                    if normalized.failure() != Some(crate::ToolResultFailure::ToolError) {
-                        return Err(RuntimeError::failure(FailureCode::Input));
-                    }
-                    let data = selected_data(normalized.envelope().value())?;
-                    let source = format!("response:{}", attempt.attempt_id);
-                    let value = bounded_sample(
-                        data,
-                        &source,
-                        &mut bytes,
-                        policy,
-                        &self.config.limits,
-                        samples.len(),
-                    )?;
-                    (source, value, false)
-                }
-            };
-            samples.push(InferenceSample {
-                reference,
-                value: data,
-                context: selected_context,
-                observation: SampleObservation {
-                    successful,
-                    complete: true,
-                    truncated: false,
-                    uncertain: false,
-                },
-                sanitized: false,
-                excluded_fields: vec![],
-            });
+            batch.observe(selection).await?;
         }
+        let Batch {
+            expected,
+            samples,
+            protection,
+            uncertain_effect,
+            ..
+        } = batch;
         let selected_context = expected.ok_or(htlk_analyzer::InferenceError::NoSamples)?;
         let revision =
             htlk_analyzer::infer_schema(&samples, selected_context, policy, &self.config.limits)?;
@@ -241,6 +116,209 @@ impl Runtime {
             effect_outcome_uncertain: uncertain_effect,
         })
     }
+}
+fn check_selection(
+    selections: &[McpInferenceSelection],
+    policy: &InferencePolicy,
+) -> Result<(), RuntimeError> {
+    if selections.len() > policy.limits.samples {
+        return Err(htlk_analyzer::InferenceError::Limit {
+            resource: "samples",
+            selected_samples: 0,
+        }
+        .into());
+    }
+    let selection_bytes = selections
+        .iter()
+        .try_fold(0usize, |sum, selection| {
+            sum.checked_add(selection.run_id.as_str().len())
+                .and_then(|sum| sum.checked_add(71))
+        })
+        .filter(|bytes| *bytes <= policy.limits.sample_bytes);
+    if selection_bytes.is_none() {
+        return Err(htlk_analyzer::InferenceError::Limit {
+            resource: "sample_bytes",
+            selected_samples: 0,
+        }
+        .into());
+    }
+    Ok(())
+}
+struct Batch<'a> {
+    runtime: &'a Runtime,
+    context: &'a HostContext,
+    policy: &'a InferencePolicy,
+    samples: Vec<InferenceSample>,
+    protection: SecurityLabels,
+    uncertain_effect: bool,
+    bytes: usize,
+    expected: Option<InferenceContext>,
+}
+impl Batch<'_> {
+    async fn observe(&mut self, selection: &McpInferenceSelection) -> Result<(), RuntimeError> {
+        let view = self
+            .runtime
+            .inspect_node(self.context, &selection.run_id, selection.invocation_id)
+            .await?;
+        let selected_context = self.binding(&view).await?;
+        self.protection = self
+            .protection
+            .union(&view.labels, &self.runtime.config.limits)?;
+        self.uncertain_effect |= uncertain(&view);
+        let (reference, data, successful) = match self.policy.sample_kind {
+            InferenceSampleKind::Success => self.success(selection, &view).await?,
+            InferenceSampleKind::ToolError => self.tool_error(selection, &view).await?,
+        };
+        self.samples.push(InferenceSample {
+            reference,
+            value: data,
+            context: selected_context,
+            observation: SampleObservation {
+                successful,
+                complete: true,
+                truncated: false,
+                uncertain: false,
+            },
+            sanitized: false,
+            excluded_fields: vec![],
+        });
+        Ok(())
+    }
+    async fn binding(&mut self, view: &super::NodeView) -> Result<InferenceContext, RuntimeError> {
+        let (_, document) = self.runtime.source_document(view.origin_executable).await?;
+        let binding = binding_for_view(&document, view, &self.runtime.config.limits)?;
+        let selected_context = sample_context(binding, &self.runtime.config.limits)?;
+        if self
+            .expected
+            .is_some_and(|expected| expected != selected_context)
+        {
+            return Err(htlk_analyzer::InferenceError::Context.into());
+        }
+        self.expected = Some(selected_context);
+        Ok(selected_context)
+    }
+    async fn success(
+        &mut self,
+        selection: &McpInferenceSelection,
+        view: &super::NodeView,
+    ) -> Result<(String, JsonDocument, bool), RuntimeError> {
+        let id = output(view)?;
+        let artifact = self.runtime.read_artifact(self.context, id).await?;
+        check_producer(&artifact.metadata, selection, view)?;
+        self.protection = self.protection.union(
+            artifact.metadata.security_labels(),
+            &self.runtime.config.limits,
+        )?;
+        let envelope = McpToolResult::from_value(&artifact.value, &self.runtime.config.limits)
+            .map_err(crate::ToolNormalizationError::Model)?;
+        let data = selected_data(envelope.value())?;
+        let source = format!("artifact:{id}");
+        self.sample(data, source, true)
+    }
+    async fn tool_error(
+        &mut self,
+        selection: &McpInferenceSelection,
+        view: &super::NodeView,
+    ) -> Result<(String, JsonDocument, bool), RuntimeError> {
+        let attempt = view
+            .attempts
+            .last()
+            .ok_or_else(|| RuntimeError::failure(FailureCode::Input))?;
+        let evidence = self
+            .runtime
+            .inspect_mcp_evidence(
+                self.context,
+                &selection.run_id,
+                selection.invocation_id,
+                attempt.attempt_id,
+                self.runtime.config.limits.max_document_bytes,
+            )
+            .await?;
+        self.protection = self
+            .protection
+            .union(&evidence.labels, &self.runtime.config.limits)?;
+        self.uncertain_effect |= evidence.effect_outcome_uncertain;
+        let normalized = evidence.normalized.as_ref().ok_or_else(|| {
+            RuntimeError::failure(
+                evidence
+                    .reconstruction_failure
+                    .unwrap_or(FailureCode::OutputMissing),
+            )
+        })?;
+        if normalized.failure() != Some(crate::ToolResultFailure::ToolError) {
+            return Err(RuntimeError::failure(FailureCode::Input));
+        }
+        let data = selected_data(normalized.envelope().value())?;
+        let source = format!("response:{}", attempt.attempt_id);
+        self.sample(data, source, false)
+    }
+    fn sample(
+        &mut self,
+        data: &Value,
+        source: String,
+        successful: bool,
+    ) -> Result<(String, JsonDocument, bool), RuntimeError> {
+        let value = bounded_sample(
+            data,
+            &source,
+            &mut self.bytes,
+            self.policy,
+            &self.runtime.config.limits,
+            self.samples.len(),
+        )?;
+        Ok((source, value, successful))
+    }
+}
+fn sample_context(
+    binding: &htlk_executable::McpBinding,
+    limits: &Limits,
+) -> Result<InferenceContext, RuntimeError> {
+    let selected_context = InferenceContext {
+        server: binding.server().digest(limits).map_err(|_| err())?,
+        descriptor: binding.descriptor(),
+        extraction_policy: binding
+            .result_policy()
+            .ok_or_else(err)?
+            .extraction
+            .digest(limits)
+            .map_err(|error| RuntimeError::from(crate::ToolNormalizationError::Model(error)))?,
+    };
+    Ok(selected_context)
+}
+fn uncertain(view: &super::NodeView) -> bool {
+    view.attempts.iter().any(|attempt| {
+        attempt.dispatch_state == "possibly_sent"
+            || attempt.delivery == Some(McpDelivery::PossiblySent)
+            || (attempt.failure_code.is_some()
+                && attempt.delivery == Some(McpDelivery::ResponseReceived))
+    })
+}
+fn output(view: &super::NodeView) -> Result<crate::identity::ArtifactId, RuntimeError> {
+    if view.status != "succeeded" {
+        return Err(RuntimeError::failure(FailureCode::Input));
+    }
+    let outputs = view.outputs.as_ref().ok_or_else(err)?;
+    let id = string(field(outputs, "value")?, "artifact_id")?
+        .parse()
+        .map_err(|_| err())?;
+    Ok(id)
+}
+fn check_producer(
+    metadata: &crate::artifact::ArtifactMetadata,
+    selection: &McpInferenceSelection,
+    view: &super::NodeView,
+) -> Result<(), RuntimeError> {
+    if !matches!(metadata.producer(), ArtifactProducer::NodeOutput { invocation_id, port }
+                        if *invocation_id == selection.invocation_id && port.as_str() == "value")
+        || metadata.validation_profile() != view.origin_executable
+        || !matches!(
+            metadata.value_type().kind(),
+            ValueTypeKind::Builtin(BuiltinType::McpToolResult)
+        )
+    {
+        return Err(RuntimeError::failure(FailureCode::Digest));
+    }
+    Ok(())
 }
 fn selected_data(envelope: &Value) -> Result<&Value, RuntimeError> {
     let extraction = field(envelope, "extraction")?;
