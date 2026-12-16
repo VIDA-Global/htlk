@@ -434,6 +434,9 @@ impl McpClientLimits {
         {
             return Err(fail(FailureCode::Profile));
         }
+        self.check_durations()
+    }
+    fn check_durations(&self) -> Result<(), RuntimeFailure> {
         for ms in [self.timeout_ms, self.cancellation_grace_ms] {
             if ms == 0
                 || ms > i64::MAX as u64
@@ -750,6 +753,67 @@ pub struct McpClientConfig {
     task_receiver: Option<McpTaskReceiverSettings>,
     graph_tasks: McpGraphTaskPolicy,
 }
+type Handlers = BTreeMap<McpClientService, Arc<dyn McpClientHandler>>;
+fn check_handlers(handlers: &Handlers) -> Result<(), RuntimeFailure> {
+    use McpClientService::*;
+    let has = |s| handlers.contains_key(&s);
+    if ((has(SamplingTools) || has(SamplingContext)) && !has(Sampling))
+        || ((has(SamplingTools) && has(SamplingContext)) != has(SamplingToolsContext))
+        || (has(RootsChanged) && !has(Roots))
+    {
+        return Err(fail(FailureCode::Profile));
+    }
+    Ok(())
+}
+fn extensions(
+    handlers: &Handlers,
+    services: [(McpClientService, &str); 2],
+) -> Result<Value, RuntimeFailure> {
+    let mut entries = Vec::new();
+    for (service, key) in services {
+        if handlers.contains_key(&service) {
+            entries.push((key.into(), obj([])?));
+        }
+    }
+    Ok(Value::Map(
+        Map::try_from_entries(entries).map_err(|_| fail(FailureCode::Profile))?,
+    ))
+}
+fn capabilities(handlers: &Handlers) -> Result<JsonDocument, RuntimeFailure> {
+    use McpClientService::*;
+    let has = |s| handlers.contains_key(&s);
+    let mut capabilities = Vec::new();
+    if has(Sampling) {
+        capabilities.push((
+            "sampling".into(),
+            extensions(
+                handlers,
+                [(SamplingTools, "tools"), (SamplingContext, "context")],
+            )?,
+        ));
+    }
+    if has(ElicitationForm) || has(ElicitationUrl) {
+        capabilities.push((
+            "elicitation".into(),
+            extensions(
+                handlers,
+                [(ElicitationForm, "form"), (ElicitationUrl, "url")],
+            )?,
+        ));
+    }
+    if has(Roots) {
+        capabilities.push((
+            "roots".into(),
+            obj([("listChanged", Value::Bool(has(RootsChanged)))])?,
+        ));
+    }
+    let capabilities = JsonDocument::from_value(
+        &Value::Map(Map::try_from_entries(capabilities).map_err(|_| fail(FailureCode::Profile))?),
+        &Limits::default(),
+    )
+    .map_err(|_| fail(FailureCode::Profile))?;
+    Ok(capabilities)
+}
 impl McpClientConfig {
     /// Freezes a checked service registry and derives its protocol capabilities.
     ///
@@ -761,54 +825,8 @@ impl McpClientConfig {
         events: Option<Arc<dyn McpEventHandler>>,
     ) -> Result<Self, RuntimeFailure> {
         limits.validate()?;
-        use McpClientService::*;
-        let has = |s| handlers.contains_key(&s);
-        if ((has(SamplingTools) || has(SamplingContext)) && !has(Sampling))
-            || ((has(SamplingTools) && has(SamplingContext)) != has(SamplingToolsContext))
-            || (has(RootsChanged) && !has(Roots))
-        {
-            return Err(fail(FailureCode::Profile));
-        }
-        let mut capabilities = Vec::new();
-        if has(Sampling) {
-            let mut entries = Vec::new();
-            if has(SamplingTools) {
-                entries.push(("tools".into(), obj([])?));
-            }
-            if has(SamplingContext) {
-                entries.push(("context".into(), obj([])?));
-            }
-            capabilities.push((
-                "sampling".into(),
-                Value::Map(Map::try_from_entries(entries).map_err(|_| fail(FailureCode::Profile))?),
-            ));
-        }
-        if has(ElicitationForm) || has(ElicitationUrl) {
-            let mut entries = Vec::new();
-            if has(ElicitationForm) {
-                entries.push(("form".into(), obj([])?));
-            }
-            if has(ElicitationUrl) {
-                entries.push(("url".into(), obj([])?));
-            }
-            capabilities.push((
-                "elicitation".into(),
-                Value::Map(Map::try_from_entries(entries).map_err(|_| fail(FailureCode::Profile))?),
-            ));
-        }
-        if has(Roots) {
-            capabilities.push((
-                "roots".into(),
-                obj([("listChanged", Value::Bool(has(RootsChanged)))])?,
-            ));
-        }
-        let capabilities = JsonDocument::from_value(
-            &Value::Map(
-                Map::try_from_entries(capabilities).map_err(|_| fail(FailureCode::Profile))?,
-            ),
-            &Limits::default(),
-        )
-        .map_err(|_| fail(FailureCode::Profile))?;
+        check_handlers(&handlers)?;
+        let capabilities = capabilities(&handlers)?;
         Ok(Self {
             limits,
             handlers,
