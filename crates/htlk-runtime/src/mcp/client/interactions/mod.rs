@@ -1,6 +1,7 @@
 //! Addressed host commands and admission over durable client work records.
 use super::*;
 use crate::mcp::{as_map, get};
+use crate::store::McpReplySubmission;
 use crate::{
     records::SecurityLabels,
     store::{McpStoredInteraction, McpWorkClaim, McpWorkState},
@@ -336,11 +337,13 @@ impl McpInteractionHost {
             .submit_mcp_reply(
                 owner,
                 id,
-                actor,
-                idempotency_key,
-                reply,
-                labels,
-                self.persistence.clock.now_ms()?,
+                McpReplySubmission {
+                    responder: actor,
+                    idempotency_key,
+                    reply,
+                    labels,
+                    now_ms: self.persistence.clock.now_ms()?,
+                },
             )
             .await
             .map_err(|e| fail(e.code()))?;

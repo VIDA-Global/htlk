@@ -502,6 +502,12 @@ At the storage boundary, pass `McpInteractionIngress` to
 ID, original request bytes, labels, deadline, observed time and owner record limit.
 The transaction checks the owner and epoch before reusing an existing request.
 
+Use `McpReplySubmission` for the responder, idempotency key, original reply bytes,
+labels and observed time. Call `submit_mcp_reply(owner, id, submission)` for a
+human reply or `complete_mcp_work(owner, id, submission, usage, delivery)` for
+service work. `retain_mcp_late_reply(owner, id, evidence, maximum_replies)` stores
+`McpLateEvidence` separately without selecting it as the result.
+
 Install `McpClientHandler` implementations for sampling and other services, link
 `McpClientPersistence` and current authorization with `with_authorizer`, and create
 `McpInteractionHost` from that same configuration. Host work and event consumers use

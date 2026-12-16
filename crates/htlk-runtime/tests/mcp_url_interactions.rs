@@ -735,11 +735,13 @@ fn real_callback_reply_remains_sole_consent_authority_after_completion() {
             .submit_mcp_reply(
                 &fixture.owner,
                 callback.id,
-                fixture.owner.host(),
-                "accepted",
-                reply.clone(),
-                labels("operator"),
-                60,
+                McpReplySubmission {
+                    responder: fixture.owner.host(),
+                    idempotency_key: "accepted",
+                    reply: reply.clone(),
+                    labels: labels("operator"),
+                    now_ms: 60,
+                },
             )
             .await
             .unwrap();
@@ -972,11 +974,14 @@ fn completion_racing_a_real_callback_response_preserves_both_facts() {
             .submit_mcp_reply(
                 &fixture.owner,
                 callback.id,
-                fixture.owner.host(),
-                "raced-response",
-                br#"{"jsonrpc":"2.0","id":"race","result":{"action":"decline"}}"#.to_vec(),
-                labels("human"),
-                70,
+                McpReplySubmission {
+                    responder: fixture.owner.host(),
+                    idempotency_key: "raced-response",
+                    reply: br#"{"jsonrpc":"2.0","id":"race","result":{"action":"decline"}}"#
+                        .to_vec(),
+                    labels: labels("human"),
+                    now_ms: 70,
+                },
             )
             .await
             .unwrap();
@@ -1251,7 +1256,7 @@ fn fenced_store_rejects_partial_requirements_and_tracks_callback_consent_from_ex
         assert_eq!(store.track_mcp_url_callback(&fixture.owner, hash_bytes(b"wrong-server"), fixture.session, callback.id, 41, 16).await.unwrap_err(), StoreError::Fenced);
         let id = store.track_mcp_url_callback(&fixture.owner, fixture.server, fixture.session, callback.id, 42, 16).await.unwrap();
         store.begin_mcp_work(&fixture.owner, callback.id, 43, 16, 16).await.unwrap();
-        store.submit_mcp_reply(&fixture.owner, callback.id, fixture.owner.host(), "human", br#"{"jsonrpc":"2.0","id":7,"result":{"action":"accept"}}"#.to_vec(), labels("human"), 44).await.unwrap();
+        store.submit_mcp_reply(&fixture.owner,callback.id,McpReplySubmission{responder: fixture.owner.host(),idempotency_key: "human",reply: br#"{"jsonrpc":"2.0","id":7,"result":{"action":"accept"}}"#.to_vec(),labels: labels("human"),now_ms: 44}).await.unwrap();
         let view = store.mcp_url_interaction(&fixture.owner, fixture.server, fixture.session, id).await.unwrap();
         assert_eq!(view.callback_id, Some(callback.id));
         assert_eq!(view.consent, McpUrlConsent::Accepted);

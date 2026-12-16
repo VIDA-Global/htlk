@@ -1,5 +1,6 @@
 //! Preserve rejected or late service evidence separately from the selected reply.
 use super::*;
+use crate::store::{McpLateEvidence, McpReplySubmission};
 impl McpInteractionHost {
     pub(in crate::mcp::client) async fn finish(
         &self,
@@ -23,10 +24,12 @@ impl McpInteractionHost {
                 .retain_mcp_late_reply(
                     owner,
                     record.id,
-                    rejected,
-                    outcome.labels.clone(),
-                    outcome.delivery,
-                    usage.clone(),
+                    McpLateEvidence {
+                        reply: rejected,
+                        labels: outcome.labels.clone(),
+                        work_delivery: outcome.delivery,
+                        usage: usage.clone(),
+                    },
                     retention,
                 )
                 .await;
@@ -37,13 +40,15 @@ impl McpInteractionHost {
             .complete_mcp_work(
                 owner,
                 record.id,
-                owner.host(),
-                &format!("host-handler:{}", record.id),
-                reply.clone(),
-                outcome.labels.clone(),
+                McpReplySubmission {
+                    responder: owner.host(),
+                    idempotency_key: &format!("host-handler:{}", record.id),
+                    reply: reply.clone(),
+                    labels: outcome.labels.clone(),
+                    now_ms: self.persistence.clock.now_ms()?,
+                },
                 usage.clone(),
                 outcome.delivery,
-                self.persistence.clock.now_ms()?,
             )
             .await;
         match saved {
@@ -55,10 +60,12 @@ impl McpInteractionHost {
                     .retain_mcp_late_reply(
                         owner,
                         record.id,
-                        reply,
-                        outcome.labels,
-                        outcome.delivery,
-                        usage,
+                        McpLateEvidence {
+                            reply,
+                            labels: outcome.labels,
+                            work_delivery: outcome.delivery,
+                            usage,
+                        },
                         retention,
                     )
                     .await;

@@ -462,6 +462,7 @@ fn cost(value: &Value) -> Result<Option<McpCost>, RuntimeFailure> {
 mod audit_tests {
     use super::*;
     use crate::clock::CoordinatorClock;
+    use crate::store::McpLateEvidence;
 
     struct Clock;
     impl CoordinatorClock for Clock {
@@ -501,7 +502,7 @@ mod audit_tests {
             store.claim_mcp_host_operation(&owner, record.id, Default::default(), doc("{}"), 5).await.unwrap();
             store.cancel_mcp_work(&owner, record.id, 6).await.unwrap();
             let late = br#"{"jsonrpc":"2.0","id":1,"result":{"role":"assistant","model":"known","content":{"type":"text","text":"actual result"}}}"#.to_vec();
-            let evidence = store.retain_mcp_late_reply(&owner, record.id, late, Default::default(), McpWorkDelivery::Completed, None, 4).await.unwrap();
+            let evidence = store.retain_mcp_late_reply(&owner,record.id,McpLateEvidence{reply: late,labels: Default::default(),work_delivery: McpWorkDelivery::Completed,usage: None},4).await.unwrap();
             store.settle_mcp_work(&owner, record.id, evidence, 7).await.unwrap();
             let work = McpHostWork::new(McpInteractionHost::new(config).unwrap(), owner.clone(), record.clone(), Arc::new(McpCancellation::new()), session);
             let recovered = work.run(doc("{}"), |_| async { panic!("cached settlement must not construct another model operation") }).await.unwrap();

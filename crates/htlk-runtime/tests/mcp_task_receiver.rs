@@ -7,6 +7,7 @@ use htlk_executable::{
     digest::hash_bytes,
 };
 use htlk_runtime::store::McpInteractionIngress;
+use htlk_runtime::store::{McpLateEvidence, McpReplySubmission};
 use htlk_runtime::{
     HostContext,
     clock::CoordinatorClock,
@@ -303,13 +304,15 @@ impl Fixture {
             .complete_mcp_work(
                 &self.owner,
                 record.id,
-                self.owner.host(),
-                &format!("finish:{}", record.id),
-                raw,
-                SecurityLabels::default(),
+                McpReplySubmission {
+                    responder: self.owner.host(),
+                    idempotency_key: &format!("finish:{}", record.id),
+                    reply: raw,
+                    labels: SecurityLabels::default(),
+                    now_ms: self.now(),
+                },
                 None,
                 McpWorkDelivery::Completed,
-                self.now(),
             )
             .await
     }
@@ -439,7 +442,7 @@ fn cancellation_commits_before_reply_and_preserves_uncertain_work_and_late_evide
         assert!(work.reply.is_none());
         let late = br#"{"jsonrpc":"2.0","id":1,"result":{"role":"assistant","model":"late-model","content":{"type":"text","text":"late"}}}"#.to_vec();
         assert_eq!(f.complete(&record,late.clone()).await.unwrap_err(),StoreError::Terminal);
-        let evidence = f.second.retain_mcp_late_reply(&f.owner,record.id,late,SecurityLabels::default(),McpWorkDelivery::Completed,None,8).await.unwrap();
+        let evidence = f.second.retain_mcp_late_reply(&f.owner,record.id,McpLateEvidence{reply: late,labels: SecurityLabels::default(),work_delivery: McpWorkDelivery::Completed,usage: None},8).await.unwrap();
         let before = f.handle(&control("3","tasks/result",task.task_id())).await;
         assert_eq!(error_code(&before),-32800);
         assert_eq!(f.first.mcp_owner_usage(&f.owner).await.unwrap().outstanding,1);
@@ -944,13 +947,15 @@ fn receiver_state_and_original_reply_survive_all_connection_handles_closing() {
                 .complete_mcp_work(
                     &owner,
                     record.id,
-                    owner.host(),
-                    "finished",
-                    reply,
-                    SecurityLabels::default(),
+                    McpReplySubmission {
+                        responder: owner.host(),
+                        idempotency_key: "finished",
+                        reply,
+                        labels: SecurityLabels::default(),
+                        now_ms: 20,
+                    },
                     None,
                     McpWorkDelivery::Completed,
-                    20,
                 )
                 .await
                 .unwrap();
