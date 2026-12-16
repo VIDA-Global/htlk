@@ -138,7 +138,9 @@ pub struct StorePublicationMetrics {
 }
 
 #[cfg(feature = "postgres")]
-pub use crate::store_postgres::{PostgresConfig, PostgresStore};
+mod postgres;
+#[cfg(feature = "postgres")]
+pub use postgres::{PostgresConfig, PostgresStore};
 
 impl Store {
     /// Opens a current durable store or initializes an empty one using WAL, FULL

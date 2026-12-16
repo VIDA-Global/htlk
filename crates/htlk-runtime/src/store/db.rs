@@ -279,7 +279,7 @@ pub(crate) enum Connection {
     #[cfg(feature = "sqlite")]
     Sqlite(Box<SqliteConnection>),
     #[cfg(feature = "postgres")]
-    Postgres(Box<crate::store_postgres::Database>),
+    Postgres(Box<super::postgres::Database>),
     #[cfg(not(any(feature = "sqlite", feature = "postgres")))]
     #[allow(dead_code)] // Pure-evaluation builds cannot construct a storage handle.
     Disabled,
@@ -673,7 +673,7 @@ pub(crate) enum Statement<'a> {
     Sqlite(rusqlite::Statement<'a>, usize),
     #[cfg(feature = "postgres")]
     Postgres {
-        db: &'a crate::store_postgres::Database,
+        db: &'a super::postgres::Database,
         sql: String,
     },
     #[cfg(not(any(feature = "sqlite", feature = "postgres")))]
@@ -727,7 +727,7 @@ enum RowSource<'a> {
     #[cfg(feature = "sqlite")]
     Sqlite(rusqlite::Rows<'a>, usize),
     #[cfg(feature = "postgres")]
-    Postgres(crate::store_postgres::Cursor<'a>),
+    Postgres(super::postgres::Cursor<'a>),
     #[cfg(not(any(feature = "sqlite", feature = "postgres")))]
     #[allow(dead_code)] // No row cursor is opened in a pure-evaluation build.
     Disabled(std::marker::PhantomData<&'a ()>),

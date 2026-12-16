@@ -107,55 +107,9 @@ impl Client {
             let Some(protocol) = protocol.as_mut() else {
                 return Err(Error::BeforeSend);
             };
-            let mut future = pin!(future);
-            // A latch, not a notice queue: no diagnostic text or execution content
-            // is retained or forwarded to the dependency's general notice logger.
-            let mut warning = false;
-            let ordered = poll_fn(|cx| {
-                // Bound each poll even if the server sends an endless notice stream,
-                // allowing the existing operation/I/O deadline to keep making progress.
-                for _ in 0..64 {
-                    if let Poll::Ready(result) = future.as_mut().poll(cx) {
-                        return Poll::Ready(commit_result(result, warning));
-                    }
-                    match protocol.poll_message(cx) {
-                        Poll::Ready(Some(Ok(message))) => {
-                            // poll_message may route ReadyForQuery before returning
-                            // a *following* asynchronous message. Finish the request
-                            // first in that case: an idle notice is not its warning.
-                            if let Poll::Ready(result) = future.as_mut().poll(cx) {
-                                return Poll::Ready(commit_result(result, warning));
-                            }
-                            if committing && let AsyncMessage::Notice(notice) = message {
-                                // PostgreSQL >=16 supplies nonlocalized severity.
-                                // Missing classification cannot prove benignity.
-                                warning |= matches!(
-                                    notice.parsed_severity(),
-                                    Some(Severity::Warning) | None
-                                );
-                            }
-                            // Notifications and benign notices remain ordinary
-                            // asynchronous messages, never commit-failure evidence.
-                        }
-                        Poll::Ready(Some(Err(error))) => {
-                            return Poll::Ready(Err(Error::Protocol(error)));
-                        }
-                        Poll::Ready(None) => return Poll::Ready(Err(Error::Disconnected)),
-                        Poll::Pending => {
-                            // Normal responses may have been delivered without any
-                            // asynchronous message; consume them before yielding.
-                            return future
-                                .as_mut()
-                                .poll(cx)
-                                .map(|result| commit_result(result, warning));
-                        }
-                    }
-                }
-                cx.waker().wake_by_ref();
-                Poll::Pending
-            });
-            self.runtime
-                .block_on(async { tokio::time::timeout(remaining, ordered).await })
+            self.runtime.block_on(async {
+                tokio::time::timeout(remaining, ordered(protocol, future, committing)).await
+            })
         };
         match outcome {
             Ok(Ok(value)) => Ok(value),
@@ -236,4 +190,59 @@ fn commit_result<T>(result: Result<T, postgres::Error>, warning: bool) -> Result
     } else {
         result.map_err(Error::Protocol)
     }
+}
+async fn ordered<T>(
+    protocol: &mut Protocol,
+    future: impl Future<Output = Result<T, postgres::Error>>,
+    committing: bool,
+) -> Result<T, Error> {
+    let mut future = pin!(future);
+    // A latch, not a notice queue: no diagnostic text or execution content
+    // is retained or forwarded to the dependency's general notice logger.
+    let mut warning = false;
+    poll_fn(|cx| {
+        // Bound each poll even if the server sends an endless notice stream,
+        // allowing the existing operation/I/O deadline to keep making progress.
+        for _ in 0..64 {
+            if let Poll::Ready(result) = future.as_mut().poll(cx) {
+                return Poll::Ready(commit_result(result, warning));
+            }
+            match protocol.poll_message(cx) {
+                Poll::Ready(Some(Ok(message))) => {
+                    // poll_message may route ReadyForQuery before returning
+                    // a *following* asynchronous message. Finish the request
+                    // first in that case: an idle notice is not its warning.
+                    if let Poll::Ready(result) = future.as_mut().poll(cx) {
+                        return Poll::Ready(commit_result(result, warning));
+                    }
+                    warning |= committing && commit_warning(message);
+                    // Notifications and benign notices remain ordinary
+                    // asynchronous messages, never commit-failure evidence.
+                }
+                Poll::Ready(Some(Err(error))) => {
+                    return Poll::Ready(Err(Error::Protocol(error)));
+                }
+                Poll::Ready(None) => return Poll::Ready(Err(Error::Disconnected)),
+                Poll::Pending => {
+                    // Normal responses may have been delivered without any
+                    // asynchronous message; consume them before yielding.
+                    return future
+                        .as_mut()
+                        .poll(cx)
+                        .map(|result| commit_result(result, warning));
+                }
+            }
+        }
+        cx.waker().wake_by_ref();
+        Poll::Pending
+    })
+    .await
+}
+fn commit_warning(message: AsyncMessage) -> bool {
+    let AsyncMessage::Notice(notice) = message else {
+        return false;
+    };
+    // PostgreSQL >=16 supplies nonlocalized severity.
+    // Missing classification cannot prove benignity.
+    matches!(notice.parsed_severity(), Some(Severity::Warning) | None)
 }

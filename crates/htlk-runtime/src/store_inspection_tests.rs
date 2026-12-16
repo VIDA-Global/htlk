@@ -1088,7 +1088,7 @@ fn postgres_historical_storage_contract() {
         }
         schemas
     });
-    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let mut client = ::postgres::Client::connect(&url, ::postgres::NoTls).unwrap();
     for schema in schemas {
         client
             .batch_execute(&format!("UPDATE \"{schema}\".htlk_metadata SET version=1"))

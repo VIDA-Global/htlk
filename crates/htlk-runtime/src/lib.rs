@@ -27,10 +27,6 @@ mod runtime;
 mod runtime_type;
 pub mod source;
 pub mod store;
-#[cfg(feature = "postgres")]
-mod store_postgres;
-#[cfg(feature = "postgres")]
-mod store_postgres_client;
 mod uri_template;
 mod verified;
 
