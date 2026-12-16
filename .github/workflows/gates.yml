@@ -4,6 +4,74 @@ permissions:
   contents: read
 
 jobs:
+  compatibility:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-semver-checks@0.52.0,cargo-machete@0.10.1
+      - run: cargo machete
+      - name: Check all public crates against the base revision
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || 'HEAD^' }}
+        run: cargo semver-checks --workspace --all-features --baseline-rev "$(git rev-parse "$BASE")"
+
+  portable:
+    strategy:
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo check --workspace --lib --locked
+
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      HTLK_TEST_POSTGRES_URL: host=127.0.0.1 port=5432 user=postgres password=htlk-test dbname=htlk_test sslmode=disable
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: htlk-test
+          POSTGRES_DB: htlk_test
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres -d htlk_test" --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select production changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || 'HEAD^' }}
+        run: |
+          git diff --no-color "$BASE" HEAD -- 'crates/*/src/*.rs' 'src/*.rs' > "$RUNNER_TEMP/patch"
+          if [[ -s "$RUNNER_TEMP/patch" ]]; then
+            echo "MUTATE=true" >> "$GITHUB_ENV"
+          else
+            echo "No production Rust changes." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/setup-node@v7
+        if: env.MUTATE == 'true'
+        with:
+          node-version: '24'
+      - uses: taiki-e/install-action@v2
+        if: env.MUTATE == 'true'
+        with:
+          tool: cargo-mutants@27.1.0
+      - if: env.MUTATE == 'true'
+        run: node tools/quality/mutation.mjs "$RUNNER_TEMP/patch"
+
   structure:
     runs-on: ubuntu-latest
     steps:
