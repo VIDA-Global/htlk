@@ -81,12 +81,14 @@ pub(super) async fn operate(
         if let Some(error) = step::condition_error(&pre, FailureCode::Preconditions) {
             let mut diagnostic = step::contract_diagnostic(
                 runtime,
-                parent,
-                Some(node),
-                "preconditions",
+                step::DiagnosticSite {
+                    scope: parent,
+                    node: Some(node),
+                    site: "preconditions",
+                    revision: record.revision,
+                },
                 &error,
                 &pre.influence,
-                record.revision,
             )?;
             diagnostic.payload = replace(
                 &diagnostic.payload,
@@ -508,12 +510,14 @@ pub(super) async fn close_iteration(
         Err(error) => {
             writes.push(step::contract_diagnostic(
                 runtime,
-                scope,
-                None,
-                "until",
+                step::DiagnosticSite {
+                    scope,
+                    node: None,
+                    site: "until",
+                    revision: scope.record.revision,
+                },
                 &RuntimeFailure::new(error.code()),
                 &influence,
-                scope.record.revision,
             )?);
             step::scope_failure_with(
                 runtime,
