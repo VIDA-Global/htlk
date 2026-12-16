@@ -33,6 +33,21 @@ pub struct RunStarted {
     pub run_id: RunId,
 }
 
+/// Original host arguments shared by absolute admission and receipt reconciliation.
+/// Retain these and the exact deadline across retries.
+#[derive(Clone, Copy)]
+pub struct RunStartRequest<'a> {
+    /// Principal whose current authorization is checked before receipt lookup.
+    pub context: &'a HostContext,
+    /// Exact executable identity.
+    pub fingerprint: Digest,
+    /// Original typed inputs, including any artifact references.
+    pub inputs: &'a BTreeMap<Identifier, InputValue>,
+    /// Stable key for this logical admission.
+    pub idempotency_key: &'a str,
+    /// Requested execution ceilings, before applying host policy.
+    pub limits: Option<&'a ExecutionLimits>,
+}
 struct BoundInput {
     name: Identifier,
     value: Option<Arc<Value>>,
@@ -59,8 +74,17 @@ impl Runtime {
         idempotency_key: &str,
         limits: Option<&ExecutionLimits>,
     ) -> Result<RunStarted, RuntimeError> {
-        self.start_run_inner(context, fingerprint, inputs, idempotency_key, limits, None)
-            .await
+        self.start_run_inner(
+            RunStartRequest {
+                context,
+                fingerprint,
+                inputs,
+                idempotency_key,
+                limits,
+            },
+            None,
+        )
+        .await
     }
 
     /// Starts a run subject to a caller-frozen, exclusive epoch-millisecond deadline.
@@ -75,22 +99,10 @@ impl Runtime {
     /// [`Self::reconcile_run_start`] to check for positive evidence without admission.
     pub async fn start_run_not_after(
         &self,
-        context: &HostContext,
-        fingerprint: Digest,
-        inputs: &BTreeMap<Identifier, InputValue>,
-        idempotency_key: &str,
-        limits: Option<&ExecutionLimits>,
+        start: RunStartRequest<'_>,
         not_after_ms: i64,
     ) -> Result<RunStarted, RuntimeError> {
-        self.start_run_inner(
-            context,
-            fingerprint,
-            inputs,
-            idempotency_key,
-            limits,
-            Some(not_after_ms),
-        )
-        .await
+        self.start_run_inner(start, Some(not_after_ms)).await
     }
 
     /// Computes the canonical run admission identity before a host submits work.
@@ -129,22 +141,11 @@ impl Runtime {
     /// Returns current authorization, conflicting identity, or lookup failure.
     pub async fn reconcile_run_start(
         &self,
-        context: &HostContext,
-        fingerprint: Digest,
-        inputs: &BTreeMap<Identifier, InputValue>,
-        idempotency_key: &str,
-        limits: Option<&ExecutionLimits>,
+        start: RunStartRequest<'_>,
         not_after_ms: Option<i64>,
     ) -> Result<Option<RunStarted>, RuntimeError> {
-        let requested = limits.cloned().unwrap_or_default();
-        let request = self.start_request(
-            context,
-            fingerprint,
-            inputs,
-            idempotency_key,
-            &requested,
-            not_after_ms,
-        )?;
+        let requested = start.limits.cloned().unwrap_or_default();
+        let request = self.start_request(start, &requested, not_after_ms)?;
         Ok(self
             .store
             .host_receipt(&request, self.clock.now_ms()?)
@@ -154,13 +155,17 @@ impl Runtime {
 
     fn start_request(
         &self,
-        context: &HostContext,
-        fingerprint: Digest,
-        inputs: &BTreeMap<Identifier, InputValue>,
-        idempotency_key: &str,
+        start: RunStartRequest<'_>,
         limits: &ExecutionLimits,
         not_after_ms: Option<i64>,
     ) -> Result<HostRequest, RuntimeError> {
+        let RunStartRequest {
+            context,
+            fingerprint,
+            inputs,
+            idempotency_key,
+            ..
+        } = start;
         self.policy.authorize(
             context,
             Authorization::StartRun {
@@ -190,22 +195,18 @@ impl Runtime {
 
     async fn start_run_inner(
         &self,
-        context: &HostContext,
-        fingerprint: Digest,
-        inputs: &BTreeMap<Identifier, InputValue>,
-        idempotency_key: &str,
-        limits: Option<&ExecutionLimits>,
+        start: RunStartRequest<'_>,
         not_after_ms: Option<i64>,
     ) -> Result<RunStarted, RuntimeError> {
-        let requested = limits.cloned().unwrap_or_default();
-        let request = self.start_request(
+        let RunStartRequest {
             context,
             fingerprint,
             inputs,
-            idempotency_key,
-            &requested,
-            not_after_ms,
-        )?;
+            limits,
+            ..
+        } = start;
+        let requested = limits.cloned().unwrap_or_default();
+        let request = self.start_request(start, &requested, not_after_ms)?;
         let now = self.clock.now_ms()?;
         if let Some(run_id) = self.store.host_receipt(&request, now).await? {
             return Ok(RunStarted { run_id });

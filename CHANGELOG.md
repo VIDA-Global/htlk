@@ -33,6 +33,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Changed
 
+- **Breaking (0.2.0):** `Runtime::start_run_not_after` and
+  `Runtime::reconcile_run_start` take `RunStartRequest` followed by the deadline.
+  The deadline remains mandatory for absolute starts and optional for reconciliation.
 - **Breaking (0.2.0):** `htlk_analyzer::verify_scope_graph` takes a
   `ScopeGraphRequest` instead of seven positional arguments. The request
   names the scope, role, termination expression, libraries, templates,

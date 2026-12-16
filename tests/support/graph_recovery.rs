@@ -183,11 +183,13 @@ fn worker() {
         .unwrap();
         let run = runtime
             .start_run_not_after(
-                &caller(),
-                graph.fingerprint,
-                &BTreeMap::new(),
-                "managed",
-                None,
+                RunStartRequest {
+                    context: &caller(),
+                    fingerprint: graph.fingerprint,
+                    inputs: &BTreeMap::new(),
+                    idempotency_key: "managed",
+                    limits: None,
+                },
                 40_000,
             )
             .await

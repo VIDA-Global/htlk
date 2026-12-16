@@ -224,7 +224,11 @@ rollback cannot revive expired requests. Run IDs are opaque and not reused after
 failed reservations.
 
 Use `Runtime::start_run_not_after` when the embedding service has already frozen
-an absolute deadline. Pass the original epoch milliseconds on every retry. The
+an absolute deadline. Build a `RunStartRequest` with `context`, `fingerprint`,
+`inputs`, `idempotency_key`, and `limits`. Call
+`runtime.start_run_not_after(request, deadline_ms)` and reuse the original epoch
+milliseconds on every retry. For reconciliation, pass the same request and
+`Some(deadline_ms)` for an absolute start or `None` for a relative start. The
 runtime checks the bound under the admission lock and caps the original run and
 root deadlines. `start_run_request_digest` lets a host freeze the exact request
 identity. After a lost acknowledgment, `reconcile_run_start` only looks up the

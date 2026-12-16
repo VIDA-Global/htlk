@@ -60,7 +60,7 @@ pub use native::{
     NativeCallContext, NativeFunction, NativeFunctionImpl, NativeRegistry, NativeRegistryError,
     native_profile,
 };
-pub use run::RunStarted;
+pub use run::{RunStartRequest, RunStarted};
 pub use runtime::{
     Attestation, Authorization, GraphRegistration, HostContext, Runtime, RuntimeConfig,
     RuntimeError, RuntimePolicy,
