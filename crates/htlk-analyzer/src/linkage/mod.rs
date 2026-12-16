@@ -621,9 +621,8 @@ fn type_documents(
     Ok(())
 }
 fn type_refs(t: &ValueType, f: &DocumentFields, roots: &BTreeSet<Digest>) -> Result<(), Error> {
-    use ValueTypeKind as T;
-    match t.kind() {
-        T::Schema(d) => {
+    crate::context::visit_type(t, &|kind| {
+        if let ValueTypeKind::Schema(d) = kind {
             if !f.documents.contains_key(d) {
                 return Err(Error::MissingRecord("type schema document"));
             }
@@ -631,28 +630,8 @@ fn type_refs(t: &ValueType, f: &DocumentFields, roots: &BTreeSet<Digest>) -> Res
                 return Err(Error::UnreachedSchemaType);
             }
         }
-        T::List(t) | T::Map(t) => type_refs(t, f, roots)?,
-        T::Record(fields) => {
-            for (_, p) in fields {
-                type_refs(p.value_type(), f, roots)?;
-            }
-        }
-        T::Union(types) => {
-            for t in types {
-                type_refs(t, f, roots)?;
-            }
-        }
-        T::Function {
-            parameters,
-            returns,
-        } => {
-            for p in parameters.iter().chain(std::iter::once(returns.as_ref())) {
-                type_refs(p.value_type(), f, roots)?;
-            }
-        }
-        _ => (),
-    }
-    Ok(())
+        Ok(())
+    })
 }
 fn allocation(_: std::collections::TryReserveError) -> Error {
     Error::AllocationFailed
