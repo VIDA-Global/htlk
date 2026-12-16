@@ -1,6 +1,8 @@
 //! Public pinned navigation over records written by actual MCP/wait execution.
 #[allow(dead_code)]
 mod support;
+#[path = "runtime_inspection_lifecycle/tokens.rs"]
+mod tokens;
 
 use htlk::runtime::{
     Authorization, HostContext, Runtime, RuntimeConfig, RuntimePolicy,
@@ -401,6 +403,56 @@ fn pinned_production_dispatch_wait_lifecycles_and_response_parent_chain() {
             .await
             .unwrap();
         assert_eq!(old_wait.status, Some("open"));
+        let produced = inspector
+            .follow_relations(
+                &context,
+                &open,
+                &owner.items[0].target,
+                RelationKind::Produces,
+                PageRequest::new(8),
+            )
+            .await
+            .unwrap();
+        assert_eq!(produced.items.len(), 1);
+        let artifact = &produced.items[0].target;
+        let sources = inspector
+            .follow_relations(
+                &context,
+                &open,
+                artifact,
+                RelationKind::Provenance,
+                PageRequest::new(8),
+            )
+            .await
+            .unwrap();
+        assert!(
+            sources
+                .items
+                .iter()
+                .any(|link| link.target == owner.items[0].target)
+        );
+        let requests = inspector
+            .follow_relations(
+                &context,
+                &open,
+                &old_wait.reference,
+                RelationKind::WaitRequest,
+                PageRequest::new(8),
+            )
+            .await
+            .unwrap();
+        assert_eq!(requests.items.len(), 1);
+        assert_eq!(
+            requests.items[0].target.position_number(),
+            open.position().number()
+        );
+        assert_eq!(
+            inspector
+                .read_content(&context, &open, artifact, ContentKind::ArtifactValue, 65536)
+                .await
+                .unwrap_err(),
+            InspectionError::Denied
+        );
         runtime
             .submit_reply(
                 &caller,
