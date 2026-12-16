@@ -83,7 +83,16 @@ impl Inspector {
         let query = tokens::relation_query(source, relation, self.limits())?;
         let after = self.after(&page, snapshot.position(), query)?;
         let (targets, next) = self
-            .related(snapshot, source, &selected, relation, after, page.limit)
+            .related(
+                navigation::Traversal {
+                    snapshot,
+                    source,
+                    selected: &selected,
+                    relation,
+                },
+                after,
+                page.limit,
+            )
             .await?;
         let items = self
             .visible_relations(context, snapshot, source, relation, targets)
