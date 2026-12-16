@@ -53,7 +53,6 @@ pub use mcp::{
     McpWorkClaim, McpWorkState,
 };
 mod partitions;
-#[path = "../store_retention.rs"]
 mod retention;
 pub use partitions::{PartitionPositions, StorePartitions};
 
