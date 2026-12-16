@@ -6,10 +6,9 @@ coverage map, instrumented measurements, and intentional fixture updates.
 
 ## Goals and measurement
 
-Coverage baselines guide review and meaningful test selection; they are
-recommendations rather than release targets. CI reports per-crate comparisons from
+CI and release validation enforce per-crate coverage thresholds from
 [`coverage-thresholds.json`](../tools/coverage-thresholds.json) and the branch baseline
-without failing solely on percentage or uncovered-line counts. Adequacy is judged
+file below. See [quality gates](quality-gates.md) for patch coverage. Adequacy is judged
 alongside independent observable invariants, fault scenarios, and remaining reachable
 paths. Branch and region reports help identify untested decisions and error paths;
 line counts are supporting diagnostics, not substitutes for behavioral coverage.
@@ -29,7 +28,7 @@ can assign different line/region counts to the same source.
 
 Reports cover `crates/*/src/` and the facade's `src/`. The facade currently only
 reexports APIs and has no executable lines; it is reported as **n/a**, with a
-100% advisory baseline for any future executable code. Integration tests, peers, examples,
+100% baseline for any future executable code. Integration tests, peers, examples,
 dependencies and generated build output are outside the reported source paths.
 Existing crate-local unit tests share their production source files and appear
 in LLVM's file totals. All tests still execute. No production coverage-skipping
@@ -161,7 +160,7 @@ cargo +1.98.0 llvm-cov --workspace --all-features --all-targets --locked --no-re
 HTLK_TEST_BACKEND=postgres cargo +1.98.0 llvm-cov --workspace --all-features --all-targets --locked --no-report
 cargo +1.98.0 llvm-cov report --workspace --json --output-path target/coverage/coverage.json
 cargo +1.98.0 llvm-cov report --workspace --html --output-dir target/coverage
-node tools/coverage.mjs target/coverage/coverage.json --recommendations tools/coverage-thresholds.json
+node tools/coverage.mjs target/coverage/coverage.json --check tools/coverage-thresholds.json
 ```
 
 For branch coverage:
@@ -173,7 +172,7 @@ cargo +nightly-2026-10-20 llvm-cov clean --workspace
 cargo +nightly-2026-10-20 llvm-cov --workspace --all-features --all-targets --locked --branch --no-report
 HTLK_TEST_BACKEND=postgres cargo +nightly-2026-10-20 llvm-cov --workspace --all-features --all-targets --locked --branch --no-report
 cargo +nightly-2026-10-20 llvm-cov report --workspace --json --output-path target/coverage/coverage.json
-node tools/coverage.mjs target/coverage/coverage.json --recommendations tools/coverage-branch-thresholds.json
+node tools/coverage.mjs target/coverage/coverage.json --check tools/coverage-branch-thresholds.json
 ```
 
 Use separate `CARGO_LLVM_COV_TARGET_DIR` directories if keeping stable and nightly
@@ -284,8 +283,8 @@ failure. Release publishing depends on both ordinary validation and coverage.
 
 Coverage validation rejects missing/malformed/duplicate core measurements, new
 unconfigured production crates, invalid baseline configuration and absent branch
-instrumentation. Percentage and uncovered-line comparisons are advisory; `--check`
-remains available for explicit strict local comparisons. Node tests also exercise CLI
+instrumentation. CI and releases use `--check` to enforce percentage floors.
+Uncovered-line counts are diagnostic. Node tests also exercise CLI
 failure statuses and the facade's transition from reexports to executable code.
 
 ## Documentation checks

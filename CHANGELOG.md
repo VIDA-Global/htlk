@@ -8,6 +8,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- CI aggregates library quality checks and enforces per-crate coverage, structural
+  limits, compatibility checks and security analysis before release.
 - Hosts can freeze an absolute run admission deadline and reconcile an original
   admission receipt without creating work.
 - Authorized successor hosts can submit a durably saved MCP response for the

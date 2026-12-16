@@ -105,6 +105,17 @@ test('threshold configuration is complete and finite', () => {
   }
 });
 
+test('function floors are inclusive and reject missing instrumentation', () => {
+  const totals = summarize(report());
+  const floors = { ...thresholds, 'htlk-runtime': { lines: 95, functions: 95 } };
+  totals['htlk-runtime'].functions = { count: 100, covered: 95 };
+  assert.deepEqual(check(totals, floors), []);
+  totals['htlk-runtime'].functions.covered--;
+  assert.match(check(totals, floors).join(), /94\/100 functions below 95%/);
+  totals['htlk-runtime'].functions = { count: 0, covered: 0 };
+  assert.match(check(totals, floors).join(), /missing function instrumentation/);
+});
+
 test('branch gates reject absent instrumentation and enforce each crate independently', () => {
   const data = report();
   const floors = Object.fromEntries(names.map(name => [name, { lines: 99, branches: 90 }]));
