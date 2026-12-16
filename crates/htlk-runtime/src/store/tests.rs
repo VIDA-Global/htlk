@@ -1,5 +1,6 @@
 use super::*;
 mod callbacks;
+mod checkpoints;
 use std::{
     path::PathBuf,
     sync::atomic::{AtomicU64, Ordering},
