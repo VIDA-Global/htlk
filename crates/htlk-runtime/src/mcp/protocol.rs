@@ -121,17 +121,21 @@ pub fn validate_resource_snapshot(
     requested_uri: &str,
     limits: &Limits,
 ) -> Result<(), McpValidationError> {
-    match binding.kind() {
-        McpBindingKind::Resource { uri } if uri == requested_uri => (),
-        McpBindingKind::Template { .. } => (),
-        _ => return Err(McpValidationError::SnapshotIdentity),
-    }
+    check_request(binding, requested_uri)?;
     let m = snapshot_shape(value, limits)?;
     if digest(m.get("server_identity"))? != binding.server().digest(limits)?
         || digest(m.get("descriptor_digest"))? != binding.descriptor()
         || text(m.get("requested_uri"))? != requested_uri
     {
         return Err(McpValidationError::SnapshotIdentity);
+    }
+    Ok(())
+}
+fn check_request(binding: &McpBinding, requested_uri: &str) -> Result<(), McpValidationError> {
+    match binding.kind() {
+        McpBindingKind::Resource { uri } if uri == requested_uri => (),
+        McpBindingKind::Template { .. } => (),
+        _ => return Err(McpValidationError::SnapshotIdentity),
     }
     Ok(())
 }
@@ -157,25 +161,27 @@ pub(crate) fn snapshot_shape<'a>(
         return Err(McpValidationError::SnapshotShape);
     };
     for content in contents {
-        let Value::Map(m) = content else {
-            return Err(McpValidationError::SnapshotShape);
-        };
-        let key = match text(m.get("kind"))? {
-            "text" => "text",
-            "bytes" => "data",
-            _ => return Err(McpValidationError::SnapshotShape),
-        };
-        let m = closed(content, &["kind", "uri", key], &["mime_type"])?;
-        text(m.get("uri"))?;
-        if m.get("mime_type").is_some() {
-            text(m.get("mime_type"))?;
-        }
-        match (key, m.get(key)) {
-            ("text", Some(Value::Text(_))) | ("data", Some(Value::Bytes(_))) => (),
-            _ => return Err(McpValidationError::SnapshotShape),
-        }
+        snapshot_item(content)?;
     }
     Ok(m)
+}
+fn snapshot_item(content: &Value) -> Result<(), McpValidationError> {
+    let Value::Map(m) = content else {
+        return Err(McpValidationError::SnapshotShape);
+    };
+    let key = match text(m.get("kind"))? {
+        "text" => "text",
+        "bytes" => "data",
+        _ => return Err(McpValidationError::SnapshotShape),
+    };
+    let m = closed(content, &["kind", "uri", key], &["mime_type"])?;
+    text(m.get("uri"))?;
+    m.get("mime_type").map(|v| text(Some(v))).transpose()?;
+    match (key, m.get(key)) {
+        ("text", Some(Value::Text(_))) | ("data", Some(Value::Bytes(_))) => (),
+        _ => return Err(McpValidationError::SnapshotShape),
+    }
+    Ok(())
 }
 fn closed<'a>(
     v: &'a Value,

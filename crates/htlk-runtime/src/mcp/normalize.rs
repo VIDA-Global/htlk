@@ -157,7 +157,109 @@ pub fn normalize_mcp_tool_result(
         limits,
         evaluator,
     )?;
-    let inferred = if let Some(inferred) = &policy.inferred_schema {
+    let inferred = Assessment::inferred(policy, &extraction, schemas, limits, evaluator)?;
+    let application = assess(
+        policy.application_schema,
+        extraction.data(),
+        "enforce",
+        schemas,
+        limits,
+        evaluator,
+    )?;
+    let contracts = Contracts {
+        declared,
+        inferred,
+        application,
+    };
+    let failure = contracts.failure(policy, tool_error, extraction.status());
+    contracts.finish(document, extraction, failure, limits)
+}
+struct Contracts {
+    declared: Assessment,
+    inferred: Assessment,
+    application: Assessment,
+}
+impl Contracts {
+    fn failure(
+        &self,
+        policy: &htlk_executable::ToolResultPolicy,
+        tool_error: bool,
+        status: crate::ExtractionStatus,
+    ) -> Option<ToolResultFailure> {
+        if tool_error {
+            return Some(ToolResultFailure::ToolError);
+        }
+        if self.declared.rejected && policy.declared_contract == DeclaredContractPolicy::Enforce {
+            return Some(ToolResultFailure::DeclaredContract);
+        }
+        let enforce = policy
+            .inferred_schema
+            .as_ref()
+            .is_some_and(|adopted| adopted.mode == InferredSchemaPolicy::Enforce);
+        if status == crate::ExtractionStatus::Exhausted
+            && (policy.application_schema.is_some() || enforce)
+        {
+            return Some(ToolResultFailure::RequiredExtraction);
+        }
+        if self.inferred.rejected && enforce {
+            return Some(ToolResultFailure::InferredSchema);
+        }
+        self.application
+            .rejected
+            .then_some(ToolResultFailure::ApplicationSchema)
+    }
+    fn finish(
+        self,
+        document: &JsonDocument,
+        extraction: ExtractionReport,
+        failure: Option<ToolResultFailure>,
+        limits: &Limits,
+    ) -> Result<NormalizedToolResult, ToolNormalizationError> {
+        let Self {
+            declared,
+            inferred,
+            application,
+        } = self;
+        let validation = object(vec![
+            ("declared_schema", declared.value),
+            ("inferred_schema", inferred.value),
+            ("application_schema", application.value),
+        ])?;
+        let extraction_value = extraction
+            .to_value(limits)
+            .map_err(ToolNormalizationError::Extraction)?;
+        let mut fields = vec![
+            ("protocol_result", document.value().clone()),
+            ("extraction", extraction_value),
+            ("validation", validation),
+        ];
+        if let Some(value) = extraction.data() {
+            fields.push(("data", value.clone()));
+        }
+        let envelope = McpToolResult::from_value(&object(fields)?, limits)
+            .map_err(ToolNormalizationError::Model)?;
+        Ok(NormalizedToolResult {
+            envelope,
+            extraction,
+            failure,
+        })
+    }
+}
+struct Assessment {
+    value: Value,
+    rejected: bool,
+}
+impl Assessment {
+    fn inferred(
+        policy: &htlk_executable::ToolResultPolicy,
+        extraction: &ExtractionReport,
+        schemas: &NativeSchemas,
+        limits: &Limits,
+        evaluator: &EvaluatorLimits,
+    ) -> Result<Self, ToolNormalizationError> {
+        let Some(inferred) = &policy.inferred_schema else {
+            return Self::unconfigured();
+        };
         let mode = match inferred.mode {
             InferredSchemaPolicy::Observe => "observe",
             InferredSchemaPolicy::Enforce => "enforce",
@@ -169,71 +271,8 @@ pub fn normalize_mcp_tool_result(
             schemas,
             limits,
             evaluator,
-        )?
-    } else {
-        Assessment::unconfigured()?
-    };
-    let application = assess(
-        policy.application_schema,
-        extraction.data(),
-        "enforce",
-        schemas,
-        limits,
-        evaluator,
-    )?;
-    let failure = if tool_error {
-        Some(ToolResultFailure::ToolError)
-    } else if declared.rejected && policy.declared_contract == DeclaredContractPolicy::Enforce {
-        Some(ToolResultFailure::DeclaredContract)
-    } else if extraction.status() == crate::ExtractionStatus::Exhausted
-        && (policy.application_schema.is_some()
-            || policy
-                .inferred_schema
-                .as_ref()
-                .is_some_and(|adopted| adopted.mode == InferredSchemaPolicy::Enforce))
-    {
-        Some(ToolResultFailure::RequiredExtraction)
-    } else if inferred.rejected
-        && policy
-            .inferred_schema
-            .as_ref()
-            .is_some_and(|adopted| adopted.mode == InferredSchemaPolicy::Enforce)
-    {
-        Some(ToolResultFailure::InferredSchema)
-    } else if application.rejected {
-        Some(ToolResultFailure::ApplicationSchema)
-    } else {
-        None
-    };
-    let validation = object(vec![
-        ("declared_schema", declared.value),
-        ("inferred_schema", inferred.value),
-        ("application_schema", application.value),
-    ])?;
-    let extraction_value = extraction
-        .to_value(limits)
-        .map_err(ToolNormalizationError::Extraction)?;
-    let mut fields = vec![
-        ("protocol_result", document.value().clone()),
-        ("extraction", extraction_value),
-        ("validation", validation),
-    ];
-    if let Some(value) = extraction.data() {
-        fields.push(("data", value.clone()));
+        )
     }
-    let envelope = McpToolResult::from_value(&object(fields)?, limits)
-        .map_err(ToolNormalizationError::Model)?;
-    Ok(NormalizedToolResult {
-        envelope,
-        extraction,
-        failure,
-    })
-}
-struct Assessment {
-    value: Value,
-    rejected: bool,
-}
-impl Assessment {
     fn unconfigured() -> Result<Self, ToolNormalizationError> {
         Ok(Self {
             value: object(vec![("status", Value::Text("not_configured".into()))])?,
