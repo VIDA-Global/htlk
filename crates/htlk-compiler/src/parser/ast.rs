@@ -1,8 +1,8 @@
 //! Temporary source syntax. Names and source-only descriptions are erased on lowering.
 use crate::{
     SourceSpan,
-    catalogs::CatalogKind,
     executable::{BinaryOperator, ScalarLiteral},
+    input::catalogs::CatalogKind,
 };
 use std::collections::BTreeMap;
 

@@ -2,8 +2,8 @@
 mod inspect;
 use crate::{
     Compiler, DiagnosticLocation, MCPCatalogInputs, SourceSpan,
-    bundle::{ModuleRef, SourceBundle, module_path},
     diagnostic::{Result, fail},
+    input::bundle::{ModuleRef, SourceBundle, module_path},
     parser::ast::{DeclKind, Module},
 };
 pub use inspect::*;

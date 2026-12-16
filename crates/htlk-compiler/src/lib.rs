@@ -6,21 +6,18 @@ pub use htlk_analyzer as analyzer;
 /// Canonical executable records and bounded wire construction.
 pub use htlk_executable as executable;
 
-mod bundle;
-mod catalogs;
 mod compiler;
 mod diagnostic;
-mod input_value;
+mod input;
 mod join;
 pub use join::{JoinEdge, JoinEndpoint, JoinInput, JoinOperand, JoinOutput, JoinSpec};
 mod lower;
 mod modules;
 mod parser;
 
-pub use bundle::{ModuleRef, SourceBundle, SourcePackage, SourcePackageManifest};
+pub use input::bundle::{ModuleRef, SourceBundle, SourcePackage, SourcePackageManifest};
 pub use modules::{ExportIndexEntry, ExportKind, ExportSummary, ModuleInspectionSuccess};
 
-pub use catalogs::MCPCatalogInputs;
 pub use compiler::{
     CompilationArtifact, CompilationInput, CompilationSuccess, Compiler, CompilerCapabilities,
     CompilerConfig, FrontendLimits,
@@ -28,3 +25,4 @@ pub use compiler::{
 pub use diagnostic::{
     CompilationFailure, Diagnostic, DiagnosticLocation, SourceLocation, SourceMapEntry, SourceSpan,
 };
+pub use input::catalogs::MCPCatalogInputs;

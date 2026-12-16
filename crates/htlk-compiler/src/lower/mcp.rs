@@ -1,5 +1,5 @@
 use super::*;
-use crate::input_value::{array, field, map, text};
+use crate::input::{array, field, map, text};
 type Interface = (McpBindingKind, PortTable, ValueType);
 impl Session<'_> {
     pub(super) fn mcp(

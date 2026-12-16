@@ -4,7 +4,7 @@ use crate::{
     CompilationSuccess, Compiler, MCPCatalogInputs,
     diagnostic::{Result, fail},
     executable::*,
-    input_value::*,
+    input::*,
 };
 use std::collections::{BTreeMap, BTreeSet};
 

@@ -1,4 +1,6 @@
 //! Closed input-record helpers; all JSON enters through duplicate-aware parsing.
+pub(crate) mod bundle;
+pub(crate) mod catalogs;
 use crate::diagnostic::{Result, fail};
 use crate::executable::cbor::{Map, Value};
 

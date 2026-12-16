@@ -2,9 +2,9 @@
 use crate::executable::digest::Digest;
 use crate::{
     Compiler, Diagnostic, MCPCatalogInputs,
-    bundle::{ModuleRef, SourceBundle},
     diagnostic::{Result, fail},
     executable::*,
+    input::bundle::{ModuleRef, SourceBundle},
     parser::ast::DeclKind,
 };
 use std::collections::BTreeSet;

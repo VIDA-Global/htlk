@@ -1,13 +1,13 @@
 //! Finite MCP inventory ingestion and exact selection.
 use crate::executable::{
-    cbor::{Limits, Value},
+    cbor::{Limits, Map, Value},
     digest::Digest,
 };
 use crate::{
     analyzer::{McpDescriptorKind, validate_mcp_descriptor},
     diagnostic::{Result, fail},
     executable::*,
-    input_value::*,
+    input::*,
 };
 use std::collections::{BTreeMap, btree_map::Entry};
 
@@ -88,83 +88,105 @@ impl MCPCatalogInputs {
             ),
             ("prompts", &[CatalogKind::Prompt][..]),
         ] {
-            let mut names = vec![
-                "catalog_version",
-                "mcp_protocol_version",
-                "servers",
-                "schema_documents",
-            ];
-            names.extend(collections.iter().map(|kind| kind.collection()));
-            let c = closed(field(root, category)?, &names, &[])?;
-            if text(field(c, "catalog_version")?)? != "0.1"
-                || text(field(c, "mcp_protocol_version")?)? != MCP_PROTOCOL_VERSION
-            {
-                return Err(fail("C_VERSION", "unsupported catalog or MCP version"));
-            }
-            let mut local = BTreeMap::new();
-            for (alias, value) in map(field(c, "servers")?)?.iter() {
-                if alias.is_empty() {
-                    return Err(fail("C_MCP", "empty server alias"));
-                }
-                let server = ServerIdentity::from_value(value, l).map_err(|e| fail("C_MCP", e))?;
-                if result.servers.get(alias).is_some_and(|s| s != &server) {
-                    return Err(fail("C_MCP", "conflicting server alias"));
-                }
-                local.insert(alias, server.clone());
-                result.servers.insert(alias.to_owned(), server);
-            }
-            for (uri, value) in map(field(c, "schema_documents")?)?.iter() {
-                let doc = JsonDocument::from_value(value, l).map_err(|e| fail("C_SCHEMA", e))?;
-                // Validate retrieval spelling and root shape without selecting a closure.
-                crate::analyzer::SchemaResources::new(&doc, uri, l)
-                    .map_err(|e| fail("C_SCHEMA", e))?;
-                if result.schemas.get(uri).is_some_and(|d| d != &doc) {
-                    return Err(fail("C_SCHEMA", "conflicting schema retrieval URI"));
-                }
-                result.schemas.insert(uri.to_owned(), doc);
-            }
-            for &kind in collections {
-                let (protocol_kind, key) = kind.descriptor_fields();
-                for value in array(field(c, kind.collection())?)? {
-                    let e = closed(
-                        value,
-                        &["server", "descriptor"],
-                        &["expected_descriptor_digest"],
-                    )?;
-                    let alias = text(field(e, "server")?)?;
-                    let server = local
-                        .get(alias)
-                        .ok_or_else(|| fail("C_MCP", "unknown catalog server alias"))?;
-                    let descriptor = JsonDocument::from_value(field(e, "descriptor")?, l)
-                        .map_err(|e| fail("C_MCP", e))?;
-                    validate_mcp_descriptor(protocol_kind, &descriptor, l)
-                        .map_err(|e| fail("C_MCP", e))?;
-                    if let Some(pin) = e.get("expected_descriptor_digest") {
-                        let pin: Digest = text(pin)?.parse().map_err(|e| fail("C_MCP", e))?;
-                        if pin != descriptor.digest() {
-                            return Err(fail("C_MCP", "descriptor digest assertion mismatch"));
-                        }
-                    }
-                    let selection = text(field(map(descriptor.value())?, key)?)?.to_owned();
-                    let digest = server.digest(l).map_err(|e| fail("C_MCP", e))?;
-                    match result
-                        .entries
-                        .entry((digest, kind))
-                        .or_default()
-                        .entry(selection)
-                    {
-                        Entry::Vacant(entry) => {
-                            entry.insert(descriptor);
-                        }
-                        Entry::Occupied(entry) if entry.get() != &descriptor => {
-                            return Err(fail("C_MCP", "conflicting operation descriptors"));
-                        }
-                        Entry::Occupied(_) => {}
-                    }
-                }
-            }
+            result.catalog(field(root, category)?, collections, l)?;
         }
         Ok(result)
+    }
+    fn catalog(&mut self, value: &Value, collections: &[CatalogKind], l: &Limits) -> Result<()> {
+        let mut names = vec![
+            "catalog_version",
+            "mcp_protocol_version",
+            "servers",
+            "schema_documents",
+        ];
+        names.extend(collections.iter().map(|kind| kind.collection()));
+        let c = closed(value, &names, &[])?;
+
+        check_version(c)?;
+        let local = self.servers(c, l)?;
+        self.schemas(c, l)?;
+        for &kind in collections {
+            for value in array(field(c, kind.collection())?)? {
+                self.add_entry(value, kind, &local, l)?;
+            }
+        }
+        Ok(())
+    }
+    fn servers<'a>(&mut self, c: &'a Map, l: &Limits) -> Result<BTreeMap<&'a str, ServerIdentity>> {
+        let mut local = BTreeMap::new();
+        for (alias, value) in map(field(c, "servers")?)?.iter() {
+            if alias.is_empty() {
+                return Err(fail("C_MCP", "empty server alias"));
+            }
+            let server = ServerIdentity::from_value(value, l).map_err(|e| fail("C_MCP", e))?;
+            if self.servers.get(alias).is_some_and(|s| s != &server) {
+                return Err(fail("C_MCP", "conflicting server alias"));
+            }
+            local.insert(alias, server.clone());
+            self.servers.insert(alias.to_owned(), server);
+        }
+        Ok(local)
+    }
+    fn schemas(&mut self, c: &Map, l: &Limits) -> Result<()> {
+        for (uri, value) in map(field(c, "schema_documents")?)?.iter() {
+            let doc = JsonDocument::from_value(value, l).map_err(|e| fail("C_SCHEMA", e))?;
+            // Validate retrieval spelling and root shape without selecting a closure.
+            crate::analyzer::SchemaResources::new(&doc, uri, l).map_err(|e| fail("C_SCHEMA", e))?;
+            if self.schemas.get(uri).is_some_and(|d| d != &doc) {
+                return Err(fail("C_SCHEMA", "conflicting schema retrieval URI"));
+            }
+            self.schemas.insert(uri.to_owned(), doc);
+        }
+        Ok(())
+    }
+    fn add_entry(
+        &mut self,
+        value: &Value,
+        kind: CatalogKind,
+        local: &BTreeMap<&str, ServerIdentity>,
+        l: &Limits,
+    ) -> Result<()> {
+        let (protocol_kind, key) = kind.descriptor_fields();
+        let e = closed(
+            value,
+            &["server", "descriptor"],
+            &["expected_descriptor_digest"],
+        )?;
+        let alias = text(field(e, "server")?)?;
+        let server = local
+            .get(alias)
+            .ok_or_else(|| fail("C_MCP", "unknown catalog server alias"))?;
+        let descriptor =
+            JsonDocument::from_value(field(e, "descriptor")?, l).map_err(|e| fail("C_MCP", e))?;
+        validate_mcp_descriptor(protocol_kind, &descriptor, l).map_err(|e| fail("C_MCP", e))?;
+        check_pin(e, &descriptor)?;
+        self.insert_descriptor(server, kind, key, descriptor, l)
+    }
+    fn insert_descriptor(
+        &mut self,
+        server: &ServerIdentity,
+        kind: CatalogKind,
+        key: &str,
+        descriptor: JsonDocument,
+        l: &Limits,
+    ) -> Result<()> {
+        let selection = text(field(map(descriptor.value())?, key)?)?.to_owned();
+        let digest = server.digest(l).map_err(|e| fail("C_MCP", e))?;
+        match self
+            .entries
+            .entry((digest, kind))
+            .or_default()
+            .entry(selection)
+        {
+            Entry::Vacant(entry) => {
+                entry.insert(descriptor);
+            }
+            Entry::Occupied(entry) if entry.get() != &descriptor => {
+                return Err(fail("C_MCP", "conflicting operation descriptors"));
+            }
+            Entry::Occupied(_) => {}
+        }
+        Ok(())
     }
     pub(crate) fn check_limits(&self, l: &Limits) -> Result<()> {
         if self.bytes > l.max_document_bytes || self.depth > l.max_depth {
@@ -212,4 +234,22 @@ fn value_depth(v: &Value) -> usize {
         Value::Array(v) => v.iter().map(|v| 1 + value_depth(v)).max().unwrap_or(0),
         _ => 0,
     }
+}
+
+fn check_pin(e: &Map, descriptor: &JsonDocument) -> Result<()> {
+    if let Some(pin) = e.get("expected_descriptor_digest") {
+        let pin: Digest = text(pin)?.parse().map_err(|e| fail("C_MCP", e))?;
+        if pin != descriptor.digest() {
+            return Err(fail("C_MCP", "descriptor digest assertion mismatch"));
+        }
+    }
+    Ok(())
+}
+fn check_version(c: &Map) -> Result<()> {
+    if text(field(c, "catalog_version")?)? != "0.1"
+        || text(field(c, "mcp_protocol_version")?)? != MCP_PROTOCOL_VERSION
+    {
+        return Err(fail("C_VERSION", "unsupported catalog or MCP version"));
+    }
+    Ok(())
 }

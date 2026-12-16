@@ -14,9 +14,9 @@ use crate::executable::{
 };
 use crate::{
     Compiler, Diagnostic, DiagnosticLocation, MCPCatalogInputs, SourceMapEntry,
-    catalogs::CatalogKind,
     diagnostic::{Result, fail},
     executable::*,
+    input::catalogs::CatalogKind,
     parser::ast::*,
 };
 use budget::FrontendBudget;

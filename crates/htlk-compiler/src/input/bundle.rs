@@ -7,7 +7,7 @@ use crate::{
         cbor::{self, Limits, Map, Value},
         digest::{Digest, hash_bytes},
     },
-    input_value::*,
+    input::*,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -138,68 +138,12 @@ impl SourceBundle {
         })
     }
     fn parse(v: &Value) -> Result<Self> {
-        let b = closed(v, &["format", "format_version", "entry", "packages"], &[])?;
-        if text(field(b, "format")?)? != "htlk_source_bundle"
-            || text(field(b, "format_version")?)? != "0.1"
-        {
-            return Err(fail(
-                "C_VERSION",
-                "unsupported source bundle format/version",
-            ));
-        }
-        let entry = closed(field(b, "entry")?, &["package_digest", "module_path"], &[])?;
-        let entry = ModuleRef {
-            package_digest: text(field(entry, "package_digest")?)?
-                .parse()
-                .map_err(|e| fail("C_PACKAGE_PIN", e))?,
-            module_path: text(field(entry, "module_path")?)?.into(),
-        };
+        let b = header(v)?;
+        let entry = entry_ref(field(b, "entry")?)?;
         let mut packages = BTreeMap::new();
         for (pin, p) in map(field(b, "packages")?)?.iter() {
-            let p = closed(p, &["manifest", "sources"], &[])?;
-            let m = closed(
-                field(p, "manifest")?,
-                &[
-                    "manifest_version",
-                    "package_name",
-                    "package_version",
-                    "modules",
-                    "dependencies",
-                ],
-                &[],
-            )?;
-            if text(field(m, "manifest_version")?)? != "0.1" {
-                return Err(fail("C_VERSION", "unsupported source manifest version"));
-            }
-            let modules = map(field(m, "modules")?)?
-                .iter()
-                .map(|(k, v)| Ok((k.into(), text(v)?.into())))
-                .collect::<Result<_>>()?;
-            let dependencies = map(field(m, "dependencies")?)?
-                .iter()
-                .map(|(k, v)| {
-                    Ok((
-                        k.into(),
-                        text(v)?.parse().map_err(|e| fail("C_PACKAGE_PIN", e))?,
-                    ))
-                })
-                .collect::<Result<_>>()?;
-            let sources = map(field(p, "sources")?)?
-                .iter()
-                .map(|(k, v)| Ok((k.into(), text(v)?.into())))
-                .collect::<Result<_>>()?;
-            packages.insert(
-                pin.parse().map_err(|e| fail("C_PACKAGE_PIN", e))?,
-                SourcePackage {
-                    manifest: SourcePackageManifest {
-                        package_name: text(field(m, "package_name")?)?.into(),
-                        package_version: text(field(m, "package_version")?)?.into(),
-                        modules,
-                        dependencies,
-                    },
-                    sources,
-                },
-            );
+            let (digest, package) = package(pin, p)?;
+            packages.insert(digest, package);
         }
         Ok(Self { entry, packages })
     }
@@ -212,79 +156,10 @@ impl SourceBundle {
                 "/packages",
             ));
         }
-        let mut bytes = 0usize;
-        let mut modules = 0usize;
+        let mut totals = Totals::default();
         for (pin, p) in &self.packages {
             let path = format!("/packages/{pin}");
-            let check = (|| {
-                let m = &p.manifest;
-                if m.package_version.is_empty()
-                    || m.package_name
-                        .split('.')
-                        .any(|p| p.parse::<Identifier>().is_err())
-                {
-                    return Err(fail("C_SOURCE_BUNDLE", "invalid package name/version"));
-                }
-                modules = modules
-                    .checked_add(m.modules.len())
-                    .ok_or_else(|| fail("C_SOURCE_LIMIT", "module count overflow"))?;
-                if m.modules.is_empty() || modules > f.max_modules {
-                    return Err(fail(
-                        "C_SOURCE_LIMIT",
-                        "invalid/excessive mapped module count",
-                    ));
-                }
-                // Typed callers do not pass through the JSON ingress ceiling.
-                // Reject cardinality before allocating or traversing extra sources.
-                if p.sources.len() != m.modules.len() {
-                    return Err(fail(
-                        "C_SOURCE_BUNDLE",
-                        "mapped source count differs from supplied sources",
-                    ));
-                }
-                let paths = m.modules.values().collect::<BTreeSet<_>>();
-                if paths.len() != m.modules.len()
-                    || paths.iter().any(|path| !p.sources.contains_key(*path))
-                {
-                    return Err(fail(
-                        "C_SOURCE_BUNDLE",
-                        "mapped source paths must uniquely equal supplied source keys",
-                    ));
-                }
-                for (module, source_path) in &m.modules {
-                    if !module_path(module) || !source_path_valid(source_path) {
-                        return Err(fail("C_SOURCE_BUNDLE", "invalid module/source path"));
-                    }
-                    let source = &p.sources[source_path];
-                    bytes = bytes
-                        .checked_add(source.len())
-                        .ok_or_else(|| fail("C_SOURCE_LIMIT", "source byte overflow"))?;
-                    if bytes > f.max_source_bytes {
-                        return Err(fail("C_SOURCE_LIMIT", "source byte limit exceeded"));
-                    }
-                    crate::parser::lexer::check_header(
-                        source,
-                        SourceLocation::Module {
-                            package_digest: *pin,
-                            module_path: module.clone(),
-                            source_path: source_path.clone(),
-                        },
-                        &c.config.limits,
-                    )?;
-                }
-                for alias in m.dependencies.keys() {
-                    if alias == "self" || alias.parse::<Identifier>().is_err() {
-                        return Err(fail("C_SOURCE_BUNDLE", "invalid dependency alias"));
-                    }
-                }
-                if p.digest(&c.config.limits)? != *pin {
-                    return Err(fail(
-                        "C_PACKAGE_PIN",
-                        "package content does not match its pin",
-                    ));
-                }
-                Ok(())
-            })();
+            let check = totals.validate(c, pin, p);
             check.map_err(|mut e| {
                 for d in &mut e.diagnostics {
                     if matches!(d.location, DiagnosticLocation::CanonicalRecordPath(_)) {
@@ -407,4 +282,183 @@ pub(crate) fn bundle_error(code: &str, message: &str, path: &str) -> crate::Comp
     let mut e = fail(code, message);
     e.diagnostics[0].location = DiagnosticLocation::SourceBundlePath(path.into());
     e
+}
+
+fn header(v: &Value) -> Result<&Map> {
+    let b = closed(v, &["format", "format_version", "entry", "packages"], &[])?;
+    if text(field(b, "format")?)? != "htlk_source_bundle"
+        || text(field(b, "format_version")?)? != "0.1"
+    {
+        return Err(fail(
+            "C_VERSION",
+            "unsupported source bundle format/version",
+        ));
+    }
+    Ok(b)
+}
+fn entry_ref(v: &Value) -> Result<ModuleRef> {
+    let entry = closed(v, &["package_digest", "module_path"], &[])?;
+    let entry = ModuleRef {
+        package_digest: text(field(entry, "package_digest")?)?
+            .parse()
+            .map_err(|e| fail("C_PACKAGE_PIN", e))?,
+        module_path: text(field(entry, "module_path")?)?.into(),
+    };
+    Ok(entry)
+}
+fn package(pin: &str, p: &Value) -> Result<(Digest, SourcePackage)> {
+    let p = closed(p, &["manifest", "sources"], &[])?;
+    let m = manifest(field(p, "manifest")?)?;
+    let modules = strings(m, "modules")?;
+    let dependencies = dependencies(m)?;
+    let sources = strings(p, "sources")?;
+    let digest = pin.parse().map_err(|e| fail("C_PACKAGE_PIN", e))?;
+    Ok((
+        digest,
+        SourcePackage {
+            manifest: metadata(m, modules, dependencies)?,
+            sources,
+        },
+    ))
+}
+fn metadata(
+    m: &Map,
+    modules: BTreeMap<String, String>,
+    dependencies: BTreeMap<String, Digest>,
+) -> Result<SourcePackageManifest> {
+    Ok(SourcePackageManifest {
+        package_name: text(field(m, "package_name")?)?.into(),
+        package_version: text(field(m, "package_version")?)?.into(),
+        modules,
+        dependencies,
+    })
+}
+fn manifest(v: &Value) -> Result<&Map> {
+    let m = closed(
+        v,
+        &[
+            "manifest_version",
+            "package_name",
+            "package_version",
+            "modules",
+            "dependencies",
+        ],
+        &[],
+    )?;
+    if text(field(m, "manifest_version")?)? != "0.1" {
+        return Err(fail("C_VERSION", "unsupported source manifest version"));
+    }
+    Ok(m)
+}
+fn strings(m: &Map, key: &str) -> Result<BTreeMap<String, String>> {
+    map(field(m, key)?)?
+        .iter()
+        .map(|(k, v)| Ok((k.into(), text(v)?.into())))
+        .collect()
+}
+fn dependencies(m: &Map) -> Result<BTreeMap<String, Digest>> {
+    map(field(m, "dependencies")?)?
+        .iter()
+        .map(|(k, v)| {
+            Ok((
+                k.into(),
+                text(v)?.parse().map_err(|e| fail("C_PACKAGE_PIN", e))?,
+            ))
+        })
+        .collect()
+}
+#[derive(Default)]
+struct Totals {
+    bytes: usize,
+    modules: usize,
+}
+impl Totals {
+    fn validate(&mut self, c: &Compiler, pin: &Digest, p: &SourcePackage) -> Result<()> {
+        self.check_manifest(&p.manifest, &c.config.frontend)?;
+        check_paths(p)?;
+        self.check_sources(c, pin, p)?;
+        let m = &p.manifest;
+        for alias in m.dependencies.keys() {
+            if alias == "self" || alias.parse::<Identifier>().is_err() {
+                return Err(fail("C_SOURCE_BUNDLE", "invalid dependency alias"));
+            }
+        }
+        if p.digest(&c.config.limits)? != *pin {
+            return Err(fail(
+                "C_PACKAGE_PIN",
+                "package content does not match its pin",
+            ));
+        }
+        Ok(())
+    }
+    fn check_manifest(
+        &mut self,
+        m: &SourcePackageManifest,
+        f: &crate::FrontendLimits,
+    ) -> Result<()> {
+        if m.package_version.is_empty()
+            || m.package_name
+                .split('.')
+                .any(|p| p.parse::<Identifier>().is_err())
+        {
+            return Err(fail("C_SOURCE_BUNDLE", "invalid package name/version"));
+        }
+        self.modules = self
+            .modules
+            .checked_add(m.modules.len())
+            .ok_or_else(|| fail("C_SOURCE_LIMIT", "module count overflow"))?;
+        if m.modules.is_empty() || self.modules > f.max_modules {
+            return Err(fail(
+                "C_SOURCE_LIMIT",
+                "invalid/excessive mapped module count",
+            ));
+        }
+        Ok(())
+    }
+    fn check_sources(&mut self, c: &Compiler, pin: &Digest, p: &SourcePackage) -> Result<()> {
+        let m = &p.manifest;
+        let f = &c.config.frontend;
+        for (module, source_path) in &m.modules {
+            if !module_path(module) || !source_path_valid(source_path) {
+                return Err(fail("C_SOURCE_BUNDLE", "invalid module/source path"));
+            }
+            let source = &p.sources[source_path];
+            self.bytes = self
+                .bytes
+                .checked_add(source.len())
+                .ok_or_else(|| fail("C_SOURCE_LIMIT", "source byte overflow"))?;
+            if self.bytes > f.max_source_bytes {
+                return Err(fail("C_SOURCE_LIMIT", "source byte limit exceeded"));
+            }
+            crate::parser::lexer::check_header(
+                source,
+                SourceLocation::Module {
+                    package_digest: *pin,
+                    module_path: module.clone(),
+                    source_path: source_path.clone(),
+                },
+                &c.config.limits,
+            )?;
+        }
+        Ok(())
+    }
+}
+fn check_paths(p: &SourcePackage) -> Result<()> {
+    let m = &p.manifest;
+    // Typed callers do not pass through the JSON ingress ceiling.
+    // Reject cardinality before allocating or traversing extra sources.
+    if p.sources.len() != m.modules.len() {
+        return Err(fail(
+            "C_SOURCE_BUNDLE",
+            "mapped source count differs from supplied sources",
+        ));
+    }
+    let paths = m.modules.values().collect::<BTreeSet<_>>();
+    if paths.len() != m.modules.len() || paths.iter().any(|path| !p.sources.contains_key(*path)) {
+        return Err(fail(
+            "C_SOURCE_BUNDLE",
+            "mapped source paths must uniquely equal supplied source keys",
+        ));
+    }
+    Ok(())
 }

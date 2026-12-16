@@ -6,12 +6,12 @@ pub(crate) mod lexer;
 mod types;
 use crate::{
     SourceLocation, SourceSpan,
-    catalogs::CatalogKind,
     diagnostic::{Result, fail},
     executable::{
         BinaryOperator as Op, PathStep, ScalarLiteral,
         cbor::{FiniteFloat, Limits},
     },
+    input::catalogs::CatalogKind,
     parser::ast::*,
     parser::lexer::{Token, at},
 };
