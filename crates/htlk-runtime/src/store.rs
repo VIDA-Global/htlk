@@ -53,7 +53,6 @@ mod partitions;
 mod retention;
 pub use partitions::{PartitionPositions, StorePartitions};
 
-#[path = "store_execution.rs"]
 mod execution;
 pub(crate) use execution::{DeadlineObservation, DeadlineTarget};
 
