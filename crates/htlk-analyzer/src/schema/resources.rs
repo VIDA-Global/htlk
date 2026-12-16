@@ -80,86 +80,120 @@ impl SchemaResources {
         };
         budget.record(retrieval_uri)?;
         result.resources.insert(owned(retrieval_uri)?, 0);
+
+        result.index_locations(document, retrieval_uri, &mut budget)?;
+        Ok(result)
+    }
+    fn index_locations(
+        &mut self,
+        document: &JsonDocument,
+        retrieval_uri: &str,
+        budget: &mut Accounting<'_>,
+    ) -> Result<(), SchemaResourceError> {
         let mut ancestry: Vec<usize> = Vec::new();
         let mut owners = Vec::new();
-        for i in 0..result.locations.pointers().len() {
-            let pointer = &result.locations.pointers()[i];
+        for i in 0..self.locations.pointers().len() {
+            let pointer = &self.locations.pointers()[i];
             while ancestry.last().is_some_and(|p| {
                 !pointer
                     .tokens()
-                    .starts_with(result.locations.pointers()[*p].tokens())
+                    .starts_with(self.locations.pointers()[*p].tokens())
             }) {
                 ancestry.pop();
             }
             let parent = ancestry.last().copied();
-            let inherited = parent.map_or(retrieval_uri, |p| result.bases[p].as_str());
             let value = pointer.resolve(document)?;
-            let declared_id = if let Value::Map(m) = value {
-                m.get("$id")
-            } else {
-                None
-            };
-            let mut owner = parent.map_or(0, |p| owners[p]);
-            let base = if let Some(id) = declared_id {
-                let Value::Text(id) = id else {
-                    return Err(SchemaResourceError::InvalidKeyword("$id"));
-                };
-                let mut base = resolve_uri(inherited, id, limits)?;
-                if base.ends_with('#') {
-                    base.pop();
-                }
-                UriAbsoluteStr::new(&base)
-                    .map_err(|_| SchemaResourceError::InvalidKeyword("$id"))?;
-                if let Some(previous) = result.resources.get(&base) {
-                    if *previous != i {
-                        return Err(SchemaResourceError::ResourceConflict);
-                    }
-                } else {
-                    budget.record(&base)?;
-                    result.resources.insert(owned(&base)?, i);
-                }
-                owner = i;
-                base
-            } else {
-                budget.text(inherited)?;
-                owned(inherited)?
-            };
-            // Declared base storage is in addition to the URI-key copy.
-            if declared_id.is_some() {
-                budget.text(&base)?;
-            }
-            budget.entry()?;
-            result.bases.try_reserve(1).map_err(allocation)?;
-            result.bases.push(base);
-            if let Value::Map(m) = value {
-                for (key, dynamic) in [("$anchor", false), ("$dynamicAnchor", true)] {
-                    if let Some(v) = m.get(key) {
-                        let Value::Text(name) = v else {
-                            return Err(SchemaResourceError::InvalidKeyword(key));
-                        };
-                        if !anchor_name(name) {
-                            return Err(SchemaResourceError::InvalidKeyword(key));
-                        }
-                        budget.record(name)?;
-                        let entry = result
-                            .anchors
-                            .entry(owner)
-                            .or_default()
-                            .entry(owned(name)?)
-                            .or_insert((i, false));
-                        if entry.0 != i {
-                            return Err(SchemaResourceError::AnchorConflict);
-                        }
-                        entry.1 |= dynamic;
-                    }
-                }
-            }
+
+            let owner = self.index_base(
+                value,
+                i,
+                parent.map(|p| (p, owners[p])),
+                retrieval_uri,
+                budget,
+            )?;
+            self.index_anchors(value, i, owner, budget)?;
             owners.try_reserve(1).map_err(allocation)?;
             owners.push(owner);
             ancestry.try_reserve(1).map_err(allocation)?;
             ancestry.push(i);
         }
-        Ok(result)
+        Ok(())
+    }
+    fn index_base(
+        &mut self,
+        value: &Value,
+        i: usize,
+        parent: Option<(usize, usize)>,
+        retrieval_uri: &str,
+        budget: &mut Accounting<'_>,
+    ) -> Result<usize, SchemaResourceError> {
+        let inherited = parent.map_or(retrieval_uri, |(p, _)| self.bases[p].as_str());
+        let declared_id = if let Value::Map(m) = value {
+            m.get("$id")
+        } else {
+            None
+        };
+
+        let (base, owner) = if let Some(id) = declared_id {
+            let base = declared_base(inherited, id, budget.limits)?;
+            self.claim(&base, i, budget)?;
+            // Declared base storage is in addition to the URI-key copy.
+            budget.text(&base)?;
+            (base, i)
+        } else {
+            budget.text(inherited)?;
+            (owned(inherited)?, parent.map_or(0, |(_, owner)| owner))
+        };
+        budget.entry()?;
+        self.bases.try_reserve(1).map_err(allocation)?;
+        self.bases.push(base);
+        Ok(owner)
+    }
+    fn claim(
+        &mut self,
+        base: &str,
+        i: usize,
+        budget: &mut Accounting<'_>,
+    ) -> Result<(), SchemaResourceError> {
+        if let Some(previous) = self.resources.get(base) {
+            if *previous != i {
+                return Err(SchemaResourceError::ResourceConflict);
+            }
+        } else {
+            budget.record(base)?;
+            self.resources.insert(owned(base)?, i);
+        }
+        Ok(())
+    }
+    fn index_anchors(
+        &mut self,
+        value: &Value,
+        i: usize,
+        owner: usize,
+        budget: &mut Accounting<'_>,
+    ) -> Result<(), SchemaResourceError> {
+        let Value::Map(m) = value else { return Ok(()) };
+        for (key, dynamic) in [("$anchor", false), ("$dynamicAnchor", true)] {
+            let Some(v) = m.get(key) else { continue };
+            let Value::Text(name) = v else {
+                return Err(SchemaResourceError::InvalidKeyword(key));
+            };
+            if !anchor_name(name) {
+                return Err(SchemaResourceError::InvalidKeyword(key));
+            }
+            budget.record(name)?;
+            let entry = self
+                .anchors
+                .entry(owner)
+                .or_default()
+                .entry(owned(name)?)
+                .or_insert((i, false));
+            if entry.0 != i {
+                return Err(SchemaResourceError::AnchorConflict);
+            }
+            entry.1 |= dynamic;
+        }
+        Ok(())
     }
     /// Complete JSON document identity associated with all returned locations.
     pub fn document_digest(&self) -> Digest {
@@ -285,11 +319,49 @@ impl SchemaResources {
     }
 }
 
+fn declared_base(
+    inherited: &str,
+    id: &Value,
+    limits: &Limits,
+) -> Result<String, SchemaResourceError> {
+    let Value::Text(id) = id else {
+        return Err(SchemaResourceError::InvalidKeyword("$id"));
+    };
+    let mut base = resolve_uri(inherited, id, limits)?;
+    if base.ends_with('#') {
+        base.pop();
+    }
+    UriAbsoluteStr::new(&base).map_err(|_| SchemaResourceError::InvalidKeyword("$id"))?;
+    Ok(base)
+}
 fn resolve_uri(base: &str, reference: &str, l: &Limits) -> Result<String, SchemaResourceError> {
     text_limit(base, l)?;
     text_limit(reference, l)?;
     let base = UriAbsoluteStr::new(base).map_err(|_| SchemaResourceError::InvalidUri)?;
     let reference = UriReferenceStr::new(reference).map_err(|_| SchemaResourceError::InvalidUri)?;
+
+    check_base(base, reference)?;
+    let scheme = reference.scheme_str().unwrap_or(base.scheme_str());
+    let external = reference.scheme_str().is_some() || reference.authority_str().is_some();
+    let authority = if external {
+        reference.authority_str()
+    } else {
+        base.authority_str()
+    };
+    let (path, query) = resolve_path(base, reference, external, l)?;
+    ResolvedUri {
+        scheme,
+        authority,
+        path,
+        query,
+        fragment: reference.fragment_str(),
+    }
+    .serialize(l)
+}
+fn check_base(
+    base: &UriAbsoluteStr,
+    reference: &UriReferenceStr,
+) -> Result<(), SchemaResourceError> {
     if base.authority_str().is_none()
         && !base.path_str().starts_with('/')
         && !base.path_str().is_empty()
@@ -299,102 +371,106 @@ fn resolve_uri(base: &str, reference: &str, l: &Limits) -> Result<String, Schema
     {
         return Err(SchemaResourceError::NonHierarchicalBase);
     }
+    Ok(())
+}
+fn resolve_path<'a>(
+    base: &'a UriAbsoluteStr,
+    reference: &'a UriReferenceStr,
+    external: bool,
+    l: &Limits,
+) -> Result<(String, Option<&'a str>), SchemaResourceError> {
     // RFC 3986 §5.2, without percent-decoding dot segments or WHATWG URL
     // serialization. Keep external strings exact apart from required resolution.
-    let (scheme, authority, path, query) = if let Some(scheme) = reference.scheme_str() {
-        (
-            scheme,
-            reference.authority_str(),
-            remove_dots(reference.path_str())?,
-            reference.query_str(),
-        )
-    } else if reference.authority_str().is_some() {
-        (
-            base.scheme_str(),
-            reference.authority_str(),
-            remove_dots(reference.path_str())?,
-            reference.query_str(),
-        )
-    } else if reference.path_str().is_empty() {
-        (
-            base.scheme_str(),
-            base.authority_str(),
+
+    let path = reference.path_str();
+    if external || path.starts_with('/') {
+        return Ok((remove_dots(path)?, reference.query_str()));
+    }
+    if path.is_empty() {
+        return Ok((
             owned(base.path_str())?,
             reference.query_str().or(base.query_str()),
-        )
-    } else {
-        let path = if reference.path_str().starts_with('/') {
-            remove_dots(reference.path_str())?
-        } else {
-            let prefix = if base.authority_str().is_some() && base.path_str().is_empty() {
-                "/"
-            } else {
-                &base.path_str()[..base.path_str().rfind('/').map_or(0, |p| p + 1)]
-            };
-            remove_dots(&bounded(
-                format_args!("{prefix}{}", reference.path_str()),
-                l,
-            )?)?
-        };
-        (
-            base.scheme_str(),
-            base.authority_str(),
-            path,
-            reference.query_str(),
-        )
-    };
-    if authority.is_none() && path.starts_with("//") {
-        return Err(SchemaResourceError::InvalidUri);
+        ));
     }
-    let mut output = Output {
-        text: String::new(),
-        limits: l,
-        failure: None,
+    let prefix = if base.authority_str().is_some() && base.path_str().is_empty() {
+        "/"
+    } else {
+        &base.path_str()[..base.path_str().rfind('/').map_or(0, |p| p + 1)]
     };
-    let write_result = (|| {
+
+    let merged = bounded(format_args!("{prefix}{path}"), l)?;
+    Ok((remove_dots(&merged)?, reference.query_str()))
+}
+struct ResolvedUri<'a> {
+    scheme: &'a str,
+    authority: Option<&'a str>,
+    path: String,
+    query: Option<&'a str>,
+    fragment: Option<&'a str>,
+}
+impl ResolvedUri<'_> {
+    fn serialize(self, limits: &Limits) -> Result<String, SchemaResourceError> {
+        // A leading double slash would introduce an unintended authority.
+        if self.authority.is_none() && self.path.starts_with("//") {
+            return Err(SchemaResourceError::InvalidUri);
+        }
+        bounded(self, limits)
+    }
+}
+impl fmt::Display for ResolvedUri<'_> {
+    fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            scheme,
+            authority,
+            path,
+            query,
+            fragment,
+        } = self;
         write!(output, "{scheme}:")?;
         if let Some(authority) = authority {
             write!(output, "//{authority}")?;
         }
-        output.write_str(&path)?;
+        output.write_str(path)?;
         if let Some(query) = query {
             write!(output, "?{query}")?;
         }
-        if let Some(fragment) = reference.fragment_str() {
+        if let Some(fragment) = fragment {
             write!(output, "#{fragment}")?;
         }
-        Ok::<_, fmt::Error>(())
-    })();
-    if write_result.is_err() {
-        return Err(output.failure.unwrap_or(SchemaResourceError::InvalidUri));
+        Ok(())
     }
-    Ok(output.text)
 }
 fn remove_dots(mut input: &str) -> Result<String, SchemaResourceError> {
     let mut output = String::new();
     output.try_reserve_exact(input.len()).map_err(allocation)?;
     while !input.is_empty() {
-        if let Some(rest) = input.strip_prefix("../") {
-            input = rest;
-        } else if let Some(rest) = input.strip_prefix("./") {
-            input = rest;
-        } else if input.starts_with("/./") {
-            input = &input[2..];
-        } else if input == "/." {
-            input = "/";
-        } else if input.starts_with("/../") || input == "/.." {
-            input = if input == "/.." { "/" } else { &input[3..] };
+        input = consume_segment(input, &mut output);
+    }
+    Ok(output)
+}
+fn consume_segment<'a>(input: &'a str, output: &mut String) -> &'a str {
+    if let Some(rest) = input
+        .strip_prefix("../")
+        .or_else(|| input.strip_prefix("./"))
+    {
+        return rest;
+    }
+    match input {
+        "." | ".." => "",
+        "/." => "/",
+        _ if input.starts_with("/./") => &input[2..],
+        _ if input == "/.." || input.starts_with("/../") => {
             output.truncate(output.rfind('/').unwrap_or(0));
-        } else if input == "." || input == ".." {
-            input = "";
-        } else {
+            if input == "/.." { "/" } else { &input[3..] }
+        }
+        _ => {
             let start = usize::from(input.starts_with('/'));
             let end = input[start..].find('/').map_or(input.len(), |p| start + p);
             output.push_str(&input[..end]);
-            input = &input[end..];
+
+            &input[end..]
         }
     }
-    Ok(output)
 }
 fn anchor_name(s: &str) -> bool {
     let mut bytes = s.bytes();
