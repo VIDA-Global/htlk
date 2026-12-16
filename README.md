@@ -51,7 +51,7 @@ cargo run --example runtime_workflow --locked
 
 ```toml
 [dependencies]
-htlk = "0.1.0"
+htlk = "0.2.0"
 ```
 
 The facade exposes `htlk::compiler` and `htlk::runtime`. Applications that need only

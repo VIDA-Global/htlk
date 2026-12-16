@@ -3,7 +3,7 @@ members = ["crates/*"]
 resolver = "3"
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = ["crates-io"]
@@ -14,10 +14,10 @@ actix = "0.13.6"
 base64 = "0.23.1"
 cbor2 = { version = "=1.2.0", default-features = false }
 half = { version = "=2.7.1", default-features = false }
-htlk-compiler = { version = "=0.1.0", path = "crates/htlk-compiler" }
-htlk-analyzer = { version = "=0.1.0", path = "crates/htlk-analyzer" }
-htlk-executable = { version = "=0.1.0", path = "crates/htlk-executable" }
-htlk-runtime = { version = "=0.1.0", path = "crates/htlk-runtime", default-features = false }
+htlk-compiler = { version = "=0.2.0", path = "crates/htlk-compiler" }
+htlk-analyzer = { version = "=0.2.0", path = "crates/htlk-analyzer" }
+htlk-executable = { version = "=0.2.0", path = "crates/htlk-executable" }
+htlk-runtime = { version = "=0.2.0", path = "crates/htlk-runtime", default-features = false }
 iri-string = "=0.7.14"
 jsonschema = { version = "=0.62.0", default-features = false }
 regex = "=1.13.2"

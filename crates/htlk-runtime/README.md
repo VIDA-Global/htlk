@@ -42,7 +42,7 @@ SQLite is the default `sqlite` Cargo feature. Existing `SqliteStore::open` and
 facade forwards both features. A PostgreSQL-only dependency can use:
 
 ```toml
-htlk-runtime = { version = "0.1.0", default-features = false, features = ["postgres"] }
+htlk-runtime = { version = "0.2.0", default-features = false, features = ["postgres"] }
 ```
 
 This host-construction helper compiles without contacting a database during doctests:

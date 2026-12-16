@@ -441,6 +441,24 @@ impl<'a> ScopeChecker<'a> {
     }
 }
 
+/// One scope use and its borrowed verification environment.
+pub struct ScopeGraphRequest<'a> {
+    /// Definition to verify.
+    pub scope: &'a Scope,
+    /// Ordinary or loop-body use of the definition.
+    pub role: ScopeContext,
+    /// Termination expression, present exactly for a loop-body use.
+    pub until: Option<&'a Expression>,
+    /// Available library definitions.
+    pub libraries: &'a BTreeMap<Digest, Library>,
+    /// Available prompt templates.
+    pub templates: &'a BTreeMap<Digest, PromptTemplate>,
+    /// Admitted schema validators.
+    pub schemas: &'a NativeSchemas,
+    /// Bounds for graph and expression analysis.
+    pub limits: &'a Limits,
+}
+
 /// Verifies one actual ordinary-scope or loop-body use, including its complete
 /// wait graph and observability. Loop bodies require that use's `until` expression;
 /// reused bodies must be checked for every distinct termination use. Definition
@@ -451,38 +469,25 @@ impl<'a> ScopeChecker<'a> {
 /// Returns names/types, candidate coverage, unconditional writer conflicts,
 /// hidden cycles, unobservable children, use-context failures, or derived limits.
 pub fn verify_scope_graph(
-    scope: &Scope,
-    role: ScopeContext,
-    until: Option<&Expression>,
-    libraries: &BTreeMap<Digest, Library>,
-    templates: &BTreeMap<Digest, PromptTemplate>,
-    schemas: &NativeSchemas,
-    limits: &Limits,
+    request: ScopeGraphRequest<'_>,
 ) -> Result<ScopeGraphPlan, ScopeVerificationError> {
-    verify_scope_graph_options(
+    verify_scope_graph_options(request, crate::RegexOptions::default())
+}
+
+fn verify_scope_graph_options(
+    request: ScopeGraphRequest<'_>,
+    regex: crate::RegexOptions,
+) -> Result<ScopeGraphPlan, ScopeVerificationError> {
+    use ScopeVerificationErrorKind as K;
+    let ScopeGraphRequest {
         scope,
         role,
         until,
         libraries,
         templates,
         schemas,
-        crate::RegexOptions::default(),
         limits,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn verify_scope_graph_options(
-    scope: &Scope,
-    role: ScopeContext,
-    until: Option<&Expression>,
-    libraries: &BTreeMap<Digest, Library>,
-    templates: &BTreeMap<Digest, PromptTemplate>,
-    schemas: &NativeSchemas,
-    regex: crate::RegexOptions,
-    limits: &Limits,
-) -> Result<ScopeGraphPlan, ScopeVerificationError> {
-    use ScopeVerificationErrorKind as K;
+    } = request;
     scope.to_value(limits).map_err(|e| error(K::Graph(e)))?;
     crate::context::scope(scope, role).map_err(|e| error(K::Graph(e)))?;
     if (role == ScopeContext::LoopBody) != until.is_some() {
@@ -997,18 +1002,20 @@ pub(crate) fn verify_linked_graphs(
                 .get(&scope)
                 .ok_or_else(|| wrap(error(ScopeVerificationErrorKind::UnknownReference)))?;
             let plan = verify_scope_graph_options(
-                definition,
-                if until.is_some() {
-                    ScopeContext::LoopBody
-                } else {
-                    ScopeContext::Ordinary
+                ScopeGraphRequest {
+                    scope: definition,
+                    role: if until.is_some() {
+                        ScopeContext::LoopBody
+                    } else {
+                        ScopeContext::Ordinary
+                    },
+                    until,
+                    libraries: &fields.libraries,
+                    templates: &fields.templates,
+                    schemas,
+                    limits,
                 },
-                until,
-                &fields.libraries,
-                &fields.templates,
-                schemas,
                 regex,
-                limits,
             )
             .map_err(wrap)?;
             budget.charge(plan.bytes).map_err(wrap)?;

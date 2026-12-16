@@ -26,8 +26,8 @@ pub use diagnostic::{AnalysisDiagnostic, AnalysisLocation, DiagnosticSeverity, L
 pub use error::LinkageError;
 pub use graph_verify::{
     BindingPlan, EdgeBoundaryPlan, ExpressionSite, GraphVerification, GraphVerificationError,
-    ScopeGraphPlan, ScopeUse, ScopeVerificationError, ScopeVerificationErrorKind, WaitVertex,
-    verify_graphs, verify_scope_graph,
+    ScopeGraphPlan, ScopeGraphRequest, ScopeUse, ScopeVerificationError,
+    ScopeVerificationErrorKind, WaitVertex, verify_graphs, verify_scope_graph,
 };
 pub use implementation::implementation_digest;
 pub use linkage::DocumentAnalysis;

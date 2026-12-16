@@ -40,15 +40,15 @@ fn verify_definition(
     )
     .unwrap();
     let until = truth();
-    verify_scope_graph(
+    verify_scope_graph(ScopeGraphRequest {
         scope,
         role,
-        (role == ScopeContext::LoopBody).then_some(&until),
-        &Default::default(),
-        &Default::default(),
-        &schemas,
-        &l,
-    )
+        until: (role == ScopeContext::LoopBody).then_some(&until),
+        libraries: &Default::default(),
+        templates: &Default::default(),
+        schemas: &schemas,
+        limits: &l,
+    })
 }
 #[test]
 fn context_matrix_is_enforced_through_nested_expressions() {

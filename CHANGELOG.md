@@ -33,6 +33,11 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Changed
 
+- **Breaking (0.2.0):** `htlk_analyzer::verify_scope_graph` takes a
+  `ScopeGraphRequest` instead of seven positional arguments. The request
+  names the scope, role, termination expression, libraries, templates,
+  schemas, and limits.
+
 - PostgreSQL publishes changed inspection records in ordered batches within the
   authoritative transaction, reducing SQL calls under the inspection clock.
   Capacity reports include publication timing and statement counts. Native
