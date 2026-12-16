@@ -507,11 +507,13 @@ async fn batch_local(
         .store
         .commit_pure_batch(
             lease,
-            sequence,
-            observed,
-            deadline,
-            draft.steps,
-            draft.blobs,
+            crate::store::PureBatch {
+                sequence,
+                observed,
+                deadline,
+                steps: draft.steps,
+                blobs: draft.blobs,
+            },
         )
         .await?;
     working::with(|set| set.note_deadline(hint));

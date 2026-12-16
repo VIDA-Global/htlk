@@ -4,6 +4,10 @@ use crate::artifact::PreparedArtifact;
 use htlk_executable::record_accounting::RecordAccounting;
 use std::collections::BTreeSet;
 
+mod batch;
+mod delivery;
+mod response;
+pub(crate) use batch::PureBatch;
 macro_rules! families {
     ($($name:ident => $wire:literal),+ $(,)?) => {
         /// Closed authoritative runtime record families; each payload is validated
@@ -175,140 +179,6 @@ pub(crate) struct GraphResponseCommit {
 }
 
 impl SqliteStore {
-    pub(crate) async fn commit_graph_response(
-        &self,
-        lease: &RunLease,
-        request: GraphResponseCommit,
-        clock: std::sync::Arc<dyn crate::clock::CoordinatorClock>,
-    ) -> Result<CommitReceipt, StoreError> {
-        let limits = self.config.limits.clone();
-        let lease = lease.clone();
-        let first = request
-            .first
-            .map(|(deadline, transition)| {
-                Ok::<_, StoreError>((
-                    deadline,
-                    PreparedTransition::new(&lease, transition, &limits)?,
-                ))
-            })
-            .transpose()?;
-        self.connection.write_run(lease.run_id().to_string(), move |db| {
-            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let namespace: String = tx.query_row("SELECT namespace FROM runtime_identity WHERE singleton=1", [], |row| row.get(0))?;
-            if namespace != request.namespace { return Err(StoreError::Invalid); }
-            let header = load_header(&tx, lease.run_id())?;
-            let now = runs::observed_time(&tx, clock.now_ms().map_err(|_| StoreError::Invalid)?)?;
-            check_authority(&header, &lease, now)?;
-            // Covers the exact checkpoints used by preparation and policy, including
-            // response labels, active ancestry and the outstanding reservation.
-            if header.sequence != request.sequence { return Err(StoreError::Conflict); }
-            let existing = tx.query_row(
-                "SELECT payload,final FROM records WHERE run_id=?1 AND family='response' AND record_id=?2",
-                params![lease.run_id().as_str(), request.attempt.to_string()],
-                |row| Ok((row.get::<_, Vec<u8>>(0)?, row.get::<_, bool>(1)?)),
-            ).optional()?;
-            if let Some((bytes, final_record)) = existing {
-                let Value::Map(response) = decode_stored(&bytes, &limits)? else { return Err(StoreError::Corrupt); };
-                if !final_record { return Err(StoreError::Corrupt); }
-                if response.get("host_recovery_digest") != Some(&Value::Text(request.response_digest.to_string())) {
-                    return Err(StoreError::IdempotencyConflict);
-                }
-                let sequence = tx.query_row(
-                    "SELECT sequence FROM commands WHERE run_id=?1 AND command_id=?2",
-                    params![lease.run_id().as_str(), format!("recover-response:{}", request.attempt)],
-                    |row| row.get(0),
-                )?;
-                tx.commit()?;
-                return Ok(CommitReceipt { sequence });
-            }
-            if header.status.is_terminal() { return Err(StoreError::Terminal); }
-            let (deadline, mut prepared) = first.ok_or(StoreError::Conflict)?;
-            if now >= deadline { return Err(StoreError::Deadline(FailureCode::Timeout)); }
-            prepared.transition.context.timestamp_ms = now;
-            let receipt = prepared.apply_at_sequence(&tx, &lease, &limits, Some(request.sequence), false)?;
-            tx.commit()?;
-            Ok(receipt)
-        }).await.map_err(StoreError::from_worker)
-    }
-
-    pub(crate) async fn commit_pure_batch(
-        &self,
-        lease: &RunLease,
-        sequence: i64,
-        observed: i64,
-        deadline: i64,
-        steps: Vec<Transition>,
-        mut blobs: Vec<PreparedArtifact>,
-    ) -> Result<i64, StoreError> {
-        timestamp(observed)?;
-        if !(1..=8).contains(&steps.len())
-            || steps
-                .iter()
-                .any(|step| step.next_status.is_some() || step.root.is_some())
-        {
-            return Err(StoreError::Invalid);
-        }
-        let limits = self.config.limits.clone();
-        let prepared: Vec<_> = steps
-            .into_iter()
-            .map(|step| PreparedTransition::new(lease, step, &limits))
-            .collect::<Result<_, _>>()?;
-        let observed = prepared.iter().fold(observed, |time, step| {
-            time.max(step.transition.context.timestamp_ms)
-        });
-        artifacts::prepare_blobs(&mut blobs, &limits)?;
-        let lease = lease.clone();
-        self.connection
-            .write_run(lease.run_id().to_string(), move |db| {
-                let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                let header = load_header(&tx, lease.run_id())?;
-                let now = runs::observed_time(&tx, observed)?;
-                check_authority(&header, &lease, now)?;
-                if header.sequence != sequence || header.status.is_terminal() {
-                    return Err(StoreError::Conflict);
-                }
-                if now >= deadline {
-                    return Err(StoreError::Deadline(FailureCode::Timeout));
-                }
-                artifacts::stage_blobs(&tx, &blobs)?;
-                let mut sequence = sequence;
-                let span = prepared.len();
-                for transition in &prepared {
-                    if transition.receipt(&tx, &lease, &limits)?.is_some() {
-                        return Err(StoreError::Conflict);
-                    }
-                    transition.check_header(&header)?;
-                    transition.apply_records(&tx, &lease, now, &limits)?;
-                    sequence = sequence.checked_add(1).ok_or(StoreError::Invalid)?;
-                    append_journal(
-                        &tx,
-                        lease.run_id().as_str(),
-                        sequence,
-                        transition.event(now),
-                        &transition.event_payload,
-                        &limits,
-                        true,
-                    )?;
-                }
-                // Pure batches cannot change the root, status or owner. Keep the
-                // final high-water marks in one run-row/index update.
-                tx.execute(
-                    "UPDATE runs SET sequence=?2,last_time_ms=?3 WHERE run_id=?1",
-                    params![lease.run_id().as_str(), sequence, now],
-                )?;
-                if tx.execute(
-                    "INSERT INTO outbox(run_id,sequence,span,pending) VALUES(?1,?2,?3,?4)",
-                    params![lease.run_id().as_str(), sequence, span, (1_i64 << span) - 1],
-                )? != 1
-                {
-                    return Err(StoreError::Database);
-                }
-                tx.commit()?;
-                Ok(sequence)
-            })
-            .await
-            .map_err(StoreError::from_worker)
-    }
     /// Atomically compare/revise records, update run status/root, append the complete
     /// decision and enqueue its outbox hint. An identical command returns its old
     /// receipt; a changed request under that key fails. Timestamp and worker lease
@@ -384,121 +254,6 @@ impl SqliteStore {
             Ok(StoredRecord{key,revision,final_record,payload: payload?})
         }).await.map_err(StoreError::from_worker)
     }
-    /// Reads a bounded journal page after an exclusive sequence cursor. A page may
-    /// contain fewer than the requested rows to respect the aggregate byte budget.
-    /// Continue from its last sequence. This never executes external operations.
-    ///
-    /// # Errors
-    /// Returns invalid cursor/page size, corrupt records or SQLite failures.
-    pub async fn journal(
-        &self,
-        run: &RunId,
-        after: i64,
-        page_size: usize,
-    ) -> Result<Vec<JournalEntry>, StoreError> {
-        self.journal_until(run, after, i64::MAX, page_size).await
-    }
-    pub(super) async fn journal_until(
-        &self,
-        run: &RunId,
-        after: i64,
-        through: i64,
-        page_size: usize,
-    ) -> Result<Vec<JournalEntry>, StoreError> {
-        let count = self.page_size(page_size)?;
-        if after < 0 {
-            return Err(StoreError::Invalid);
-        }
-        let (run, limits) = (run.clone(), self.config.limits.clone());
-        self.connection.read(move |db|->Result<Vec<JournalEntry>,StoreError>{
-            let mut statement=db.prepare("SELECT sequence,event_type,record_version,actor,timestamp_ms,causation,command_id,payload FROM journal WHERE run_id=?1 AND sequence>?2 AND sequence<=?4 ORDER BY sequence LIMIT ?3")?;
-            let mut rows=statement.query(params![run.as_str(),after,count,through])?;
-            let mut result=Vec::new();
-            let mut bytes=0usize;
-            while let Some(row)=rows.next()? {
-                if text(row,2,&limits)?!="0.1" {return Err(StoreError::Corrupt)}
-                let raw=row.get_ref(7)?.as_blob().map_err(|_|StoreError::Corrupt)?;
-                if raw.len()>limits.max_document_bytes{return Err(StoreError::Invalid)}
-                let actor=text(row,3,&limits)?;
-                let causation=text(row,5,&limits)?;
-                let command_id=if matches!(row.get_ref(6)?,rusqlite::types::ValueRef::Null){None}else{Some(text(row,6,&limits)?)};
-                let kind=text(row,1,&limits)?;
-                let event=JournalEvent::parse(&kind)?;
-                let sequence:i64=row.get(0)?;
-                let timestamp_ms:i64=row.get(4)?;
-                if sequence<1||timestamp_ms<0{return Err(StoreError::Corrupt)}
-                let metadata=EventMeta{kind:&kind,actor:&actor,timestamp:timestamp_ms,causation:&causation,command:command_id.as_deref()};
-                let size=cbor::encode(&event_value(run.as_str(),sequence,&metadata,raw),&limits)?.len();
-                if bytes.checked_add(size).is_none_or(|n|n>limits.max_document_bytes) {
-                    if result.is_empty(){return Err(StoreError::Invalid)}else{break}
-                }
-                bytes+=size;
-                result.push(JournalEntry{run_id:run.clone(),sequence,event,record_version:"0.1",actor,timestamp_ms,causation,command_id,payload:decode_stored(raw,&limits)?});
-            }
-            Ok(result)
-        }).await.map_err(StoreError::from_worker)
-    }
-    /// Lists bounded pending delivery hints. Repeated reads intentionally return
-    /// the same hints until their delivery is acknowledged.
-    ///
-    /// # Errors
-    /// Returns invalid page size, corrupt IDs or SQLite failure.
-    pub async fn pending_outbox(&self, page_size: usize) -> Result<Vec<OutboxNotice>, StoreError> {
-        let count = self.page_size(page_size)?;
-        let limits = self.config.limits.clone();
-        self.connection.read(move |db|->Result<Vec<OutboxNotice>,StoreError>{
-            let mut statement=db.prepare("SELECT run_id,sequence,span,pending FROM outbox WHERE pending<>0 ORDER BY run_id,sequence LIMIT ?1")?;
-            let mut rows=statement.query([count])?;
-            let mut result=Vec::new();
-            let mut bytes=1usize;
-            while let Some(row)=rows.next()? {
-                let run=RunId::new(text(row,0,&limits)?,&limits).map_err(|_|StoreError::Corrupt)?;
-                let range=outbox_range(row.get(1)?,row.get(2)?,row.get(3)?)?;
-                for offset in 0..range.span {
-                    if range.pending & (1 << offset) == 0 { continue; }
-                    let sequence=range.first+offset;
-                    let size=cbor::encode(&Value::Array(vec![Value::Text(run.to_string()),Value::Integer(sequence)]),&limits)?.len();
-                    let header_growth=page_header(result.len()+1)-page_header(result.len());
-                    if bytes.checked_add(size).and_then(|n|n.checked_add(header_growth)).is_none_or(|n|n>limits.max_document_bytes) {
-                        return if result.is_empty(){Err(StoreError::Invalid)}else{Ok(result)};
-                    }
-                    bytes+=size+header_growth;
-                    result.push(OutboxNotice{run_id:run.clone(),sequence});
-                    if result.len() == count as usize { return Ok(result); }
-                }
-            }
-            Ok(result)
-        }).await.map_err(StoreError::from_worker)
-    }
-    /// Idempotently acknowledges notification delivery. This changes no run state
-    /// or journal outcome and grants no graph-execution authority.
-    ///
-    /// # Errors
-    /// Returns an unknown notice or SQLite failure.
-    pub async fn acknowledge(&self, notice: &OutboxNotice) -> Result<(), StoreError> {
-        let notice = notice.clone();
-        self.connection
-            .write_run(notice.run_id.to_string(), move |db| -> Result<(), StoreError> {
-                let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                let (end,span,pending) = tx.query_row(
-                    "SELECT sequence,span,pending FROM outbox WHERE run_id=?1 AND sequence>=?2 ORDER BY sequence LIMIT 1",
-                    params![notice.run_id.as_str(), notice.sequence],
-                    |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)),
-                ).optional()?.ok_or(StoreError::Missing)?;
-                let range = outbox_range(end,span,pending)?;
-                if notice.sequence < range.first {
-                    return Err(StoreError::Missing);
-                }
-                let next = pending & !(1 << (notice.sequence - range.first));
-                if next != pending && tx.execute("UPDATE outbox SET pending=?3 WHERE run_id=?1 AND sequence=?2", params![notice.run_id.as_str(), end, next])? != 1 {
-                    return Err(StoreError::Corrupt);
-                }
-                tx.commit()?;
-                Ok(())
-            })
-            .await
-            .map_err(StoreError::from_worker)
-    }
     pub(super) fn page_size(&self, page_size: usize) -> Result<i64, StoreError> {
         if page_size == 0 || page_size > self.config.max_page_size {
             return Err(StoreError::Invalid);
@@ -507,24 +262,6 @@ impl SqliteStore {
     }
 }
 
-struct OutboxRange {
-    first: i64,
-    span: i64,
-    pending: i64,
-}
-fn outbox_range(end: i64, span: i64, pending: i64) -> Result<OutboxRange, StoreError> {
-    if !(1..=8).contains(&span) || end < span || pending < 0 || pending >= 1 << span {
-        return Err(StoreError::Corrupt);
-    }
-    Ok(OutboxRange {
-        first: end - span + 1,
-        span,
-        pending,
-    })
-}
-
-// Pure acceptance predicates are evaluated at the transaction's authoritative
-// time, even if proposal construction checked an earlier clock observation.
 fn check_acceptance_deadline(write: &RecordWrite, now: i64) -> Result<(), StoreError> {
     if matches!(
         write.key.family,
@@ -556,17 +293,6 @@ fn check_acceptance_deadline(write: &RecordWrite, now: i64) -> Result<(), StoreE
         return Err(StoreError::Deadline(code));
     }
     Ok(())
-}
-
-// Pages are capped at 4096 rows by StoreConfig validation.
-fn page_header(count: usize) -> usize {
-    if count < 24 {
-        1
-    } else if count < 256 {
-        2
-    } else {
-        3
-    }
 }
 
 pub(super) struct PreparedTransition {
@@ -646,14 +372,13 @@ impl PreparedTransition {
         }
     }
 
-    fn apply_at_sequence(
-        self,
+    fn authorize(
+        &self,
         tx: &rusqlite::Transaction<'_>,
         lease: &RunLease,
-        limits: &Limits,
         sequence: Option<i64>,
         coordinated: bool,
-    ) -> Result<CommitReceipt, StoreError> {
+    ) -> Result<(RunHeader, i64), StoreError> {
         let header = load_header(tx, &lease.run_id)?;
         let mut now = self
             .transition
@@ -667,12 +392,33 @@ impl PreparedTransition {
         if sequence.is_some_and(|expected| header.sequence != expected) {
             return Err(StoreError::Conflict);
         }
+        Ok((header, now))
+    }
+    fn apply_at_sequence(
+        self,
+        tx: &rusqlite::Transaction<'_>,
+        lease: &RunLease,
+        limits: &Limits,
+        sequence: Option<i64>,
+        coordinated: bool,
+    ) -> Result<CommitReceipt, StoreError> {
+        let (header, now) = self.authorize(tx, lease, sequence, coordinated)?;
         if let Some(sequence) = self.receipt(tx, lease, limits)? {
             return Ok(CommitReceipt { sequence });
         }
         self.check_header(&header)?;
         artifacts::stage_blobs(tx, &self.blobs)?;
         self.apply_records(tx, lease, now, limits)?;
+        self.publish(tx, lease, limits, header, now)
+    }
+    fn publish(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        lease: &RunLease,
+        limits: &Limits,
+        header: RunHeader,
+        now: i64,
+    ) -> Result<CommitReceipt, StoreError> {
         let sequence = header.sequence.checked_add(1).ok_or(StoreError::Invalid)?;
         let transition = &self.transition;
         let fingerprint = transition
@@ -724,6 +470,14 @@ impl PreparedTransition {
             }
             return Ok(Some(sequence));
         }
+        self.pure_receipt(tx, lease, limits)
+    }
+    fn pure_receipt(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        lease: &RunLease,
+        limits: &Limits,
+    ) -> Result<Option<i64>, StoreError> {
         let journaled = tx.query_row(
             "SELECT actor,causation,payload,sequence FROM journal WHERE pure_receipt=1 AND run_id=?1 AND command_id=?2",
             params![lease.run_id.as_str(), self.command_id()],
@@ -774,15 +528,7 @@ impl PreparedTransition {
         }
         for (write, payload) in transition.writes.iter().zip(&self.writes) {
             artifacts::check_artifact_write(tx, &lease.run_id, write, limits)?;
-            let old = tx.query_row("SELECT revision,final FROM records WHERE run_id=?1 AND family=?2 AND record_id=?3",
-                params![lease.run_id.as_str(), write.key.family.as_str(), write.key.id], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, bool>(1)?))).optional()?;
-            if old.is_some_and(|(_, final_record)| final_record) {
-                return Err(StoreError::Terminal);
-            }
-            if old.map(|(revision, _)| revision) != write.expected_revision {
-                return Err(StoreError::Conflict);
-            }
-            let revision = next_revision(write.expected_revision)?;
+            let revision = checked_revision(tx, lease, write)?;
             write_checkpoint(tx, &lease.run_id, write, revision, payload)?;
         }
         retention::check_references(tx, &transition.writes, limits)?;
@@ -791,6 +537,30 @@ impl PreparedTransition {
     }
 }
 
+fn checked_revision(
+    tx: &rusqlite::Transaction<'_>,
+    lease: &RunLease,
+    write: &RecordWrite,
+) -> Result<i64, StoreError> {
+    let old = tx
+        .query_row(
+            "SELECT revision,final FROM records WHERE run_id=?1 AND family=?2 AND record_id=?3",
+            params![
+                lease.run_id.as_str(),
+                write.key.family.as_str(),
+                write.key.id
+            ],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, bool>(1)?)),
+        )
+        .optional()?;
+    if old.is_some_and(|(_, final_record)| final_record) {
+        return Err(StoreError::Terminal);
+    }
+    if old.map(|(revision, _)| revision) != write.expected_revision {
+        return Err(StoreError::Conflict);
+    }
+    next_revision(write.expected_revision)
+}
 pub(super) fn checkpoint_payload(
     db: &rusqlite::Connection,
     payload: &[u8],
@@ -853,27 +623,7 @@ pub(super) fn transition_body(
         if !unique.insert(&write.key) {
             return Err(StoreError::Conflict);
         }
-        accounting
-            .collection(5, 2)
-            .map_err(|_| StoreError::Invalid)?;
-        accounting
-            .text(write.key.family.as_str(), 3)
-            .map_err(|_| StoreError::Invalid)?;
-        accounting
-            .text(&write.key.id, 3)
-            .map_err(|_| StoreError::Invalid)?;
-        accounting
-            .value(
-                &write.expected_revision.map_or(Value::Null, Value::Integer),
-                3,
-            )
-            .map_err(|_| StoreError::Invalid)?;
-        accounting
-            .value(&Value::Bool(write.final_record), 3)
-            .map_err(|_| StoreError::Invalid)?;
-        accounting
-            .value(&write.payload, 3)
-            .map_err(|_| StoreError::Invalid)?;
+        account_write(&mut accounting, write)?;
         writes.push(Value::Array(vec![
             Value::Text(write.key.family.as_str().into()),
             Value::Text(write.key.id.clone()),
@@ -941,4 +691,32 @@ pub(super) fn text(
         return Err(StoreError::Invalid);
     }
     Ok(text.into())
+}
+
+fn account_write(
+    accounting: &mut RecordAccounting<'_>,
+    write: &RecordWrite,
+) -> Result<(), StoreError> {
+    accounting
+        .collection(5, 2)
+        .map_err(|_| StoreError::Invalid)?;
+    accounting
+        .text(write.key.family.as_str(), 3)
+        .map_err(|_| StoreError::Invalid)?;
+    accounting
+        .text(&write.key.id, 3)
+        .map_err(|_| StoreError::Invalid)?;
+    accounting
+        .value(
+            &write.expected_revision.map_or(Value::Null, Value::Integer),
+            3,
+        )
+        .map_err(|_| StoreError::Invalid)?;
+    accounting
+        .value(&Value::Bool(write.final_record), 3)
+        .map_err(|_| StoreError::Invalid)?;
+    accounting
+        .value(&write.payload, 3)
+        .map_err(|_| StoreError::Invalid)?;
+    Ok(())
 }

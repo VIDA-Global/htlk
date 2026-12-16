@@ -311,13 +311,31 @@ async fn batch_abort_contract(store: &Store) {
     let key = write("candidate", None, 1).key;
     assert_eq!(
         store
-            .commit_pure_batch(&lease, seq, 11, 50, vec![first(), second(2)], vec![])
+            .commit_pure_batch(
+                &lease,
+                PureBatch {
+                    sequence: seq,
+                    observed: 11,
+                    deadline: 50,
+                    steps: vec![first(), second(2)],
+                    blobs: vec![]
+                }
+            )
             .await,
         Err(StoreError::Conflict)
     );
     assert_eq!(
         store
-            .commit_pure_batch(&lease, seq, 50, 50, vec![first(), second(1)], vec![])
+            .commit_pure_batch(
+                &lease,
+                PureBatch {
+                    sequence: seq,
+                    observed: 50,
+                    deadline: 50,
+                    steps: vec![first(), second(1)],
+                    blobs: vec![]
+                }
+            )
             .await,
         Err(StoreError::Deadline(FailureCode::Timeout))
     );
@@ -342,13 +360,31 @@ async fn batch_abort_contract(store: &Store) {
     assert_eq!(store.pending_outbox(100).await.unwrap(), pending);
     assert_eq!(
         store
-            .commit_pure_batch(&lease, seq, 11, 50, vec![first(), first()], vec![])
+            .commit_pure_batch(
+                &lease,
+                PureBatch {
+                    sequence: seq,
+                    observed: 11,
+                    deadline: 50,
+                    steps: vec![first(), first()],
+                    blobs: vec![]
+                }
+            )
             .await,
         Err(StoreError::Conflict)
     );
     assert_eq!(
         store
-            .commit_pure_batch(&lease, seq, 11, 50, vec![first(), second(1)], vec![])
+            .commit_pure_batch(
+                &lease,
+                PureBatch {
+                    sequence: seq,
+                    observed: 11,
+                    deadline: 50,
+                    steps: vec![first(), second(1)],
+                    blobs: vec![]
+                }
+            )
             .await
             .unwrap(),
         seq + 2
@@ -484,7 +520,16 @@ async fn batch_writes_one_run_header_and_rolls_back_on_outbox_failure() {
     store.connection.call(|db| db.execute_batch("CREATE TABLE header_writes (sequence INTEGER); CREATE TRIGGER count_run_updates AFTER UPDATE ON runs BEGIN INSERT INTO header_writes VALUES(new.sequence); END; CREATE TRIGGER reject_second_notice BEFORE INSERT ON outbox WHEN new.sequence=4 BEGIN SELECT RAISE(ABORT,'reject outbox'); END;")).await.unwrap();
     assert_eq!(
         store
-            .commit_pure_batch(&lease, before.sequence, 11, 50, batch(), vec![])
+            .commit_pure_batch(
+                &lease,
+                PureBatch {
+                    sequence: before.sequence,
+                    observed: 11,
+                    deadline: 50,
+                    steps: batch(),
+                    blobs: vec![]
+                }
+            )
             .await,
         Err(StoreError::Database)
     );
@@ -503,7 +548,16 @@ async fn batch_writes_one_run_header_and_rolls_back_on_outbox_failure() {
         .unwrap();
     assert_eq!(
         store
-            .commit_pure_batch(&lease, before.sequence, 11, 50, batch(), vec![])
+            .commit_pure_batch(
+                &lease,
+                PureBatch {
+                    sequence: before.sequence,
+                    observed: 11,
+                    deadline: 50,
+                    steps: batch(),
+                    blobs: vec![]
+                }
+            )
             .await
             .unwrap(),
         before.sequence + 2
@@ -980,7 +1034,7 @@ fn postgres_historical_storage_contract() {
         let first = || transition("lost-first",vec![write("value",None,1)],21);
         let second = || transition("lost-second",vec![write("value",Some(1),2)],21);
         proxy.arm();
-        assert_eq!(uncertain.commit_pure_batch(&lease,seq,21,80,vec![first(),second()],vec![]).await,Err(StoreError::CommitUnknown));
+        assert_eq!(uncertain.commit_pure_batch(&lease,PureBatch{sequence:seq,observed:21,deadline:80,steps:vec![first(),second()],blobs:vec![]}).await,Err(StoreError::CommitUnknown));
         assert!(proxy.observed_commit());
         uncertain.close().await.unwrap();
         assert_eq!(store.commit(&lease,first()).await.unwrap().sequence,seq+1);

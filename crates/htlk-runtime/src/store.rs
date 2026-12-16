@@ -68,14 +68,13 @@ mod registration;
 
 #[path = "store_replay.rs"]
 mod replay;
-#[path = "store_transitions.rs"]
 mod transitions;
 pub use replay::{ReplayState, ReplayedStartReceipt};
-pub(crate) use transitions::GraphResponseCommit;
 pub use transitions::{
     CommitReceipt, JournalEntry, JournalEvent, OutboxNotice, RecordFamily, RecordKey, RecordWrite,
     RootReplacement, StoredRecord, Transition, TransitionContext,
 };
+pub(crate) use transitions::{GraphResponseCommit, PureBatch};
 
 /// Trusted database settings. SQLite value data and journal payloads are bounded
 /// by these codec limits; queue/read page limits are independent and finite.
