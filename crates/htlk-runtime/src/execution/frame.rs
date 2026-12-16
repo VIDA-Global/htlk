@@ -3,7 +3,7 @@ use super::{artifacts::WorkerArtifactResolver, checkpoint::InvocationCheckpoint,
 use crate::{
     EvaluationContext, EvaluationError, EvaluationMeter, EvaluationOutcome, EvaluationValue,
     HostContext, RuntimePolicy,
-    artifact_access::ArtifactReader,
+    artifact::access::ArtifactReader,
     failure::RuntimeFailure,
     identity::{ArtifactId, RunId, ScopeInstanceId},
     influence::{

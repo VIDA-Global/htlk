@@ -1,11 +1,13 @@
 //! Deterministic guard-first destination selection and input presence reduction.
 //! Decisions are proposals: actual-value authorization/type checks, contracts,
 //! manifest freezing and final persistence remain coordinator responsibilities.
+mod admission;
 use crate::{
     failure::{FailureCause, FailureCode, RuntimeFailure},
     identity::ArtifactId,
     records::{RuntimeRecordError, SecurityLabels, SourceState},
 };
+pub use admission::{AdmissionDecision, InputBindingFailure, reduce_admission};
 use htlk_executable::{
     Identifier, PortTable,
     cbor::{self, Limits},
@@ -153,6 +155,18 @@ pub(crate) fn select_binding<'a>(
 ) -> Result<BindingSelection<'a>, ReducerError> {
     let mut budget = RecordAccounting::new(limits)?;
     budget.collection(candidates.len(), 0)?;
+
+    let edges = ordered_edges(candidates, &mut budget)?;
+    let mut guards = Guards::default();
+    for edge in edges {
+        guards.evaluate(edge, guard(edge), &mut budget, limits)?;
+    }
+    guards.select(budget, limits)
+}
+fn ordered_edges<'a>(
+    candidates: &'a [Identifier],
+    budget: &mut RecordAccounting<'_>,
+) -> Result<Vec<&'a Identifier>, ReducerError> {
     for edge in candidates {
         budget.text(edge.as_str(), 1)?;
     }
@@ -161,26 +175,32 @@ pub(crate) fn select_binding<'a>(
     if edges.windows(2).any(|pair| pair[0] == pair[1]) {
         return Err(ReducerError::InvalidPlan);
     }
-    let mut evaluated = Vec::new();
-    let mut pending = Vec::new();
-    let mut selected = Vec::new();
-    let mut failures = Vec::new();
-    for edge in edges {
-        let result = guard(edge);
+    Ok(edges)
+}
+#[derive(Default)]
+struct Guards {
+    evaluated: Vec<GuardEvaluation>,
+    pending: Vec<Identifier>,
+    selected: Vec<Identifier>,
+    failures: Vec<BindingFailure>,
+}
+impl Guards {
+    fn evaluate(
+        &mut self,
+        edge: &Identifier,
+        result: GuardEvaluation,
+        budget: &mut RecordAccounting<'_>,
+        limits: &Limits,
+    ) -> Result<(), ReducerError> {
         budget.value(&result.influence.to_value(limits)?, 1)?;
-        check_causes(&result.causes, &mut budget)?;
+        check_causes(&result.causes, budget)?;
         match &result.state {
-            GuardState::Pending => pending.push(edge.clone()),
-            GuardState::Value(true) => selected.push(edge.clone()),
+            GuardState::Pending => self.pending.push(edge.clone()),
+            GuardState::Value(true) => self.selected.push(edge.clone()),
             GuardState::Value(false) => {}
             GuardState::Error(error) => {
-                budget.value(
-                    &error
-                        .to_value(limits)
-                        .map_err(|_| ReducerError::InvalidPlan)?,
-                    1,
-                )?;
-                failures.push(BindingFailure {
+                charge_error(error, budget, limits, 1)?;
+                self.failures.push(BindingFailure {
                     edge: edge.clone(),
                     error: error.clone(),
                     source_error: None,
@@ -188,50 +208,77 @@ pub(crate) fn select_binding<'a>(
                 });
             }
         }
-        evaluated.push(result);
+        self.evaluated.push(result);
+        Ok(())
     }
-    let influence = SecurityLabels::combine(evaluated.iter().map(|g| &g.influence), limits)?;
-    if !pending.is_empty() {
-        return Ok(BindingSelection::Settled(BindingDecision::Pending {
-            waiting_edges: pending,
-            selected_edge: None,
-            guard_failures: failures,
-            influence,
-        }));
-    }
-    if !failures.is_empty() {
-        return Ok(BindingSelection::Settled(BindingDecision::Failed {
+    fn select<'a>(
+        self,
+        budget: RecordAccounting<'a>,
+        limits: &'a Limits,
+    ) -> Result<BindingSelection<'a>, ReducerError> {
+        let Self {
+            evaluated,
+            pending,
+            mut selected,
             failures,
+        } = self;
+        let influence = SecurityLabels::combine(evaluated.iter().map(|g| &g.influence), limits)?;
+        if !pending.is_empty() {
+            return Ok(BindingSelection::Settled(BindingDecision::Pending {
+                waiting_edges: pending,
+                selected_edge: None,
+                guard_failures: failures,
+                influence,
+            }));
+        }
+        if !failures.is_empty() {
+            return Ok(BindingSelection::Settled(BindingDecision::Failed {
+                failures,
+                influence,
+            }));
+        }
+        if selected.len() > 1 {
+            let failures = selected
+                .into_iter()
+                .map(|edge| BindingFailure {
+                    edge,
+                    error: RuntimeFailure::new(FailureCode::BindingConflict),
+                    source_error: None,
+                    causes: vec![],
+                })
+                .collect();
+            return Ok(BindingSelection::Settled(BindingDecision::Failed {
+                failures,
+                influence,
+            }));
+        }
+        let Some(edge) = selected.pop() else {
+            return Ok(BindingSelection::Settled(BindingDecision::Absent {
+                selected_edge: None,
+                influence,
+            }));
+        };
+        Ok(BindingSelection::Source(SelectedBinding {
+            edge,
             influence,
-        }));
+            budget,
+            limits,
+        }))
     }
-    if selected.len() > 1 {
-        let failures = selected
-            .into_iter()
-            .map(|edge| BindingFailure {
-                edge,
-                error: RuntimeFailure::new(FailureCode::BindingConflict),
-                source_error: None,
-                causes: vec![],
-            })
-            .collect();
-        return Ok(BindingSelection::Settled(BindingDecision::Failed {
-            failures,
-            influence,
-        }));
-    }
-    let Some(edge) = selected.pop() else {
-        return Ok(BindingSelection::Settled(BindingDecision::Absent {
-            selected_edge: None,
-            influence,
-        }));
-    };
-    Ok(BindingSelection::Source(SelectedBinding {
-        edge,
-        influence,
-        budget,
-        limits,
-    }))
+}
+fn charge_error(
+    error: &RuntimeFailure,
+    budget: &mut RecordAccounting<'_>,
+    limits: &Limits,
+    depth: usize,
+) -> Result<(), ReducerError> {
+    budget.value(
+        &error
+            .to_value(limits)
+            .map_err(|_| ReducerError::InvalidPlan)?,
+        depth,
+    )?;
+    Ok(())
 }
 impl SelectedBinding<'_> {
     pub(crate) fn edge(&self) -> &Identifier {
@@ -244,11 +291,7 @@ impl SelectedBinding<'_> {
             mut budget,
             limits,
         } = self;
-        budget.value(&selected.influence.to_value(limits)?, 1)?;
-        if let Some(cause) = &selected.cause {
-            check_causes(std::slice::from_ref(cause), &mut budget)?;
-        }
-        let influence = influence.union(&selected.influence, limits)?;
+        let influence = source_influence(influence, &selected, &mut budget, limits)?;
         Ok(match selected.state {
             SourceState::Pending => BindingDecision::Pending {
                 waiting_edges: vec![edge.clone()],
@@ -266,12 +309,7 @@ impl SelectedBinding<'_> {
                 influence,
             },
             SourceState::Unavailable(error) => {
-                budget.value(
-                    &error
-                        .to_value(limits)
-                        .map_err(|_| ReducerError::InvalidPlan)?,
-                    1,
-                )?;
+                charge_error(&error, &mut budget, limits, 1)?;
                 BindingDecision::Failed {
                     failures: vec![BindingFailure {
                         edge,
@@ -285,137 +323,17 @@ impl SelectedBinding<'_> {
         })
     }
 }
-/// Stable per-input failure, sorted by declared decoded UTF-8 port name.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct InputBindingFailure {
-    /// Destination input.
-    pub port: Identifier,
-    /// Nonempty canonical edge failures.
-    pub failures: Vec<BindingFailure>,
-}
-/// Guard/input selection gate. InputsReady still requires actual-value checks,
-/// preconditions and one-time manifest admission; it is not an execution permit.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum AdmissionDecision {
-    /// Guard or at least one relevant input is unfinished.
-    Pending,
-    /// False guard, with no input inspection/evaluation.
-    GuardSkipped(SecurityLabels),
-    /// Failed guard, with no input inspection/evaluation.
-    GuardFailed(GuardEvaluation),
-    /// All bindings settled; the UTF-8-lowest failing input is primary.
-    InputsFailed {
-        /// Nonempty sorted destination failures, retaining all edge causes.
-        failures: Vec<InputBindingFailure>,
-        /// Guard and all relevant binding influences.
-        influence: SecurityLabels,
-    },
-    /// Required absence only after binding errors were ruled out.
-    RequiredAbsent {
-        /// All absent required ports in UTF-8 order.
-        ports: Vec<Identifier>,
-        /// Includes protected absence/guard decisions.
-        influence: SecurityLabels,
-    },
-    /// Ready for value validation and the precondition phase.
-    InputsReady(SecurityLabels),
-}
-/// Applies guard-first and all-input error-before-absence admission precedence.
-/// False/pending/error guards do not even inspect a supplied input inventory.
-///
-/// # Errors
-/// Returns incomplete/unknown/duplicate diagnostic inventory or metadata limits.
-pub fn reduce_admission(
-    guard: GuardEvaluation,
-    ports: &PortTable,
-    bindings: &BTreeMap<Identifier, BindingDecision>,
+fn source_influence(
+    influence: SecurityLabels,
+    selected: &LabeledSource,
+    budget: &mut RecordAccounting<'_>,
     limits: &Limits,
-) -> Result<AdmissionDecision, ReducerError> {
-    let mut guard_budget = RecordAccounting::new(limits)?;
-    guard_budget.value(&guard.influence.to_value(limits)?, 0)?;
-    check_causes(&guard.causes, &mut guard_budget)?;
-    if let GuardState::Error(error) = &guard.state {
-        guard_budget.value(
-            &error
-                .to_value(limits)
-                .map_err(|_| ReducerError::InvalidPlan)?,
-            0,
-        )?;
+) -> Result<SecurityLabels, ReducerError> {
+    budget.value(&selected.influence.to_value(limits)?, 1)?;
+    if let Some(cause) = &selected.cause {
+        check_causes(std::slice::from_ref(cause), budget)?;
     }
-    match guard.state {
-        GuardState::Pending => return Ok(AdmissionDecision::Pending),
-        GuardState::Value(false) => return Ok(AdmissionDecision::GuardSkipped(guard.influence)),
-        GuardState::Error(_) => return Ok(AdmissionDecision::GuardFailed(guard)),
-        GuardState::Value(true) => {}
-    }
-    if bindings.len() != ports.len()
-        || bindings
-            .keys()
-            .any(|name| ports.get(name.as_str()).is_none())
-    {
-        return Err(ReducerError::InvalidPlan);
-    }
-    if bindings.values().any(BindingDecision::is_pending) {
-        return Ok(AdmissionDecision::Pending);
-    }
-    let influence = SecurityLabels::combine(
-        std::iter::once(&guard.influence).chain(bindings.values().map(BindingDecision::influence)),
-        limits,
-    )?;
-    let mut failures = Vec::new();
-    let mut absent = Vec::new();
-    let mut budget = RecordAccounting::new(limits)?;
-    budget.collection(ports.len(), 0)?;
-    for (name, port) in ports.iter() {
-        budget.text(name.as_str(), 1)?;
-        match &bindings[name] {
-            BindingDecision::Failed {
-                failures: causes, ..
-            } => {
-                if causes.is_empty() || causes.windows(2).any(|p| p[0].edge >= p[1].edge) {
-                    return Err(ReducerError::InvalidPlan);
-                }
-                for cause in causes {
-                    budget.value(
-                        &cause
-                            .error
-                            .to_value(limits)
-                            .map_err(|_| ReducerError::InvalidPlan)?,
-                        1,
-                    )?;
-                    if let Some(error) = &cause.source_error {
-                        budget.value(
-                            &error
-                                .to_value(limits)
-                                .map_err(|_| ReducerError::InvalidPlan)?,
-                            1,
-                        )?;
-                    }
-                    check_causes(&cause.causes, &mut budget)?;
-                }
-                failures.push(InputBindingFailure {
-                    port: name.clone(),
-                    failures: causes.clone(),
-                });
-            }
-            BindingDecision::Absent { .. } if port.required() => absent.push(name.clone()),
-            BindingDecision::Value { .. } | BindingDecision::Absent { .. } => {}
-            BindingDecision::Pending { .. } => return Err(ReducerError::InvalidPlan),
-        }
-    }
-    if !failures.is_empty() {
-        Ok(AdmissionDecision::InputsFailed {
-            failures,
-            influence,
-        })
-    } else if !absent.is_empty() {
-        Ok(AdmissionDecision::RequiredAbsent {
-            ports: absent,
-            influence,
-        })
-    } else {
-        Ok(AdmissionDecision::InputsReady(influence))
-    }
+    Ok(influence.union(&selected.influence, limits)?)
 }
 fn check_causes(
     causes: &[FailureCause],

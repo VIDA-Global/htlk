@@ -3,7 +3,7 @@
 use crate::{
     HostContext, RuntimeError,
     artifact::AuthorizedValue,
-    artifact_access::ArtifactReader,
+    artifact::access::ArtifactReader,
     failure::{FailureCode, RuntimeFailure},
     identity::ArtifactId,
 };

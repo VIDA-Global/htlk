@@ -558,8 +558,8 @@ impl Runtime {
     ) -> Result<AuthorizedValue, RuntimeError> {
         self.artifact_reader().read(context, id).await
     }
-    pub(crate) fn artifact_reader(&self) -> crate::artifact_access::ArtifactReader {
-        crate::artifact_access::ArtifactReader::new(
+    pub(crate) fn artifact_reader(&self) -> crate::artifact::access::ArtifactReader {
+        crate::artifact::access::ArtifactReader::new(
             self.store.clone(),
             Arc::clone(&self.policy),
             self.config.limits.clone(),

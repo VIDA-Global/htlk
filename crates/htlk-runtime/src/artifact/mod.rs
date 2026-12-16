@@ -85,35 +85,36 @@ impl ArtifactProducer {
             .map_err(|_| ArtifactError::Limit)?;
         Ok(value)
     }
-    fn from_value(value: &Value, limits: &Limits) -> Result<Self, ArtifactError> {
+    fn from_metadata(metadata: &Map, limits: &Limits) -> Result<Self, ArtifactError> {
+        let value = field(metadata, "producer")?;
         let Value::Map(fields) = value else {
             return Err(ArtifactError::Shape);
         };
         match text(field(fields, "kind")?)? {
-            "run_input" if fields.len() == 4 => {
-                let Value::Integer(extension) = field(fields, "extension_number")? else {
-                    return Err(ArtifactError::Shape);
-                };
-                Ok(Self::RunInput {
-                    run_id: RunId::new(text(field(fields, "run_id")?)?.into(), limits)?,
-                    extension_number: u64::try_from(*extension)
-                        .map_err(|_| ArtifactError::Shape)?,
-                    port: text(field(fields, "port")?)?
-                        .parse()
-                        .map_err(|_| ArtifactError::Shape)?,
-                })
-            }
+            "run_input" if fields.len() == 4 => Self::run_input(fields, limits),
             "node_output" if fields.len() == 3 => Ok(Self::NodeOutput {
-                invocation_id: text(field(fields, "invocation_id")?)?
-                    .parse()
-                    .map_err(|_| ArtifactError::Shape)?,
-                port: text(field(fields, "port")?)?
-                    .parse()
-                    .map_err(|_| ArtifactError::Shape)?,
+                invocation_id: parsed(fields, "invocation_id")?,
+                port: parsed(fields, "port")?,
             }),
             _ => Err(ArtifactError::Shape),
         }
     }
+    fn run_input(fields: &Map, limits: &Limits) -> Result<Self, ArtifactError> {
+        let Value::Integer(extension) = field(fields, "extension_number")? else {
+            return Err(ArtifactError::Shape);
+        };
+        Ok(Self::RunInput {
+            run_id: RunId::new(text(field(fields, "run_id")?)?.into(), limits)?,
+            extension_number: u64::try_from(*extension).map_err(|_| ArtifactError::Shape)?,
+            port: parsed(fields, "port")?,
+        })
+    }
+}
+pub(crate) mod access;
+fn parsed<T: std::str::FromStr>(fields: &Map, key: &str) -> Result<T, ArtifactError> {
+    text(field(fields, key)?)?
+        .parse()
+        .map_err(|_| ArtifactError::Shape)
 }
 /// The immutable accepted-value facts from runtime §8. Fields are read-only;
 /// decoding is representation/integrity checking, not acceptance authority.
@@ -230,6 +231,13 @@ impl ArtifactMetadata {
         if fields.len() != 9 {
             return Err(ArtifactError::Shape);
         }
+
+        let (accepted_at, input_artifact_ids) = Self::lineage(fields)?;
+        let metadata = Self::decode(fields, limits, accepted_at, input_artifact_ids)?;
+        metadata.check_identity(limits)?;
+        Ok(metadata)
+    }
+    fn lineage(fields: &Map) -> Result<(i64, Vec<ArtifactId>), ArtifactError> {
         let Value::Integer(accepted_at) = field(fields, "accepted_at")? else {
             return Err(ArtifactError::Shape);
         };
@@ -247,38 +255,36 @@ impl ArtifactMetadata {
             }
             input_artifact_ids.push(id);
         }
-        let metadata = Self {
-            artifact_id: text(field(fields, "artifact_id")?)?
-                .parse()
-                .map_err(|_| ArtifactError::Shape)?,
+        Ok((*accepted_at, input_artifact_ids))
+    }
+    fn decode(
+        fields: &Map,
+        limits: &Limits,
+        accepted_at: i64,
+        input_artifact_ids: Vec<ArtifactId>,
+    ) -> Result<Self, ArtifactError> {
+        Ok(Self {
+            artifact_id: parsed(fields, "artifact_id")?,
             value_type: ValueType::from_value(field(fields, "type")?, TypeContext::Value, limits)?,
-            content_digest: text(field(fields, "content_digest")?)?
-                .parse()
-                .map_err(|_| ArtifactError::Shape)?,
-            storage_reference: text(field(fields, "storage_reference")?)?
-                .parse()
-                .map_err(|_| ArtifactError::Shape)?,
-            producer: ArtifactProducer::from_value(field(fields, "producer")?, limits)?,
+            content_digest: parsed(fields, "content_digest")?,
+            storage_reference: parsed(fields, "storage_reference")?,
+            producer: ArtifactProducer::from_metadata(fields, limits)?,
             input_artifact_ids,
             security_labels: SecurityLabels::from_value(field(fields, "security_labels")?, limits)?,
-            accepted_at: *accepted_at,
-            validation_profile: text(field(fields, "validation_profile")?)?
-                .parse()
-                .map_err(|_| ArtifactError::Shape)?,
-        };
-        if metadata
-            .producer
-            .identity(metadata.content_digest, limits)?
-            != metadata.artifact_id
-        {
+            accepted_at,
+            validation_profile: parsed(fields, "validation_profile")?,
+        })
+    }
+    fn check_identity(&self, limits: &Limits) -> Result<(), ArtifactError> {
+        if self.producer.identity(self.content_digest, limits)? != self.artifact_id {
             return Err(ArtifactError::Integrity);
         }
-        if matches!(&metadata.producer, ArtifactProducer::RunInput { .. })
-            && !metadata.input_artifact_ids.is_empty()
+        if matches!(&self.producer, ArtifactProducer::RunInput { .. })
+            && !self.input_artifact_ids.is_empty()
         {
             return Err(ArtifactError::Shape);
         }
-        Ok(metadata)
+        Ok(())
     }
     /// Verifies canonical immutable bytes, raw storage hash and typed content hash
     /// without converting numbers or substituting a destination type.
