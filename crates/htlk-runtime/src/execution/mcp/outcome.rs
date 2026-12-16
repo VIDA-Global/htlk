@@ -1,0 +1,219 @@
+//! Persist provider responses before acceptance and retain late evidence.
+use super::*;
+use crate::records::SecurityLabels;
+pub(super) struct OutcomeWriter<'a> {
+    pub runtime: &'a Runtime,
+    pub lease: &'a RunLease,
+    pub attempt: &'a StoredRecord,
+}
+impl OutcomeWriter<'_> {
+    pub(super) async fn record(
+        &self,
+        outcome: McpOutcome,
+        protocol_error: Option<crate::mcp::client::McpRpcError>,
+        policy: &McpPolicy,
+        influence: SecurityLabels,
+    ) -> Result<bool, RuntimeError> {
+        let Self {
+            runtime,
+            lease,
+            attempt,
+        } = *self;
+        let attempt_id = &attempt.key.id;
+        let response = response_payload(runtime, outcome, protocol_error, policy.replay_safe)?;
+        let client_labels = runtime
+            .store
+            .run_client_metadata(
+                lease.run_id(),
+                None,
+                Some(attempt_id.parse().map_err(|_| err())?),
+            )
+            .await?
+            .1;
+        let response_labels = influence
+            .union(&policy.result_labels, &runtime.config.limits)?
+            .union(&client_labels, &runtime.config.limits)?;
+        let response = replace(
+            &response,
+            [(
+                "influence_labels",
+                response_labels.to_value(&runtime.config.limits)?,
+            )],
+        )?;
+        self.persist(response, response_labels).await
+    }
+    async fn persist(
+        &self,
+        response: Value,
+        response_labels: SecurityLabels,
+    ) -> Result<bool, RuntimeError> {
+        let Self {
+            runtime,
+            lease,
+            attempt,
+        } = *self;
+        let attempt_id = &attempt.key.id;
+        let current = runtime.store.record(lease.run_id(), &attempt.key).await?;
+        let writes = response_writes(&current, response.clone(), false)?;
+        match step::commit(
+            runtime,
+            lease,
+            format!("response:{attempt_id}"),
+            writes,
+            None,
+        )
+        .await
+        {
+            Ok(()) => {}
+            Err(RuntimeError::Storage(
+                crate::store::StoreError::Terminal | crate::store::StoreError::Fenced,
+            )) => {
+                runtime
+                    .store
+                    .save_late_response(lease.run_id(), attempt_id, &response, &response_labels)
+                    .await?;
+            }
+            Err(error) => return Err(error),
+        }
+        Ok(true)
+    }
+}
+pub(super) fn response_payload(
+    runtime: &Runtime,
+    mut outcome: McpOutcome,
+    protocol_error: Option<crate::mcp::client::McpRpcError>,
+    replay_safe: bool,
+) -> Result<Value, RuntimeError> {
+    let delivery = outcome.delivery;
+    let protocol_error = protocol_error.filter(|error| {
+        let valid = valid_error(runtime, &outcome, error);
+        if !valid {
+            outcome.result = Err(crate::failure::RuntimeFailure::new(
+                FailureCode::McpProtocol,
+            ));
+        }
+        valid
+    });
+    let response = encode_outcome(runtime, outcome, replay_safe)?;
+    let response = if let Some(error) = protocol_error {
+        replace(
+            &response,
+            [
+                ("protocol_error", Value::Bytes(error.as_bytes().to_vec())),
+                (
+                    "protocol_error_digest",
+                    Value::Text(htlk_executable::digest::hash_bytes(error.as_bytes()).to_string()),
+                ),
+            ],
+        )?
+    } else {
+        response
+    };
+    replace(
+        &response,
+        [("delivery", Value::Text(delivery.as_str().into()))],
+    )
+}
+fn encode_outcome(
+    runtime: &Runtime,
+    outcome: McpOutcome,
+    replay_safe: bool,
+) -> Result<Value, RuntimeError> {
+    let delivery = outcome.delivery;
+    match outcome.result {
+        Ok(raw)
+            if delivery == McpDelivery::ResponseReceived
+                && raw.len() <= response_limit(runtime) =>
+        {
+            object([
+                (
+                    "raw_digest",
+                    Value::Text(htlk_executable::digest::hash_bytes(&raw).to_string()),
+                ),
+                ("raw", Value::Bytes(raw)),
+            ])
+        }
+        Ok(_) => failed(delivery, replay_safe, FailureCode::McpProtocol),
+        Err(error) => failed(delivery, replay_safe, error.code()),
+    }
+}
+
+fn valid_error(
+    runtime: &Runtime,
+    outcome: &McpOutcome,
+    error: &crate::mcp::client::McpRpcError,
+) -> bool {
+    outcome.delivery == McpDelivery::ResponseReceived
+        && outcome.result.is_err()
+        && error.as_bytes().len() <= response_limit(runtime)
+        && JsonDocument::new(error.as_bytes(), &runtime.config.limits).is_ok()
+}
+fn failed(
+    delivery: McpDelivery,
+    replay_safe: bool,
+    observed: FailureCode,
+) -> Result<Value, RuntimeError> {
+    let code = if delivery == McpDelivery::PossiblySent && !replay_safe {
+        FailureCode::EffectUncertain
+    } else {
+        observed
+    };
+    object([
+        ("failure_code", Value::Text(code.to_string())),
+        ("observed_failure_code", Value::Text(observed.to_string())),
+    ])
+}
+pub(super) fn response_writes(
+    attempt: &StoredRecord,
+    response: Value,
+    recovered: bool,
+) -> Result<Vec<crate::store::RecordWrite>, RuntimeError> {
+    let mut payload = replace(
+        &attempt.payload,
+        [("dispatch_state", Value::Text("response_recorded".into()))],
+    )?;
+    if recovered {
+        payload = replace(&payload, [("host_recovered", Value::Bool(true))])?;
+    }
+    Ok(vec![
+        update(attempt, payload, true),
+        insert(RecordFamily::Response, &attempt.key.id, response, true),
+    ])
+}
+pub(in crate::execution) fn protocol_error<'a>(
+    response: &'a Value,
+    limits: &htlk_executable::cbor::Limits,
+) -> Result<Option<&'a [u8]>, RuntimeError> {
+    let fields = map(response)?;
+    let invalid = || RuntimeError::failure(FailureCode::Digest);
+    let Some(raw) = fields.get("protocol_error") else {
+        if fields.get("protocol_error_digest").is_some() {
+            return Err(invalid());
+        }
+        return Ok(None);
+    };
+    let Value::Bytes(raw) = raw else {
+        return Err(invalid());
+    };
+    if fields.get("raw").is_some() || fields.get("failure_code").is_none() {
+        return Err(invalid());
+    }
+    verify_error(response, raw, limits)?;
+    Ok(Some(raw))
+}
+fn verify_error(
+    response: &Value,
+    raw: &[u8],
+    limits: &htlk_executable::cbor::Limits,
+) -> Result<(), RuntimeError> {
+    let invalid = || RuntimeError::failure(FailureCode::Digest);
+    if string(response, "delivery")? != McpDelivery::ResponseReceived.as_str()
+        || raw.len() > limits.max_document_bytes / 8
+        || digest(response, "protocol_error_digest")? != htlk_executable::digest::hash_bytes(raw)
+    {
+        return Err(invalid());
+    }
+    let document = JsonDocument::new(raw, limits).map_err(|_| invalid())?;
+    crate::mcp::client::McpRpcError::new(document).map_err(|_| invalid())?;
+    Ok(())
+}

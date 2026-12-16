@@ -1,4 +1,11 @@
 //! Durable MCP attempts, intent-before-send, response-before-acceptance and safe retry.
+mod capacity;
+mod failure;
+mod outcome;
+use capacity::{release, reserve};
+use failure::FailedAttempt;
+pub(super) use outcome::protocol_error;
+use outcome::{OutcomeWriter, response_payload, response_writes};
 mod evidence;
 mod recovery;
 mod samples;
@@ -171,8 +178,14 @@ async fn operate_inner(
                     } else {
                         code
                     };
-                    return fail_attempt(runtime, lease, node, record, &attempt, code, &policy)
-                        .await;
+                    return FailedAttempt {
+                        record,
+                        attempt: &attempt,
+                        policy: &policy,
+                        code,
+                    }
+                    .resolve(runtime, lease, node)
+                    .await;
                 }
                 let Value::Bytes(raw) = field(&response.payload, "raw")? else {
                     return Err(err());
@@ -213,22 +226,26 @@ async fn operate_inner(
                             &runtime.config.limits,
                         )?
                     {
-                        return fail_attempt(runtime, lease, node, record, &attempt, code, &policy)
-                            .await;
+                        return FailedAttempt {
+                            record,
+                            attempt: &attempt,
+                            policy: &policy,
+                            code,
+                        }
+                        .resolve(runtime, lease, node)
+                        .await;
                     }
                     let assessed = evidence::assess(runtime, &scope.executable, binding, raw);
                     if saved.is_some()
                         && let Err(error) = &assessed
                     {
-                        return fail_attempt(
-                            runtime,
-                            lease,
-                            node,
+                        return FailedAttempt {
                             record,
-                            &attempt,
-                            error.code(),
-                            &policy,
-                        )
+                            attempt: &attempt,
+                            policy: &policy,
+                            code: error.code(),
+                        }
+                        .resolve(runtime, lease, node)
                         .await;
                     }
                     let evidence = evidence::Observation {
@@ -267,15 +284,13 @@ async fn operate_inner(
                     match assessed {
                         Ok(result) => {
                             if let Some(failure) = result.failure() {
-                                return fail_attempt(
-                                    runtime,
-                                    lease,
-                                    node,
+                                return FailedAttempt {
                                     record,
-                                    &attempt,
-                                    failure.code(),
-                                    &policy,
-                                )
+                                    attempt: &attempt,
+                                    policy: &policy,
+                                    code: failure.code(),
+                                }
+                                .resolve(runtime, lease, node)
                                 .await;
                             }
                             result
@@ -286,15 +301,13 @@ async fn operate_inner(
                                 })?
                         }
                         Err(error) => {
-                            return fail_attempt(
-                                runtime,
-                                lease,
-                                node,
+                            return FailedAttempt {
                                 record,
-                                &attempt,
-                                error.code(),
-                                &policy,
-                            )
+                                attempt: &attempt,
+                                policy: &policy,
+                                code: error.code(),
+                            }
+                            .resolve(runtime, lease, node)
                             .await;
                         }
                     }
@@ -302,15 +315,13 @@ async fn operate_inner(
                     match normalize(runtime, scope, binding, raw, &attempt.payload).await {
                         Ok(result) => result,
                         Err(error) => {
-                            return fail_attempt(
-                                runtime,
-                                lease,
-                                node,
+                            return FailedAttempt {
                                 record,
-                                &attempt,
-                                error.code(),
-                                &policy,
-                            )
+                                attempt: &attempt,
+                                policy: &policy,
+                                code: error.code(),
+                            }
+                            .resolve(runtime, lease, node)
                             .await;
                         }
                     }
@@ -341,15 +352,13 @@ async fn operate_inner(
                 return match accepted {
                     Ok(()) => Ok(true),
                     Err(RuntimeError::Failure(failure)) => {
-                        fail_attempt(
-                            runtime,
-                            lease,
-                            node,
+                        FailedAttempt {
                             record,
-                            &attempt,
-                            failure.code(),
-                            &policy,
-                        )
+                            attempt: &attempt,
+                            policy: &policy,
+                            code: failure.code(),
+                        }
+                        .resolve(runtime, lease, node)
                         .await
                     }
                     Err(error) => Err(error),
@@ -372,7 +381,14 @@ async fn operate_inner(
                 } else {
                     FailureCode::EffectUncertain
                 };
-                return fail_attempt(runtime, lease, node, record, &attempt, code, &policy).await;
+                return FailedAttempt {
+                    record,
+                    attempt: &attempt,
+                    policy: &policy,
+                    code,
+                }
+                .resolve(runtime, lease, node)
+                .await;
             }
             "prepared" => {}
             _ => return Err(err()),
@@ -590,10 +606,12 @@ async fn operate_inner(
     let mut connection = match connected {
         Ok(Ok(connection)) => connection,
         Ok(Err(error)) => {
-            return record_outcome(
+            return OutcomeWriter {
                 runtime,
                 lease,
-                &attempt,
+                attempt: &attempt,
+            }
+            .record(
                 McpOutcome {
                     delivery: McpDelivery::NotSent,
                     result: Err(error),
@@ -605,10 +623,12 @@ async fn operate_inner(
             .await;
         }
         Err(_) => {
-            return record_outcome(
+            return OutcomeWriter {
                 runtime,
                 lease,
-                &attempt,
+                attempt: &attempt,
+            }
+            .record(
                 McpOutcome {
                     delivery: McpDelivery::NotSent,
                     result: Err(crate::failure::RuntimeFailure::new(FailureCode::McpTimeout)),
@@ -622,10 +642,12 @@ async fn operate_inner(
     };
     let result = async {
         if connection.descriptor().digest() != binding.descriptor() {
-            return record_outcome(
+            return OutcomeWriter {
                 runtime,
                 lease,
-                &attempt,
+                attempt: &attempt,
+            }
+            .record(
                 McpOutcome {
                     delivery: McpDelivery::NotSent,
                     result: Err(crate::failure::RuntimeFailure::new(
@@ -784,15 +806,12 @@ async fn operate_inner(
             },
         };
         let protocol_error = connection.take_protocol_error();
-        record_outcome(
+        OutcomeWriter {
             runtime,
             lease,
-            &attempt,
-            outcome,
-            protocol_error,
-            &policy,
-            influence,
-        )
+            attempt: &attempt,
+        }
+        .record(outcome, protocol_error, &policy, influence)
         .await
     }
     .await;
@@ -834,162 +853,6 @@ async fn bounded<F: Future>(
         }
     }).await.unwrap_or(Err(McpDelivery::PossiblySent))
 }
-async fn record_outcome(
-    runtime: &Runtime,
-    lease: &RunLease,
-    attempt: &StoredRecord,
-    outcome: McpOutcome,
-    protocol_error: Option<crate::mcp::client::McpRpcError>,
-    policy: &McpPolicy,
-    influence: crate::records::SecurityLabels,
-) -> Result<bool, RuntimeError> {
-    let attempt_id = &attempt.key.id;
-    let response = response_payload(runtime, outcome, protocol_error, policy.replay_safe)?;
-    let client_labels = runtime
-        .store
-        .run_client_metadata(
-            lease.run_id(),
-            None,
-            Some(attempt_id.parse().map_err(|_| err())?),
-        )
-        .await?
-        .1;
-    let response_labels = influence
-        .union(&policy.result_labels, &runtime.config.limits)?
-        .union(&client_labels, &runtime.config.limits)?;
-    let response = replace(
-        &response,
-        [(
-            "influence_labels",
-            response_labels.to_value(&runtime.config.limits)?,
-        )],
-    )?;
-    let current = runtime.store.record(lease.run_id(), &attempt.key).await?;
-    let writes = response_writes(&current, response.clone(), false)?;
-    match step::commit(
-        runtime,
-        lease,
-        format!("response:{attempt_id}"),
-        writes,
-        None,
-    )
-    .await
-    {
-        Ok(()) => {}
-        Err(RuntimeError::Storage(
-            crate::store::StoreError::Terminal | crate::store::StoreError::Fenced,
-        )) => {
-            runtime
-                .store
-                .save_late_response(lease.run_id(), attempt_id, &response, &response_labels)
-                .await?;
-        }
-        Err(error) => return Err(error),
-    }
-    Ok(true)
-}
-
-pub(super) fn response_payload(
-    runtime: &Runtime,
-    mut outcome: McpOutcome,
-    protocol_error: Option<crate::mcp::client::McpRpcError>,
-    replay_safe: bool,
-) -> Result<Value, RuntimeError> {
-    let delivery = outcome.delivery;
-    let protocol_error = protocol_error.filter(|error| {
-        let valid = delivery == McpDelivery::ResponseReceived
-            && outcome.result.is_err()
-            && error.as_bytes().len() <= response_limit(runtime)
-            && JsonDocument::new(error.as_bytes(), &runtime.config.limits).is_ok();
-        if !valid {
-            outcome.result = Err(crate::failure::RuntimeFailure::new(
-                FailureCode::McpProtocol,
-            ));
-        }
-        valid
-    });
-    let response = match outcome.result {
-        Ok(raw)
-            if delivery == McpDelivery::ResponseReceived
-                && raw.len() <= response_limit(runtime) =>
-        {
-            object([
-                (
-                    "raw_digest",
-                    Value::Text(htlk_executable::digest::hash_bytes(&raw).to_string()),
-                ),
-                ("raw", Value::Bytes(raw)),
-            ])?
-        }
-        Ok(_) => object([
-            (
-                "failure_code",
-                Value::Text(
-                    if delivery == McpDelivery::PossiblySent && !replay_safe {
-                        FailureCode::EffectUncertain
-                    } else {
-                        FailureCode::McpProtocol
-                    }
-                    .to_string(),
-                ),
-            ),
-            (
-                "observed_failure_code",
-                Value::Text(FailureCode::McpProtocol.to_string()),
-            ),
-        ])?,
-        Err(error) => {
-            let code = if delivery == McpDelivery::PossiblySent && !replay_safe {
-                FailureCode::EffectUncertain
-            } else {
-                error.code()
-            };
-            object([
-                ("failure_code", Value::Text(code.to_string())),
-                (
-                    "observed_failure_code",
-                    Value::Text(error.code().to_string()),
-                ),
-            ])?
-        }
-    };
-    let response = if let Some(error) = protocol_error {
-        replace(
-            &response,
-            [
-                ("protocol_error", Value::Bytes(error.as_bytes().to_vec())),
-                (
-                    "protocol_error_digest",
-                    Value::Text(htlk_executable::digest::hash_bytes(error.as_bytes()).to_string()),
-                ),
-            ],
-        )?
-    } else {
-        response
-    };
-    replace(
-        &response,
-        [("delivery", Value::Text(delivery.as_str().into()))],
-    )
-}
-
-pub(super) fn response_writes(
-    attempt: &StoredRecord,
-    response: Value,
-    recovered: bool,
-) -> Result<Vec<crate::store::RecordWrite>, RuntimeError> {
-    let mut payload = replace(
-        &attempt.payload,
-        [("dispatch_state", Value::Text("response_recorded".into()))],
-    )?;
-    if recovered {
-        payload = replace(&payload, [("host_recovered", Value::Bool(true))])?;
-    }
-    Ok(vec![
-        update(attempt, payload, true),
-        insert(RecordFamily::Response, &attempt.key.id, response, true),
-    ])
-}
 fn deduplication(
     runtime: &Runtime,
     binding: &McpBinding,
@@ -1016,49 +879,26 @@ fn deduplication(
                     Some(key),
                 )
             }
-            Some(McpDeduplication::Argument { name, value }) => {
-                if map(field(params, "arguments")?)?.get(&name) != Some(&value) {
-                    return Err(RuntimeError::failure(FailureCode::Policy));
-                }
-                (
-                    object([
-                        ("mechanism", Value::Text("argument".into())),
-                        ("name", Value::Text(name)),
-                        ("value", value),
-                    ])?,
-                    None,
-                )
-            }
+            Some(McpDeduplication::Argument { name, value }) => argument(params, name, value)?,
         },
     )
 }
-
-pub(super) fn protocol_error<'a>(
-    response: &'a Value,
-    limits: &htlk_executable::cbor::Limits,
-) -> Result<Option<&'a [u8]>, RuntimeError> {
-    let fields = map(response)?;
-    let invalid = || RuntimeError::failure(FailureCode::Digest);
-    let Some(raw) = fields.get("protocol_error") else {
-        if fields.get("protocol_error_digest").is_some() {
-            return Err(invalid());
-        }
-        return Ok(None);
-    };
-    let Value::Bytes(raw) = raw else {
-        return Err(invalid());
-    };
-    if fields.get("raw").is_some()
-        || fields.get("failure_code").is_none()
-        || string(response, "delivery")? != McpDelivery::ResponseReceived.as_str()
-        || raw.len() > limits.max_document_bytes / 8
-        || digest(response, "protocol_error_digest")? != htlk_executable::digest::hash_bytes(raw)
-    {
-        return Err(invalid());
+fn argument(
+    params: &Value,
+    name: String,
+    value: Value,
+) -> Result<(Value, Option<String>), RuntimeError> {
+    if map(field(params, "arguments")?)?.get(&name) != Some(&value) {
+        return Err(RuntimeError::failure(FailureCode::Policy));
     }
-    let document = JsonDocument::new(raw, limits).map_err(|_| invalid())?;
-    crate::mcp::client::McpRpcError::new(document).map_err(|_| invalid())?;
-    Ok(Some(raw))
+    Ok((
+        object([
+            ("mechanism", Value::Text("argument".into())),
+            ("name", Value::Text(name)),
+            ("value", value),
+        ])?,
+        None,
+    ))
 }
 pub(super) async fn request(
     runtime: &Runtime,
@@ -1225,264 +1065,4 @@ fn result_policy_value(
         })
         .transpose()
         .map(|value| value.unwrap_or(Value::Null))
-}
-async fn fail_attempt(
-    runtime: &Arc<Runtime>,
-    lease: &RunLease,
-    node: &Node,
-    record: &StoredRecord,
-    attempt: &StoredRecord,
-    code: FailureCode,
-    policy: &McpPolicy,
-) -> Result<bool, RuntimeError> {
-    let Operation::Mcp { retry, .. } = &node.fields().operation else {
-        return Err(err());
-    };
-    let attempt_number = u64::try_from(number(&attempt.payload, "number")?).map_err(|_| err())?;
-    let delay = if map(&attempt.payload)?.get("host_recovered") == Some(&Value::Bool(true)) {
-        None
-    } else {
-        super::retry::replay_delay(retry, attempt_number, code, policy.replay_safe)?
-    };
-    let decision = |disposition: &str| -> Result<crate::store::RecordWrite, RuntimeError> {
-        Ok(insert(
-            RecordFamily::Observation,
-            format!("{}:decision", attempt.key.id),
-            object([
-                ("invocation_id", Value::Text(record.key.id.clone())),
-                ("attempt_id", Value::Text(attempt.key.id.clone())),
-                ("failure_code", Value::Text(code.to_string())),
-                ("decision", Value::Text(disposition.into())),
-                ("policy_version", Value::Text(policy.policy_version.clone())),
-                ("replay_authorized", Value::Bool(policy.replay_safe)),
-                (
-                    "influence_labels",
-                    field(&record.payload, "influence_labels")?.clone(),
-                ),
-            ])?,
-            true,
-        ))
-    };
-    if let Some(delay) = delay {
-        let now = runtime
-            .store
-            .coordinator_time(runtime.clock.now_ms()?)
-            .await?;
-        let due = now.saturating_add(i64::try_from(delay).map_err(|_| err())?);
-        if due < number(&record.payload, "deadline_ms")? {
-            let payload = replace(
-                &record.payload,
-                [
-                    ("attempt_id", Value::Null),
-                    ("retry_at", Value::Integer(due)),
-                    ("reason", Value::Text("retry_delay".into())),
-                ],
-            )?;
-            step::commit(
-                runtime,
-                lease,
-                format!("retry:{}:{attempt_number}", record.key.id),
-                vec![update(record, payload, false), decision("retry")?],
-                None,
-            )
-            .await?;
-            return Ok(true);
-        }
-    }
-    step::finish_node(
-        runtime,
-        lease,
-        record,
-        NodeCompletion::Failed(crate::failure::RuntimeFailure::new(code)),
-        labels(&record.payload, &runtime.config.limits)?,
-        vec![decision("failed")?],
-    )
-    .await?;
-    Ok(true)
-}
-async fn reserve(
-    runtime: &Runtime,
-    lease: &RunLease,
-    scope: &ScopeState,
-    node: &StoredRecord,
-    attempt: &str,
-) -> Result<Vec<crate::store::RecordWrite>, RuntimeError> {
-    let mut keys = vec![("run".to_string(), None)];
-    let mut current = Some(
-        runtime
-            .store
-            .record(lease.run_id(), &scope.record.key)
-            .await?,
-    );
-    let mut authority_checks = vec![update(
-        node,
-        replace(
-            &node.payload,
-            [("reason", Value::Text("possibly_sent".into()))],
-        )?,
-        false,
-    )];
-    let mut seen = BTreeSet::new();
-    keys.push((
-        format!("node:{}", node.key.id),
-        Some(field(&node.payload, "effective_limits")?.clone()),
-    ));
-    while let Some(record) = current {
-        if !seen.insert(record.key.id.clone()) {
-            return Err(err());
-        }
-        // Scope mounting and descendant stops revise these records. The dispatch
-        // transaction must conflict with a stale ancestry or cancellation snapshot.
-        authority_checks.push(update(&record, record.payload.clone(), false));
-        keys.push((
-            format!("scope:{}", record.key.id),
-            Some(field(&record.payload, "effective_limits")?.clone()),
-        ));
-        if let Some(Value::Text(parent)) = map(&record.payload)?.get("parent_invocation") {
-            let parent = runtime
-                .store
-                .record(lease.run_id(), &key(RecordFamily::Invocation, parent))
-                .await?;
-            keys.push((
-                format!("node:{}", parent.key.id),
-                Some(field(&parent.payload, "effective_limits")?.clone()),
-            ));
-            current = Some(
-                runtime
-                    .store
-                    .record(
-                        lease.run_id(),
-                        &key(
-                            RecordFamily::Scope,
-                            string(&parent.payload, "scope_instance_id")?,
-                        ),
-                    )
-                    .await?,
-            );
-        } else {
-            current = None
-        }
-    }
-    let mut writes = authority_checks;
-    let mut reserved_keys = Vec::new();
-    for (id, limits) in keys {
-        let old = runtime
-            .store
-            .record(lease.run_id(), &key(RecordFamily::Usage, &id))
-            .await;
-        let (record, value) = match old {
-            Ok(record) => {
-                let value = record.payload.clone();
-                (Some(record), value)
-            }
-            Err(crate::store::StoreError::Missing) => (
-                None,
-                object([
-                    ("limits", limits.ok_or_else(err)?),
-                    ("calls_spent", Value::Integer(0)),
-                    ("concurrency_reserved", Value::Integer(0)),
-                ])?,
-            ),
-            Err(error) => return Err(error.into()),
-        };
-        let limits = ExecutionLimits::from_value(field(&value, "limits")?, &runtime.config.limits)
-            .map_err(|_| err())?;
-        let spent = number(&value, "calls_spent")?;
-        let concurrent = number(&value, "concurrency_reserved")?;
-        if limits
-            .max_mcp_calls()
-            .is_some_and(|max| spent as u64 >= max)
-        {
-            return Err(RuntimeError::failure(FailureCode::Budget));
-        }
-        if limits
-            .max_concurrency()
-            .is_some_and(|max| concurrent as u64 >= max)
-        {
-            return Err(RuntimeError::failure(FailureCode::Budget));
-        }
-        let value = replace(
-            &value,
-            [
-                (
-                    "calls_spent",
-                    Value::Integer(spent.checked_add(1).ok_or_else(err)?),
-                ),
-                (
-                    "concurrency_reserved",
-                    Value::Integer(concurrent.checked_add(1).ok_or_else(err)?),
-                ),
-            ],
-        )?;
-        reserved_keys.push(Value::Text(id.clone()));
-        writes.push(if let Some(record) = record {
-            update(&record, value, false)
-        } else {
-            insert(RecordFamily::Usage, id, value, false)
-        });
-    }
-    writes.push(insert(
-        RecordFamily::Reservation,
-        attempt,
-        object([
-            ("state", Value::Text("outstanding".into())),
-            ("usage_keys", Value::Array(reserved_keys)),
-            ("invocation_id", Value::Text(node.key.id.clone())),
-            ("calls_spent", Value::Integer(1)),
-        ])?,
-        false,
-    ));
-    Ok(writes)
-}
-async fn release(
-    runtime: &Runtime,
-    lease: &RunLease,
-    attempt: &str,
-) -> Result<Vec<crate::store::RecordWrite>, RuntimeError> {
-    let reservation = match runtime
-        .store
-        .record(lease.run_id(), &key(RecordFamily::Reservation, attempt))
-        .await
-    {
-        Ok(record) => record,
-        Err(crate::store::StoreError::Missing) => return Ok(vec![]),
-        Err(error) => return Err(error.into()),
-    };
-    if reservation.final_record {
-        return Ok(vec![]);
-    }
-    let Value::Array(keys) = field(&reservation.payload, "usage_keys")? else {
-        return Err(err());
-    };
-    let mut writes = Vec::new();
-    for id in keys {
-        let Value::Text(id) = id else {
-            return Err(err());
-        };
-        let usage = runtime
-            .store
-            .record(lease.run_id(), &key(RecordFamily::Usage, id))
-            .await?;
-        let concurrent = number(&usage.payload, "concurrency_reserved")?;
-        if concurrent <= 0 {
-            return Err(err());
-        }
-        writes.push(update(
-            &usage,
-            replace(
-                &usage.payload,
-                [("concurrency_reserved", Value::Integer(concurrent - 1))],
-            )?,
-            false,
-        ));
-    }
-    writes.push(update(
-        &reservation,
-        replace(
-            &reservation.payload,
-            [("state", Value::Text("released".into()))],
-        )?,
-        true,
-    ));
-    Ok(writes)
 }
