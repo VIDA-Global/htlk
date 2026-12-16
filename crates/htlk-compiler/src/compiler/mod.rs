@@ -1,4 +1,5 @@
 //! Compiler configuration and common final artifact admission.
+mod admission;
 use crate::executable::{cbor::Limits, digest::Digest};
 use crate::{Diagnostic, SourceMapEntry};
 use crate::{
@@ -209,69 +210,7 @@ impl Compiler {
     /// # Errors
     /// Rejects mismatched policy identities, invalid manifests/options or limits.
     pub fn new(config: CompilerConfig) -> Result<Self> {
-        config.limits.validate().map_err(|e| fail("C_POLICY", e))?;
-        PolicyDocument::decode(config.policy.document().as_bytes(), &config.limits)
-            .map_err(|e| fail("C_POLICY", e))?;
-        config
-            .profile
-            .to_value(&config.limits)
-            .map_err(|e| fail("C_POLICY", e))?;
-        if config.profile.policy_document() != config.policy.digest() {
-            return Err(fail(
-                "C_POLICY",
-                "profile does not select configured policy",
-            ));
-        }
-        check_capabilities(&config.policy.fields().defaults, config.capabilities)?;
-        let f = &config.frontend;
-        if [
-            f.max_source_bytes,
-            f.max_packages,
-            f.max_modules,
-            f.max_depth,
-            f.max_tokens,
-            f.max_report_bytes,
-            f.max_work,
-            f.max_intermediate_bytes,
-            config.schema_options.max_pattern_bytes,
-            config.schema_options.max_regex_compiled_bytes,
-        ]
-        .contains(&0)
-            || f.max_depth > 128
-        {
-            return Err(fail("C_POLICY", "invalid frontend/schema limits"));
-        }
-        for (id, library) in &config.libraries {
-            if id != &library.implementation_digest() {
-                return Err(fail("C_LIBRARY", "incorrect linked manifest key"));
-            }
-            library
-                .to_value(&config.limits)
-                .map_err(|e| fail("C_LIBRARY", e))?;
-            for (_, signature) in library.functions() {
-                crate::analyzer::check_function_signature(signature, &config.limits)
-                    .map_err(|e| fail("C_LIBRARY", e))?;
-            }
-        }
-        for policy in config.mcp_result_policies.values() {
-            policy
-                .to_value(&config.limits)
-                .map_err(|e| fail("C_POLICY", e))?;
-        }
-        let mut document_bytes = 0usize;
-        for (id, document) in &config.mcp_result_documents {
-            if id != &document.digest() {
-                return Err(fail("C_SCHEMA", "incorrect result document identity"));
-            }
-            JsonDocument::decode(document.as_bytes(), &config.limits)
-                .map_err(|e| fail("C_SCHEMA", e))?;
-            document_bytes = document_bytes
-                .checked_add(document.as_bytes().len())
-                .ok_or_else(|| fail("C_SOURCE_LIMIT", "result document allowance"))?;
-            if document_bytes > config.frontend.max_intermediate_bytes {
-                return Err(fail("C_SOURCE_LIMIT", "result document allowance"));
-            }
-        }
+        admission::config(&config)?;
         Ok(Self { config })
     }
     pub(crate) fn tool_result_policy(
@@ -307,74 +246,11 @@ impl Compiler {
             .to_value(l)
             .map_err(|e| fail("C_SERIALIZATION", e))?;
         let f = document.fields();
-        if f.profile != self.config.profile
-            || f.documents.get(&self.config.policy.digest()) != Some(self.config.policy.document())
-        {
-            return Err(fail(
-                "C_POLICY",
-                "document does not match fixed compiler profile/policy",
-            ));
-        }
-        for (id, library) in &f.libraries {
-            if self.config.libraries.get(id) != Some(library) {
-                return Err(fail(
-                    "C_LIBRARY",
-                    "document manifest is not the complete linked library",
-                ));
-            }
-        }
-        for binding in f.bindings.values() {
-            let descriptor = catalogs.descriptor(binding, l)?;
-            if f.documents.get(&binding.descriptor()) != Some(descriptor) {
-                return Err(fail(
-                    "C_MCP",
-                    "selected descriptor bytes differ from supplied catalogs",
-                ));
-            }
-            if let Some(policy) = binding.result_policy()
-                && policy != &self.tool_result_policy(binding.server(), binding.descriptor())?
-            {
-                return Err(fail(
-                    "C_POLICY",
-                    "tool result policy differs from trusted host selection",
-                ));
-            }
-        }
-        for scope in f.scopes.values() {
-            check_capabilities(&scope.fields().limits, self.config.capabilities)?;
-            for node in &scope.fields().nodes {
-                check_capabilities(&node.fields().limits, self.config.capabilities)?;
-            }
-        }
-        let mut embedded = BTreeMap::new();
-        for binding in f.bindings.values() {
-            for id in binding.schema_roots() {
-                let document = f
-                    .documents
-                    .get(&id)
-                    .ok_or_else(|| fail("C_SCHEMA", "missing embedded schema"))?;
-                let base = crate::analyzer::embedded_schema_base(document, l)
-                    .map_err(|e| fail("C_SCHEMA", e))?;
-                if embedded.insert(base, id).is_some_and(|old| old != id) {
-                    return Err(fail(
-                        "C_SCHEMA",
-                        "conflicting embedded schema retrieval root",
-                    ));
-                }
-            }
-        }
-        for (uri, id) in &f.schema_uris {
-            // Equal document bytes do not make a different retrieval URI embedded.
-            let is_embedded = embedded.get(uri) == Some(id);
-            if (!is_embedded || catalogs.schemas.contains_key(uri))
-                && catalogs.schemas.get(uri) != f.documents.get(id)
-            {
-                return Err(fail(
-                    "C_SCHEMA",
-                    "external schema snapshot differs from supplied catalogs",
-                ));
-            }
-        }
+        self.admit(f, catalogs)?;
+        self.compile_admitted(document)
+    }
+    fn compile_admitted(&self, document: CanonicalDocument) -> Result<CompilationSuccess> {
+        let l = &self.config.limits;
         // Analysis consumes its input. Retain the bounded representation for
         // structured error conversion; it never becomes a second authority.
         let analyzed = analyze_document(document.clone(), self.config.schema_options, l).map_err(
@@ -413,15 +289,4 @@ impl Compiler {
             analysis: std::sync::Arc::new(analyzed),
         })
     }
-}
-fn check_capabilities(limits: &ExecutionLimits, capabilities: CompilerCapabilities) -> Result<()> {
-    if (limits.max_tokens().is_some() && !capabilities.hard_token_limit)
-        || (limits.max_cost_units().is_some() && !capabilities.hard_cost_limit)
-    {
-        return Err(fail(
-            "C_POLICY",
-            "host does not support the requested hard token/cost budget",
-        ));
-    }
-    Ok(())
 }
