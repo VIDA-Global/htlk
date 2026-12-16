@@ -1,7 +1,9 @@
 //! Static expression analysis, separate from evaluation and graph admission.
 
+mod accounting;
 mod compatibility;
 mod projection;
+mod resolution;
 mod unification;
 use crate::digest::Digest;
 use crate::{
@@ -166,69 +168,6 @@ impl ExpressionAnalysis {
     pub fn retains_schema_root(&self, path: &[usize]) -> bool {
         self.projection_roots.contains(path)
     }
-    pub(crate) fn stored_size(&self, limits: &Limits) -> Result<usize, ExpressionTypeError> {
-        let mut size = size_of::<Self>();
-        let mut add = |bytes: usize| -> Result<(), ExpressionTypeError> {
-            size = size
-                .checked_add(bytes)
-                .ok_or(ExpressionTypeError::InferenceLimit)?;
-            if size > limits.max_document_bytes {
-                return Err(ExpressionTypeError::InferenceLimit);
-            }
-            Ok(())
-        };
-        let type_size = |ty: &T| {
-            ty.encode(TypeContext::Signature, limits)
-                .map(|v| v.len())
-                .map_err(ExpressionTypeError::from)
-        };
-        add(type_size(self.result.value_type())?)?;
-        if let Some(port) = &self.boundary {
-            add(type_size(port.value_type())?)?;
-        }
-        for node in &self.nodes {
-            add(size_of::<ExpressionNodeType>())?;
-            add(size_of_val(node.expression_path.as_slice()))?;
-            add(type_size(node.port.value_type())?)?;
-        }
-        for check in &self.checks {
-            add(size_of::<RuntimeTypeCheck>())?;
-            add(size_of_val(check.expression_path.as_slice()))?;
-            match &check.kind {
-                RuntimeTypeCheckKind::Value(port) => add(type_size(port.value_type())?)?,
-                RuntimeTypeCheckKind::Projection { source, step } => {
-                    add(type_size(source)?)?;
-                    if let PathStep::Field(name) = step {
-                        add(name.len())?;
-                    }
-                }
-                RuntimeTypeCheckKind::SchemaProjection {
-                    step: PathStep::Field(name),
-                    ..
-                } => add(name.len())?,
-                _ => (),
-            }
-        }
-        for call in &self.calls {
-            add(size_of::<ExpressionCallType>())?;
-            add(call.name.as_str().len())?;
-            add(size_of_val(call.expression_path.as_slice()))?;
-            for port in call.parameters.iter().chain(std::iter::once(&call.returns)) {
-                add(size_of::<Port>())?;
-                add(type_size(port.value_type())?)?;
-            }
-            for callback in &call.callbacks {
-                add(size_of::<ExpressionCallbackType>())?;
-                add(callback.name.as_str().len())?;
-                add(size_of_val(callback.expression_path.as_slice()))?;
-                add(type_size(&callback.signature)?)?;
-            }
-        }
-        for path in &self.projection_roots {
-            add(size_of_val(path.as_slice()))?;
-        }
-        Ok(size)
-    }
 }
 
 /// Resolves all branches and infers expression/call types under the supplied
@@ -246,15 +185,13 @@ pub fn check_expression(
     expected: Option<&Port>,
     limits: &Limits,
 ) -> Result<ExpressionAnalysis, ExpressionTypeError> {
-    analyze_expression(
-        expression,
+    Checker::new(
         context,
         environment,
-        expected,
         ExpressionAnalysisOptions::default(),
         limits,
-        None,
     )
+    .analyze(expression, expected)
 }
 /// Analyzes with conservative schema representation-family refinements, retaining
 /// original-root projection obligations for exact native validation at execution.
@@ -295,19 +232,15 @@ pub fn check_expression_with_options(
     limits: &Limits,
 ) -> Result<ExpressionAnalysis, ExpressionDiagnostic> {
     let mut location = None;
-    analyze_expression(
-        expression,
-        context,
-        environment,
-        expected,
-        options,
-        limits,
-        Some(&mut location),
-    )
-    .map_err(|error| ExpressionDiagnostic {
-        expression_path: location.unwrap_or_default(),
-        error,
-    })
+
+    let mut checker = Checker::new(context, environment, options, limits);
+    checker.diagnostic = Some(&mut location);
+    checker
+        .analyze(expression, expected)
+        .map_err(|error| ExpressionDiagnostic {
+            expression_path: location.unwrap_or_default(),
+            error,
+        })
 }
 /// Redacted static failure with a canonical child-index location. An empty path
 /// denotes the expression boundary (including whole-expression constraints).
@@ -345,164 +278,16 @@ pub fn check_expression_with_schemas(
     schemas: &crate::NativeSchemas,
     limits: &Limits,
 ) -> Result<ExpressionAnalysis, ExpressionTypeError> {
-    analyze_expression(
-        expression,
+    Checker::new(
         context,
         environment,
-        expected,
         ExpressionAnalysisOptions {
             schemas: Some(schemas),
             ..Default::default()
         },
         limits,
-        None,
     )
-}
-fn analyze_expression(
-    expression: &Expression,
-    context: ExpressionContext,
-    environment: &ExpressionTypeEnvironment,
-    expected: Option<&Port>,
-    options: ExpressionAnalysisOptions<'_>,
-    limits: &Limits,
-    diagnostic: Option<&mut Option<Vec<usize>>>,
-) -> Result<ExpressionAnalysis, ExpressionTypeError> {
-    expression.to_value(limits)?;
-    validate_environment(environment, limits)?;
-    if let Some(port) = expected {
-        port.to_value(TypeContext::Value, limits)?;
-    }
-    let mut checker = Checker::new(context, environment, options, limits);
-    checker.diagnostic = diagnostic;
-    let result = checker.infer(expression, &[], 0)?;
-    if let Some(expected) = expected {
-        checker.unify(result.value_type(), expected.value_type(), 0)?;
-        checker.constraint(&result, expected, &[], false)?;
-    }
-    checker.solve_deferred()?;
-    for name in checker.mandatory.clone() {
-        let resolved =
-            checker.substitute(&T::new(K::Var(name), TypeContext::Signature, limits)?, 0)?;
-        if has_variable(&resolved) {
-            return Err(ExpressionTypeError::UnresolvedGeneric);
-        }
-    }
-    for name in checker.holes.clone() {
-        checker
-            .bindings
-            .entry(name)
-            .or_insert_with(|| T::builtin(P::Json));
-    }
-    for operation in std::mem::take(&mut checker.operations) {
-        match operation {
-            OperationConstraint::Compare(path, op, left, right) => {
-                let left = checker.substitute(&left, 0)?;
-                let right = checker.substitute(&right, 0)?;
-                let left = checker.refined_families(&left)?;
-                let right = checker.refined_families(&right)?;
-                match comparison(op, left, right) {
-                    Match::Never => {
-                        checker.mark_error(&path);
-                        return Err(ExpressionTypeError::OperandType);
-                    }
-                    Match::Runtime => {
-                        checker.add_check(&path, RuntimeTypeCheckKind::Comparison(op))?
-                    }
-                    Match::Yes => (),
-                }
-            }
-            OperationConstraint::Length(path, ty) => {
-                let ty = checker.substitute(&ty, 0)?;
-                match length_match(&ty) {
-                    Match::Never => {
-                        checker.mark_error(&path);
-                        return Err(ExpressionTypeError::OperandType);
-                    }
-                    Match::Runtime => checker.add_check(&path, RuntimeTypeCheckKind::Length)?,
-                    Match::Yes => (),
-                }
-            }
-        }
-    }
-    for constraint in std::mem::take(&mut checker.constraints) {
-        let actual = checker.substitute_port(&constraint.actual, 0)?;
-        let expected = checker.substitute_port(&constraint.expected, 0)?;
-        let relation = checker.compatible(actual.value_type(), expected.value_type(), 0)?;
-        if relation == Match::Never
-            || constraint.callback
-                && (relation != Match::Yes || expected.required() && !actual.required())
-        {
-            checker.mark_error(&constraint.path);
-            return Err(if constraint.callback {
-                ExpressionTypeError::CallbackMismatch
-            } else {
-                ExpressionTypeError::TypeMismatch
-            });
-        }
-        if expected.required() && !actual.required() {
-            checker.add_check(&constraint.path, RuntimeTypeCheckKind::Present)?;
-        }
-        if relation == Match::Runtime {
-            checker.add_check(&constraint.path, RuntimeTypeCheckKind::Value(expected))?;
-        }
-    }
-    let result = checker.substitute_port(&result, 0)?;
-    result.to_value(TypeContext::Value, limits)?;
-    let mut nodes = std::mem::take(&mut checker.nodes);
-    for node in &mut nodes {
-        node.port = checker.substitute_port(&node.port, 0)?;
-        node.port.to_value(
-            if node.callable {
-                TypeContext::Signature
-            } else {
-                TypeContext::Value
-            },
-            limits,
-        )?;
-    }
-    nodes.sort_unstable_by(|a, b| a.expression_path.cmp(&b.expression_path));
-    let mut checks = std::mem::take(&mut checker.checks);
-    for check in &mut checks {
-        match &mut check.kind {
-            RuntimeTypeCheckKind::Projection { source, .. } => {
-                *source = checker.substitute(source, 0)?;
-                source.to_value(TypeContext::Value, limits)?;
-            }
-            RuntimeTypeCheckKind::Value(port) => {
-                *port = checker.substitute_port(port, 0)?;
-                port.to_value(TypeContext::Value, limits)?;
-            }
-            _ => (),
-        }
-    }
-    checks.sort_by(|a, b| a.expression_path.cmp(&b.expression_path));
-    let mut calls = std::mem::take(&mut checker.calls);
-    for call in &mut calls {
-        for parameter in &mut call.parameters {
-            *parameter = checker.substitute_port(parameter, 0)?;
-            parameter.to_value(TypeContext::Signature, limits)?;
-        }
-        call.returns = checker.substitute_port(&call.returns, 0)?;
-        call.returns.to_value(TypeContext::Value, limits)?;
-        for callback in &mut call.callbacks {
-            callback.signature = checker.substitute(&callback.signature, 0)?;
-            callback
-                .signature
-                .to_value(TypeContext::Signature, limits)?;
-        }
-    }
-    calls.sort_unstable_by(|a, b| a.expression_path.cmp(&b.expression_path));
-    let projection_roots = projection_origins(expression, &nodes, &mut checker)?;
-    let analysis = ExpressionAnalysis {
-        result,
-        boundary: expected.map(|port| checker.copy_port(port)).transpose()?,
-        nodes,
-        checks,
-        calls,
-        projection_roots,
-    };
-    analysis.stored_size(limits)?;
-    Ok(analysis)
+    .analyze(expression, expected)
 }
 /// Checks a guard/contract as Boolean while retaining any required presence checks.
 ///
@@ -523,119 +308,9 @@ pub fn check_condition(
     )
 }
 
-fn validate_environment(
-    env: &ExpressionTypeEnvironment,
-    limits: &Limits,
-) -> Result<(), ExpressionTypeError> {
-    use crate::record_accounting::RecordAccounting;
-    let mut a = RecordAccounting::new(limits)?;
-    a.collection(4, 0).map_err(bound)?;
-    a.collection(env.references.len(), 1).map_err(bound)?;
-    for (reference, port) in &env.references {
-        match reference {
-            ValueReference::Output { node, port } => {
-                a.text(node.as_str(), 2).map_err(bound)?;
-                a.text(port.as_str(), 2).map_err(bound)?;
-            }
-            ValueReference::Input(n)
-            | ValueReference::ScopeOutput(n)
-            | ValueReference::Carried(n)
-            | ValueReference::Next(n) => a.text(n.as_str(), 2).map_err(bound)?,
-        }
-        a.value(&port.to_value(TypeContext::Value, limits)?, 2)
-            .map_err(bound)?;
-    }
-    a.collection(env.outcomes.len(), 1).map_err(bound)?;
-    for name in &env.outcomes {
-        a.text(name.as_str(), 2).map_err(bound)?;
-    }
-    a.collection(env.libraries.len(), 1).map_err(bound)?;
-    for (id, lib) in &env.libraries {
-        if *id != lib.implementation_digest() {
-            return Err(ExpressionTypeError::IdentityMismatch);
-        }
-        a.text(&id.to_string(), 2).map_err(bound)?;
-        a.value(&lib.to_value(limits)?, 2).map_err(bound)?;
-        for (_, signature) in lib.functions() {
-            crate::context::signature(signature)?;
-        }
-    }
-    a.collection(env.templates.len(), 1).map_err(bound)?;
-    for (id, template) in &env.templates {
-        if *id != template.digest(limits)? {
-            return Err(ExpressionTypeError::IdentityMismatch);
-        }
-        a.text(&id.to_string(), 2).map_err(bound)?;
-        a.value(&template.to_value(limits)?, 2).map_err(bound)?;
-        crate::context::template(template)?;
-    }
-    Ok(())
-}
-
 fn schema_head(ty: &T) -> bool {
     matches!(ty.kind(), K::Schema(_))
         || matches!(ty.kind(),K::Union(types) if types.iter().any(|ty|matches!(ty.kind(),K::Schema(_))))
-}
-fn projection_origins(
-    expression: &Expression,
-    nodes: &[ExpressionNodeType],
-    checker: &mut Checker<'_>,
-) -> Result<BTreeSet<Vec<usize>>, ExpressionTypeError> {
-    let mut roots = BTreeSet::new();
-    for node in nodes {
-        checker.step(0)?;
-        if !node.schema_derived {
-            continue;
-        }
-        let mut syntax = expression;
-        for &index in &node.expression_path {
-            checker.step(0)?;
-            syntax = syntax
-                .child(index)
-                .ok_or(ExpressionTypeError::InvalidProjection)?;
-        }
-        let E::Get { value, .. } = syntax.kind() else {
-            continue;
-        };
-        let child = checker.child(&node.expression_path, 0)?;
-        let index = nodes
-            .binary_search_by(|node| node.expression_path.cmp(&child))
-            .map_err(|_| ExpressionTypeError::InvalidProjection)?;
-        if !nodes[index].schema_derived || schema_head(nodes[index].port.value_type()) {
-            continue;
-        }
-        let mut pending = vec![(value.as_ref(), child)];
-        while let Some((syntax, path)) = pending.pop() {
-            checker.step(path.len())?;
-            let index = nodes
-                .binary_search_by(|node| node.expression_path.cmp(&path))
-                .map_err(|_| ExpressionTypeError::InvalidProjection)?;
-            let node = &nodes[index];
-            if !node.schema_derived || matches!(syntax.kind(), E::Ref { .. }) {
-                continue;
-            }
-            if schema_head(node.port.value_type()) {
-                checker.account(size_of_val(path.as_slice()))?;
-                roots.insert(path);
-                continue;
-            }
-            let count = match syntax.kind() {
-                E::Get { .. } => 1,
-                E::Record(fields) => fields.len(),
-                E::List(items) => items.len(),
-                _ => 0,
-            };
-            for index in 0..count {
-                pending.push((
-                    syntax
-                        .child(index)
-                        .ok_or(ExpressionTypeError::InvalidProjection)?,
-                    checker.child(&path, index)?,
-                ));
-            }
-        }
-    }
-    Ok(roots)
 }
 
 /// Concrete callback compatibility with ordered input and inference work.

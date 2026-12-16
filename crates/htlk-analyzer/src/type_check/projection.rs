@@ -154,3 +154,101 @@ impl Checker<'_> {
         Ok(())
     }
 }
+
+fn node_at<'n>(
+    nodes: &'n [ExpressionNodeType],
+    path: &[usize],
+) -> Result<&'n ExpressionNodeType, ExpressionTypeError> {
+    nodes
+        .binary_search_by(|node| node.expression_path.as_slice().cmp(path))
+        .map(|i| &nodes[i])
+        .map_err(|_| ExpressionTypeError::InvalidProjection)
+}
+impl Checker<'_> {
+    pub(super) fn projection_origins(
+        &mut self,
+        expression: &Expression,
+        nodes: &[ExpressionNodeType],
+    ) -> Result<BTreeSet<Vec<usize>>, ExpressionTypeError> {
+        let mut roots = BTreeSet::new();
+        for node in nodes {
+            self.step(0)?;
+            if !node.schema_derived {
+                continue;
+            }
+
+            let syntax = self.syntax_at(expression, &node.expression_path)?;
+            let E::Get { value, .. } = syntax.kind() else {
+                continue;
+            };
+            let child = self.child(&node.expression_path, 0)?;
+
+            let base = node_at(nodes, &child)?;
+            if base.schema_derived && !schema_head(base.port.value_type()) {
+                self.collect_origins(value, child, nodes, &mut roots)?;
+            }
+        }
+        Ok(roots)
+    }
+    fn syntax_at<'e>(
+        &mut self,
+        expression: &'e Expression,
+        path: &[usize],
+    ) -> Result<&'e Expression, ExpressionTypeError> {
+        let mut syntax = expression;
+        for &index in path {
+            self.step(0)?;
+            syntax = syntax
+                .child(index)
+                .ok_or(ExpressionTypeError::InvalidProjection)?;
+        }
+        Ok(syntax)
+    }
+    fn collect_origins(
+        &mut self,
+        value: &Expression,
+        child: Vec<usize>,
+        nodes: &[ExpressionNodeType],
+        roots: &mut BTreeSet<Vec<usize>>,
+    ) -> Result<(), ExpressionTypeError> {
+        let mut pending = vec![(value, child)];
+        while let Some((syntax, path)) = pending.pop() {
+            self.step(path.len())?;
+
+            let node = node_at(nodes, &path)?;
+            if !node.schema_derived || matches!(syntax.kind(), E::Ref { .. }) {
+                continue;
+            }
+            if schema_head(node.port.value_type()) {
+                self.account(size_of_val(path.as_slice()))?;
+                roots.insert(path);
+                continue;
+            }
+
+            self.enqueue_children(syntax, &path, &mut pending)?;
+        }
+        Ok(())
+    }
+    fn enqueue_children<'e>(
+        &mut self,
+        syntax: &'e Expression,
+        path: &[usize],
+        pending: &mut Vec<(&'e Expression, Vec<usize>)>,
+    ) -> Result<(), ExpressionTypeError> {
+        let count = match syntax.kind() {
+            E::Get { .. } => 1,
+            E::Record(fields) => fields.len(),
+            E::List(items) => items.len(),
+            _ => 0,
+        };
+        for index in 0..count {
+            pending.push((
+                syntax
+                    .child(index)
+                    .ok_or(ExpressionTypeError::InvalidProjection)?,
+                self.child(path, index)?,
+            ));
+        }
+        Ok(())
+    }
+}

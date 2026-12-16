@@ -131,6 +131,7 @@ const analyzer = implementation('htlk.analyzer-implementation/0.1\n', [
     'implementation.rs', 'lib.rs', 'analyzed.rs', 'error.rs', 'context.rs', 'diagnostic.rs', 'regex.rs', 'linkage.rs', 'linked.rs',
     'binding_validation.rs', 'graph_verify.rs', 'structure.rs', 'type_check/mod.rs',
     'type_check/compatibility.rs', 'type_check/unification.rs', 'type_check/projection.rs',
+    'type_check/accounting.rs', 'type_check/resolution.rs',
     'native_schema.rs', 'schema_catalog.rs', 'schema_hints.rs', 'schema_locations.rs',
     'schema_resources.rs', 'schema_projection.rs',
     'schema_inference.rs', 'schema_inference/merge.rs', 'schema_inference/wire.rs', 'mcp_protocol.rs',

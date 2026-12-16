@@ -13,6 +13,7 @@ pub fn implementation_digest() -> Digest {
         include_bytes!("binding_validation.rs"),include_bytes!("graph_verify.rs"),
         include_bytes!("structure.rs"),include_bytes!("type_check/mod.rs"),
         include_bytes!("type_check/compatibility.rs"),include_bytes!("type_check/unification.rs"),include_bytes!("type_check/projection.rs"),
+        include_bytes!("type_check/accounting.rs"),include_bytes!("type_check/resolution.rs"),
         include_bytes!("native_schema.rs"),include_bytes!("schema_catalog.rs"),include_bytes!("schema_hints.rs"),
         include_bytes!("schema_locations.rs"),include_bytes!("schema_resources.rs"),include_bytes!("schema_projection.rs"),
         include_bytes!("schema_inference.rs"),include_bytes!("schema_inference/merge.rs"),include_bytes!("schema_inference/wire.rs"),
