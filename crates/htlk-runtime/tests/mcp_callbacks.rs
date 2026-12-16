@@ -1,4 +1,6 @@
 //! Actual nested client services, addressed replies, and durable callback deduplication.
+#[path = "mcp_callbacks/authority.rs"]
+mod authority;
 #[path = "support/store.rs"]
 mod test_store;
 use htlk_executable::{
@@ -77,6 +79,14 @@ impl McpClientAuthorizer for Policy {
         actor: &HostContext,
         action: McpClientAuthorization<'_>,
     ) -> Result<(), RuntimeFailure> {
+        if matches!(actor.principal(), "list-only" | "unavailable") {
+            if matches!(action.action, McpClientAction::List) {
+                return Ok(());
+            }
+            if actor.principal() == "unavailable" {
+                return Err(RuntimeFailure::new(FailureCode::Invariant));
+            }
+        }
         if actor.principal() != action.owner.host().principal() {
             return Err(RuntimeFailure::new(FailureCode::Policy));
         }
@@ -295,6 +305,7 @@ fn sampling_and_addressed_elicitation_finish_inside_one_tool_without_reader_leas
             if view.record.usage.is_some() { sample = Some(view); }
         }
         let sample = sample.unwrap();
+        authority::inspect(&host, &owner, &sample).await;
         assert_eq!(sample.record.send_attempts, 2);
         assert_eq!(
             field(sample.record.usage.as_ref().unwrap(), "output_tokens"),
@@ -336,6 +347,7 @@ fn blocking_callback_cannot_block_io_and_deadline_keeps_late_work_as_evidence() 
         let config = McpClientConfig::new(McpClientLimits { timeout_ms: 300, ..Default::default() },
             BTreeMap::from([(McpClientService::Sampling, Arc::new(SlowModel { started }) as Arc<dyn McpClientHandler>)]), None).unwrap()
             .with_persistence(persistence).with_authorizer(Arc::new(Policy));
+        let host = McpInteractionHost::new(config.clone()).unwrap();
         let client = NativeMcpClient::new(config).unwrap();
         let script = r#"
             import {createInterface} from 'node:readline';
@@ -372,6 +384,8 @@ fn blocking_callback_cannot_block_io_and_deadline_keeps_late_work_as_evidence() 
         }).await.unwrap();
         assert_eq!(late[0].work_delivery, McpWorkDelivery::Completed);
         assert!(store.mcp_interaction(&owner, id).await.unwrap().outstanding);
+        authority::settle(&host,&owner,id,late[0].digest).await;
+        assert_eq!(store.mcp_owner_usage(&owner).await.unwrap(), McpOwnerUsage { calls_spent: 1, outstanding: 0 });
         client.shutdown().await.unwrap();
     });
 }
