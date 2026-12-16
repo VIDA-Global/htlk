@@ -113,8 +113,7 @@ impl PreparedBatch {
             sequence = sequence.checked_add(1).ok_or(StoreError::Invalid)?;
             append_journal(
                 tx,
-                lease.run_id().as_str(),
-                sequence,
+                (lease.run_id().as_str(), sequence),
                 transition.event(now),
                 &transition.event_payload,
                 limits,

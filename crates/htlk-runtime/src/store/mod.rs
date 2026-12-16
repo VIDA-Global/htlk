@@ -1,0 +1,595 @@
+//! Trusted transactional coordination infrastructure. This is a storage boundary for
+//! coordinators, not an authenticated host API. It exposes no raw SQL connection.
+//! Database transactions, not actor mailboxes, establish fenced run authority.
+
+use crate::store_db as rusqlite;
+use crate::store_db::{OptionalExtension, TransactionBehavior, params};
+use crate::{
+    failure::FailureCode,
+    identity::{RunId, ScopeInstanceId},
+    records::RunStatus,
+    sqlite_worker::{Connection, Error as WorkerError},
+};
+use htlk_executable::{
+    cbor::{self, Limits, Value},
+    digest::Digest,
+};
+use std::{fmt, path::Path, time::Duration};
+
+mod ownership;
+mod schema;
+const SCHEMA_VERSION: i64 = 20;
+const APPLICATION_ID: i64 = 0x48544c4b;
+const SCHEMA: &str = include_str!("../store.sql");
+const REGISTRATION_SCHEMA: &str = include_str!("../store_registration.sql");
+const ARTIFACT_SCHEMA: &str = include_str!("../store_artifacts.sql");
+const RUN_SCHEMA: &str = include_str!("../store_runs.sql");
+const LATE_SCHEMA: &str = include_str!("../store_late.sql");
+const MCP_SCHEMA: &str = include_str!("../store_mcp.sql");
+const MCP_URL_SCHEMA: &str = include_str!("../store_mcp_url.sql");
+const MCP_SUBSCRIPTIONS_SCHEMA: &str = include_str!("../store_mcp_subscriptions.sql");
+const MCP_TASKS_SCHEMA: &str = include_str!("../store_mcp_tasks.sql");
+const MCP_REMOTE_TASKS_SCHEMA: &str = include_str!("../store_mcp_remote_tasks.sql");
+const INSPECTION_SCHEMA: &str = include_str!("../store_inspection.sql");
+#[path = "../store_inspection.rs"]
+mod inspection;
+pub(crate) use inspection::ProjectionBatch;
+#[cfg(any(feature = "sqlite", feature = "postgres"))]
+pub(crate) use inspection::flush_projection;
+pub use inspection::{
+    HistoricalRecord, InspectionArtifactState, InspectionChange, InspectionRunFilter,
+    InspectionRunPage, InspectionSnapshot, StorePosition,
+};
+#[path = "../store_mcp.rs"]
+mod mcp;
+pub use mcp::{
+    McpJournalFact, McpLateReply, McpOwnerUsage, McpReceivedTask, McpReceivedTaskLimits,
+    McpReceivedTaskPage, McpReceivedTaskResult, McpReceivedTaskStatus, McpRemoteTaskRecord,
+    McpStoredInteraction, McpStoredSession, McpStoredSubscription, McpSubscriptionAction,
+    McpSubscriptionClaim, McpSubscriptionIntent, McpSubscriptionLimits, McpSubscriptionOperation,
+    McpSubscriptionOutcome, McpSubscriptionState, McpWorkClaim, McpWorkState,
+};
+mod partitions;
+#[path = "../store_retention.rs"]
+mod retention;
+pub use partitions::{PartitionPositions, StorePartitions};
+
+mod execution;
+pub(crate) use execution::{DeadlineObservation, DeadlineTarget};
+
+#[path = "../store_runs.rs"]
+pub(crate) mod runs;
+
+mod artifacts;
+
+mod registration;
+
+#[path = "../store_replay.rs"]
+mod replay;
+mod transitions;
+pub use replay::{ReplayState, ReplayedStartReceipt};
+pub use transitions::{
+    CommitReceipt, JournalEntry, JournalEvent, OutboxNotice, RecordFamily, RecordKey, RecordWrite,
+    RootReplacement, StoredRecord, Transition, TransitionContext,
+};
+pub(crate) use transitions::{GraphResponseCommit, PureBatch};
+
+/// Trusted database settings. SQLite value data and journal payloads are bounded
+/// by these codec limits; queue/read page limits are independent and finite.
+#[derive(Clone, Debug)]
+pub struct StoreConfig {
+    /// Complete record/journal byte and depth ceilings.
+    pub limits: Limits,
+    /// How long a competing SQLite writer may delay an operation. PostgreSQL uses
+    /// its separate `PostgresConfig::lock_timeout` setting.
+    pub busy_timeout: Duration,
+    /// Maximum rows returned by a journal, outbox or inspection read; filtered
+    /// inspection run pages also bound the number of candidate headers examined.
+    pub max_page_size: usize,
+}
+impl Default for StoreConfig {
+    fn default() -> Self {
+        Self {
+            limits: Limits::default(),
+            busy_timeout: Duration::from_secs(5),
+            max_page_size: 256,
+        }
+    }
+}
+
+/// Cloneable asynchronous storage handle. Clones share a connection worker;
+/// independently opened handles arbitrate authority through database transactions.
+#[derive(Clone)]
+pub struct Store {
+    pub(crate) connection: Connection,
+    pub(crate) config: StoreConfig,
+    pub(crate) run_ids: std::sync::Arc<tokio::sync::Mutex<Option<runs::RunIdBlock>>>,
+}
+/// Compatibility name for the store's SQLite constructors.
+///
+/// Existing hosts can keep using `SqliteStore::open` and `SqliteStore::in_memory`.
+/// Runtime consumers use [`Store`] without coupling execution to a database driver.
+pub type SqliteStore = Store;
+
+/// Advisory counters for successful, row-changing storage operations on one
+/// connection. Read transactions and operations reporting an error are excluded.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StoreWriteMetrics {
+    /// Acknowledged worker calls that affected one or more rows. A call may
+    /// contain multiple logical transitions.
+    pub operations: u64,
+    /// Driver-reported affected rows in those calls. Trigger and savepoint
+    /// accounting can vary by backend; this is not a count of disk writes.
+    pub rows: u64,
+}
+
+/// Client-observed totals for acknowledged PostgreSQL inspection publications.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StorePublicationMetrics {
+    /// Physical commits that published a historical position.
+    pub commits: u64,
+    /// Time for the lock-acquisition query, including its round trip.
+    pub acquire_ns: u64,
+    /// Time from the lock query returning through the guarded commit response.
+    pub hold_ns: u64,
+    /// Projection SQL calls, including lock acquisition but excluding COMMIT.
+    pub statements: u64,
+}
+
+#[cfg(feature = "postgres")]
+pub use crate::store_postgres::{PostgresConfig, PostgresStore};
+
+impl Store {
+    /// Opens a current durable store or initializes an empty one using WAL, FULL
+    /// synchronization and foreign keys. Incompatible state is never migrated,
+    /// reinterpreted or deleted; disposable development stores need explicit reset.
+    ///
+    /// # Errors
+    /// Returns invalid configuration, database identity/version or SQLite failures.
+    pub async fn open(path: impl AsRef<Path>, config: StoreConfig) -> Result<Self, StoreError> {
+        validate_config(&config)?;
+        let connection = Connection::open(path).await?;
+        Self::initialize(connection, config, false).await
+    }
+    /// Opens an isolated ephemeral store with the same transactional semantics.
+    /// Its contents disappear when all handles close; it is not durable recovery.
+    ///
+    /// # Errors
+    /// Returns invalid configuration or SQLite failures.
+    pub async fn in_memory(config: StoreConfig) -> Result<Self, StoreError> {
+        validate_config(&config)?;
+        Self::initialize(Connection::open_in_memory().await?, config, true).await
+    }
+    pub(crate) fn from_connection(connection: Connection, config: StoreConfig) -> Self {
+        Self {
+            connection,
+            config,
+            run_ids: Default::default(),
+        }
+    }
+    /// Returns the host-selected bounded database settings.
+    pub fn config(&self) -> &StoreConfig {
+        &self.config
+    }
+    /// Samples connection-local, cumulative write counters. Clones share the
+    /// counters; independently opened connections report separately. Sample at
+    /// quiescence for a consistent operation/row pair.
+    pub fn write_metrics(&self) -> StoreWriteMetrics {
+        self.connection.write_metrics()
+    }
+
+    /// Returns advisory cumulative publication counters for this shared worker.
+    /// SQLite returns zeroes. Sample after quiescing for a consistent snapshot.
+    pub fn publication_metrics(&self) -> StorePublicationMetrics {
+        self.connection.publication_metrics()
+    }
+    /// Closes this connection and its clones after queued operations finish.
+    /// Separately opened database connections remain usable.
+    ///
+    /// # Errors
+    /// Returns an underlying connection close failure.
+    pub async fn close(self) -> Result<(), StoreError> {
+        self.connection
+            .close()
+            .await
+            .map_err(|_| StoreError::Closed)
+    }
+
+    /// Creates the unfenced run authority row and initial journal/outbox atomically.
+    /// The calling service must already validate graph, inputs, principal and host
+    /// idempotency. Run IDs are unique; this low-level operation does not infer a
+    /// principal-scoped host receipt from equal arguments.
+    ///
+    /// # Errors
+    /// Returns duplicate run, invalid time, codec or database failures.
+    pub async fn create_run(&self, seed: RunSeed) -> Result<(), StoreError> {
+        self.validate_seed(&seed)?;
+        let limits = self.config.limits.clone();
+        let payload = cbor::encode(
+            &Value::Array(vec![
+                Value::Text(seed.fingerprint.to_string()),
+                Value::Text(seed.root_scope.to_string()),
+            ]),
+            &self.config.limits,
+        )?;
+        self.connection.call(move |db| -> Result<(), StoreError> {
+            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let inserted = tx.execute("INSERT OR IGNORE INTO runs(run_id,fingerprint,root_scope,status,sequence,fence,last_time_ms) VALUES(?1,?2,?3,'running',1,0,?4)", params![seed.run_id.as_str(), seed.fingerprint.to_string(), seed.root_scope.to_string(), seed.timestamp_ms])?;
+            if inserted != 1 { return Err(StoreError::Conflict); }
+            append_event(&tx, seed.run_id.as_str(), 1, EventMeta { kind: "run_created", actor: &seed.actor, timestamp: seed.timestamp_ms, causation: &seed.causation, command: None }, &payload, &limits)?;
+            tx.commit()?;
+            Ok(())
+        }).await.map_err(StoreError::from_worker)
+    }
+    fn validate_seed(&self, seed: &RunSeed) -> Result<(), StoreError> {
+        timestamp(seed.timestamp_ms)?;
+        self.check_text(seed.run_id.as_str())?;
+        self.check_text(&seed.actor)?;
+        self.check_text(&seed.causation)?;
+        Ok(())
+    }
+    /// Reads the authoritative run authority header.
+    ///
+    /// # Errors
+    /// Returns unknown run, corrupt record or database failure.
+    pub async fn run_header(&self, run: &RunId) -> Result<RunHeader, StoreError> {
+        let run = run.clone();
+        self.connection
+            .read(move |db| load_header(db, &run))
+            .await
+            .map_err(StoreError::from_worker)
+    }
+    fn check_text(&self, text: &str) -> Result<(), StoreError> {
+        htlk_executable::record_accounting::RecordAccounting::new(&self.config.limits)?
+            .text(text, 0)
+            .map_err(|_| StoreError::Invalid)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Acquisition {
+    Authority,
+    Due,
+    Parked,
+}
+
+enum Renewal {
+    Expiry(i64),
+    Duration(i64),
+}
+
+/// Validated run identity and graph selected by the calling runtime service.
+#[derive(Clone, Debug)]
+pub struct RunSeed {
+    /// Unique host-generated run ID.
+    pub run_id: RunId,
+    /// Registered initial executable fingerprint.
+    pub fingerprint: Digest,
+    /// Deterministic initial root identity.
+    pub root_scope: ScopeInstanceId,
+    /// Authenticated or trusted actor attribution.
+    pub actor: String,
+    /// Host request/command causation identity.
+    pub causation: String,
+    /// Authoritative nonnegative coordinator timestamp.
+    pub timestamp_ms: i64,
+}
+/// Fenced authority returned by a successful ownership acquisition.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunLease {
+    run_id: RunId,
+    owner: String,
+    fence: i64,
+}
+impl RunLease {
+    /// Owned run.
+    pub fn run_id(&self) -> &RunId {
+        &self.run_id
+    }
+    /// Exact coordinator instance name.
+    pub fn owner(&self) -> &str {
+        &self.owner
+    }
+    /// Monotonically increasing authority generation.
+    pub const fn fence(&self) -> i64 {
+        self.fence
+    }
+}
+/// Authoritative run header; no derived scheduler state is stored here.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunHeader {
+    /// Unique run identity.
+    pub run_id: RunId,
+    /// Active registered executable.
+    pub fingerprint: Digest,
+    /// Current root scope instance.
+    pub root_scope: ScopeInstanceId,
+    /// Immutable if terminal.
+    pub status: RunStatus,
+    /// Last committed journal sequence.
+    pub sequence: i64,
+    /// Current coordinator instance, if acquired.
+    pub owner: Option<String>,
+    /// Current fencing generation.
+    pub fence: i64,
+    /// Persisted coordinator lease expiry.
+    pub expires_at_ms: Option<i64>,
+    /// Nondecreasing authoritative timestamp.
+    pub last_time_ms: i64,
+}
+
+fn load_header(db: &rusqlite::Connection, run: &RunId) -> Result<RunHeader, StoreError> {
+    let HeaderColumns(fingerprint,root_scope,status,sequence,owner,fence,expires_at_ms,last_time_ms) =
+        db.query_row(
+            "SELECT fingerprint,root_scope,status,sequence,owner,fence,lease_expires_ms,last_time_ms FROM runs WHERE run_id=?1",
+            [run.as_str()], header_columns
+        ).optional()?.ok_or(StoreError::Missing)?;
+    let status = match status.as_str() {
+        "running" => RunStatus::Running,
+        "succeeded" => RunStatus::Succeeded,
+        "failed" => RunStatus::Failed,
+        "cancelled" => RunStatus::Cancelled,
+        _ => return Err(StoreError::Corrupt),
+    };
+    Ok(RunHeader {
+        run_id: run.clone(),
+        fingerprint: fingerprint.parse().map_err(|_| StoreError::Corrupt)?,
+        root_scope: root_scope.parse().map_err(|_| StoreError::Corrupt)?,
+        status,
+        sequence,
+        owner,
+        fence,
+        expires_at_ms,
+        last_time_ms,
+    })
+}
+struct HeaderColumns(
+    String,
+    String,
+    String,
+    i64,
+    Option<String>,
+    i64,
+    Option<i64>,
+    i64,
+);
+fn header_columns(r: &rusqlite::Row<'_>) -> rusqlite::Result<HeaderColumns> {
+    Ok(HeaderColumns(
+        r.get(0)?,
+        r.get(1)?,
+        r.get(2)?,
+        r.get(3)?,
+        r.get(4)?,
+        r.get(5)?,
+        r.get(6)?,
+        r.get(7)?,
+    ))
+}
+fn check_authority(header: &RunHeader, lease: &RunLease, now: i64) -> Result<(), StoreError> {
+    if header.fence != lease.fence
+        || header.owner.as_deref() != Some(&lease.owner)
+        || header.expires_at_ms.is_none_or(|expiry| now >= expiry)
+    {
+        return Err(StoreError::Fenced);
+    }
+    Ok(())
+}
+fn timestamp(time: i64) -> Result<(), StoreError> {
+    if time < 0 {
+        Err(StoreError::Invalid)
+    } else {
+        Ok(())
+    }
+}
+fn check_lease_times(now: i64, expiry: i64) -> Result<(), StoreError> {
+    timestamp(now)?;
+    if expiry <= now {
+        return Err(StoreError::Invalid);
+    }
+    Ok(())
+}
+pub(crate) fn validate_config(config: &StoreConfig) -> Result<(), StoreError> {
+    config.limits.validate()?;
+    if config.max_page_size == 0
+        || config.max_page_size > 4096
+        || config.busy_timeout > Duration::from_secs(60)
+    {
+        return Err(StoreError::Invalid);
+    }
+    Ok(())
+}
+fn lease_payload(
+    owner: &str,
+    fence: i64,
+    expiry: i64,
+    limits: &Limits,
+) -> Result<Vec<u8>, StoreError> {
+    Ok(cbor::encode(
+        &Value::Array(vec![
+            Value::Text(owner.into()),
+            Value::Integer(fence),
+            Value::Integer(expiry),
+        ]),
+        limits,
+    )?)
+}
+struct EventMeta<'a> {
+    kind: &'a str,
+    actor: &'a str,
+    timestamp: i64,
+    causation: &'a str,
+    command: Option<&'a str>,
+}
+fn append_event(
+    tx: &rusqlite::Transaction<'_>,
+    run: &str,
+    sequence: i64,
+    event: EventMeta<'_>,
+    payload: &[u8],
+    limits: &Limits,
+) -> Result<(), StoreError> {
+    append_journal(tx, (run, sequence), event, payload, limits, false)?;
+    tx.execute(
+        "INSERT INTO outbox(run_id,sequence) VALUES(?1,?2)",
+        params![run, sequence],
+    )?;
+    Ok(())
+}
+fn append_journal(
+    tx: &rusqlite::Transaction<'_>,
+    (run, sequence): (&str, i64),
+    event: EventMeta<'_>,
+    payload: &[u8],
+    limits: &Limits,
+    pure_receipt: bool,
+) -> Result<(), StoreError> {
+    // Journal rows are private records. Bound the complete logical row before it
+    // becomes authoritative, including the opaque already-bounded payload bytes.
+    let representation = event_value(run, sequence, &event, payload);
+    htlk_executable::record_accounting::RecordAccounting::new(limits)?
+        .value(&representation, 0)
+        .map_err(|_| StoreError::Invalid)?;
+    tx.execute("INSERT INTO journal(run_id,sequence,event_type,record_version,actor,timestamp_ms,causation,command_id,payload,pure_receipt) VALUES(?1,?2,?3,'0.1',?4,?5,?6,?7,?8,?9)", params![run,sequence,event.kind,event.actor,event.timestamp,event.causation,event.command,payload,pure_receipt])?;
+    inspection::project(tx, run, event.kind, payload, limits)?;
+    Ok(())
+}
+fn event_value(run: &str, sequence: i64, event: &EventMeta<'_>, payload: &[u8]) -> Value {
+    Value::Array(vec![
+        Value::Text(run.into()),
+        Value::Integer(sequence),
+        Value::Text(event.kind.into()),
+        Value::Text("0.1".into()),
+        Value::Text(event.actor.into()),
+        Value::Integer(event.timestamp),
+        Value::Text(event.causation.into()),
+        event.command.map_or(Value::Null, |s| Value::Text(s.into())),
+        Value::Bytes(payload.to_vec()),
+    ])
+}
+
+/// Storage failure categories. Display/Debug omit database paths, record contents
+/// and backend diagnostic text; the trusted host chooses diagnostic logging.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum StoreError {
+    /// Trusted external-work call or concurrency allowance is exhausted.
+    Budget,
+    /// An acceptance predicate expired at the authoritative commit timestamp.
+    Deadline(FailureCode),
+    /// An authoritative retention tombstone records deliberate expiry.
+    Expired,
+    /// Backend database operation failed.
+    Database,
+    /// Commit acknowledgment or synchronous replication confirmation is uncertain.
+    /// The connection is unusable; reopen and reconcile the original identity.
+    /// A recovered local receipt alone does not prove replicated durability.
+    CommitUnknown,
+    /// Connection worker is unavailable.
+    Closed,
+    /// Database identity/version is incompatible.
+    Schema,
+    /// Requested record does not exist.
+    Missing,
+    /// Duplicate identity or stale expected revision.
+    Conflict,
+    /// Internal command identity was reused for different semantic arguments.
+    IdempotencyConflict,
+    /// Coordinator authority expired or was superseded.
+    Fenced,
+    /// Run or record already committed its terminal state.
+    Terminal,
+    /// Invalid configuration, timestamp or bounded metadata.
+    Invalid,
+    /// Stored representation violates an integrity invariant.
+    Corrupt,
+}
+impl StoreError {
+    /// Runtime classification for operational handling; missing/conflict detail
+    /// remains a host API concern rather than being guessed from backend text.
+    pub const fn code(self) -> FailureCode {
+        match self {
+            Self::Budget => FailureCode::Budget,
+            Self::Deadline(code) => code,
+            Self::Expired => FailureCode::RetentionExpired,
+            Self::Fenced => FailureCode::Fenced,
+            Self::Corrupt => FailureCode::Digest,
+            Self::Invalid => FailureCode::Input,
+            Self::IdempotencyConflict => FailureCode::IdempotencyConflict,
+            _ => FailureCode::Invariant,
+        }
+    }
+    fn from_worker(error: WorkerError<Self>) -> Self {
+        match error {
+            WorkerError::Error(error) => error,
+            WorkerError::Database(error) => error.into(),
+            _ => Self::Closed,
+        }
+    }
+}
+impl fmt::Display for StoreError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Budget => "runtime external-work budget is exhausted",
+            Self::Deadline(_) => "runtime acceptance deadline elapsed",
+            Self::Expired => "runtime artifact retention expired",
+            Self::Conflict => "runtime record conflicts with committed state",
+            Self::IdempotencyConflict => "runtime command identifies different semantic arguments",
+            Self::Fenced => "runtime coordinator authority is stale",
+            Self::Terminal => "runtime state is already terminal",
+            other => other.storage_message(),
+        })
+    }
+}
+impl StoreError {
+    fn storage_message(&self) -> &'static str {
+        match self {
+            Self::Database => "runtime database operation failed",
+            Self::CommitUnknown => "runtime database commit outcome is uncertain",
+            Self::Closed => "runtime database connection is closed",
+            Self::Schema => {
+                "runtime database schema is incompatible; explicitly rebuild disposable development state"
+            }
+            Self::Missing => "runtime record was not found",
+            Self::Invalid => "invalid runtime storage request",
+            _ => "runtime stored data failed integrity checks",
+        }
+    }
+}
+impl std::error::Error for StoreError {}
+impl From<rusqlite::Error> for StoreError {
+    fn from(error: rusqlite::Error) -> Self {
+        match error {
+            rusqlite::Error::Missing => Self::Missing,
+            rusqlite::Error::Invalid => Self::Invalid,
+            #[cfg(feature = "postgres")]
+            rusqlite::Error::CommitUnknown => Self::CommitUnknown,
+            #[cfg(feature = "postgres")]
+            rusqlite::Error::Schema => Self::Schema,
+            #[cfg(feature = "postgres")]
+            rusqlite::Error::Corrupt => Self::Corrupt,
+            _ => Self::Database,
+        }
+    }
+}
+impl From<WorkerError<rusqlite::Error>> for StoreError {
+    fn from(error: WorkerError<rusqlite::Error>) -> Self {
+        match error {
+            WorkerError::Error(error) | WorkerError::Database(error) => error.into(),
+            WorkerError::Closed => Self::Closed,
+        }
+    }
+}
+#[cfg(feature = "sqlite")]
+impl From<::rusqlite::Error> for StoreError {
+    fn from(_: ::rusqlite::Error) -> Self {
+        Self::Database
+    }
+}
+impl From<cbor::Error> for StoreError {
+    fn from(_: cbor::Error) -> Self {
+        Self::Invalid
+    }
+}
+
+#[cfg(all(test, feature = "sqlite"))]
+mod tests;
