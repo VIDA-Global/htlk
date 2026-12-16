@@ -184,32 +184,40 @@ fn expression_at<'a>(
         ExpressionSite::NodeGuard(id)
         | ExpressionSite::NodePreconditions(id)
         | ExpressionSite::NodePostconditions(id)
-        | ExpressionSite::Eval(id) => {
-            let node = fields
-                .nodes
-                .iter()
-                .find(|n| n.id() == id)
-                .ok_or(EvaluationError::UnknownExpression)?
-                .fields();
-            match site {
-                ExpressionSite::NodeGuard(_) => Ok((&node.guard, C::Guard { loop_body })),
-                ExpressionSite::NodePreconditions(_) => Ok((&node.preconditions, C::Preconditions)),
-                ExpressionSite::NodePostconditions(_) => Ok((
-                    &node.postconditions,
-                    match node.operation {
-                        Operation::Scope(_) => C::WrapperPostconditions,
-                        Operation::Loop { .. } => C::LoopPostconditions,
-                        _ => C::PrimitivePostconditions,
-                    },
-                )),
-                ExpressionSite::Eval(_) => match &node.operation {
-                    Operation::Eval(expression) => Ok((expression, C::Eval)),
-                    _ => Err(EvaluationError::UnknownExpression),
-                },
-                _ => Err(EvaluationError::UnknownExpression),
-            }
-        }
+        | ExpressionSite::Eval(id) => node_expression(fields, id, site, loop_body),
         ExpressionSite::EdgeBoundary(_) => Err(EvaluationError::UnknownExpression),
+    }
+}
+fn node_expression<'a>(
+    fields: &'a crate::ScopeFields,
+    id: &crate::Identifier,
+    site: &ExpressionSite,
+    loop_body: bool,
+) -> Result<(&'a Expression, C), EvaluationError> {
+    let node = fields
+        .nodes
+        .iter()
+        .find(|n| n.id() == id)
+        .ok_or(EvaluationError::UnknownExpression)?
+        .fields();
+    match site {
+        ExpressionSite::NodeGuard(_) => Ok((&node.guard, C::Guard { loop_body })),
+        ExpressionSite::NodePreconditions(_) => Ok((&node.preconditions, C::Preconditions)),
+        ExpressionSite::NodePostconditions(_) => {
+            Ok((&node.postconditions, postconditions(&node.operation)))
+        }
+        ExpressionSite::Eval(_) => match &node.operation {
+            Operation::Eval(expression) => Ok((expression, C::Eval)),
+            _ => Err(EvaluationError::UnknownExpression),
+        },
+        _ => Err(EvaluationError::UnknownExpression),
+    }
+}
+fn postconditions(operation: &Operation) -> C {
+    match operation {
+        Operation::Scope(_) => C::WrapperPostconditions,
+        Operation::Loop { .. } => C::LoopPostconditions,
+        _ => C::PrimitivePostconditions,
     }
 }
 

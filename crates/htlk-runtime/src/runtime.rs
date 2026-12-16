@@ -401,6 +401,31 @@ pub struct Runtime {
     // and before the earliest timer. Never serialized or used to execute work.
     pub(crate) quiescent: Mutex<BTreeMap<crate::identity::RunId, (i64, i64)>>,
 }
+impl RuntimeConfig {
+    fn validate(&self) -> Result<(), RuntimeError> {
+        self.limits.validate()?;
+        self.execution_limits
+            .to_value(&self.limits)
+            .map_err(|_| RuntimeError::failure(FailureCode::Profile))?;
+        if self.max_cached_executables > 1024 || !self.valid_retention() || !self.valid_grace() {
+            return Err(RuntimeError::failure(FailureCode::Profile));
+        }
+        Ok(())
+    }
+    fn valid_retention(&self) -> bool {
+        self.idempotency_retention_ms > 0
+            && self.idempotency_retention_ms <= i64::MAX as u64
+            && self.audit_retention_ms >= self.idempotency_retention_ms
+            && self.audit_retention_ms <= i64::MAX as u64
+    }
+    fn valid_grace(&self) -> bool {
+        self.cancellation_grace_ms > 0
+            && self.cancellation_grace_ms <= i64::MAX as u64
+            && std::time::Instant::now()
+                .checked_add(std::time::Duration::from_millis(self.cancellation_grace_ms))
+                .is_some()
+    }
+}
 impl Runtime {
     /// Constructs a service from trusted store, immutable registry and host policy.
     ///
@@ -412,26 +437,7 @@ impl Runtime {
         policy: Arc<dyn RuntimePolicy>,
         config: RuntimeConfig,
     ) -> Result<Self, RuntimeError> {
-        config.limits.validate()?;
-        config
-            .execution_limits
-            .to_value(&config.limits)
-            .map_err(|_| RuntimeError::failure(FailureCode::Profile))?;
-        if config.max_cached_executables > 1024
-            || config.idempotency_retention_ms == 0
-            || config.idempotency_retention_ms > i64::MAX as u64
-            || config.audit_retention_ms < config.idempotency_retention_ms
-            || config.audit_retention_ms > i64::MAX as u64
-            || config.cancellation_grace_ms == 0
-            || config.cancellation_grace_ms > i64::MAX as u64
-            || std::time::Instant::now()
-                .checked_add(std::time::Duration::from_millis(
-                    config.cancellation_grace_ms,
-                ))
-                .is_none()
-        {
-            return Err(RuntimeError::failure(FailureCode::Profile));
-        }
+        config.validate()?;
         Ok(Self {
             store: store.into(),
             registry,
@@ -658,32 +664,39 @@ impl RuntimeError {
             Self::Record(_) => FailureCode::Input,
             Self::Artifact(error) => error.code(FailureBoundary::Input),
             Self::ToolNormalization(error) => error.code(),
-            Self::Inference(error) => match error.as_ref() {
-                htlk_analyzer::InferenceError::Limit { .. }
-                | htlk_analyzer::InferenceError::AllocationFailed => FailureCode::Budget,
-                htlk_analyzer::InferenceError::Json(
-                    htlk_executable::JsonError::LimitExceeded { .. }
-                    | htlk_executable::JsonError::AllocationFailed,
-                ) => FailureCode::Budget,
-                _ => FailureCode::Input,
-            },
-            Self::Verification(error) => match error.as_ref() {
-                ExecutableVerificationError::Envelope(
-                    htlk_executable::EnvelopeError::FingerprintMismatch,
-                ) => FailureCode::Digest,
-                ExecutableVerificationError::Document(error)
-                    if matches!(
-                        error.as_ref(),
-                        htlk_executable::DocumentError::DigestMismatch(_)
-                    ) =>
-                {
-                    FailureCode::Digest
-                }
-                ExecutableVerificationError::Registry(_)
-                | ExecutableVerificationError::Policy(_) => FailureCode::Profile,
-                _ => FailureCode::Executable,
-            },
+            Self::Inference(e) => inference_code(e),
+            Self::Verification(e) => verification_code(e),
         }
+    }
+}
+fn inference_code(error: &htlk_analyzer::InferenceError) -> FailureCode {
+    match error {
+        htlk_analyzer::InferenceError::Limit { .. }
+        | htlk_analyzer::InferenceError::AllocationFailed => FailureCode::Budget,
+        htlk_analyzer::InferenceError::Json(
+            htlk_executable::JsonError::LimitExceeded { .. }
+            | htlk_executable::JsonError::AllocationFailed,
+        ) => FailureCode::Budget,
+        _ => FailureCode::Input,
+    }
+}
+fn verification_code(error: &ExecutableVerificationError) -> FailureCode {
+    match error {
+        ExecutableVerificationError::Envelope(
+            htlk_executable::EnvelopeError::FingerprintMismatch,
+        ) => FailureCode::Digest,
+        ExecutableVerificationError::Document(error)
+            if matches!(
+                error.as_ref(),
+                htlk_executable::DocumentError::DigestMismatch(_)
+            ) =>
+        {
+            FailureCode::Digest
+        }
+        ExecutableVerificationError::Registry(_) | ExecutableVerificationError::Policy(_) => {
+            FailureCode::Profile
+        }
+        _ => FailureCode::Executable,
     }
 }
 impl fmt::Display for RuntimeError {

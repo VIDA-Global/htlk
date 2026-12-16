@@ -20,13 +20,17 @@ impl SqliteStore {
         if htlk_executable::digest::hash_bytes(&payload) != id {
             return Err(StoreError::Corrupt);
         }
-        self.connection.call(move|db|->Result<(),StoreError>{
-            let tx=db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let exists:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM graphs WHERE fingerprint=?1)",[fingerprint.to_string()],|r|r.get(0))?;if !exists{return Err(StoreError::Missing)}
-            let old:Option<bool>=tx.query_row("SELECT payload=?3 FROM graph_provenance WHERE fingerprint=?1 AND provenance_digest=?2",params![fingerprint.to_string(),id.to_string(),payload],|r|r.get(0)).optional()?;
-            if old==Some(false){return Err(StoreError::Corrupt)}
-            tx.execute("INSERT OR IGNORE INTO graph_provenance(fingerprint,provenance_digest,payload) VALUES(?1,?2,?3)",params![fingerprint.to_string(),id.to_string(),payload])?;tx.commit()?;Ok(())
-        }).await.map_err(StoreError::from_worker)
+        self.connection
+            .call(move |db| -> Result<(), StoreError> {
+                let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+
+                require_graph(&tx, fingerprint)?;
+                insert_provenance(&tx, fingerprint, id, &payload)?;
+                tx.commit()?;
+                Ok(())
+            })
+            .await
+            .map_err(StoreError::from_worker)
     }
     pub(crate) async fn provenance(
         &self,
@@ -39,19 +43,14 @@ impl SqliteStore {
         }
         let limits = self.config.limits.clone();
         let after = after.map(|id| id.to_string());
-        self.connection.call(move|db|->Result<_,StoreError>{
-            let tx=db.transaction_with_behavior(TransactionBehavior::Deferred)?;
-            let exists:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM graphs WHERE fingerprint=?1)",[fingerprint.to_string()],|r|r.get(0))?;if !exists{return Err(StoreError::Missing)}
-            let mut statement=tx.prepare("SELECT provenance_digest,payload FROM graph_provenance WHERE fingerprint=?1 AND (?2 IS NULL OR provenance_digest>?2) ORDER BY provenance_digest LIMIT ?3")?;let mut rows=statement.query(params![fingerprint.to_string(),after,page_size as i64])?;
-            let mut result=Vec::new();let mut accounting=htlk_executable::record_accounting::RecordAccounting::new(&limits)?;
-            while let Some(row)=rows.next()?{
-                let id:String=row.get(0)?;let raw=row.get_ref(1)?.as_blob().map_err(|_|StoreError::Corrupt)?;let digest=htlk_executable::digest::hash_bytes(raw);if digest.to_string()!=id{return Err(StoreError::Corrupt)}
-                let value=cbor::decode(raw,&limits).map_err(|_|StoreError::Corrupt)?;
-                if accounting.text(&id,1).and_then(|()|accounting.value(&value,1)).is_err(){if result.is_empty(){return Err(StoreError::Invalid)}break}
-                result.push((digest,value));
-            }
-            Ok(result)
-        }).await.map_err(StoreError::from_worker)
+        self.connection
+            .call(move |db| -> Result<_, StoreError> {
+                let tx = db.transaction_with_behavior(TransactionBehavior::Deferred)?;
+                require_graph(&tx, fingerprint)?;
+                page(&tx, fingerprint, after, page_size, &limits)
+            })
+            .await
+            .map_err(StoreError::from_worker)
     }
     pub(crate) async fn store_graph(
         &self,
@@ -74,20 +73,16 @@ impl SqliteStore {
         let provenance = cbor::encode(provenance, &self.config.limits)?;
         let provenance_digest = htlk_executable::digest::hash_bytes(&provenance);
         let bytes = bytes.to_vec();
-        self.connection.call(move |db|->Result<(),StoreError>{
-            let tx=db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let old=tx.query_row("SELECT graph_id=?2 AND envelope=?3 FROM graphs WHERE fingerprint=?1",params![fingerprint.to_string(),graph_id,bytes],|r|r.get::<_,bool>(0)).optional()?;
-            match old {
-                Some(false)=>return Err(StoreError::Corrupt),
-                Some(_)=>{},
-                None=>{tx.execute("INSERT INTO graphs(fingerprint,graph_id,envelope) VALUES(?1,?2,?3)",params![fingerprint.to_string(),graph_id,bytes])?;},
-            }
-            let old=tx.query_row("SELECT payload=?3 FROM graph_provenance WHERE fingerprint=?1 AND provenance_digest=?2",params![fingerprint.to_string(),provenance_digest.to_string(),provenance],|r|r.get::<_,bool>(0)).optional()?;
-            if old==Some(false){return Err(StoreError::Corrupt)}
-            tx.execute("INSERT OR IGNORE INTO graph_provenance(fingerprint,provenance_digest,payload) VALUES(?1,?2,?3)",params![fingerprint.to_string(),provenance_digest.to_string(),provenance])?;
-            tx.commit()?;
-            Ok(())
-        }).await.map_err(StoreError::from_worker)
+        self.connection
+            .call(move |db| -> Result<(), StoreError> {
+                let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                insert_graph(&tx, fingerprint, &graph_id, &bytes)?;
+                insert_provenance(&tx, fingerprint, provenance_digest, &provenance)?;
+                tx.commit()?;
+                Ok(())
+            })
+            .await
+            .map_err(StoreError::from_worker)
     }
     pub(crate) async fn graph_bytes(&self, fingerprint: Digest) -> Result<Vec<u8>, StoreError> {
         let limits = self.config.limits.clone();
@@ -108,6 +103,99 @@ impl SqliteStore {
     }
 }
 
+fn require_graph(tx: &rusqlite::Transaction<'_>, fingerprint: Digest) -> Result<(), StoreError> {
+    let exists: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM graphs WHERE fingerprint=?1)",
+        [fingerprint.to_string()],
+        |r| r.get(0),
+    )?;
+    if !exists {
+        return Err(StoreError::Missing);
+    }
+    Ok(())
+}
+fn insert_provenance(
+    tx: &rusqlite::Transaction<'_>,
+    fingerprint: Digest,
+    id: Digest,
+    payload: &[u8],
+) -> Result<(), StoreError> {
+    let old: Option<bool> = tx
+        .query_row(
+            "SELECT payload=?3 FROM graph_provenance WHERE fingerprint=?1 AND provenance_digest=?2",
+            params![fingerprint.to_string(), id.to_string(), payload],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if old == Some(false) {
+        return Err(StoreError::Corrupt);
+    }
+    tx.execute("INSERT OR IGNORE INTO graph_provenance(fingerprint,provenance_digest,payload) VALUES(?1,?2,?3)",params![fingerprint.to_string(),id.to_string(),payload])?;
+    Ok(())
+}
+fn insert_graph(
+    tx: &rusqlite::Transaction<'_>,
+    fingerprint: Digest,
+    graph_id: &str,
+    bytes: &[u8],
+) -> Result<(), StoreError> {
+    let old = tx
+        .query_row(
+            "SELECT graph_id=?2 AND envelope=?3 FROM graphs WHERE fingerprint=?1",
+            params![fingerprint.to_string(), graph_id, bytes],
+            |r| r.get::<_, bool>(0),
+        )
+        .optional()?;
+    match old {
+        Some(false) => return Err(StoreError::Corrupt),
+        Some(_) => {}
+        None => {
+            tx.execute(
+                "INSERT INTO graphs(fingerprint,graph_id,envelope) VALUES(?1,?2,?3)",
+                params![fingerprint.to_string(), graph_id, bytes],
+            )?;
+        }
+    }
+    Ok(())
+}
+fn page(
+    tx: &rusqlite::Transaction<'_>,
+    fingerprint: Digest,
+    after: Option<String>,
+    page_size: usize,
+    limits: &Limits,
+) -> Result<Vec<(Digest, Value)>, StoreError> {
+    let mut statement=tx.prepare("SELECT provenance_digest,payload FROM graph_provenance WHERE fingerprint=?1 AND (?2 IS NULL OR provenance_digest>?2) ORDER BY provenance_digest LIMIT ?3")?;
+    let mut rows = statement.query(params![fingerprint.to_string(), after, page_size as i64])?;
+    let mut result = Vec::new();
+    let mut accounting = htlk_executable::record_accounting::RecordAccounting::new(limits)?;
+    while let Some(row) = rows.next()? {
+        let (digest, value) = decode_row(row, limits)?;
+        let id = digest.to_string();
+        if accounting
+            .text(&id, 1)
+            .and_then(|()| accounting.value(&value, 1))
+            .is_err()
+        {
+            if result.is_empty() {
+                return Err(StoreError::Invalid);
+            }
+            break;
+        }
+        result.push((digest, value));
+    }
+    Ok(result)
+}
+fn decode_row(row: &rusqlite::Row<'_>, limits: &Limits) -> Result<(Digest, Value), StoreError> {
+    let id: String = row.get(0)?;
+    let raw = row.get_ref(1)?.as_blob().map_err(|_| StoreError::Corrupt)?;
+    let digest = htlk_executable::digest::hash_bytes(raw);
+    if digest.to_string() != id {
+        return Err(StoreError::Corrupt);
+    }
+    let value = cbor::decode(raw, limits).map_err(|_| StoreError::Corrupt)?;
+    Ok((digest, value))
+}
 #[cfg(all(test, feature = "sqlite"))]
 pub(super) mod tests {
     use super::*;
@@ -117,7 +205,7 @@ pub(super) mod tests {
 
     pub(in crate::store) fn executable() -> (VerifiedExecutable<'static>, Vec<u8>) {
         let l = Limits::default();
-        let fixture = include_str!("../tests/fixtures/native-empty.hex")
+        let fixture = include_str!("../../tests/fixtures/native-empty.hex")
             .lines()
             .skip(2)
             .collect::<String>();

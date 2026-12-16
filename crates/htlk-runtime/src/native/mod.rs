@@ -44,7 +44,7 @@ const CORE: &[&[u8]] = &[
     include_bytes!("../inspection_tokens.rs"),
     include_bytes!("../store.sql"),
     include_bytes!("../runtime.rs"),
-    include_bytes!("../store_registration.rs"),
+    include_bytes!("../store/registration.rs"),
     include_bytes!("../store_registration.sql"),
     include_bytes!("../artifact/mod.rs"),
     include_bytes!("../store/artifacts/mod.rs"),

@@ -63,7 +63,7 @@ pub(crate) mod runs;
 #[path = "store/artifacts/mod.rs"]
 mod artifacts;
 
-#[path = "store_registration.rs"]
+#[path = "store/registration.rs"]
 mod registration;
 
 #[path = "store_replay.rs"]
