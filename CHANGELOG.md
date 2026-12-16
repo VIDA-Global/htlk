@@ -8,6 +8,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Security
 
+- Recheck saved MCP host claims against the admitted interaction and request
+  before native dispatch and work inspection.
+
 - Reject conflicting URL consent records for MCP callbacks. Only the saved
   callback reply can establish consent, including after a restart.
 

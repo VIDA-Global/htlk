@@ -1,6 +1,7 @@
 //! Run-scoped callbacks must inherit the actual live operation's authority.
 use super::*;
 mod accounting;
+mod claims;
 mod ingress;
 use crate::{
     HostContext,

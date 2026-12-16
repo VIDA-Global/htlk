@@ -79,15 +79,43 @@ impl SqliteStore {
             let record = interaction(&tx, &owner, id, &limits)?.ok_or(StoreError::Missing)?;
             let claim: Option<Vec<u8>> = tx.query_row("SELECT payload FROM mcp_events WHERE owner_key=?1 AND interaction_id=?2 AND kind='host_operation_claim'", params![owner.key().to_string(), id.to_string()], |row| row.get(0)).optional()?;
             let Some(claim) = claim else { return Ok((record, None)); };
-            let Value::Array(claim) = cbor::decode(&claim, &limits)? else { return Err(StoreError::Corrupt); };
-            let [Value::Text(id_text), descriptor] = claim.as_slice() else { return Err(StoreError::Corrupt); };
+            let (claim_id, descriptor) = decode_claim(&claim, &record, &limits)?;
             let outcome: Option<Vec<u8>> = tx.query_row("SELECT payload FROM mcp_events WHERE owner_key=?1 AND interaction_id=?2 AND kind='native_operation_outcome'", params![owner.key().to_string(), id.to_string()], |row| row.get(0)).optional()?;
-            let evidence = crate::mcp::client::McpHostWorkEvidence { claim_id: id_text.parse().map_err(StoreError::corrupt)?, descriptor: descriptor.clone(), native_outcome: outcome.map(|bytes| cbor::decode(&bytes, &limits)).transpose()? };
+            let evidence = crate::mcp::client::McpHostWorkEvidence { claim_id, descriptor, native_outcome: outcome.map(|bytes| cbor::decode(&bytes, &limits)).transpose()? };
             tx.commit()?;
             Ok((record, Some(evidence)))
         }).await.map_err(StoreError::from_worker)
     }
 }
+fn receipt(record: &McpStoredInteraction, limits: &Limits) -> Result<Digest, StoreError> {
+    let fields = Value::Array(vec![
+        Value::Text("htlk.mcp-host-work/1".into()),
+        Value::Text(record.id.to_string()),
+        Value::Text(record.request_digest.to_string()),
+    ]);
+    Ok(JsonDocument::from_value(&fields, limits)
+        .map_err(StoreError::invalid)?
+        .digest())
+}
+
+fn decode_claim(
+    bytes: &[u8],
+    record: &McpStoredInteraction,
+    limits: &Limits,
+) -> Result<(Digest, Value), StoreError> {
+    let Value::Array(fields) = cbor::decode(bytes, limits)? else {
+        return Err(StoreError::Corrupt);
+    };
+    let Ok([Value::Text(id), descriptor]) = <[Value; 2]>::try_from(fields) else {
+        return Err(StoreError::Corrupt);
+    };
+    let expected = receipt(record, limits)?;
+    if id != expected.to_string() {
+        return Err(StoreError::Corrupt);
+    }
+    Ok((expected, descriptor))
+}
+
 impl Work<'_, '_> {
     fn claim_host(
         &self,
@@ -109,16 +137,7 @@ impl Work<'_, '_> {
             return Err(StoreError::Conflict);
         }
         protect(tx, old, &labels, limits)?;
-        let receipt = JsonDocument::from_value(
-            &Value::Array(vec![
-                Value::Text("htlk.mcp-host-work/1".into()),
-                Value::Text(id.to_string()),
-                Value::Text(old.request_digest.to_string()),
-            ]),
-            limits,
-        )
-        .map_err(StoreError::invalid)?
-        .digest();
+        let receipt = receipt(old, limits)?;
         Event {
             interaction: Some(id),
             kind: "host_operation_claim",
@@ -207,10 +226,8 @@ impl Work<'_, '_> {
         } = *self;
         let id = self.old.id;
         let payload: Vec<u8> = tx.query_row("SELECT payload FROM mcp_events WHERE owner_key=?1 AND interaction_id=?2 AND kind='host_operation_claim'", params![owner.key().to_string(), id.to_string()], |row| row.get(0)).optional()?.ok_or(StoreError::Missing)?;
-        let Value::Array(values) = cbor::decode(&payload, limits)? else {
-            return Err(StoreError::Corrupt);
-        };
-        if values.first() != Some(&Value::Text(claim.to_string())) {
+        let (expected, _) = decode_claim(&payload, &self.old, limits)?;
+        if expected != claim {
             return Err(StoreError::Fenced);
         }
         let existing: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM mcp_events WHERE owner_key=?1 AND interaction_id=?2 AND kind='native_operation_intent')", params![owner.key().to_string(), id.to_string()], |row| row.get(0))?;
