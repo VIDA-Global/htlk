@@ -1,4 +1,6 @@
 //! Reopened durable delivery checkpoints resume without an external capability.
+#[path = "runtime_recovery/approval.rs"]
+mod approval;
 mod support;
 use htlk::runtime::{
     Authorization, HostContext, NativeRegistry, Runtime, RuntimeConfig, RuntimePolicy,
@@ -283,6 +285,9 @@ fn recovery_rejects_corrupt_scope_invocation_wait_and_accounting_facts_without_p
             (RecordFamily::Wait,"response_type",Value::Null),
             (RecordFamily::Wait,"topic",Value::Text("changed".into())),
             (RecordFamily::Wait,"authorization_policy",object([("authority",Value::Text("".into())),("version",Value::Text("1".into())),("requester",Value::Text("alice".into()))])),
+            (RecordFamily::Wait,"authorization_policy",object([("authority",Value::Text("operator".into())),("version",Value::Text("".into())),("requester",Value::Text("alice".into()))])),
+            (RecordFamily::Wait,"authorization_policy",object([("authority",Value::Text("operator".into())),("version",Value::Text("1".into())),("requester",Value::Text("other".into()))])),
+            (RecordFamily::Wait,"state",Value::Text("accepted".into())),
             (RecordFamily::Wait,"expires_at",Value::Integer(i64::MAX)),
             (RecordFamily::Wait,"state",Value::Text("impossible".into())),
             (RecordFamily::Usage,"limits",Value::Null),
