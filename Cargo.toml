@@ -26,8 +26,8 @@ regex-syntax = "=0.8.12"
 reqwest = { version = "=0.13.5", default-features = false, features = ["rustls"] }
 tokio = { version = "=1.54.1", features = ["process", "io-util", "time", "sync", "macros"] }
 ryu-js = "=1.0.3"
-serde = "=1.0.229"
-serde_json = { version = "=1.0.154", features = ["float_roundtrip", "unbounded_depth"] }
+serde = "=1.0.230"
+serde_json = { version = "=1.0.157", features = ["float_roundtrip", "unbounded_depth"] }
 sha2 = "=0.11.1"
 postgres = "=0.19.14"
 tokio-postgres = "=0.7.18"
