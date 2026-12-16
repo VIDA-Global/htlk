@@ -78,6 +78,19 @@ fn fragment_percent_decoding_precedes_pointer_escaping() {
 }
 
 #[test]
+fn fragment_escapes_and_multibyte_tokens_preserve_decoded_offsets() {
+    let limits = Limits::default();
+    let pointer = P::from_fragment("#/%C3%A9~1~0/%7E01", &limits).unwrap();
+    assert_eq!(pointer.tokens(), &["é/~", "~1"]);
+    assert_eq!(
+        P::from_fragment("#/%C3%A9~1~0/%7E2", &limits),
+        Err(E::InvalidSyntax {
+            offset: "/é~1~0/".len()
+        })
+    );
+}
+
+#[test]
 fn array_indices_are_strict_but_object_keys_are_arbitrary() {
     let l = Limits::default();
     let doc = JsonDocument::new(br#"{"a":[null],"o":{"01":true,"-":false},"n":null}"#, &l).unwrap();
