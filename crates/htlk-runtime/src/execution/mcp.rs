@@ -521,7 +521,7 @@ async fn operate_inner(
         )
     };
     authorize(&influence)?;
-    if !super::approval::gate(runtime, lease, scope, binding, node, record, &policy).await? {
+    if !super::approval::gate(runtime, lease, scope, binding, record, &policy).await? {
         return Ok(runtime
             .store
             .record(lease.run_id(), &record.key)
@@ -649,7 +649,7 @@ async fn operate_inner(
         }
         policy.replay_safe |= verified != Value::Null;
         authorize(&influence)?;
-        if !super::approval::gate(runtime, lease, scope, binding, node, record, &policy).await? {
+        if !super::approval::gate(runtime, lease, scope, binding, record, &policy).await? {
             return Ok(runtime
                 .store
                 .record(lease.run_id(), &record.key)
