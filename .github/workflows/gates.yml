@@ -48,7 +48,9 @@ jobs:
       - name: Check all public crates against the base revision
         env:
           BASE: ${{ github.event.pull_request.base.sha || 'HEAD^' }}
-        run: cargo semver-checks --workspace --all-features --baseline-rev "$(git rev-parse "$BASE")"
+        run: |
+          rustup toolchain install nightly-2026-10-20 --profile minimal
+          bash tools/quality/compatibility.sh "$BASE"
 
   portable:
     strategy:

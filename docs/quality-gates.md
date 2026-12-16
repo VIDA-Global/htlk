@@ -10,7 +10,7 @@ matrix, PostgreSQL qualification, coverage toolchains and fixture checks.
 ## Reproduce a candidate
 
 Use a full checkout with the proposed merge committed at HEAD. Install Node 24,
-Python 3.12, stable Rust, cargo-machete 0.10.1, cargo-semver-checks 0.52.0 and
+Python 3.12, jq, stable Rust, cargo-machete 0.10.1, cargo-semver-checks 0.52.0 and
 cargo-mutants 27.1.0. From the repository root:
 
 ```console
@@ -23,7 +23,8 @@ python tools/quality/structure.py
 node --test tools/quality/*.test.mjs
 node tools/quality/history.mjs
 cargo machete
-cargo semver-checks --workspace --all-features --baseline-rev "$base"
+rustup toolchain install nightly-2026-10-20 --profile minimal
+bash tools/quality/compatibility.sh "$base"
 ```
 
 For changes under `src/` or `crates/*/src/`, set up the disposable test database
@@ -60,7 +61,9 @@ node tools/quality/mutation.mjs target/quality.patch
   Duplication counts lines in both copies of exact 70-token spans, ignoring comments.
 - Token vocabulary volume, the derived maintainability estimate, comment lines,
   and 30/90-day churn are diagnostic. They do not determine merge eligibility.
-- Check breaking API changes against the base, remove unused dependencies and
+- Compare all-feature rustdoc JSON for each base crate using each revision's
+  locked dependencies, so yanked historical pins remain reproducible.
+  Check breaking API changes against the base, remove unused dependencies and
   reproduce default library builds on macOS and Windows. Linux checks the full
   backend matrix. Resolve secret findings and CodeQL Rust findings rated 7 or
   higher. The workflow runs Gitleaks with redaction and checks local SARIF.
