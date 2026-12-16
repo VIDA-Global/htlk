@@ -1,5 +1,6 @@
 //! Canonical graph definition records and local structural checks.
 
+mod error;
 mod wire;
 
 use crate::cbor as htlk_cbor;
@@ -7,7 +8,7 @@ use crate::digest::{Digest, RecordKind, record_digest};
 use crate::{ExecutionLimits, Expression, Identifier, Port, RetryPolicy, ScalarLiteral};
 use htlk_cbor::{Limits, Value};
 
-pub use wire::GraphRecordError;
+pub use error::GraphRecordError;
 
 /// The use context of a scope definition; never a serialized scope label.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

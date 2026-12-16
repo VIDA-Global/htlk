@@ -1,198 +1,11 @@
-use std::{fmt, fmt::Write as _};
+use super::*;
+use std::fmt::Write as _;
 
 use crate::cbor as htlk_cbor;
-use htlk_cbor::{LimitKind, Limits, Map, Value};
+use htlk_cbor::{Limits, Map, Value};
 
-use super::*;
-use crate::digest::ParseDigestError;
-use crate::record_accounting::{EncodingLimitError, RecordAccounting};
-use crate::{
-    BuiltinType, ExecutionOptionsError, ExpressionError, ParseIdentifierError, TypeContext,
-    TypeError, ValueTypeKind,
-};
-
-/// Graph model representation/local invariant failures and selected semantic
-/// failures produced by analysis. Scope-role and endpoint-membership checks belong
-/// to the analyzer, not model construction or codecs.
-///
-/// Resource failures may occur directly or through codec, type, expression, or
-/// execution-option causes. Inspect structured variants and [`std::error::Error::source`]
-/// chains rather than parsing Display text.
-/// Validation-produced descriptions are fixed schema terms, not submitted data.
-/// Unrecognized consumer-supplied descriptions receive generic Display prose;
-/// Debug and structured inspection still expose those descriptions.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum GraphRecordError {
-    /// Underlying codec failure, including original input offsets.
-    Codec(htlk_cbor::Error),
-    /// Invalid local identifier.
-    Identifier(ParseIdentifierError),
-    /// Invalid referenced digest.
-    Digest(ParseDigestError),
-    /// Invalid data-port type.
-    Type(TypeError),
-    /// Invalid expression/context.
-    Expression(ExpressionError),
-    /// Invalid execution limits or retry policy.
-    Options(ExecutionOptionsError),
-    /// Incorrect array/map/scalar shape at a fixed site.
-    InvalidShape(&'static str),
-    /// A canonical record is missing a required field.
-    MissingField(&'static str),
-    /// A record contains a field outside its closed schema.
-    UnknownField(&'static str),
-    /// Operation tag is not a canonical operation.
-    UnknownOperation,
-    /// A loop/wait bound is not in 1..=i64::MAX.
-    InvalidBound(&'static str),
-    /// A node uses a reserved expression root as its name.
-    ReservedNodeName,
-    /// Analysis found an incompatible scope use role. Ordinary scopes cannot
-    /// declare carried values or use carried/next endpoints. Loop bodies must
-    /// have empty scope limits and literal-true preconditions and postconditions.
-    InvalidScopeRole,
-    /// A local node or edge ID occurs more than once.
-    DuplicateId(&'static str),
-    /// Canonical node/edge arrays are not in ASCII ID order.
-    NonCanonicalOrder(&'static str),
-    /// An edge/initializer does not identify a declared local endpoint.
-    UnknownEndpoint(&'static str),
-    /// A primitive node's ports violate its known operation layout.
-    InvalidPorts(&'static str),
-    /// Whole-record conversion exceeds a codec ceiling.
-    LimitExceeded {
-        /// Exhausted resource.
-        limit: LimitKind,
-        /// Configured ceiling.
-        maximum: usize,
-    },
-    /// Fallible storage reservation failed.
-    AllocationFailed,
-}
-macro_rules! wrap_error {
-    ($ty:ty, $variant:ident) => {
-        impl From<$ty> for GraphRecordError {
-            fn from(e: $ty) -> Self {
-                Self::$variant(e)
-            }
-        }
-    };
-}
-wrap_error!(htlk_cbor::Error, Codec);
-wrap_error!(ParseIdentifierError, Identifier);
-wrap_error!(ParseDigestError, Digest);
-wrap_error!(TypeError, Type);
-wrap_error!(ExpressionError, Expression);
-wrap_error!(ExecutionOptionsError, Options);
-impl From<EncodingLimitError> for GraphRecordError {
-    fn from(e: EncodingLimitError) -> Self {
-        Self::LimitExceeded {
-            limit: e.limit,
-            maximum: e.maximum,
-        }
-    }
-}
-impl fmt::Display for GraphRecordError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Codec(e) => write!(f, "Could not process the graph record's CBOR representation: {e}"),
-            Self::Identifier(e) => write!(f, "Could not process a graph identifier: {e}"),
-            Self::Digest(e) => write!(f, "A graph digest is invalid: {e}."),
-            Self::Type(e) => write!(f, "Could not process a graph port or type: {e}"),
-            Self::Expression(e) => write!(f, "Could not process a graph expression: {e}"),
-            Self::Options(ExecutionOptionsError::Codec(e)) => write!(f, "Could not process the graph's execution limits or retry policy: {e}"),
-            Self::Options(ExecutionOptionsError::LimitExceeded { limit: LimitKind::DocumentBytes, maximum }) => write!(f, "The graph's execution limits or retry policy exceeds the configured maximum of {maximum} bytes."),
-            Self::Options(ExecutionOptionsError::LimitExceeded { limit: LimitKind::Depth, maximum }) => write!(f, "The graph's execution limits or retry policy exceeds the configured maximum nesting depth of {maximum}."),
-            Self::Options(_) => f.write_str("Could not process the graph's execution limits or retry policy. Inspect the source error for details."),
-            Self::InvalidShape(site) => f.write_str(match *site {
-                "identifier" => "A graph identifier must be text.",
-                "digest" => "A graph digest must be text.",
-                "constructor arity" => "The tagged graph array has an incorrect number of elements.",
-                "port table" => "Port declarations must be a map of names to ports.",
-                "source" => "An edge source must be a nonempty tagged array.",
-                "destination" => "An edge destination must be a nonempty tagged array.",
-                "source tag" => "An edge source tag must be input, output, or carried.",
-                "destination tag" => "An edge destination tag must be output, input, or next.",
-                "operation" => "A node operation must be an array.",
-                "operation tag" => "A node operation must begin with a text operation tag.",
-                "wait topic" => "A wait topic must be text.",
-                "loop initializers" => "Loop initializers must be a map from carried value names to input names.",
-                "edge" => "An edge record must be a map.",
-                "node" => "A node record must be a map.",
-                "scope" => "A scope record must be a map.",
-                "nodes" => "Node declarations must be an array.",
-                "edges" => "Edge declarations must be an array.",
-                _ => "The graph record has an invalid shape.",
-            }),
-            Self::MissingField(field) => match *field {
-                "destination" | "guard" | "id" | "source" | "inputs" | "limits"
-                | "operation" | "outputs" | "postconditions" | "preconditions"
-                | "carried" | "edges" | "nodes" => write!(f, "The graph record is missing the required {field} field."),
-                _ => f.write_str("The graph record is missing a required field."),
-            },
-            Self::UnknownField(record) => f.write_str(match *record {
-                "edge" => "The edge record contains a field that is not permitted.",
-                "node" => "The node record contains a field that is not permitted.",
-                "scope" => "The scope record contains a field that is not permitted.",
-                _ => "The graph record contains a field that is not permitted.",
-            }),
-            Self::UnknownOperation => f.write_str("The operation tag is missing or is not a recognized canonical operation tag."),
-            Self::InvalidBound(field) => f.write_str(match *field {
-                "timeout_ms" => "The wait timeout must be an integer from 1 through 9223372036854775807 milliseconds.",
-                "max_iterations" => "The loop iteration maximum must be an integer from 1 through 9223372036854775807.",
-                _ => "The graph bound must be an integer from 1 through 9223372036854775807.",
-            }),
-            Self::ReservedNodeName => f.write_str("A node name must not use a reserved expression root or function name."),
-            Self::InvalidScopeRole => f.write_str("The scope's declarations, endpoints, limits, or contracts are incompatible with its use role."),
-            Self::DuplicateId(kind) => f.write_str(match *kind {
-                "node" => "Node declarations must have unique local IDs.",
-                "edge" => "Edge declarations must have unique local IDs.",
-                _ => "Graph declarations must have unique local IDs within their category.",
-            }),
-            Self::NonCanonicalOrder(kind) => f.write_str(match *kind {
-                "node" => "Node declarations must be sorted by their local IDs.",
-                "edge" => "Edge declarations must be sorted by their local IDs.",
-                _ => "Graph declarations must be sorted by their local IDs.",
-            }),
-            Self::UnknownEndpoint(site) => f.write_str(match *site {
-                "source node" => "The edge refers to an undeclared source node.",
-                "destination node" => "The edge refers to an undeclared destination node.",
-                "source output" => "The edge refers to an undeclared output on its source node.",
-                "destination input" => "The edge refers to an undeclared input on its destination node.",
-                "scope input" => "The edge refers to an undeclared scope input.",
-                "scope output" => "The edge refers to an undeclared scope output.",
-                "carried source" => "The edge source refers to an undeclared loop-carried value.",
-                "next destination" => "The edge's next-value destination refers to an undeclared loop-carried value.",
-                "loop initializer input" => "A loop initializer refers to an undeclared input on the loop node.",
-                _ => "A graph reference does not identify a declared local endpoint.",
-            }),
-            Self::InvalidPorts(site) => f.write_str(match *site {
-                "primitive value output" => "An Eval, MCP, or wait node must have exactly one output named value; MCP and wait nodes must declare it as required.",
-                "wait request input" => "A wait node must have exactly one input named request, declared as required JSON.",
-                "MCP arguments input" => "An MCP node must have no inputs or exactly one required input named arguments.",
-                _ => "The node's ports do not match its operation's requirements.",
-            }),
-            Self::LimitExceeded { limit: LimitKind::DocumentBytes, maximum } => write!(f, "The graph record exceeds the configured maximum of {maximum} bytes."),
-            Self::LimitExceeded { limit: LimitKind::Depth, maximum } => write!(f, "The graph record exceeds the configured maximum nesting depth of {maximum}."),
-            Self::AllocationFailed => f.write_str("Memory could not be allocated for the graph record."),
-        }
-    }
-}
-impl std::error::Error for GraphRecordError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Codec(e) => Some(e),
-            Self::Identifier(e) => Some(e),
-            Self::Digest(e) => Some(e),
-            Self::Type(e) => Some(e),
-            Self::Expression(e) => Some(e),
-            Self::Options(e) => Some(e),
-            _ => None,
-        }
-    }
-}
-
+use crate::record_accounting::RecordAccounting;
+use crate::{BuiltinType, TypeContext, ValueTypeKind};
 fn allocation(_: std::collections::TryReserveError) -> GraphRecordError {
     GraphRecordError::AllocationFailed
 }
@@ -318,27 +131,24 @@ impl<'a> Builder<'a> {
         }
         Ok(Value::Map(Map::try_from_entries(fields)?))
     }
+
+    fn endpoint(
+        &mut self,
+        tag: &str,
+        names: &[&Identifier],
+        d: usize,
+    ) -> Result<Value, GraphRecordError> {
+        let mut values = self.tag(tag, names.len() + 1, d)?;
+        for name in names {
+            push(&mut values, self.text(name.as_str(), d + 1)?)?;
+        }
+        Ok(Value::Array(values))
+    }
     fn source(&mut self, source: &EdgeSource, d: usize) -> Result<Value, GraphRecordError> {
         match source {
-            EdgeSource::Input(n) | EdgeSource::Carried(n) => {
-                let mut v = self.tag(
-                    if matches!(source, EdgeSource::Input(_)) {
-                        "input"
-                    } else {
-                        "carried"
-                    },
-                    2,
-                    d,
-                )?;
-                push(&mut v, self.text(n.as_str(), d + 1)?)?;
-                Ok(Value::Array(v))
-            }
-            EdgeSource::Output { node, port } => {
-                let mut v = self.tag("output", 3, d)?;
-                push(&mut v, self.text(node.as_str(), d + 1)?)?;
-                push(&mut v, self.text(port.as_str(), d + 1)?)?;
-                Ok(Value::Array(v))
-            }
+            EdgeSource::Input(n) => self.endpoint("input", &[n], d),
+            EdgeSource::Carried(n) => self.endpoint("carried", &[n], d),
+            EdgeSource::Output { node, port } => self.endpoint("output", &[node, port], d),
         }
     }
     fn destination(
@@ -347,77 +157,105 @@ impl<'a> Builder<'a> {
         d: usize,
     ) -> Result<Value, GraphRecordError> {
         match destination {
-            EdgeDestination::Output(n) | EdgeDestination::Next(n) => {
-                let mut v = self.tag(
-                    if matches!(destination, EdgeDestination::Output(_)) {
-                        "output"
-                    } else {
-                        "next"
-                    },
-                    2,
-                    d,
-                )?;
-                push(&mut v, self.text(n.as_str(), d + 1)?)?;
-                Ok(Value::Array(v))
-            }
-            EdgeDestination::Input { node, port } => {
-                let mut v = self.tag("input", 3, d)?;
-                push(&mut v, self.text(node.as_str(), d + 1)?)?;
-                push(&mut v, self.text(port.as_str(), d + 1)?)?;
-                Ok(Value::Array(v))
-            }
+            EdgeDestination::Output(n) => self.endpoint("output", &[n], d),
+            EdgeDestination::Next(n) => self.endpoint("next", &[n], d),
+            EdgeDestination::Input { node, port } => self.endpoint("input", &[node, port], d),
         }
+    }
+
+    fn field(
+        &mut self,
+        key: &str,
+        depth: usize,
+        build: impl FnOnce(&mut Self, usize) -> Result<Value, GraphRecordError>,
+    ) -> Result<(String, Value), GraphRecordError> {
+        Ok((self.string(key, depth)?, build(self, depth)?))
     }
     fn edge(&mut self, edge: &Edge, d: usize) -> Result<Value, GraphRecordError> {
         self.accounting.collection(4, d)?;
-        let id_key = self.string("id", d + 1)?;
-        let id = self.text(edge.id.as_str(), d + 1)?;
-        let source_key = self.string("source", d + 1)?;
-        let source = self.source(&edge.source, d + 1)?;
-        let target_key = self.string("destination", d + 1)?;
-        let target = self.destination(&edge.destination, d + 1)?;
-        let guard_key = self.string("guard", d + 1)?;
-        let guard = self.expression(&edge.guard, d + 1)?;
+
         Ok(Value::Map(Map::try_from_entries([
-            (id_key, id),
-            (source_key, source),
-            (target_key, target),
-            (guard_key, guard),
+            self.field("id", d + 1, |b, d| b.text(edge.id.as_str(), d))?,
+            self.field("source", d + 1, |b, d| b.source(&edge.source, d))?,
+            self.field("destination", d + 1, |b, d| {
+                b.destination(&edge.destination, d)
+            })?,
+            self.field("guard", d + 1, |b, d| b.expression(&edge.guard, d))?,
         ])?))
     }
     fn operation(&mut self, op: &Operation, d: usize) -> Result<Value, GraphRecordError> {
         match op {
-            Operation::Eval(expr) => {
-                let mut v = self.tag("eval", 2, d)?;
-                push(&mut v, self.expression(expr, d + 1)?)?;
-                Ok(Value::Array(v))
-            }
-            Operation::Mcp { binding, retry } => {
-                let mut v = self.tag("mcp", 3, d)?;
-                push(&mut v, self.text(&digest_text(*binding)?, d + 1)?)?;
-                push(&mut v, self.child(retry.to_value(self.limits)?, d + 1)?)?;
-                Ok(Value::Array(v))
-            }
-            Operation::Scope(scope) => {
-                let mut v = self.tag("scope", 2, d)?;
-                push(&mut v, self.text(&digest_text(*scope)?, d + 1)?)?;
-                Ok(Value::Array(v))
-            }
+            Operation::Eval(expr) => self.eval(expr, d),
+            Operation::Mcp { binding, retry } => self.mcp(*binding, retry, d),
+            Operation::Scope(scope) => self.scope_reference(*scope, d),
             Operation::Loop {
                 body,
                 initializers,
                 until,
                 max_iterations,
             } => self.loop_op(*body, initializers, until, *max_iterations, d),
-            Operation::Wait { topic, timeout_ms } => {
-                let n = bound(*timeout_ms, "timeout_ms")?;
-                let mut v = self.tag("wait", 3, d)?;
-                push(&mut v, self.text(topic, d + 1)?)?;
-                self.accounting.integer(n, d + 1)?;
-                push(&mut v, Value::Integer(n))?;
-                Ok(Value::Array(v))
-            }
+
+            Operation::Wait { topic, timeout_ms } => self.wait(topic, *timeout_ms, d),
         }
+    }
+    fn eval(&mut self, expr: &Expression, d: usize) -> Result<Value, GraphRecordError> {
+        let mut v = self.tag("eval", 2, d)?;
+        push(&mut v, self.expression(expr, d + 1)?)?;
+        Ok(Value::Array(v))
+    }
+
+    fn mcp(
+        &mut self,
+        binding: Digest,
+        retry: &RetryPolicy,
+        d: usize,
+    ) -> Result<Value, GraphRecordError> {
+        let mut v = self.tag("mcp", 3, d)?;
+        push(&mut v, self.text(&digest_text(binding)?, d + 1)?)?;
+        push(&mut v, self.child(retry.to_value(self.limits)?, d + 1)?)?;
+        Ok(Value::Array(v))
+    }
+
+    fn scope_reference(&mut self, scope: Digest, d: usize) -> Result<Value, GraphRecordError> {
+        let mut v = self.tag("scope", 2, d)?;
+        push(&mut v, self.text(&digest_text(scope)?, d + 1)?)?;
+        Ok(Value::Array(v))
+    }
+
+    fn wait(&mut self, topic: &str, timeout_ms: u64, d: usize) -> Result<Value, GraphRecordError> {
+        let n = bound(timeout_ms, "timeout_ms")?;
+        let mut v = self.tag("wait", 3, d)?;
+        push(&mut v, self.text(topic, d + 1)?)?;
+        self.accounting.integer(n, d + 1)?;
+        push(&mut v, Value::Integer(n))?;
+        Ok(Value::Array(v))
+    }
+
+    fn initializers(
+        &mut self,
+        initializers: &[(Identifier, Identifier)],
+        d: usize,
+    ) -> Result<Value, GraphRecordError> {
+        self.accounting.collection(initializers.len(), d)?;
+        let mut entries = Vec::new();
+        for (carried, input) in initializers {
+            let key = self.string(carried.as_str(), d + 1)?;
+            push(&mut entries, (key, self.text(input.as_str(), d + 1)?))?;
+        }
+
+        Ok(Value::Map(Map::try_from_entries(entries)?))
+    }
+    fn loop_header(
+        &mut self,
+        body: Digest,
+        initializers: &[(Identifier, Identifier)],
+        d: usize,
+    ) -> Result<Vec<Value>, GraphRecordError> {
+        let mut v = self.tag("loop", 5, d)?;
+        push(&mut v, self.text(&digest_text(body)?, d + 1)?)?;
+
+        push(&mut v, self.initializers(initializers, d + 1)?)?;
+        Ok(v)
     }
     fn loop_op(
         &mut self,
@@ -428,85 +266,93 @@ impl<'a> Builder<'a> {
         d: usize,
     ) -> Result<Value, GraphRecordError> {
         let n = bound(max, "max_iterations")?;
-        let mut v = self.tag("loop", 5, d)?;
-        push(&mut v, self.text(&digest_text(body)?, d + 1)?)?;
-        self.accounting.collection(initializers.len(), d + 1)?;
-        let mut entries = Vec::new();
-        for (carried, input) in initializers {
-            let key = self.string(carried.as_str(), d + 2)?;
-            push(&mut entries, (key, self.text(input.as_str(), d + 2)?))?;
-        }
-        push(&mut v, Value::Map(Map::try_from_entries(entries)?))?;
+
+        let mut v = self.loop_header(body, initializers, d)?;
         push(&mut v, self.expression(until, d + 1)?)?;
         self.accounting.integer(n, d + 1)?;
         push(&mut v, Value::Integer(n))?;
         Ok(Value::Array(v))
     }
+
+    fn port_field(
+        &mut self,
+        key: &str,
+        table: &PortTable,
+        d: usize,
+    ) -> Result<(String, Value), GraphRecordError> {
+        self.field(key, d, |b, d| b.ports(&table.entries, d))
+    }
+    fn contracts(
+        &mut self,
+        pre: &Expression,
+        post: &Expression,
+        d: usize,
+    ) -> Result<[(String, Value); 2], GraphRecordError> {
+        Ok([
+            self.field("preconditions", d, |b, d| b.expression(pre, d))?,
+            self.field("postconditions", d, |b, d| b.expression(post, d))?,
+        ])
+    }
+    fn limits_field(
+        &mut self,
+        limits: &ExecutionLimits,
+        d: usize,
+    ) -> Result<(String, Value), GraphRecordError> {
+        self.field("limits", d, |b, d| b.child(limits.to_value(b.limits)?, d))
+    }
+    fn node_interface(
+        &mut self,
+        f: &NodeFields,
+        d: usize,
+    ) -> Result<[(String, Value); 3], GraphRecordError> {
+        Ok([
+            self.field("id", d, |b, d| b.text(f.id.as_str(), d))?,
+            self.port_field("inputs", &f.inputs, d)?,
+            self.port_field("outputs", &f.outputs, d)?,
+        ])
+    }
     fn node(&mut self, f: &NodeFields, d: usize) -> Result<Value, GraphRecordError> {
         validate_node(f)?;
         self.accounting.collection(8, d)?;
-        let mut pairs = Vec::new();
-        let key = self.string("id", d + 1)?;
-        push(&mut pairs, (key, self.text(f.id.as_str(), d + 1)?))?;
-        for (key, table) in [("inputs", &f.inputs), ("outputs", &f.outputs)] {
-            let key = self.string(key, d + 1)?;
-            push(&mut pairs, (key, self.ports(&table.entries, d + 1)?))?;
+
+        let d = d + 1;
+        let [id, inputs, outputs] = self.node_interface(f, d)?;
+        let guard = self.field("guard", d, |b, d| b.expression(&f.guard, d))?;
+        let [pre, post] = self.contracts(&f.preconditions, &f.postconditions, d)?;
+        let limits = self.limits_field(&f.limits, d)?;
+        let operation = self.field("operation", d, |b, d| b.operation(&f.operation, d))?;
+        Ok(Value::Map(Map::try_from_entries([
+            id, inputs, outputs, guard, pre, post, limits, operation,
+        ])?))
+    }
+    fn declarations<T>(
+        &mut self,
+        values: &[T],
+        depth: usize,
+        build: impl Fn(&mut Self, &T, usize) -> Result<Value, GraphRecordError>,
+    ) -> Result<Value, GraphRecordError> {
+        self.accounting.collection(values.len(), depth)?;
+        let mut entries = Vec::new();
+        for item in values {
+            push(&mut entries, build(self, item, depth + 1)?)?;
         }
-        for (key, expr) in [
-            ("guard", &f.guard),
-            ("preconditions", &f.preconditions),
-            ("postconditions", &f.postconditions),
-        ] {
-            let key = self.string(key, d + 1)?;
-            push(&mut pairs, (key, self.expression(expr, d + 1)?))?;
-        }
-        let key = self.string("limits", d + 1)?;
-        push(
-            &mut pairs,
-            (key, self.child(f.limits.to_value(self.limits)?, d + 1)?),
-        )?;
-        let key = self.string("operation", d + 1)?;
-        push(&mut pairs, (key, self.operation(&f.operation, d + 1)?))?;
-        Ok(Value::Map(Map::try_from_entries(pairs)?))
+        Ok(Value::Array(entries))
     }
     fn scope(&mut self, f: &ScopeFields) -> Result<Value, GraphRecordError> {
         self.accounting.collection(8, 0)?;
-        let mut pairs = Vec::new();
-        for (key, table) in [
-            ("inputs", &f.inputs),
-            ("outputs", &f.outputs),
-            ("carried", &f.carried),
-        ] {
-            let key = self.string(key, 1)?;
-            push(&mut pairs, (key, self.ports(&table.entries, 1)?))?;
-        }
-        let key = self.string("nodes", 1)?;
-        self.accounting.collection(f.nodes.len(), 1)?;
-        let mut nodes = Vec::new();
-        for node in &f.nodes {
-            push(&mut nodes, self.node(&node.fields, 2)?)?;
-        }
-        push(&mut pairs, (key, Value::Array(nodes)))?;
-        let key = self.string("edges", 1)?;
-        self.accounting.collection(f.edges.len(), 1)?;
-        let mut edges = Vec::new();
-        for edge in &f.edges {
-            push(&mut edges, self.edge(edge, 2)?)?;
-        }
-        push(&mut pairs, (key, Value::Array(edges)))?;
-        for (key, expr) in [
-            ("preconditions", &f.preconditions),
-            ("postconditions", &f.postconditions),
-        ] {
-            let key = self.string(key, 1)?;
-            push(&mut pairs, (key, self.expression(expr, 1)?))?;
-        }
-        let key = self.string("limits", 1)?;
-        push(
-            &mut pairs,
-            (key, self.child(f.limits.to_value(self.limits)?, 1)?),
-        )?;
-        Ok(Value::Map(Map::try_from_entries(pairs)?))
+
+        let inputs = self.port_field("inputs", &f.inputs, 1)?;
+        let outputs = self.port_field("outputs", &f.outputs, 1)?;
+        let carried = self.port_field("carried", &f.carried, 1)?;
+        let nodes = self.field("nodes", 1, |b, d| {
+            b.declarations(&f.nodes, d, |b, n, d| b.node(&n.fields, d))
+        })?;
+        let edges = self.field("edges", 1, |b, d| b.declarations(&f.edges, d, Self::edge))?;
+        let [pre, post] = self.contracts(&f.preconditions, &f.postconditions, 1)?;
+        let limits = self.limits_field(&f.limits, 1)?;
+        Ok(Value::Map(Map::try_from_entries([
+            inputs, outputs, carried, nodes, edges, pre, post, limits,
+        ])?))
     }
 }
 
@@ -543,13 +389,23 @@ pub(super) fn parse_ports(v: &Value, l: &Limits) -> Result<PortTable, GraphRecor
     entries.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     Ok(PortTable { entries })
 }
-fn parse_source(v: &Value) -> Result<EdgeSource, GraphRecordError> {
-    let v = array(v, "source")?;
+
+fn endpoint<'a>(
+    value: &'a Value,
+    site: &'static str,
+    tag_site: &'static str,
+    paired: &str,
+) -> Result<(&'a str, &'a [Value]), GraphRecordError> {
+    let v = array(value, site)?;
     let tag = text(
-        v.first().ok_or(GraphRecordError::InvalidShape("source"))?,
-        "source tag",
+        v.first().ok_or(GraphRecordError::InvalidShape(site))?,
+        tag_site,
     )?;
-    arity(v, if tag == "output" { 3 } else { 2 })?;
+    arity(v, if tag == paired { 3 } else { 2 })?;
+    Ok((tag, v))
+}
+fn parse_source(v: &Value) -> Result<EdgeSource, GraphRecordError> {
+    let (tag, v) = endpoint(v, "source", "source tag", "output")?;
     match tag {
         "input" => Ok(EdgeSource::Input(id(&v[1])?)),
         "output" => Ok(EdgeSource::Output {
@@ -561,13 +417,7 @@ fn parse_source(v: &Value) -> Result<EdgeSource, GraphRecordError> {
     }
 }
 fn parse_destination(v: &Value) -> Result<EdgeDestination, GraphRecordError> {
-    let v = array(v, "destination")?;
-    let tag = text(
-        v.first()
-            .ok_or(GraphRecordError::InvalidShape("destination"))?,
-        "destination tag",
-    )?;
-    arity(v, if tag == "input" { 3 } else { 2 })?;
+    let (tag, v) = endpoint(v, "destination", "destination tag", "input")?;
     match tag {
         "output" => Ok(EdgeDestination::Output(id(&v[1])?)),
         "input" => Ok(EdgeDestination::Input {
@@ -589,6 +439,18 @@ pub(super) fn parse_edge(v: &Value, l: &Limits) -> Result<Edge, GraphRecordError
 }
 pub(super) fn parse_operation(v: &Value, l: &Limits) -> Result<Operation, GraphRecordError> {
     let v = array(v, "operation")?;
+    match operation_tag(v)? {
+        "eval" => Expression::from_value(&v[1], l)
+            .map(Operation::Eval)
+            .map_err(Into::into),
+        "scope" => digest(&v[1]).map(Operation::Scope),
+        "mcp" => parse_mcp(v, l),
+        "wait" => parse_wait(v),
+        "loop" => parse_loop(v, l),
+        _ => Err(GraphRecordError::UnknownOperation),
+    }
+}
+fn operation_tag(v: &[Value]) -> Result<&str, GraphRecordError> {
     let tag = text(
         v.first().ok_or(GraphRecordError::UnknownOperation)?,
         "operation tag",
@@ -600,36 +462,51 @@ pub(super) fn parse_operation(v: &Value, l: &Limits) -> Result<Operation, GraphR
         _ => return Err(GraphRecordError::UnknownOperation),
     };
     arity(v, n)?;
-    match tag {
-        "eval" => Ok(Operation::Eval(Expression::from_value(&v[1], l)?)),
-        "mcp" => Ok(Operation::Mcp {
-            binding: digest(&v[1])?,
-            retry: RetryPolicy::from_value(&v[2], l)?,
-        }),
-        "scope" => Ok(Operation::Scope(digest(&v[1])?)),
-        "wait" => Ok(Operation::Wait {
-            topic: owned(text(&v[1], "wait topic")?)?,
-            timeout_ms: read_bound(&v[2], "timeout_ms")?,
-        }),
-        "loop" => {
-            let body = digest(&v[1])?;
-            let Value::Map(map) = &v[2] else {
-                return Err(GraphRecordError::InvalidShape("loop initializers"));
-            };
-            let mut initializers = Vec::new();
-            for (key, value) in map.iter() {
-                push(&mut initializers, (key.parse::<Identifier>()?, id(value)?))?;
-            }
-            initializers.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-            Ok(Operation::Loop {
-                body,
-                initializers,
-                until: Expression::from_value(&v[3], l)?,
-                max_iterations: read_bound(&v[4], "max_iterations")?,
-            })
-        }
-        _ => unreachable!("tag checked above"),
+    Ok(tag)
+}
+fn parse_mcp(v: &[Value], l: &Limits) -> Result<Operation, GraphRecordError> {
+    Ok(Operation::Mcp {
+        binding: digest(&v[1])?,
+        retry: RetryPolicy::from_value(&v[2], l)?,
+    })
+}
+fn parse_wait(v: &[Value]) -> Result<Operation, GraphRecordError> {
+    Ok(Operation::Wait {
+        topic: owned(text(&v[1], "wait topic")?)?,
+        timeout_ms: read_bound(&v[2], "timeout_ms")?,
+    })
+}
+fn parse_loop(v: &[Value], l: &Limits) -> Result<Operation, GraphRecordError> {
+    let body = digest(&v[1])?;
+    let Value::Map(map) = &v[2] else {
+        return Err(GraphRecordError::InvalidShape("loop initializers"));
+    };
+    let mut initializers = Vec::new();
+    for (key, value) in map.iter() {
+        push(&mut initializers, (key.parse::<Identifier>()?, id(value)?))?;
     }
+    initializers.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    Ok(Operation::Loop {
+        body,
+        initializers,
+        until: Expression::from_value(&v[3], l)?,
+        max_iterations: read_bound(&v[4], "max_iterations")?,
+    })
+}
+
+fn node_fields(m: &Map, l: &Limits) -> Result<NodeFields, GraphRecordError> {
+    let operation = parse_operation(field(m, "operation"), l)?;
+    let fields = NodeFields {
+        id: id(field(m, "id"))?,
+        inputs: parse_ports(field(m, "inputs"), l)?,
+        outputs: parse_ports(field(m, "outputs"), l)?,
+        guard: Expression::from_value(field(m, "guard"), l)?,
+        preconditions: Expression::from_value(field(m, "preconditions"), l)?,
+        postconditions: Expression::from_value(field(m, "postconditions"), l)?,
+        limits: ExecutionLimits::from_value(field(m, "limits"), l)?,
+        operation,
+    };
+    Ok(fields)
 }
 pub(super) fn parse_node(v: &Value, l: &Limits) -> Result<Node, GraphRecordError> {
     let m = closed(
@@ -646,21 +523,42 @@ pub(super) fn parse_node(v: &Value, l: &Limits) -> Result<Node, GraphRecordError
             "preconditions",
         ],
     )?;
-    let operation = parse_operation(field(m, "operation"), l)?;
-    let fields = NodeFields {
-        id: id(field(m, "id"))?,
-        inputs: parse_ports(field(m, "inputs"), l)?,
-        outputs: parse_ports(field(m, "outputs"), l)?,
-        guard: Expression::from_value(field(m, "guard"), l)?,
-        preconditions: Expression::from_value(field(m, "preconditions"), l)?,
-        postconditions: Expression::from_value(field(m, "postconditions"), l)?,
-        limits: ExecutionLimits::from_value(field(m, "limits"), l)?,
-        operation,
-    };
+    let fields = node_fields(m, l)?;
     validate_node(&fields)?;
     Ok(Node {
         fields: Box::new(fields),
     })
+}
+
+fn parse_declarations<T>(
+    m: &Map,
+    key: &'static str,
+    l: &Limits,
+    parse: fn(&Value, &Limits) -> Result<T, GraphRecordError>,
+) -> Result<Vec<T>, GraphRecordError> {
+    let mut values = Vec::new();
+    for v in array(field(m, key), key)? {
+        push(&mut values, parse(v, l)?)?;
+    }
+    Ok(values)
+}
+fn scope_fields(
+    m: &Map,
+    nodes: Vec<Node>,
+    edges: Vec<Edge>,
+    l: &Limits,
+) -> Result<ScopeFields, GraphRecordError> {
+    let fields = ScopeFields {
+        inputs: parse_ports(field(m, "inputs"), l)?,
+        outputs: parse_ports(field(m, "outputs"), l)?,
+        carried: parse_ports(field(m, "carried"), l)?,
+        nodes,
+        edges,
+        preconditions: Expression::from_value(field(m, "preconditions"), l)?,
+        postconditions: Expression::from_value(field(m, "postconditions"), l)?,
+        limits: ExecutionLimits::from_value(field(m, "limits"), l)?,
+    };
+    Ok(fields)
 }
 pub(super) fn parse_scope(
     v: &Value,
@@ -681,30 +579,16 @@ pub(super) fn parse_scope(
             "preconditions",
         ],
     )?;
-    let mut nodes = Vec::new();
-    for v in array(field(m, "nodes"), "nodes")? {
-        push(&mut nodes, parse_node(v, l)?)?;
-    }
-    let mut edges = Vec::new();
-    for v in array(field(m, "edges"), "edges")? {
-        push(&mut edges, parse_edge(v, l)?)?;
-    }
+
+    let mut nodes = parse_declarations(m, "nodes", l, parse_node)?;
+    let mut edges = parse_declarations(m, "edges", l, parse_edge)?;
     if normalize {
         nodes.sort_unstable_by(|a, b| a.id().cmp(b.id()));
         edges.sort_unstable_by(|a, b| a.id().cmp(b.id()));
     }
     ordered(nodes.iter().map(Node::id), "node")?;
     ordered(edges.iter().map(Edge::id), "edge")?;
-    let fields = ScopeFields {
-        inputs: parse_ports(field(m, "inputs"), l)?,
-        outputs: parse_ports(field(m, "outputs"), l)?,
-        carried: parse_ports(field(m, "carried"), l)?,
-        nodes,
-        edges,
-        preconditions: Expression::from_value(field(m, "preconditions"), l)?,
-        postconditions: Expression::from_value(field(m, "postconditions"), l)?,
-        limits: ExecutionLimits::from_value(field(m, "limits"), l)?,
-    };
+    let fields = scope_fields(m, nodes, edges, l)?;
     Ok(Scope {
         fields: Box::new(fields),
     })
@@ -756,6 +640,10 @@ fn validate_node(f: &NodeFields) -> Result<(), GraphRecordError> {
             return Err(GraphRecordError::InvalidPorts("primitive value output"));
         }
     }
+
+    validate_inputs(f)
+}
+fn validate_inputs(f: &NodeFields) -> Result<(), GraphRecordError> {
     if matches!(f.operation, Operation::Wait { .. })
         && (f.inputs.len() != 1
             || !f.inputs.get("request").is_some_and(|p| {
