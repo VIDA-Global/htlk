@@ -1,5 +1,9 @@
 //! Source resolution and canonical record construction. Shared analysis owns typing.
 mod budget;
+mod document;
+mod expression;
+mod prompt;
+mod types;
 use crate::executable::{
     cbor::{Limits, Map, Value},
     digest::Digest,
@@ -69,6 +73,11 @@ fn builtin(s: &str) -> Option<BuiltinType> {
         "bytes" => BuiltinType::Bytes,
         "json" => BuiltinType::Json,
         "regex" => BuiltinType::Regex,
+        _ => return result_type(s),
+    })
+}
+fn result_type(s: &str) -> Option<BuiltinType> {
+    Some(match s {
         "McpResourceResult" => BuiltinType::McpResourceResult,
         "McpPromptResult" => BuiltinType::McpPromptResult,
         "McpToolResult" => BuiltinType::McpToolResult,
@@ -115,38 +124,7 @@ impl<'a> Session<'a> {
         catalogs.check_limits(&compiler.config.limits)?;
         let mut symbols = vec![];
         for (i, m) in modules.iter().enumerate() {
-            let mut names = BTreeMap::new();
-            for d in &m.declarations {
-                let checked = match &d.kind {
-                    DeclKind::Type(_) => type_name(&d.name),
-                    DeclKind::Library(..) => local_name(&d.name),
-                    _ => value_name(&d.name),
-                };
-                checked.map_err(|e| located(e, &d.span))?;
-                if let Some(previous) = names.insert(d.name.clone(), d.clone()) {
-                    return Err(located(
-                        crate::diagnostic::related(
-                            "C_DUPLICATE",
-                            "duplicate declaration",
-                            &previous.span,
-                        ),
-                        &d.span,
-                    ));
-                }
-            }
-            for alias in imports[i].keys() {
-                local_name(alias)?;
-                if names
-                    .keys()
-                    .any(|n| n.split('.').next() == Some(alias.as_str()))
-                {
-                    return Err(fail(
-                        "C_IMPORT",
-                        "import shadows local declaration namespace",
-                    ));
-                }
-            }
-            symbols.push(names);
+            symbols.push(Self::module_symbols(m, &imports[i])?);
         }
         let mut pool = DocumentFields::new(
             "compiler.validation".into(),
@@ -174,6 +152,43 @@ impl<'a> Session<'a> {
             budget: FrontendBudget::new(&compiler.config.frontend),
             diagnostic_bytes: 0,
         })
+    }
+    fn module_symbols(
+        m: &Module,
+        imports: &BTreeMap<String, usize>,
+    ) -> Result<BTreeMap<String, Decl>> {
+        let mut names = BTreeMap::new();
+        for d in &m.declarations {
+            let checked = match &d.kind {
+                DeclKind::Type(_) => type_name(&d.name),
+                DeclKind::Library(..) => local_name(&d.name),
+                _ => value_name(&d.name),
+            };
+            checked.map_err(|e| located(e, &d.span))?;
+            if let Some(previous) = names.insert(d.name.clone(), d.clone()) {
+                return Err(located(
+                    crate::diagnostic::related(
+                        "C_DUPLICATE",
+                        "duplicate declaration",
+                        &previous.span,
+                    ),
+                    &d.span,
+                ));
+            }
+        }
+        for alias in imports.keys() {
+            local_name(alias)?;
+            if names
+                .keys()
+                .any(|n| n.split('.').next() == Some(alias.as_str()))
+            {
+                return Err(fail(
+                    "C_IMPORT",
+                    "import shadows local declaration namespace",
+                ));
+            }
+        }
+        Ok(names)
     }
     fn l(&self) -> &Limits {
         &self.compiler.config.limits
@@ -237,109 +252,39 @@ impl<'a> Session<'a> {
             let declarations = self.modules[module].declarations.clone();
             for d in declarations {
                 self.charge()?;
-                let result = (|| match &d.kind {
-                    DeclKind::Type(t) => self.ty(module, t).map(|_| ()),
-                    DeclKind::Prompt(..) => self.prompt(module, &d.name).map(|_| ()),
-                    DeclKind::Library(..) => self.library(module, &d.name).map(|_| ()),
-                    DeclKind::Task(_) | DeclKind::Graph(_) => {
-                        let id = self.scope_decl(module, &d.name)?;
-                        let doc = self.document("compiler.validation", id)?;
-                        let out = self.compiler.compile_document(doc, self.catalogs)?;
-                        for diagnostic in out.diagnostics {
-                            self.charge_amount(self.diagnostics.len().saturating_add(1))?;
-                            if self.diagnostics.contains(&diagnostic) {
-                                continue;
-                            }
-                            self.diagnostic_bytes = self
-                                .diagnostic_bytes
-                                .saturating_add(crate::diagnostic::diagnostic_size(&diagnostic));
-                            self.report_limit()?;
-                            self.diagnostics.push(diagnostic);
-                        }
-                        Ok(())
-                    }
-                })();
+                let result = self.check_declaration(module, &d);
                 result.map_err(|e| self.source_error(located(e, &d.span)))?;
                 self.report_limit()?;
             }
         }
         Ok(())
     }
-    pub fn ty(&mut self, module: usize, t: &Ty) -> Result<ValueType> {
-        self.enter()?;
-        let result = match t {
-            Ty::Name(n) => {
-                if let Some(b) = builtin(n) {
-                    Ok(ValueType::builtin(b))
-                } else {
-                    let (m, d) = self.resolve(module, n)?;
-                    let DeclKind::Type(t) = d.kind else {
-                        return Err(crate::diagnostic::related(
-                            "C_NAME",
-                            "expected type declaration",
-                            &d.span,
-                        ));
-                    };
-                    let key = (m, d.name.clone());
-                    if let Some(t) = self.types.get(&key) {
-                        Ok(t.clone())
-                    } else {
-                        if !self.active.insert(key.clone()) {
-                            return Err(located(fail("C_TYPE", "type alias cycle"), &d.span));
-                        }
-                        let t = self.ty(m, &t)?;
-                        self.active.remove(&key);
-                        self.types.insert(key, t.clone());
-                        Ok(t)
-                    }
-                }
+    fn check_declaration(&mut self, module: usize, d: &Decl) -> Result<()> {
+        match &d.kind {
+            DeclKind::Type(t) => self.ty(module, t).map(|_| ()),
+            DeclKind::Prompt(..) => self.prompt(module, &d.name).map(|_| ()),
+            DeclKind::Library(..) => self.library(module, &d.name).map(|_| ()),
+            DeclKind::Task(_) | DeclKind::Graph(_) => {
+                let id = self.scope_decl(module, &d.name)?;
+                let doc = self.document("compiler.validation", id)?;
+                let out = self.compiler.compile_document(doc, self.catalogs)?;
+                self.collect_diagnostics(out.diagnostics)
             }
-            Ty::List(t) => {
-                let t = self.ty(module, t)?;
-                self.make_type(ValueTypeKind::List(Box::new(t)))
-            }
-            Ty::Map(t) => {
-                let t = self.ty(module, t)?;
-                self.make_type(ValueTypeKind::Map(Box::new(t)))
-            }
-            Ty::Union(ts) => {
-                let mut out = vec![];
-                for t in ts {
-                    out.push(self.ty(module, t)?);
-                }
-                self.make_type(ValueTypeKind::Union(out))
-            }
-            Ty::Enum(values) => self.make_type(ValueTypeKind::Enum(values.clone())),
-            Ty::Record(fields) => {
-                let mut out = vec![];
-                for (n, p) in fields {
-                    out.push((n.clone(), self.port(module, p)?));
-                }
-                self.make_type(ValueTypeKind::Record(out))
-            }
-        };
-        self.budget.leave();
-        if let Ok(t) = &result {
-            self.account(
-                t.encode(TypeContext::Value, self.l())
-                    .map_err(type_error)?
-                    .len(),
-            )?;
         }
-        result
     }
-    fn make_type(&self, k: ValueTypeKind) -> Result<ValueType> {
-        ValueType::new(k, TypeContext::Value, self.l()).map_err(type_error)
-    }
-    fn port(&mut self, m: usize, p: &PortTy) -> Result<Port> {
-        Ok(Port::new(self.ty(m, &p.ty)?, p.required))
-    }
-    fn ports(&mut self, m: usize, ports: Option<&Ports>) -> Result<PortTable> {
-        let mut out = vec![];
-        for (n, p) in ports.into_iter().flatten() {
-            out.push((identifier(n)?, self.port(m, p)?));
+    fn collect_diagnostics(&mut self, diagnostics: Vec<Diagnostic>) -> Result<()> {
+        for diagnostic in diagnostics {
+            self.charge_amount(self.diagnostics.len().saturating_add(1))?;
+            if self.diagnostics.contains(&diagnostic) {
+                continue;
+            }
+            self.diagnostic_bytes = self
+                .diagnostic_bytes
+                .saturating_add(crate::diagnostic::diagnostic_size(&diagnostic));
+            self.report_limit()?;
+            self.diagnostics.push(diagnostic);
         }
-        PortTable::new(out, self.l()).map_err(graph_error)
+        Ok(())
     }
     fn library(&mut self, module: usize, alias: &str) -> Result<Library> {
         let (_, d) = self.resolve(module, alias)?;
@@ -362,237 +307,6 @@ impl<'a> Session<'a> {
             .clone();
         self.pool.libraries.insert(digest, library.clone());
         Ok(library)
-    }
-    pub fn prompt(&mut self, module: usize, name: &str) -> Result<Digest> {
-        let (m, d) = self.resolve(module, name)?;
-        let key = (m, d.name.clone());
-        if let Some(id) = self.prompts.get(&key) {
-            return Ok(*id);
-        }
-        let DeclKind::Prompt(parameters, text) = d.kind else {
-            return Err(fail("C_NAME", "expected prompt declaration"));
-        };
-        let mut parts = vec![];
-        let mut literal = String::new();
-        let mut slots = BTreeSet::new();
-        let mut chars = text.chars().peekable();
-        while let Some(c) = chars.next() {
-            match c {
-                '{' => {
-                    if chars.peek() == Some(&'{') {
-                        chars.next();
-                        literal.push('{');
-                        continue;
-                    }
-                    parts.push(TemplatePart::Text(std::mem::take(&mut literal)));
-                    let mut name = String::new();
-                    loop {
-                        match chars.next() {
-                            Some('}') => break,
-                            Some(c) => name.push(c),
-                            None => return Err(fail("C_PROMPT", "unterminated prompt slot")),
-                        }
-                    }
-                    let id =
-                        identifier(&name).map_err(|_| fail("C_PROMPT", "invalid prompt slot"))?;
-                    slots.insert(name);
-                    parts.push(TemplatePart::Slot(id));
-                }
-                '}' => {
-                    if chars.next() != Some('}') {
-                        return Err(fail("C_PROMPT", "unescaped closing prompt brace"));
-                    }
-                    literal.push('}');
-                }
-                _ => literal.push(c),
-            }
-        }
-        parts.push(TemplatePart::Text(literal));
-        let mut params = vec![];
-        if let Some(parameters) = parameters {
-            for (n, t) in parameters {
-                params.push((identifier(&n)?, Port::new(self.ty(m, &t)?, true)));
-            }
-        } else {
-            for n in slots {
-                params.push((
-                    identifier(&n)?,
-                    Port::new(ValueType::builtin(BuiltinType::String), true),
-                ));
-            }
-        }
-        let template = PromptTemplate::new(params, parts, self.l()).map_err(expression_error)?;
-        crate::analyzer::check_prompt_template(&template, self.l())
-            .map_err(|e| fail("C_PROMPT", e))?;
-        let id = template.digest(self.l()).map_err(|e| fail("C_PROMPT", e))?;
-        self.pool.templates.insert(id, template);
-        self.prompts.insert(key, id);
-        self.source_map.push(SourceMapEntry {
-            canonical_path: format!("/templates/{id}"),
-            span: d.span,
-            declaration_name: Some(d.name),
-        });
-        self.report_limit()?;
-        Ok(id)
-    }
-    fn function(&mut self, module: usize, name: &[String]) -> Result<FunctionId> {
-        match name {
-            [name] if name == "length" => Ok(FunctionId::Core(CoreFunction::Length)),
-            [name] if name == "present" => Ok(FunctionId::Core(CoreFunction::Present)),
-            [alias, name] => {
-                let library = self.library(module, alias)?;
-                if library.function(name).is_none() {
-                    return Err(fail("C_NAME", "unknown linked library function"));
-                }
-                Ok(FunctionId::Library {
-                    library: library.implementation_digest(),
-                    name: identifier(name)?,
-                })
-            }
-            _ => Err(fail("C_NAME", "invalid pure function reference")),
-        }
-    }
-    fn expr(&mut self, m: usize, e: &Expr) -> Result<Expression> {
-        self.enter()?;
-        let result = self
-            .expr_inner(m, e)
-            .map_err(|error| located(error, &e.span));
-        self.budget.leave();
-        if let Ok(e) = &result {
-            self.account(e.encode(self.l()).map_err(expression_error)?.len())?;
-        }
-        result
-    }
-    fn expr_inner(&mut self, m: usize, e: &Expr) -> Result<Expression> {
-        let k = match &e.value {
-            ExprKind::Literal(v) => ExpressionKind::Literal(v.clone()),
-            ExprKind::Regex(p, f) => ExpressionKind::Regex {
-                pattern: p.clone(),
-                flags: f.clone(),
-            },
-            ExprKind::Name(parts) => {
-                let (source, rest) = match parts.as_slice() {
-                    [root, port, rest @ ..] if root == "inputs" => {
-                        (ValueReference::Input(identifier(port)?), rest)
-                    }
-                    [root, port, rest @ ..] if root == "outputs" => {
-                        (ValueReference::ScopeOutput(identifier(port)?), rest)
-                    }
-                    [root, port, rest @ ..] if root == "carried" => {
-                        (ValueReference::Carried(identifier(port)?), rest)
-                    }
-                    [root, port, rest @ ..] if root == "next" => {
-                        (ValueReference::Next(identifier(port)?), rest)
-                    }
-                    [node, root, port, rest @ ..] if root == "outputs" => (
-                        ValueReference::Output {
-                            node: identifier(node)?,
-                            port: identifier(port)?,
-                        },
-                        rest,
-                    ),
-                    _ => return Err(fail("C_NAME", "invalid value reference")),
-                };
-                ExpressionKind::Ref {
-                    source,
-                    path: rest.iter().map(|s| PathStep::Field(s.clone())).collect(),
-                }
-            }
-            ExprKind::Get(value, step) => ExpressionKind::Get {
-                value: Box::new(self.expr(m, value)?),
-                path: vec![step.clone()],
-            },
-            ExprKind::List(values) => {
-                let mut out = vec![];
-                for e in values {
-                    out.push(self.expr(m, e)?);
-                }
-                ExpressionKind::List(out)
-            }
-            ExprKind::Record(values) => {
-                let mut out = vec![];
-                for (n, e) in values {
-                    out.push((n.clone(), self.expr(m, e)?));
-                }
-                ExpressionKind::Record(out)
-            }
-            ExprKind::Not(e) => ExpressionKind::Not(Box::new(self.expr(m, e)?)),
-            ExprKind::Binary(op, a, b) => ExpressionKind::Binary {
-                operator: *op,
-                left: Box::new(self.expr(m, a)?),
-                right: Box::new(self.expr(m, b)?),
-            },
-            ExprKind::Static(name) => {
-                let FunctionId::Library { library, name } = self.function(m, name)? else {
-                    return Err(fail(
-                        "C_NAME",
-                        "core function reference is not a library callback",
-                    ));
-                };
-                ExpressionKind::FunctionRef { library, name }
-            }
-            ExprKind::Handle(_) => {
-                return Err(fail(
-                    "C_NAME",
-                    "node handles are legal only in status/error",
-                ));
-            }
-            ExprKind::Call(name, args) => {
-                if name.len() == 1 && matches!(name[0].as_str(), "status" | "error") {
-                    let [
-                        Expr {
-                            value: ExprKind::Handle(node),
-                            ..
-                        },
-                    ] = args.as_slice()
-                    else {
-                        return Err(fail("C_NAME", "status/error require one node handle"));
-                    };
-                    if name[0] == "status" {
-                        ExpressionKind::Status(identifier(node)?)
-                    } else {
-                        ExpressionKind::Error(identifier(node)?)
-                    }
-                } else if name.as_slice() == ["render"] {
-                    let [
-                        Expr {
-                            value: ExprKind::Static(name),
-                            ..
-                        },
-                        Expr {
-                            value: ExprKind::Record(args),
-                            ..
-                        },
-                    ] = args.as_slice()
-                    else {
-                        return Err(fail(
-                            "C_PROMPT",
-                            "render requires static template and argument record",
-                        ));
-                    };
-                    let template = self.prompt(m, &name.join("."))?;
-                    let mut arguments = vec![];
-                    for (n, e) in args {
-                        arguments.push((identifier(n)?, self.expr(m, e)?));
-                    }
-                    ExpressionKind::Render {
-                        template,
-                        arguments,
-                    }
-                } else {
-                    let function = self.function(m, name)?;
-                    let mut arguments = vec![];
-                    for e in args {
-                        arguments.push(self.expr(m, e)?);
-                    }
-                    ExpressionKind::Call {
-                        function,
-                        arguments,
-                    }
-                }
-            }
-        };
-        Expression::new(k, self.l()).map_err(expression_error)
     }
     fn condition(&mut self, m: usize, e: Option<&Expr>) -> Result<Expression> {
         match e {
@@ -1109,73 +823,6 @@ impl<'a> Session<'a> {
         self.pool.bindings.insert(id, binding);
         Ok((id, inputs, one_port("value", output, self.l())?))
     }
-    pub fn document(&mut self, name: &str, root: Digest) -> Result<CanonicalDocument> {
-        self.charge()?;
-        let compiler = self.compiler;
-        let l = &compiler.config.limits;
-        let mut out = DocumentFields::new(name.into(), self.compiler.config.profile.clone(), root);
-        out.documents.insert(
-            self.compiler.config.policy.digest(),
-            self.compiler.config.policy.document().clone(),
-        );
-        let mut pending = BTreeSet::from([root]);
-        let mut reached = BTreeSet::new();
-        while let Some(id) = pending.pop_first() {
-            self.charge()?;
-            if !reached.insert(id) {
-                continue;
-            }
-            if let Some(scope) = self.pool.scopes.get(&id) {
-                scope_dependencies(scope, &mut pending);
-                out.scopes.insert(id, scope.clone());
-            } else if let Some(template) = self.pool.templates.get(&id) {
-                out.templates.insert(id, template.clone());
-            } else if let Some(binding) = self.pool.bindings.get(&id) {
-                out.bindings.insert(id, binding.clone());
-                out.documents.insert(
-                    binding.descriptor(),
-                    self.pool.documents[&binding.descriptor()].clone(),
-                );
-                if let Some(evidence) = binding.inference_evidence() {
-                    out.documents
-                        .insert(evidence, self.pool.documents[&evidence].clone());
-                }
-            } else if let Some(library) = self.pool.libraries.get(&id) {
-                out.libraries.insert(id, library.clone());
-            }
-        }
-        let mut schemas = self.catalogs.schemas.clone();
-        let mut roots = BTreeSet::new();
-        for binding in out.bindings.values() {
-            for id in binding.schema_roots() {
-                let doc = &self.pool.documents[&id];
-                let base = crate::analyzer::embedded_schema_base(doc, l)
-                    .map_err(|e| fail("C_SCHEMA", e))?;
-                if schemas.get(&base).is_some_and(|old| old != doc) {
-                    return Err(fail(
-                        "C_SCHEMA",
-                        "conflicting embedded schema retrieval root",
-                    ));
-                }
-                roots.insert(base.clone());
-                schemas.insert(base, doc.clone());
-            }
-        }
-        if !roots.is_empty() {
-            let catalog = crate::analyzer::SchemaCatalog::new(schemas.into_iter().collect(), l)
-                .map_err(|e| fail("C_SCHEMA", e))?;
-            let roots = roots.iter().map(String::as_str).collect::<Vec<_>>();
-            let closure = catalog
-                .reference_closure(&roots, l)
-                .map_err(|e| fail("C_SCHEMA", e))?;
-            for uri in closure.retrieval_uris() {
-                let doc = catalog.document(uri).expect("closure retrieval");
-                out.schema_uris.insert((*uri).into(), doc.digest());
-                out.documents.insert(doc.digest(), doc.clone());
-            }
-        }
-        CanonicalDocument::new(out, l).map_err(|e| fail("C_SERIALIZATION", e))
-    }
     pub fn source_error(&self, mut e: crate::CompilationFailure) -> crate::CompilationFailure {
         for d in &mut e.diagnostics {
             self.remap_diagnostic(d);
@@ -1308,54 +955,6 @@ fn graph_error(e: GraphRecordError) -> crate::CompilationFailure {
             fail("C_DUPLICATE", e)
         }
         _ => fail("C_SCOPE", e),
-    }
-}
-fn scope_dependencies(scope: &Scope, out: &mut BTreeSet<Digest>) {
-    let f = scope.fields();
-    expression_dependencies(&f.preconditions, out);
-    expression_dependencies(&f.postconditions, out);
-    for e in &f.edges {
-        expression_dependencies(e.guard(), out);
-    }
-    for n in &f.nodes {
-        let n = n.fields();
-        for e in [&n.guard, &n.preconditions, &n.postconditions] {
-            expression_dependencies(e, out);
-        }
-        match &n.operation {
-            Operation::Eval(e) => expression_dependencies(e, out),
-            Operation::Scope(d) => {
-                out.insert(*d);
-            }
-            Operation::Loop { body, until, .. } => {
-                out.insert(*body);
-                expression_dependencies(until, out);
-            }
-            Operation::Mcp { binding, .. } => {
-                out.insert(*binding);
-            }
-            Operation::Wait { .. } => {}
-        }
-    }
-}
-fn expression_dependencies(e: &Expression, out: &mut BTreeSet<Digest>) {
-    match e.kind() {
-        ExpressionKind::FunctionRef { library, .. } => {
-            out.insert(*library);
-        }
-        ExpressionKind::Call {
-            function: FunctionId::Library { library, .. },
-            ..
-        } => {
-            out.insert(*library);
-        }
-        ExpressionKind::Render { template, .. } => {
-            out.insert(*template);
-        }
-        _ => {}
-    }
-    for child in e.children() {
-        expression_dependencies(child, out);
     }
 }
 fn literal_value(e: &Expr) -> Result<Value> {
