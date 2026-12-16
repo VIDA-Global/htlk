@@ -1,6 +1,8 @@
 //! Independent client-service message invariants beyond generated JSON Schema.
 use htlk_executable::{JsonDocument, cbor::Limits};
 use htlk_runtime::mcp::client::*;
+#[path = "mcp_client_protocol/history.rs"]
+mod history;
 use std::{collections::BTreeMap, sync::Arc};
 
 struct NoDispatch;
