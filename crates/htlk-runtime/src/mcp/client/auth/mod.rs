@@ -198,12 +198,9 @@ impl Default for OAuthLimits {
 }
 impl OAuthLimits {
     fn validate(&self) -> Result<(), OAuthError> {
-        if self.bytes == 0
-            || self.bytes > 1024 * 1024
-            || self.discovery_requests == 0
-            || self.discovery_requests > 16
-            || self.challenges == 0
-            || self.challenges > 8
+        if !(1..=1024 * 1024).contains(&self.bytes)
+            || !(1..=16).contains(&self.discovery_requests)
+            || !(1..=8).contains(&self.challenges)
             || self.timeout.is_zero()
             || self.timeout > Duration::from_secs(300)
             || self.authorization_lifetime.is_zero()
@@ -256,17 +253,13 @@ impl OAuthRegistration {
         redirect: Url,
         authentication: OAuthClientAuthentication,
     ) -> Result<Self, OAuthError> {
+        Self::check_urls(&issuer, &redirect)?;
         let secret = match &authentication {
             OAuthClientAuthentication::None => None,
             OAuthClientAuthentication::ClientSecretBasic(s)
             | OAuthClientAuthentication::ClientSecretPost(s) => Some(s),
         };
-        if !http_url(&issuer)
-            || issuer.query().is_some()
-            || !http_url(&redirect)
-            || redirect.query().is_some()
-            || !(redirect.scheme() == "https" || loopback(&redirect))
-            || client_id.is_empty()
+        if client_id.is_empty()
             || client_id.len() > 4096
             || client_id.chars().any(char::is_control)
             || secret.is_some_and(|s| s.is_empty() || s.len() > 4096)
@@ -279,6 +272,17 @@ impl OAuthRegistration {
             redirect,
             authentication,
         })
+    }
+    fn check_urls(issuer: &Url, redirect: &Url) -> Result<(), OAuthError> {
+        if !http_url(issuer)
+            || issuer.query().is_some()
+            || !http_url(redirect)
+            || redirect.query().is_some()
+            || !(redirect.scheme() == "https" || loopback(redirect))
+        {
+            return Err(OAuthError::Configuration);
+        }
+        Ok(())
     }
     fn auth_method(&self) -> &str {
         match self.authentication {
@@ -379,59 +383,6 @@ impl AuthenticationMonitor {
     }
 }
 impl OAuthChallenge {
-    /// Parses all WWW-Authenticate fields, including quoted commas/escapes and
-    /// other schemes. Ambiguous bearer challenges and duplicate parameters fail.
-    /// An unadorned 401 yields well-known discovery; unrelated statuses yield None.
-    pub fn from_headers(
-        status: StatusCode,
-        headers: &HeaderMap,
-        limits: &OAuthLimits,
-    ) -> Result<Option<Self>, OAuthError> {
-        limits.validate()?;
-        if status != StatusCode::UNAUTHORIZED && status != StatusCode::FORBIDDEN {
-            return Ok(None);
-        }
-        let mut bytes = 0usize;
-        let mut bearer: Option<BTreeMap<String, String>> = None;
-        for header in headers.get_all("www-authenticate") {
-            bytes = bytes
-                .checked_add(header.as_bytes().len())
-                .ok_or(OAuthError::Limit)?;
-            if bytes > limits.bytes {
-                return Err(OAuthError::Limit);
-            }
-            parse_challenges(
-                header.to_str().map_err(|_| OAuthError::Challenge)?,
-                &mut bearer,
-            )?;
-        }
-        let params = bearer.unwrap_or_default();
-        let insufficient_scope = params
-            .get("error")
-            .is_some_and(|e| e == "insufficient_scope");
-        if status == StatusCode::FORBIDDEN && !insufficient_scope {
-            return Ok(None);
-        }
-        if params
-            .get("error")
-            .is_some_and(|e| e != "invalid_token" && e != "insufficient_scope")
-        {
-            return Err(OAuthError::Challenge);
-        }
-        let metadata = params
-            .get("resource_metadata")
-            .map(|s| Url::parse(s).map_err(|_| OAuthError::Challenge))
-            .transpose()?;
-        let scopes = params
-            .get("scope")
-            .map(|s| parse_scopes(s, OAuthError::Challenge))
-            .transpose()?;
-        Ok(Some(Self {
-            metadata,
-            scopes,
-            insufficient_scope,
-        }))
-    }
     /// Authoritative requested scopes, which need not be a subset of metadata.
     pub fn scopes(&self) -> Option<&[String]> {
         self.scopes.as_deref()
@@ -748,115 +699,6 @@ impl OAuthClient {
             expires_in: remaining_lifetime,
         })
     }
-    /// Discovers protected-resource metadata, then the pre-registered issuer's
-    /// OAuth/OIDC metadata in specification priority order. Header-provided metadata
-    /// is authoritative; it is not silently replaced by well-known data on failure.
-    /// Only 404/405 fall through; redirects, bad metadata and trust failures abort.
-    pub async fn discover(&self, challenge: &OAuthChallenge) -> Result<OAuthDiscovery, OAuthError> {
-        let deadline = Instant::now() + self.limits.timeout;
-        let mut remaining = self.limits.discovery_requests;
-        let resources = match &challenge.metadata {
-            Some(url) => vec![url.clone()],
-            None => resource_locations(self.binding.resource()),
-        };
-        let resource = self
-            .first_document(
-                resources,
-                OAuthEndpointKind::ResourceMetadata,
-                deadline,
-                &mut remaining,
-            )
-            .await?;
-        let map = object(resource.value(), OAuthError::Metadata)?;
-        let audience = Url::parse(text(map, "resource", OAuthError::Metadata)?)
-            .map_err(|_| OAuthError::Metadata)?;
-        if audience != self.binding.resource {
-            return Err(OAuthError::Metadata);
-        }
-        let issuers = strings(map, "authorization_servers", OAuthError::Metadata)?
-            .ok_or(OAuthError::Metadata)?;
-        if issuers.is_empty() || issuers.len() > 16 {
-            return Err(OAuthError::Metadata);
-        }
-        let issuer_identifier = issuers
-            .iter()
-            .find(|s| Url::parse(s).is_ok_and(|u| u == self.registration.issuer))
-            .cloned()
-            .ok_or(OAuthError::Metadata)?;
-        let supported_scopes = strings(map, "scopes_supported", OAuthError::Metadata)?
-            .map(validate_scopes)
-            .transpose()?;
-        let scopes = challenge.scopes.clone().or(supported_scopes);
-        let metadata = self
-            .first_document(
-                issuer_locations(&self.registration.issuer),
-                OAuthEndpointKind::AuthorizationServerMetadata,
-                deadline,
-                &mut remaining,
-            )
-            .await?;
-        let map = object(metadata.value(), OAuthError::Metadata)?;
-        // Exact issuer string comparison is required by RFC 8414 (not URL-normalized).
-        if text(map, "issuer", OAuthError::Metadata)? != issuer_identifier {
-            return Err(OAuthError::Metadata);
-        }
-        let methods = strings(
-            map,
-            "code_challenge_methods_supported",
-            OAuthError::Metadata,
-        )?
-        .ok_or(OAuthError::Metadata)?;
-        let responses = strings(map, "response_types_supported", OAuthError::Metadata)?
-            .ok_or(OAuthError::Metadata)?;
-        if !methods.iter().any(|s| s == "S256") || !responses.iter().any(|s| s == "code") {
-            return Err(OAuthError::Metadata);
-        }
-        let grants = strings(map, "grant_types_supported", OAuthError::Metadata)?;
-        let issuer_in_callback = match map.get("authorization_response_iss_parameter_supported") {
-            None => false,
-            Some(Value::Bool(value)) => *value,
-            _ => return Err(OAuthError::Metadata),
-        };
-        if grants
-            .as_ref()
-            .is_some_and(|g| !g.iter().any(|s| s == "authorization_code"))
-        {
-            return Err(OAuthError::Metadata);
-        }
-        let auth = strings(
-            map,
-            "token_endpoint_auth_methods_supported",
-            OAuthError::Metadata,
-        )?
-        .unwrap_or_else(|| vec!["client_secret_basic".into()]);
-        if !auth.iter().any(|s| s == self.registration.auth_method()) {
-            return Err(OAuthError::Metadata);
-        }
-        let authorization = Url::parse(text(map, "authorization_endpoint", OAuthError::Metadata)?)
-            .map_err(|_| OAuthError::Metadata)?;
-        let token = Url::parse(text(map, "token_endpoint", OAuthError::Metadata)?)
-            .map_err(|_| OAuthError::Metadata)?;
-        self.endpoint(OAuthEndpointKind::Authorization, &authorization)?;
-        self.endpoint(OAuthEndpointKind::Token, &token)?;
-        // Reserved query parameters would create ambiguous authorization requests.
-        if authorization
-            .query_pairs()
-            .any(|(k, _)| reserved_authorization(&k))
-        {
-            return Err(OAuthError::Metadata);
-        }
-        Ok(OAuthDiscovery {
-            binding: self.binding.clone(),
-            issuer: self.registration.issuer.clone(),
-            issuer_identifier,
-            authorization,
-            token,
-            scopes,
-            refresh: grants.is_none_or(|g| g.iter().any(|s| s == "refresh_token")),
-            issuer_in_callback,
-            client_id: self.registration.client_id.clone(),
-        })
-    }
     /// Builds an S256 authorization URL with exact redirect, resource and fresh
     /// state. The returned transaction must be kept private until its callback.
     pub fn begin_authorization(
@@ -1039,171 +881,6 @@ impl OAuthClient {
         }
         JsonDocument::new(&bytes, &self.limits.json()).map_err(|_| OAuthError::Metadata)
     }
-    fn callback(
-        &self,
-        pending: &OAuthPendingAuthorization,
-        callback: &Url,
-    ) -> Result<String, OAuthError> {
-        if callback.as_str().len() > self.limits.bytes || callback.fragment().is_some() {
-            return Err(OAuthError::Callback);
-        }
-        let mut base = callback.clone();
-        base.set_query(None);
-        if base != pending.redirect {
-            return Err(OAuthError::Callback);
-        }
-        let mut params = BTreeMap::new();
-        for (key, value) in callback.query_pairs() {
-            if params
-                .insert(key.into_owned(), value.into_owned())
-                .is_some()
-            {
-                return Err(OAuthError::Callback);
-            }
-        }
-        if params.get("state") != Some(&pending.state) {
-            return Err(OAuthError::Callback);
-        }
-        if params
-            .get("iss")
-            .is_some_and(|s| s != &pending.discovery.issuer_identifier)
-            || params
-                .get("resource")
-                .is_some_and(|s| s != self.binding.resource.as_str())
-        {
-            return Err(OAuthError::Callback);
-        }
-        if pending.discovery.issuer_in_callback && !params.contains_key("iss") {
-            return Err(OAuthError::Callback);
-        }
-        if params.contains_key("error") {
-            if params.contains_key("code") {
-                return Err(OAuthError::Callback);
-            }
-            return Err(OAuthError::Denied);
-        }
-        params
-            .remove("code")
-            .filter(|s| !s.is_empty() && !s.chars().any(char::is_control))
-            .ok_or(OAuthError::Callback)
-    }
-    async fn token_request(
-        &self,
-        discovery: &OAuthDiscovery,
-        mut fields: Vec<(&str, String)>,
-        prior: Option<(String, Option<Vec<String>>)>,
-    ) -> Result<OAuthTokens, OAuthError> {
-        self.endpoint(OAuthEndpointKind::Token, &discovery.token)?;
-        fields.push(("resource", self.binding.resource.to_string()));
-        let mut request = self
-            .http
-            .post(discovery.token.clone())
-            .timeout(self.limits.timeout)
-            .header("accept", "application/json");
-        match &self.registration.authentication {
-            OAuthClientAuthentication::None => {
-                fields.push(("client_id", self.registration.client_id.clone()))
-            }
-            OAuthClientAuthentication::ClientSecretPost(secret) => {
-                fields.push(("client_id", self.registration.client_id.clone()));
-                fields.push(("client_secret", secret.clone()));
-            }
-            OAuthClientAuthentication::ClientSecretBasic(secret) => {
-                let raw = format!(
-                    "{}:{}",
-                    form_component(&self.registration.client_id),
-                    form_component(secret)
-                );
-                let mut header = HeaderValue::from_str(&format!("Basic {}", STANDARD.encode(raw)))
-                    .map_err(|_| OAuthError::Configuration)?;
-                header.set_sensitive(true);
-                request = request.header("authorization", header);
-            }
-        }
-        // No reqwest form/json feature or serde dependency is needed.
-        let mut body_url =
-            Url::parse("https://form.invalid/").map_err(|_| OAuthError::Configuration)?;
-        {
-            let mut query = body_url.query_pairs_mut();
-            for (k, v) in fields {
-                query.append_pair(k, &v);
-            }
-        }
-        let body = body_url.query().unwrap_or_default().to_owned();
-        if body.len() > self.limits.bytes {
-            return Err(OAuthError::Limit);
-        }
-        let dispatched = Instant::now();
-        let response = request
-            .header("content-type", "application/x-www-form-urlencoded")
-            .body(body)
-            .send()
-            .await
-            .map_err(network_error)?;
-        let status = response.status();
-        if status.is_redirection() {
-            return Err(OAuthError::Redirect);
-        }
-        let document = self.document(response).await?;
-        let map = object(document.value(), OAuthError::Token)?;
-        if status != StatusCode::OK {
-            return Err(
-                if prior.is_some()
-                    && matches!(map.get("error"), Some(Value::Text(s)) if s == "invalid_grant")
-                {
-                    OAuthError::RefreshRejected
-                } else {
-                    OAuthError::TokenRejected
-                },
-            );
-        }
-        if map.get("error").is_some()
-            || !text(map, "token_type", OAuthError::Token)?.eq_ignore_ascii_case("Bearer")
-        {
-            return Err(OAuthError::Token);
-        }
-        let access = text(map, "access_token", OAuthError::Token)?.to_owned();
-        if !valid_access(&access) {
-            return Err(OAuthError::Token);
-        }
-        let refresh = optional_text(map, "refresh_token", OAuthError::Token)?.map(str::to_owned);
-        if refresh
-            .as_ref()
-            .is_some_and(|s| s.is_empty() || s.chars().any(char::is_control))
-        {
-            return Err(OAuthError::Token);
-        }
-        let inherited = prior
-            .as_ref()
-            .map_or(&discovery.scopes, |(_, scopes)| scopes);
-        let scopes = optional_text(map, "scope", OAuthError::Token)?
-            .map(|s| parse_scopes(s, OAuthError::Token))
-            .transpose()?
-            .or_else(|| inherited.clone());
-        if let (Some(granted), Some(requested)) = (&scopes, inherited)
-            && granted.iter().any(|s| !requested.contains(s))
-        {
-            return Err(OAuthError::Token);
-        }
-        let expires_in = match map.get("expires_in") {
-            None => None,
-            Some(Value::Integer(n)) if *n >= 0 => Some(Duration::from_secs(*n as u64)),
-            _ => return Err(OAuthError::Token),
-        };
-        let expires = expires_in
-            .map(|d| dispatched.checked_add(d).ok_or(OAuthError::Token))
-            .transpose()?;
-        Ok(OAuthTokens {
-            binding: self.binding.clone(),
-            issuer: self.registration.issuer.clone(),
-            client_id: self.registration.client_id.clone(),
-            access,
-            refresh: refresh.or_else(|| prior.map(|(refresh, _)| refresh)),
-            scopes,
-            expires,
-            expires_in,
-        })
-    }
 }
 
 fn network_error(error: reqwest::Error) -> OAuthError {
@@ -1342,114 +1019,6 @@ fn form_component(value: &str) -> String {
     url.query_pairs_mut().append_pair("v", value);
     url.query().expect("query was set")[2..].to_owned()
 }
-fn token(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte)
-}
-fn parse_challenges(
-    header: &str,
-    bearer: &mut Option<BTreeMap<String, String>>,
-) -> Result<(), OAuthError> {
-    let mut segments = Vec::new();
-    let mut start = 0;
-    let mut quoted = false;
-    let mut escape = false;
-    for (i, byte) in header.bytes().enumerate() {
-        if !(0x20..=0x7e).contains(&byte) && byte != b'\t' {
-            return Err(OAuthError::Challenge);
-        }
-        if escape {
-            escape = false;
-            continue;
-        }
-        match byte {
-            b'\\' if quoted => escape = true,
-            b'"' => quoted = !quoted,
-            b',' if !quoted => {
-                segments.push(&header[start..i]);
-                start = i + 1;
-            }
-            _ => {}
-        }
-    }
-    if quoted || escape {
-        return Err(OAuthError::Challenge);
-    }
-    segments.push(&header[start..]);
-    let mut active_bearer = false;
-    for segment in segments {
-        let segment = segment.trim();
-        if segment.is_empty() {
-            return Err(OAuthError::Challenge);
-        }
-        let end = segment.bytes().take_while(|b| token(*b)).count();
-        if end == 0 {
-            return Err(OAuthError::Challenge);
-        }
-        let rest = segment[end..].trim_start();
-        let parameter = if rest.starts_with('=') {
-            if !active_bearer {
-                continue;
-            }
-            segment
-        } else {
-            active_bearer = segment[..end].eq_ignore_ascii_case("Bearer");
-            if !active_bearer {
-                continue;
-            }
-            if bearer.is_some() {
-                return Err(OAuthError::Challenge);
-            }
-            *bearer = Some(BTreeMap::new());
-            if rest.is_empty() {
-                continue;
-            }
-            if end == segment.len() || !segment.as_bytes()[end].is_ascii_whitespace() {
-                return Err(OAuthError::Challenge);
-            }
-            rest
-        };
-        let (name, value) = parameter.split_once('=').ok_or(OAuthError::Challenge)?;
-        let name = name.trim();
-        let value = value.trim();
-        if name.is_empty() || !name.bytes().all(token) {
-            return Err(OAuthError::Challenge);
-        }
-        let decoded = if value.starts_with('"') {
-            if value.len() < 2 || !value.ends_with('"') {
-                return Err(OAuthError::Challenge);
-            }
-            let mut out = String::new();
-            let mut escaped = false;
-            for byte in value.as_bytes()[1..value.len() - 1].iter().copied() {
-                if escaped {
-                    out.push(char::from(byte));
-                    escaped = false;
-                } else if byte == b'\\' {
-                    escaped = true;
-                } else if byte == b'"' {
-                    return Err(OAuthError::Challenge);
-                } else {
-                    out.push(char::from(byte));
-                }
-            }
-            if escaped {
-                return Err(OAuthError::Challenge);
-            }
-            out
-        } else {
-            if value.is_empty() || !value.bytes().all(token) {
-                return Err(OAuthError::Challenge);
-            }
-            value.to_owned()
-        };
-        if bearer
-            .as_mut()
-            .ok_or(OAuthError::Challenge)?
-            .insert(name.to_ascii_lowercase(), decoded)
-            .is_some()
-        {
-            return Err(OAuthError::Challenge);
-        }
-    }
-    Ok(())
-}
+mod challenge;
+mod discovery;
+mod exchange;
