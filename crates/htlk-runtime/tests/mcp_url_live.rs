@@ -254,7 +254,7 @@ impl Fixture {
                     "form-only",
                     "unknown",
                 ] {
-                    assert!(!raw.contains(secret), "event leaked {secret}: {raw}");
+                    assert!(!raw.contains(secret), "URL event exposed private data");
                 }
                 assert_eq!(event.session_id, self.session.durable_identity());
                 assert_eq!(event.server, *self.session.server());
