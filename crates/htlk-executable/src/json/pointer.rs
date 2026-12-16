@@ -35,32 +35,7 @@ impl JsonPointer {
         for raw in text[1..].split('/') {
             let count = tokens.len() + 1;
             check(count, limits.max_depth, LimitKind::Depth)?;
-            // Validate and count exact decoded UTF-8 bytes before copying a token.
-            let mut pos = 0;
-            let mut length = 0;
-            while pos < raw.len() {
-                if raw.as_bytes()[pos] == b'~' {
-                    if !matches!(raw.as_bytes().get(pos + 1), Some(b'0' | b'1')) {
-                        return Err(JsonPointerError::InvalidSyntax {
-                            offset: offset + pos,
-                        });
-                    }
-                    pos += 2;
-                } else {
-                    pos += 1;
-                }
-                length += 1;
-            }
-            let mut token = String::new();
-            token.try_reserve_exact(length).map_err(allocation)?;
-            let mut chars = raw.chars();
-            while let Some(c) = chars.next() {
-                token.push(if c == '~' {
-                    if chars.next() == Some('0') { '~' } else { '/' }
-                } else {
-                    c
-                });
-            }
+            let token = decode_token(raw, offset)?;
             tokens.try_reserve(1).map_err(allocation)?;
             tokens.push(token);
             offset += raw.len() + 1;
@@ -128,29 +103,59 @@ impl JsonPointer {
                 Value::Map(m) => m
                     .get(token)
                     .ok_or(JsonPointerError::MissingTarget { segment })?,
-                Value::Array(a) => {
-                    if token == "-" {
-                        return Err(JsonPointerError::MissingTarget { segment });
-                    }
-                    if token.is_empty()
-                        || token.len() > 1 && token.starts_with('0')
-                        || !token.bytes().all(|b| b.is_ascii_digit())
-                    {
-                        return Err(JsonPointerError::InvalidIndex { segment });
-                    }
-                    // A syntactically valid index larger than usize cannot name
-                    // an element of any allocated array; it is a missing target.
-                    let index = token
-                        .parse::<usize>()
-                        .map_err(|_| JsonPointerError::MissingTarget { segment })?;
-                    a.get(index)
-                        .ok_or(JsonPointerError::MissingTarget { segment })?
-                }
+                Value::Array(a) => a
+                    .get(array_index(token, segment)?)
+                    .ok_or(JsonPointerError::MissingTarget { segment })?,
                 _ => return Err(JsonPointerError::ScalarTraversal { segment }),
             };
         }
         Ok(current)
     }
+}
+
+fn decode_token(raw: &str, offset: usize) -> Result<String, JsonPointerError> {
+    // Each valid escape replaces two ASCII bytes with one byte.
+    let mut length = raw.len();
+    for (pos, _) in raw.match_indices('~') {
+        if !matches!(raw.as_bytes().get(pos + 1), Some(b'0' | b'1')) {
+            return Err(JsonPointerError::InvalidSyntax {
+                offset: offset + pos,
+            });
+        }
+        length -= 1;
+    }
+    let mut token = String::new();
+    token.try_reserve_exact(length).map_err(allocation)?;
+    let mut chars = raw.chars();
+    while let Some(c) = chars.next() {
+        token.push(match c {
+            '~' => {
+                if chars.next() == Some('0') {
+                    '~'
+                } else {
+                    '/'
+                }
+            }
+            other => other,
+        });
+    }
+    Ok(token)
+}
+
+fn array_index(token: &str, segment: usize) -> Result<usize, JsonPointerError> {
+    if token == "-" {
+        return Err(JsonPointerError::MissingTarget { segment });
+    }
+    if token.is_empty()
+        || token.len() > 1 && token.starts_with('0')
+        || !token.bytes().all(|b| b.is_ascii_digit())
+    {
+        return Err(JsonPointerError::InvalidIndex { segment });
+    }
+    // A valid decimal larger than usize cannot index an allocated array.
+    token
+        .parse()
+        .map_err(|_| JsonPointerError::MissingTarget { segment })
 }
 impl fmt::Display for JsonPointer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

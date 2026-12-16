@@ -1,5 +1,8 @@
 //! Bounded JSON parsing and RFC 8785 serialization under HTLK numeric rules.
 
+mod pointer;
+pub use pointer::{JsonPointer, JsonPointerError};
+
 use std::{collections::BTreeMap, fmt, io};
 
 use crate::cbor as htlk_cbor;
@@ -130,14 +133,22 @@ impl fmt::Display for JsonError {
             Self::InvalidUtf8 { offset } => write!(f, "invalid JSON UTF-8 at byte {offset}"),
             Self::Syntax { offset } => write!(f, "invalid JSON syntax at byte {offset}"),
             Self::DuplicateKey { offset } => write!(f, "duplicate JSON key at byte {offset}"),
-            Self::UnsafeNumber => f.write_str("number violates HTLK JSON numeric profile"),
-            Self::UnsupportedValue => f.write_str("native bytes are not JSON values"),
-            Self::NonCanonical => f.write_str("JSON document is not canonical JCS"),
             Self::LimitExceeded { limit, maximum } => {
                 write!(f, "JSON limit exceeded: {limit:?} ({maximum})")
             }
-            Self::AllocationFailed => f.write_str("JSON allocation failed"),
-            Self::Serialization => f.write_str("JSON serialization failed"),
+            other => f.write_str(other.description_text()),
+        }
+    }
+}
+impl JsonError {
+    fn description_text(&self) -> &'static str {
+        match self {
+            Self::UnsafeNumber => "number violates HTLK JSON numeric profile",
+            Self::UnsupportedValue => "native bytes are not JSON values",
+            Self::NonCanonical => "JSON document is not canonical JCS",
+            Self::AllocationFailed => "JSON allocation failed",
+            Self::Serialization => "JSON serialization failed",
+            _ => unreachable!("structured errors formatted with their details"),
         }
     }
 }
@@ -212,31 +223,22 @@ impl Parser<'_> {
         self.budget.enter(depth)?;
         self.space();
         match self.bytes.get(self.pos).copied() {
-            Some(b'"') => Ok(Value::Text(self.string()?)),
+            Some(b'"') => self.string().map(Value::Text),
             Some(b'[') => self.list(depth),
             Some(b'{') => self.object(depth),
-            Some(b't') => {
-                self.word(b"true")?;
-                Ok(Value::Bool(true))
-            }
-            Some(b'f') => {
-                self.word(b"false")?;
-                Ok(Value::Bool(false))
-            }
-            Some(b'n') => {
-                self.word(b"null")?;
-                Ok(Value::Null)
-            }
+            Some(b't') => self.word(b"true", Value::Bool(true)),
+            Some(b'f') => self.word(b"false", Value::Bool(false)),
+            Some(b'n') => self.word(b"null", Value::Null),
             Some(b'-' | b'0'..=b'9') => self.number(),
             _ => Err(self.syntax()),
         }
     }
-    fn word(&mut self, word: &[u8]) -> Result<(), JsonError> {
+    fn word(&mut self, word: &[u8], value: Value) -> Result<Value, JsonError> {
         if !self.bytes[self.pos..].starts_with(word) {
             return Err(self.syntax());
         }
         self.pos += word.len();
-        Ok(())
+        Ok(value)
     }
     #[inline(never)]
     fn list(&mut self, depth: usize) -> Result<Value, JsonError> {
@@ -270,16 +272,7 @@ impl Parser<'_> {
             return Ok(Value::Map(Map::new()));
         }
         loop {
-            self.budget.enter(depth + 1)?;
-            self.space();
-            let start = self.pos;
-            let key = self.string()?;
-            if fields.contains_key(&key) {
-                return Err(JsonError::DuplicateKey { offset: start });
-            }
-            self.eat(b':')?;
-            let value = self.value(depth + 1)?;
-            fields.insert(key, value);
+            self.member(&mut fields, depth + 1)?;
             self.space();
             if self.bytes.get(self.pos) == Some(&b'}') {
                 self.pos += 1;
@@ -293,6 +286,22 @@ impl Parser<'_> {
             .map_err(allocation)?;
         entries.extend(fields);
         Ok(Value::Map(Map::try_from_entries(entries)?))
+    }
+    fn member(
+        &mut self,
+        fields: &mut BTreeMap<String, Value>,
+        depth: usize,
+    ) -> Result<(), JsonError> {
+        self.budget.enter(depth)?;
+        self.space();
+        let offset = self.pos;
+        let key = self.string()?;
+        if fields.contains_key(&key) {
+            return Err(JsonError::DuplicateKey { offset });
+        }
+        self.eat(b':')?;
+        fields.insert(key, self.value(depth)?);
+        Ok(())
     }
     // Scan/validate escapes and decoded byte length before serde allocates the
     // decoded string. The enclosing input was already bounded and UTF-8 checked.
@@ -309,36 +318,7 @@ impl Parser<'_> {
             }
             let count = match byte {
                 0..=31 => return Err(self.syntax()),
-                b'\\' => {
-                    self.pos += 1;
-                    match *self.bytes.get(self.pos).ok_or_else(|| self.syntax())? {
-                        b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't' => {
-                            self.pos += 1;
-                            1
-                        }
-                        b'u' => {
-                            self.pos += 1;
-                            let high = self.hex4()?;
-                            let point = if (0xd800..=0xdbff).contains(&high) {
-                                if !self.bytes[self.pos..].starts_with(b"\\u") {
-                                    return Err(self.syntax());
-                                }
-                                self.pos += 2;
-                                let low = self.hex4()?;
-                                if !(0xdc00..=0xdfff).contains(&low) {
-                                    return Err(self.syntax());
-                                }
-                                0x10000 + ((high - 0xd800) << 10) + low - 0xdc00
-                            } else {
-                                high
-                            };
-                            char::from_u32(point)
-                                .ok_or_else(|| self.syntax())?
-                                .len_utf8()
-                        }
-                        _ => return Err(self.syntax()),
-                    }
-                }
+                b'\\' => self.escape_length()?,
                 _ => {
                     self.pos += 1;
                     1
@@ -353,6 +333,36 @@ impl Parser<'_> {
         }
         serde_json::from_slice(&self.bytes[start..self.pos])
             .map_err(|_| JsonError::Syntax { offset: start })
+    }
+    fn escape_length(&mut self) -> Result<usize, JsonError> {
+        self.pos += 1;
+        match self.bytes.get(self.pos) {
+            Some(b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't') => {
+                self.pos += 1;
+                Ok(1)
+            }
+            Some(b'u') => {
+                self.pos += 1;
+                self.unicode_escape().map(char::len_utf8)
+            }
+            _ => Err(self.syntax()),
+        }
+    }
+    fn unicode_escape(&mut self) -> Result<char, JsonError> {
+        let high = self.hex4()?;
+        if !(0xd800..=0xdbff).contains(&high) {
+            return char::from_u32(high).ok_or_else(|| self.syntax());
+        }
+        if !self.bytes[self.pos..].starts_with(b"\\u") {
+            return Err(self.syntax());
+        }
+        self.pos += 2;
+        let low = self.hex4()?;
+        if !(0xdc00..=0xdfff).contains(&low) {
+            return Err(self.syntax());
+        }
+        char::from_u32(0x10000 + ((high - 0xd800) << 10) + low - 0xdc00)
+            .ok_or_else(|| self.syntax())
     }
     fn hex4(&mut self) -> Result<u32, JsonError> {
         let mut n = 0;
@@ -371,6 +381,15 @@ impl Parser<'_> {
     }
     fn number(&mut self) -> Result<Value, JsonError> {
         let start = self.pos;
+        self.mantissa()?;
+        let mantissa_end = self.pos;
+        let exponent = self.exponent()?;
+        check_integral_token(&self.bytes[start..mantissa_end], exponent)?;
+        let token = std::str::from_utf8(&self.bytes[start..self.pos]).expect("ASCII numeric token");
+        let number = token.parse::<f64>().map_err(|_| JsonError::UnsafeNumber)?;
+        native_number(number)
+    }
+    fn mantissa(&mut self) -> Result<(), JsonError> {
         if self.bytes.get(self.pos) == Some(&b'-') {
             self.pos += 1;
         }
@@ -393,7 +412,9 @@ impl Parser<'_> {
                 return Err(self.syntax());
             }
         }
-        let mantissa_end = self.pos;
+        Ok(())
+    }
+    fn exponent(&mut self) -> Result<i64, JsonError> {
         let mut exponent = 0i64;
         if self
             .bytes
@@ -423,11 +444,7 @@ impl Parser<'_> {
                 exponent = -exponent;
             }
         }
-        let mantissa = &self.bytes[start..mantissa_end];
-        check_integral_token(mantissa, exponent)?;
-        let token = std::str::from_utf8(&self.bytes[start..self.pos]).expect("ASCII numeric token");
-        let number = token.parse::<f64>().map_err(|_| JsonError::UnsafeNumber)?;
-        native_number(number)
+        Ok(exponent)
     }
 }
 
@@ -546,23 +563,21 @@ impl Output {
         budget.enter(depth)?;
         match v {
             Value::Null => self.append(b"null"),
-            Value::Bool(true) => self.append(b"true"),
-            Value::Bool(false) => self.append(b"false"),
+            Value::Bool(flag) => self.boolean(*flag),
             Value::Text(s) => self.string(s),
             Value::Bytes(_) => Err(JsonError::UnsupportedValue),
-            Value::Integer(n) => {
-                if n.unsigned_abs() > SAFE {
-                    return Err(JsonError::UnsafeNumber);
-                }
-                self.append(ryu_js::Buffer::new().format_finite(*n as f64).as_bytes())
-            }
-            Value::Float(n) => {
-                native_number(n.get())?;
-                self.append(ryu_js::Buffer::new().format_finite(n.get()).as_bytes())
-            }
+            Value::Integer(n) => self.number(*n as f64),
+            Value::Float(n) => self.number(n.get()),
             Value::Array(values) => self.list(values, budget, depth),
             Value::Map(values) => self.object(values, budget, depth),
         }
+    }
+    fn boolean(&mut self, flag: bool) -> Result<(), JsonError> {
+        self.append(if flag { b"true" } else { b"false" })
+    }
+    fn number(&mut self, n: f64) -> Result<(), JsonError> {
+        native_number(n)?;
+        self.append(ryu_js::Buffer::new().format_finite(n).as_bytes())
     }
     #[inline(never)]
     fn list(
@@ -587,8 +602,24 @@ impl Output {
         budget: &mut Accounting<'_>,
         depth: usize,
     ) -> Result<(), JsonError> {
+        let entries = self.sorted_entries(values)?;
+        self.append(b"{")?;
+        for (i, (key, value)) in entries.into_iter().enumerate() {
+            if i != 0 {
+                self.append(b",")?;
+            }
+            budget.enter(depth + 1)?;
+            self.string(key)?;
+            self.append(b":")?;
+            self.value(value, budget, depth + 1)?;
+        }
+        self.append(b"}")
+    }
+}
+impl Output {
+    fn sorted_entries<'a>(&self, values: &'a Map) -> Result<Vec<(&'a str, &'a Value)>, JsonError> {
         // Even the smallest JSON member needs bytes. Preflight before allocating
-        // the sorting index; exact punctuation, escaping and values charge below.
+        // the JCS index; exact punctuation, escaping and values charge on write.
         add(
             self.bytes.len(),
             values.len(),
@@ -601,17 +632,7 @@ impl Output {
             .map_err(allocation)?;
         entries.extend(values.iter());
         entries.sort_unstable_by(|a, b| a.0.encode_utf16().cmp(b.0.encode_utf16()));
-        self.append(b"{")?;
-        for (i, (key, value)) in entries.into_iter().enumerate() {
-            if i != 0 {
-                self.append(b",")?;
-            }
-            budget.enter(depth + 1)?;
-            self.string(key)?;
-            self.append(b":")?;
-            self.value(value, budget, depth + 1)?;
-        }
-        self.append(b"}")
+        Ok(entries)
     }
 }
 fn encode_json(v: &Value, limits: &Limits) -> Result<Vec<u8>, JsonError> {

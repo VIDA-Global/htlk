@@ -11,7 +11,6 @@ mod graph;
 mod identifier;
 mod implementation;
 mod json;
-mod json_pointer;
 mod mcp_policy;
 mod mcp_result;
 mod metadata;
@@ -33,8 +32,7 @@ pub use graph::{
 };
 pub use identifier::{Identifier, ParseIdentifierError};
 pub use implementation::implementation_digest;
-pub use json::{JsonDocument, JsonError};
-pub use json_pointer::{JsonPointer, JsonPointerError};
+pub use json::{JsonDocument, JsonError, JsonPointer, JsonPointerError};
 pub use mcp_policy::{
     AdoptedInference, CandidateSelection, DeclaredContractPolicy, ExtractionLimits,
     ExtractionPolicy, InferredSchemaPolicy, JSON_EXTRACTION_PROFILE, McpResultError,

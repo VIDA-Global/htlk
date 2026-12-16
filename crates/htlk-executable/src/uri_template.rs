@@ -24,51 +24,43 @@ pub fn variables<'a>(
     let mut pos = 0;
     while pos < template.len() {
         let c = template[pos..].chars().next().expect("remaining character");
-        if c == '{' {
-            let start = pos + 1;
-            let end = template[start..]
-                .find('}')
-                .map(|n| start + n)
-                .ok_or_else(|| invalid(pos))?;
-            let mut expr = &template[start..end];
-            let mut offset = start;
-            if expr.starts_with(['+', '#', '.', '/', ';', '?', '&']) {
-                expr = &expr[1..];
-                offset += 1;
-            }
-            for spec in expr.split(',') {
-                let name = if let Some((name, prefix)) = spec.split_once(':') {
-                    if prefix.is_empty()
-                        || prefix.len() > 4
-                        || !matches!(prefix.as_bytes()[0], b'1'..=b'9')
-                        || !prefix.bytes().all(|b| b.is_ascii_digit())
-                    {
-                        return Err(invalid(offset));
-                    }
-                    name
-                } else {
-                    spec.strip_suffix('*').unwrap_or(spec)
-                };
-                if !valid_name(name) {
-                    return Err(invalid(offset));
-                }
-                names.insert(name);
-                offset += spec.len() + 1;
-            }
-            pos = end + 1;
-        } else if c == '%' {
-            if !percent(template.as_bytes(), pos) {
-                return Err(invalid(pos));
-            }
-            pos += 3;
-        } else {
-            if !literal(c) {
-                return Err(invalid(pos));
-            }
-            pos += c.len_utf8();
-        }
+        pos = match c {
+            '{' => expression(template, pos, &mut names)?,
+            '%' if percent(template.as_bytes(), pos) => pos + 3,
+            _ if literal(c) => pos + c.len_utf8(),
+            _ => return Err(invalid(pos)),
+        };
     }
     Ok(names)
+}
+fn expression<'a>(
+    template: &'a str,
+    open: usize,
+    names: &mut BTreeSet<&'a str>,
+) -> Result<usize, DocumentError> {
+    let mut offset = open + 1;
+    let end = offset + template[offset..].find('}').ok_or_else(|| invalid(open))?;
+    if template[offset..end].starts_with(['+', '#', '.', '/', ';', '?', '&']) {
+        offset += 1;
+    }
+    for spec in template[offset..end].split(',') {
+        names.insert(variable_name(spec).ok_or_else(|| invalid(offset))?);
+        offset += spec.len() + 1;
+    }
+    Ok(end + 1)
+}
+fn variable_name(spec: &str) -> Option<&str> {
+    let name = if let Some((name, prefix)) = spec.split_once(':') {
+        if !matches!(prefix.as_bytes(), [b'1'..=b'9', rest @ ..]
+            if rest.len() <= 3 && rest.iter().all(u8::is_ascii_digit))
+        {
+            return None;
+        }
+        name
+    } else {
+        spec.strip_suffix('*').unwrap_or(spec)
+    };
+    valid_name(name).then_some(name)
 }
 fn invalid(offset: usize) -> DocumentError {
     DocumentError::InvalidUriTemplate { offset }
