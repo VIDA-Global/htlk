@@ -47,6 +47,9 @@ fn parameters(
 ) -> Result<BTreeMap<String, String>, OAuthError> {
     let mut bytes = 0usize;
     let mut bearer: Option<BTreeMap<String, String>> = None;
+    // Repeated WWW-Authenticate fields form one ordered list. A parameter
+    // continues the preceding scheme, even across a field boundary.
+    let mut active = None;
     for header in headers.get_all("www-authenticate") {
         bytes = bytes
             .checked_add(header.as_bytes().len())
@@ -57,6 +60,7 @@ fn parameters(
         parse_challenges(
             header.to_str().map_err(|_| OAuthError::Challenge)?,
             &mut bearer,
+            &mut active,
         )?;
     }
     Ok(bearer.unwrap_or_default())
@@ -93,11 +97,15 @@ fn segments(header: &str) -> Result<Vec<&str>, OAuthError> {
     segments.push(&header[start..]);
     Ok(segments)
 }
+enum Scheme {
+    Bearer,
+    Other,
+}
 fn parse_challenges(
     header: &str,
     bearer: &mut Option<BTreeMap<String, String>>,
+    active: &mut Option<Scheme>,
 ) -> Result<(), OAuthError> {
-    let mut active_bearer = false;
     for segment in segments(header)? {
         let segment = segment.trim();
         let end = segment.bytes().take_while(|b| token(*b)).count();
@@ -106,14 +114,19 @@ fn parse_challenges(
         }
         let rest = segment[end..].trim_start();
         if rest.starts_with('=') {
-            if active_bearer {
+            if matches!(
+                active.as_ref().ok_or(OAuthError::Challenge)?,
+                Scheme::Bearer
+            ) {
                 insert(bearer, segment)?;
             }
             continue;
         }
-        active_bearer = segment[..end].eq_ignore_ascii_case("Bearer");
-        if active_bearer {
+        if segment[..end].eq_ignore_ascii_case("Bearer") {
             begin(bearer, &segment[end..])?;
+            *active = Some(Scheme::Bearer);
+        } else {
+            *active = Some(Scheme::Other);
         }
     }
     Ok(())

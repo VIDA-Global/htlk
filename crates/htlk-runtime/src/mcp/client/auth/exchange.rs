@@ -1,5 +1,7 @@
 //! Validate callbacks and bind token responses to the request and its dispatch time.
 use super::*;
+#[cfg(test)]
+mod tests;
 impl OAuthClient {
     pub(super) fn callback(
         &self,

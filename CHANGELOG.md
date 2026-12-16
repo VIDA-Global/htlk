@@ -122,6 +122,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Fixed
 
+- Preserve MCP bearer challenge parameters across repeated `WWW-Authenticate`
+  fields. Reject orphaned parameters and duplicates across field boundaries.
 - Include Rust test modules under `src/` in patch coverage evidence and combine
   executions of the same source through different relative import paths.
 - Run extensions retry stale accounting snapshots when an in-flight MCP response

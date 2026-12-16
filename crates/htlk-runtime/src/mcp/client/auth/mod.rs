@@ -1022,3 +1022,5 @@ fn form_component(value: &str) -> String {
 mod challenge;
 mod discovery;
 mod exchange;
+#[cfg(test)]
+mod tests;
