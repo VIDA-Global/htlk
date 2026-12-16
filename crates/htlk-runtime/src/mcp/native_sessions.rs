@@ -78,11 +78,11 @@ impl NativeSessions {
         if context.cancellation.is_cancelled() || context.fence <= 0 {
             return Err(fail(FailureCode::Cancelled));
         }
-        limits.validate().map_err(|_| fail(FailureCode::Profile))?;
+        limits.validate().map_err(FailureCode::Profile.redact())?;
         let endpoint = self
             .endpoints
             .get(binding.server().deployment_id())
-            .ok_or_else(|| fail(FailureCode::McpIdentity))?;
+            .ok_or_else(FailureCode::McpIdentity.on_missing())?;
         let owner = McpOwner::new(
             context.host.clone(),
             McpOwnerScope::Run(context.run_id.clone()),
@@ -126,7 +126,7 @@ impl NativeSessions {
         if matches!(mode, client::McpToolTaskMode::Task { .. })
             && !session
                 .task_capabilities()
-                .map_err(|_| fail(FailureCode::McpDescriptor))?
+                .map_err(FailureCode::McpDescriptor.redact())?
                 .tool_call
         {
             return if required {
@@ -206,7 +206,7 @@ impl NativeSessions {
                 idempotency_key: None,
             })
             .await;
-        let result = reply.result?.map_err(|_| fail(FailureCode::McpProtocol))?;
+        let result = reply.result?.map_err(FailureCode::McpProtocol.redact())?;
         Ok(result)
     }
 }
@@ -265,7 +265,7 @@ fn find_descriptor(
     for descriptor in entries {
         if as_map(descriptor)?.get(key) == Some(&Value::Text(name.into())) {
             let descriptor = JsonDocument::from_value(descriptor, limits)
-                .map_err(|_| fail(FailureCode::McpDescriptor))?;
+                .map_err(FailureCode::McpDescriptor.redact())?;
             return Ok(Some(descriptor));
         }
     }
@@ -346,7 +346,7 @@ impl McpConnection for NativeLease {
                 result: reply.result.and_then(|result| {
                     result
                         .map(|result| raw_result.unwrap_or_else(|| result.as_bytes().to_vec()))
-                        .map_err(|_| fail(FailureCode::McpProtocol))
+                        .map_err(FailureCode::McpProtocol.redact())
                 }),
             }
         })

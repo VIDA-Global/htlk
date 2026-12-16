@@ -19,7 +19,7 @@ impl Supervisor {
             owner.generation(),
             server
                 .digest(limits)
-                .map_err(|_| fail(FailureCode::McpIdentity))?,
+                .map_err(FailureCode::McpIdentity.redact())?,
         );
         let (entry, created) = self.entry(key, &request)?;
         let SessionEntry {
@@ -48,7 +48,7 @@ impl Supervisor {
         let mut registry = self
             .registry
             .lock()
-            .map_err(|_| fail(FailureCode::Invariant))?;
+            .map_err(FailureCode::Invariant.redact())?;
         registry.fence(owner, self.config.limits.owner_identities)?;
         // Active-run failure is sticky even after transport cleanup. Once its
         // original lifetime ends, only the small non-evicting fence remains.
@@ -143,7 +143,7 @@ impl Supervisor {
             .open_mcp_epoch(owner, digest, persistence.clock.now_ms()?)
             .await
             .map(Some)
-            .map_err(|e| fail(e.code()))
+            .map_err(RuntimeFailure::from_store)
     }
     fn start(
         &self,
@@ -158,7 +158,7 @@ impl Supervisor {
         let mut registry = self
             .registry
             .lock()
-            .map_err(|_| fail(FailureCode::Invariant))?;
+            .map_err(FailureCode::Invariant.redact())?;
         // A shutdown can occur while the durable epoch is being opened.
         // Start and register the wire without suspending after this check.
         if token.is_cancelled() {

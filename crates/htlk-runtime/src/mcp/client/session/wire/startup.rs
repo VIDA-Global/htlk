@@ -129,7 +129,7 @@ fn reserve(
             memory
                 .clone()
                 .try_acquire_many_owned(64 * 1024)
-                .map_err(|_| fail(FailureCode::Budget))?,
+                .map_err(FailureCode::Budget.redact())?,
         )
     } else {
         None
@@ -157,15 +157,15 @@ fn transport(
                 .stderr(Stdio::null())
                 .kill_on_drop(true)
                 .spawn()
-                .map_err(|_| fail(FailureCode::McpTransport))?;
+                .map_err(FailureCode::McpTransport.redact())?;
             let input = child
                 .stdin
                 .take()
-                .ok_or_else(|| fail(FailureCode::McpTransport))?;
+                .ok_or_else(FailureCode::McpTransport.on_missing())?;
             let output = child
                 .stdout
                 .take()
-                .ok_or_else(|| fail(FailureCode::McpTransport))?;
+                .ok_or_else(FailureCode::McpTransport.on_missing())?;
             (
                 Transport::Stdio {
                     child: tokio::sync::Mutex::new(child),

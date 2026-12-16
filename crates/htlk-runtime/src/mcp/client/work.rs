@@ -273,7 +273,7 @@ impl McpHostWork {
         old.labels = old
             .labels
             .union(&labels, &self.host.limits)
-            .map_err(|_| fail(FailureCode::Profile))?;
+            .map_err(FailureCode::Profile.redact())?;
         self.host.authorize(
             self.owner.host(),
             &self.owner,
@@ -402,17 +402,17 @@ fn decode(
         settlement
             .map(|evidence| evidence.reply.as_slice())
             .or(record.reply.as_deref())
-            .ok_or_else(|| fail(FailureCode::EffectUncertain))?,
+            .ok_or_else(FailureCode::EffectUncertain.on_missing())?,
         limits,
     )
-    .map_err(|_| fail(FailureCode::McpProtocol))?;
+    .map_err(FailureCode::McpProtocol.redact())?;
     let fields = as_map(reply.value())?;
     let result = if let Some(result) = fields.get("result") {
-        Ok(JsonDocument::from_value(result, limits).map_err(|_| fail(FailureCode::McpProtocol))?)
+        Ok(JsonDocument::from_value(result, limits).map_err(FailureCode::McpProtocol.redact())?)
     } else {
         Err(McpRpcError::new(
             JsonDocument::from_value(get(fields, "error")?, limits)
-                .map_err(|_| fail(FailureCode::McpProtocol))?,
+                .map_err(FailureCode::McpProtocol.redact())?,
         )?)
     };
     Ok(McpServiceOutcome {
@@ -454,7 +454,7 @@ fn cost(value: &Value) -> Result<Option<McpCost>, RuntimeFailure> {
     }
     let cost = as_map(value)?;
     Ok(Some(McpCost {
-        amount: counter(get(cost, "amount")?)?.ok_or_else(|| fail(FailureCode::McpProtocol))?,
+        amount: counter(get(cost, "amount")?)?.ok_or_else(FailureCode::McpProtocol.on_missing())?,
         unit: crate::mcp::as_text(get(cost, "unit")?)?.into(),
     }))
 }

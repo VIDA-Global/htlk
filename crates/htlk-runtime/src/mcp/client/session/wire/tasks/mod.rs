@@ -70,7 +70,7 @@ impl Wire {
             .executors
             .callbacks
             .as_ref()
-            .ok_or_else(|| fail(FailureCode::Profile))?
+            .ok_or_else(FailureCode::Profile.on_missing())?
             .submit(async move {
                 worker_wire
                     .run_callback(worker_host, worker_context, worker_request, raw)
@@ -132,20 +132,20 @@ impl Wire {
         } = callback;
         let wire = self;
         validate_client_request(request, &wire.config, &wire.limits)
-            .map_err(|_| fail(FailureCode::McpProtocol))?;
+            .map_err(FailureCode::McpProtocol.redact())?;
         let session = wire
             .stored_session
             .as_ref()
-            .ok_or_else(|| fail(FailureCode::Profile))?;
+            .ok_or_else(FailureCode::Profile.on_missing())?;
         let persistence = wire
             .config
             .persistence
             .as_ref()
-            .ok_or_else(|| fail(FailureCode::Profile))?;
+            .ok_or_else(FailureCode::Profile.on_missing())?;
         let server = wire
             .server
             .digest(&wire.limits)
-            .map_err(|_| fail(FailureCode::McpIdentity))?;
+            .map_err(FailureCode::McpIdentity.redact())?;
         let record = host
             .receive(
                 Source {
@@ -182,11 +182,11 @@ impl Wire {
         let acceptance = receiver
             .accept(&self.owner, server, session, interaction, request)
             .await?
-            .ok_or_else(|| fail(FailureCode::McpProtocol))?;
+            .ok_or_else(FailureCode::McpProtocol.on_missing())?;
         context.task_id = Some(acceptance.task.task_id().to_owned());
         self.accepted_callbacks
             .lock()
-            .map_err(|_| fail(FailureCode::Invariant))?
+            .map_err(FailureCode::Invariant.redact())?
             .insert(context.request_id.clone());
         self.send_task_acceptance(request, &acceptance).await?;
         Ok(acceptance)

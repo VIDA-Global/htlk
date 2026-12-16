@@ -21,7 +21,7 @@ impl Wire {
             self.cancel_incoming(as_map(&params)?);
         }
         let params = JsonDocument::from_value(&params, &self.limits)
-            .map_err(|_| fail(FailureCode::McpProtocol))?;
+            .map_err(FailureCode::McpProtocol.redact())?;
         self.queue_event(method, params, notification, size)
     }
     fn queue_event(
@@ -92,15 +92,15 @@ impl Wire {
             .config
             .persistence
             .as_ref()
-            .ok_or_else(|| fail(FailureCode::Profile))?;
+            .ok_or_else(FailureCode::Profile.on_missing())?;
         let session = self
             .stored_session
             .as_ref()
-            .ok_or_else(|| fail(FailureCode::Profile))?;
+            .ok_or_else(FailureCode::Profile.on_missing())?;
         let server = self
             .server
             .digest(&self.limits)
-            .map_err(|_| fail(FailureCode::McpIdentity))?;
+            .map_err(FailureCode::McpIdentity.redact())?;
         let completion = persistence
             .store
             .complete_mcp_url_interaction(
@@ -111,7 +111,7 @@ impl Wire {
                 persistence.clock.now_ms()?,
             )
             .await
-            .map_err(|e| fail(e.code()))?;
+            .map_err(RuntimeFailure::from_store)?;
         Ok(completion)
     }
 }

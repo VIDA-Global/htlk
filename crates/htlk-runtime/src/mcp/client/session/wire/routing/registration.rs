@@ -45,11 +45,11 @@ impl Wire {
             .config
             .persistence
             .as_ref()
-            .ok_or_else(|| fail(FailureCode::Profile))?;
+            .ok_or_else(FailureCode::Profile.on_missing())?;
         let session = self
             .stored_session
             .as_ref()
-            .ok_or_else(|| fail(FailureCode::Profile))?;
+            .ok_or_else(FailureCode::Profile.on_missing())?;
         let key = registration.key;
         let reply = registration.reply;
         if let Ok(Ok(document)) = &reply.result {
@@ -72,27 +72,27 @@ impl Wire {
                         server: self
                             .server
                             .digest(&self.limits)
-                            .map_err(|_| fail(FailureCode::McpIdentity))?,
+                            .map_err(FailureCode::McpIdentity.redact())?,
                         key,
                     },
                     error.as_bytes().to_vec(),
                     persistence.clock.now_ms()?,
                 )
                 .await
-                .map_err(|e| fail(e.code()))?;
+                .map_err(RuntimeFailure::from_store)?;
         }
         Ok(())
     }
     fn task_state(&self, document: &JsonDocument) -> Result<McpTaskState, RuntimeFailure> {
         let task = as_map(document.value())?
             .get("task")
-            .ok_or_else(|| fail(FailureCode::McpProtocol))?;
+            .ok_or_else(FailureCode::McpProtocol.on_missing())?;
         let state = McpTaskState::from_document(
             JsonDocument::from_value(task, &self.limits)
-                .map_err(|_| fail(FailureCode::McpProtocol))?,
+                .map_err(FailureCode::McpProtocol.redact())?,
             &self.limits,
         )
-        .map_err(|_| fail(FailureCode::McpProtocol))?;
+        .map_err(FailureCode::McpProtocol.redact())?;
         Ok(state)
     }
     async fn accept_task(
@@ -112,18 +112,18 @@ impl Wire {
                     server: self
                         .server
                         .digest(&self.limits)
-                        .map_err(|_| fail(FailureCode::McpIdentity))?,
+                        .map_err(FailureCode::McpIdentity.redact())?,
                     key,
                 },
                 state,
                 reply
                     .raw_result
                     .clone()
-                    .ok_or_else(|| fail(FailureCode::McpProtocol))?,
+                    .ok_or_else(FailureCode::McpProtocol.on_missing())?,
                 persistence.clock.now_ms()?,
             )
             .await
-            .map_err(|e| fail(e.code()))?;
+            .map_err(RuntimeFailure::from_store)?;
         Ok(())
     }
     pub(super) fn observe_task(
@@ -136,7 +136,7 @@ impl Wire {
             && let Some(task) = as_map(document.value())?.get("task")
             && let Ok(state) = McpTaskState::from_document(
                 JsonDocument::from_value(task, &self.limits)
-                    .map_err(|_| fail(FailureCode::McpProtocol))?,
+                    .map_err(FailureCode::McpProtocol.redact())?,
                 &self.limits,
             )
         {
@@ -185,11 +185,11 @@ impl Wire {
         let session = self
             .stored_session
             .as_ref()
-            .ok_or_else(|| fail(FailureCode::Profile))?;
+            .ok_or_else(FailureCode::Profile.on_missing())?;
         let server = self
             .server
             .digest(&self.limits)
-            .map_err(|_| fail(FailureCode::McpIdentity))?;
+            .map_err(FailureCode::McpIdentity.redact())?;
         let host = McpInteractionHost::new((*self.config).clone())?;
         let ids = host
             .receive_url_required(

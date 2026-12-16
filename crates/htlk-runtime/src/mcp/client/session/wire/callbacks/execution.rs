@@ -14,7 +14,7 @@ impl Wire {
             return Err(fail(FailureCode::Cancelled));
         }
         let kind = validate_client_request(&request, &self.config, &self.limits)
-            .map_err(|_| fail(FailureCode::McpProtocol))?;
+            .map_err(FailureCode::McpProtocol.redact())?;
         let (record, url_id) = self
             .receive_callback(&host, &mut context, kind, raw)
             .await?;
@@ -49,11 +49,11 @@ impl Wire {
         let session = self
             .stored_session
             .as_ref()
-            .ok_or_else(|| fail(FailureCode::Profile))?;
+            .ok_or_else(FailureCode::Profile.on_missing())?;
         let server = self
             .server
             .digest(&self.limits)
-            .map_err(|_| fail(FailureCode::McpIdentity))?;
+            .map_err(FailureCode::McpIdentity.redact())?;
         let record = host
             .receive(
                 Source {
@@ -95,7 +95,7 @@ impl Wire {
                 .config
                 .persistence
                 .as_ref()
-                .ok_or_else(|| fail(FailureCode::Profile))?;
+                .ok_or_else(FailureCode::Profile.on_missing())?;
             Some(
                 persistence
                     .store
@@ -110,7 +110,7 @@ impl Wire {
                         self.config.limits.requests_per_session,
                     )
                     .await
-                    .map_err(|e| fail(e.code()))?,
+                    .map_err(RuntimeFailure::from_store)?,
             )
         } else {
             None
@@ -141,7 +141,7 @@ impl Wire {
         let handler = self
             .config
             .handler(service)
-            .ok_or_else(|| fail(FailureCode::Profile))?;
+            .ok_or_else(FailureCode::Profile.on_missing())?;
         context.progress = self.progress_reporter(request, context)?;
         let outcome = handler.handle(context, request).await;
         self.clear_progress(&context.request_id);
@@ -195,15 +195,15 @@ impl Wire {
                         .map(|(key, value)| (key.into(), value))
                         .collect::<Vec<_>>(),
                 )
-                .map_err(|_| fail(FailureCode::McpProtocol))?,
+                .map_err(FailureCode::McpProtocol.redact())?,
             ),
             &self.limits,
         )
-        .map_err(|_| fail(FailureCode::McpProtocol))?;
+        .map_err(FailureCode::McpProtocol.redact())?;
         let reserved = self.reserve(params.as_bytes().len())?;
         self.events
             .try_send(("htlk/interaction".into(), params, None, reserved))
-            .map_err(|_| fail(FailureCode::Budget))
+            .map_err(FailureCode::Budget.redact())
     }
 }
 fn service_for(

@@ -9,7 +9,7 @@ impl McpInteractionHost {
         mut outcome: McpServiceOutcome,
     ) -> Result<McpStoredInteraction, RuntimeFailure> {
         let request = JsonDocument::new(&record.request, &self.limits)
-            .map_err(|_| fail(FailureCode::McpProtocol))?;
+            .map_err(FailureCode::McpProtocol.redact())?;
         let rejected = self.check_outcome(owner, &request, &mut outcome)?;
         let reply = response(&request, outcome.result.as_ref(), &self.limits)?;
         let usage = outcome
@@ -91,7 +91,7 @@ impl McpInteractionHost {
                     .result_labels(owner.host(), owner, result_document)?,
                 &self.limits,
             )
-            .map_err(|_| fail(FailureCode::Profile))?;
+            .map_err(FailureCode::Profile.redact())?;
         let rejected = if let Ok(result) = &outcome.result
             && (outcome.delivery != McpWorkDelivery::Completed
                 || validate_client_result(request, result, &self.config, &self.limits).is_err())

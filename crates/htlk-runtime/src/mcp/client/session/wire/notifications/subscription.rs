@@ -13,7 +13,7 @@ impl Wire {
         let mut subscriptions = self
             .subscriptions
             .lock()
-            .map_err(|_| fail(FailureCode::Invariant))?;
+            .map_err(FailureCode::Invariant.redact())?;
         if !subscriptions.contains_key(uri) {
             if subscriptions.len() >= self.config.limits.requests_per_session {
                 return Err(fail(FailureCode::Budget));
@@ -21,7 +21,7 @@ impl Wire {
             let memory = self.reserve(
                 uri.len()
                     .checked_add(128)
-                    .ok_or_else(|| fail(FailureCode::Budget))?,
+                    .ok_or_else(FailureCode::Budget.on_missing())?,
             )?;
             subscriptions.insert(
                 uri.into(),

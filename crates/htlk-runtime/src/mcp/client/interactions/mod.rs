@@ -166,11 +166,11 @@ impl McpInteractionHost {
         let persistence = config
             .persistence
             .clone()
-            .ok_or_else(|| fail(FailureCode::Profile))?;
+            .ok_or_else(FailureCode::Profile.on_missing())?;
         let authorizer = config
             .authorizer
             .clone()
-            .ok_or_else(|| fail(FailureCode::Profile))?;
+            .ok_or_else(FailureCode::Profile.on_missing())?;
         let mut limits = persistence.store.config().limits.clone();
         limits.max_document_bytes = limits.max_document_bytes.min(config.limits.frame_bytes);
         Ok(Self {
@@ -212,7 +212,7 @@ impl McpInteractionHost {
             .store
             .mcp_interaction_ids(owner, after, maximum)
             .await
-            .map_err(|e| fail(e.code()))?;
+            .map_err(RuntimeFailure::from_store)?;
         let next = (ids.len() == maximum)
             .then(|| ids.last().copied())
             .flatten();
@@ -259,7 +259,7 @@ impl McpInteractionHost {
             .store
             .mcp_session(owner, record.session)
             .await
-            .map_err(|e| fail(e.code()))?;
+            .map_err(RuntimeFailure::from_store)?;
         let server = session.server;
         self.authorize(
             actor,
@@ -346,12 +346,12 @@ impl McpInteractionHost {
                 },
             )
             .await
-            .map_err(|e| fail(e.code()))?;
+            .map_err(RuntimeFailure::from_store)?;
         Ok(McpInteractionReceipt {
             interaction_id: id,
             reply_digest: saved
                 .reply_digest
-                .ok_or_else(|| fail(FailureCode::Invariant))?,
+                .ok_or_else(FailureCode::Invariant.on_missing())?,
         })
     }
     fn human_reply(
@@ -360,14 +360,14 @@ impl McpInteractionHost {
         result: &JsonDocument,
     ) -> Result<Vec<u8>, RuntimeFailure> {
         let request = JsonDocument::new(&record.request, &self.limits)
-            .map_err(|_| fail(FailureCode::McpProtocol))?;
+            .map_err(FailureCode::McpProtocol.redact())?;
         let kind = validate_client_request(&request, &self.config, &self.limits)
-            .map_err(|_| fail(FailureCode::Input))?;
+            .map_err(FailureCode::Input.redact())?;
         if !matches!(kind, McpIncomingKind::Form | McpIncomingKind::Url) {
             return Err(fail(FailureCode::Policy));
         }
         validate_client_result(&request, result, &self.config, &self.limits)
-            .map_err(|_| fail(FailureCode::Input))?;
+            .map_err(FailureCode::Input.redact())?;
         response(&request, Ok(result), &self.limits)
     }
     /// Commits cancellation under current authority. The callback executor observes
@@ -397,7 +397,7 @@ impl McpInteractionHost {
             .cancel_mcp_work(owner, id, self.persistence.clock.now_ms()?)
             .await
             .map(|record| record.state)
-            .map_err(|e| fail(e.code()))
+            .map_err(RuntimeFailure::from_store)
     }
     /// Reconciles an exact retained late observation without changing the saved RPC
     /// reply or reviving cancelled work.
@@ -427,7 +427,7 @@ impl McpInteractionHost {
             .settle_mcp_work(owner, id, evidence, self.persistence.clock.now_ms()?)
             .await
             .map(|_| ())
-            .map_err(|e| fail(e.code()))
+            .map_err(RuntimeFailure::from_store)
     }
     pub(super) async fn begin(
         &self,
@@ -444,7 +444,7 @@ impl McpInteractionHost {
                 self.config.limits.callbacks as u64,
             )
             .await
-            .map_err(|e| fail(e.code()))
+            .map_err(RuntimeFailure::from_store)
     }
     pub(super) async fn record(
         &self,
@@ -455,7 +455,7 @@ impl McpInteractionHost {
             .store
             .mcp_interaction(owner, id)
             .await
-            .map_err(|e| fail(e.code()))
+            .map_err(RuntimeFailure::from_store)
     }
     pub(super) async fn server(
         &self,
@@ -467,7 +467,7 @@ impl McpInteractionHost {
             .mcp_session(owner, record.session)
             .await
             .map(|session| session.server)
-            .map_err(|e| fail(e.code()))
+            .map_err(RuntimeFailure::from_store)
     }
     pub(super) fn authorize(
         &self,
@@ -571,7 +571,7 @@ pub(super) fn rpc_error(
             ])?,
             limits,
         )
-        .map_err(|_| fail(FailureCode::McpProtocol))?,
+        .map_err(FailureCode::McpProtocol.redact())?,
     )
 }
 pub(super) fn response(
@@ -601,7 +601,7 @@ pub(super) fn response(
         limits,
     )
     .map(|document| document.as_bytes().to_vec())
-    .map_err(|_| fail(FailureCode::McpProtocol))
+    .map_err(FailureCode::McpProtocol.redact())
 }
 fn related_payload(
     request: &JsonDocument,
@@ -610,14 +610,14 @@ fn related_payload(
     limits: &Limits,
 ) -> Result<JsonDocument, RuntimeFailure> {
     let payload =
-        JsonDocument::from_value(value, limits).map_err(|_| fail(FailureCode::McpProtocol))?;
+        JsonDocument::from_value(value, limits).map_err(FailureCode::McpProtocol.redact())?;
     let payload = if !method.is_some_and(|method| method.starts_with("tasks/"))
         && !as_map(value)?
             .get("task")
             .is_some_and(|task| matches!(task, Value::Map(_)))
         && let Some(params) = as_map(request.value())?.get("params")
         && let Some(task) =
-            mcp_related_task_id(params).map_err(|_| fail(FailureCode::McpProtocol))?
+            mcp_related_task_id(params).map_err(FailureCode::McpProtocol.redact())?
     {
         mcp_with_received_task_metadata(&payload, task, limits)?
     } else {

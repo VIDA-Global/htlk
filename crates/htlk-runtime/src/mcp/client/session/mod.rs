@@ -162,7 +162,7 @@ impl NativeMcpClient {
         }
         // Prepare pinned notification validators before any transport deadline or
         // idle reception begins, including catalog-only clients without handlers.
-        htlk_analyzer::mcp_schema_validators().map_err(|_| fail(FailureCode::Profile))?;
+        htlk_analyzer::mcp_schema_validators().map_err(FailureCode::Profile.redact())?;
         let timeout_ms = config.limits.timeout_ms;
         let authentication = config.authentication.clone();
         let (sender, receiver) = mpsc::channel(config.limits.pending_requests);
@@ -187,7 +187,7 @@ impl NativeMcpClient {
                     finished.send_replace(Some(result));
                 });
             })
-            .map_err(|_| fail(FailureCode::McpTransport))?;
+            .map_err(FailureCode::McpTransport.redact())?;
         Ok(Self {
             sender,
             timeout_ms,
@@ -211,7 +211,7 @@ impl NativeMcpClient {
         limits: Limits,
         lifetime: Arc<McpCancellation>,
     ) -> Result<McpClientSession, RuntimeFailure> {
-        limits.validate().map_err(|_| fail(FailureCode::Profile))?;
+        limits.validate().map_err(FailureCode::Profile.redact())?;
         let (reply, receive) = oneshot::channel();
         tokio::time::timeout(Duration::from_millis(self.timeout_ms), async {
             self.sender
@@ -224,17 +224,17 @@ impl NativeMcpClient {
                     reply,
                 })
                 .await
-                .map_err(|_| fail(FailureCode::McpTransport))?;
+                .map_err(FailureCode::McpTransport.redact())?;
             let wire = receive
                 .await
-                .map_err(|_| fail(FailureCode::McpTransport))??;
+                .map_err(FailureCode::McpTransport.redact())??;
             Ok(McpClientSession {
                 sender: self.sender.clone(),
                 wire,
             })
         })
         .await
-        .map_err(|_| fail(FailureCode::McpTimeout))?
+        .map_err(FailureCode::McpTimeout.redact())?
     }
 
     /// Permanently stops the owner and acknowledges bounded cleanup (two seconds).
@@ -247,10 +247,10 @@ impl NativeMcpClient {
         let result =
             tokio::time::timeout(Duration::from_secs(2), finished.wait_for(Option::is_some))
                 .await
-                .map_err(|_| fail(FailureCode::McpTimeout))?
-                .map_err(|_| fail(FailureCode::McpTransport))?;
+                .map_err(FailureCode::McpTimeout.redact())?
+                .map_err(FailureCode::McpTransport.redact())?;
         result
-            .ok_or_else(|| fail(FailureCode::Invariant))?
+            .ok_or_else(FailureCode::Invariant.on_missing())?
             .map_err(fail)
     }
     /// Watches protected credential failures and HTTP challenges, including those
@@ -439,9 +439,9 @@ impl McpClientSession {
         let mut closed = self.wire.closed.subscribe();
         tokio::time::timeout(Duration::from_secs(2), closed.wait_for(|done| *done))
             .await
-            .map_err(|_| fail(FailureCode::McpTimeout))?
+            .map_err(FailureCode::McpTimeout.redact())?
             .map(|_| ())
-            .map_err(|_| fail(FailureCode::McpTransport))
+            .map_err(FailureCode::McpTransport.redact())
     }
 }
 

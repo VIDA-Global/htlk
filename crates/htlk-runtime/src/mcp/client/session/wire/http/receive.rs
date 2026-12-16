@@ -15,7 +15,7 @@ impl Http {
             .and_then(|h| h.to_str().ok())
             .and_then(|s| s.split(';').next())
             .map(str::trim)
-            .ok_or_else(|| fail(FailureCode::McpProtocol))?;
+            .ok_or_else(FailureCode::McpProtocol.on_missing())?;
         if mime.eq_ignore_ascii_case("application/json") && id.is_some() {
             return json(response, wire, id).await;
         }
@@ -34,7 +34,7 @@ async fn json(
     while let Some(chunk) = response
         .chunk()
         .await
-        .map_err(|_| fail(FailureCode::McpTransport))?
+        .map_err(FailureCode::McpTransport.redact())?
     {
         if bytes
             .len()
@@ -58,7 +58,7 @@ async fn events(
     while let Some(chunk) = response
         .chunk()
         .await
-        .map_err(|_| fail(FailureCode::McpTransport))?
+        .map_err(FailureCode::McpTransport.redact())?
     {
         for byte in chunk {
             if let Some(event) = decoder.byte(byte)? {
@@ -72,7 +72,7 @@ async fn events(
             && !wire
                 .pending
                 .lock()
-                .map_err(|_| fail(FailureCode::Invariant))?
+                .map_err(FailureCode::Invariant.redact())?
                 .contains_key(id)
         {
             return Ok(());

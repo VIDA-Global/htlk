@@ -32,7 +32,7 @@ impl McpInteractionHost {
             .store
             .mcp_url_addresses(owner, after, maximum)
             .await
-            .map_err(|e| fail(e.code()))?;
+            .map_err(RuntimeFailure::from_store)?;
         let next = (addresses.len() == maximum)
             .then(|| addresses.last().map(|a| a.0))
             .flatten();
@@ -124,7 +124,7 @@ impl McpInteractionHost {
         {
             return Err(fail(FailureCode::Policy));
         }
-        McpUrlConsent::from_result(&decision.result).map_err(|_| fail(FailureCode::Input))?;
+        McpUrlConsent::from_result(&decision.result).map_err(FailureCode::Input.redact())?;
         self.authorize_url(
             actor,
             owner,
@@ -161,7 +161,7 @@ impl McpInteractionHost {
                 self.persistence.clock.now_ms()?,
             )
             .await
-            .map_err(|e| fail(e.code()))
+            .map_err(RuntimeFailure::from_store)
     }
     /// Inspects exact original URL-required error evidence. Later consent/completion
     /// cannot rewrite the error, grant retry authority or modify delivery facts.
@@ -181,7 +181,7 @@ impl McpInteractionHost {
             .store
             .mcp_url_required_error(owner, server, session, request_id)
             .await
-            .map_err(|e| fail(e.code()))?;
+            .map_err(RuntimeFailure::from_store)?;
         self.authorizer.authorize(
             actor,
             McpClientAuthorization {
@@ -215,7 +215,7 @@ impl McpInteractionHost {
                 address.interaction_id,
             )
             .await
-            .map_err(|e| fail(e.code()))
+            .map_err(RuntimeFailure::from_store)
     }
     fn authorize_url(
         &self,
@@ -257,7 +257,7 @@ impl McpInteractionHost {
         let now = self.persistence.clock.now_ms()?;
         let deadline = now
             .checked_add(self.config.limits.timeout_ms as i64)
-            .ok_or_else(|| fail(FailureCode::Profile))?;
+            .ok_or_else(FailureCode::Profile.on_missing())?;
         self.persistence
             .store
             .record_mcp_url_required_error(
@@ -276,7 +276,7 @@ impl McpInteractionHost {
                 self.config.limits.requests_per_session,
             )
             .await
-            .map_err(|e| fail(e.code()))
+            .map_err(RuntimeFailure::from_store)
     }
     fn error_labels(
         &self,
@@ -297,13 +297,13 @@ impl McpInteractionHost {
             self.config.limits.requests_per_session,
             &self.limits,
         )?
-        .ok_or_else(|| fail(FailureCode::McpProtocol))?;
+        .ok_or_else(FailureCode::McpProtocol.on_missing())?;
         let base = context.map_or_else(SecurityLabels::default, |context| context.labels.clone());
         let labels = self
             .authorizer
             .request_labels(owner, server, error.document())?
             .union(&base, &self.limits)
-            .map_err(|_| fail(FailureCode::Profile))?;
+            .map_err(FailureCode::Profile.redact())?;
         let origin = context.map(|context| context.origin.clone());
         self.authorizer.authorize(
             owner.host(),
@@ -337,7 +337,7 @@ impl McpInteractionHost {
                         .request_labels(owner, server, request.params())?,
                     &self.limits,
                 )
-                .map_err(|_| fail(FailureCode::Profile))?;
+                .map_err(FailureCode::Profile.redact())?;
         }
         for request in required.interactions() {
             self.authorizer.authorize(

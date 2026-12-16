@@ -147,7 +147,7 @@ pub(in crate::mcp::client) fn outcome_value(
     }
     Map::try_from_entries(fields)
         .map(Value::Map)
-        .map_err(|_| fail(FailureCode::McpProtocol))
+        .map_err(FailureCode::McpProtocol.redact())
 }
 
 impl Wire {
@@ -242,7 +242,7 @@ impl Wire {
         let request = self.default_request("initialize", params, self.stop.clone());
         let _reservation = self.reserve_request(&request)?;
         let reply = self.invoke(request).await;
-        let result = reply.result?.map_err(|_| fail(FailureCode::McpProtocol))?;
+        let result = reply.result?.map_err(FailureCode::McpProtocol.redact())?;
         self.accept_identity(result)?;
         self.send(obj([
             ("jsonrpc", Value::Text("2.0".into())),
@@ -261,7 +261,7 @@ impl Wire {
         as_map(get(fields, "capabilities")?)?;
         self.initialization
             .set(result)
-            .map_err(|_| fail(FailureCode::Invariant))
+            .map_err(FailureCode::Invariant.redact())
     }
     fn check_implementation(&self, info: &Map) -> Result<(), RuntimeFailure> {
         if as_text(get(info, "name")?)? != self.server.implementation_name()
@@ -339,16 +339,16 @@ impl Wire {
         request
             .response_limits
             .validate()
-            .map_err(|_| fail(FailureCode::Profile))?;
+            .map_err(FailureCode::Profile.redact())?;
         let params = JsonDocument::from_value(&request.params, &self.limits)
-            .map_err(|_| fail(FailureCode::Input))?;
+            .map_err(FailureCode::Input.redact())?;
         let bytes = params
             .as_bytes()
             .len()
             .checked_add(request.method.len())
             .and_then(|n| n.checked_add(256))
             .filter(|n| *n <= self.limits.max_document_bytes)
-            .ok_or_else(|| fail(FailureCode::Input))?;
+            .ok_or_else(FailureCode::Input.on_missing())?;
         let response = request
             .max_response_bytes
             .min(request.response_limits.max_document_bytes)
@@ -356,16 +356,16 @@ impl Wire {
         let reserved = response
             .checked_mul(2)
             .and_then(|n| n.checked_add(bytes))
-            .ok_or_else(|| fail(FailureCode::McpTransport))?;
+            .ok_or_else(FailureCode::McpTransport.on_missing())?;
         self.reserve(reserved)
     }
 
     fn reserve(&self, bytes: usize) -> Result<tokio::sync::OwnedSemaphorePermit, RuntimeFailure> {
-        let bytes = u32::try_from(bytes).map_err(|_| fail(FailureCode::McpTransport))?;
+        let bytes = u32::try_from(bytes).map_err(FailureCode::McpTransport.redact())?;
         self.memory
             .clone()
             .try_acquire_many_owned(bytes)
-            .map_err(|_| fail(FailureCode::McpTransport))
+            .map_err(FailureCode::McpTransport.redact())
     }
 
     fn end(&self, reason: McpSessionEnd) {
@@ -388,7 +388,7 @@ impl Wire {
 
     async fn send(&self, message: Value) -> Result<(), RuntimeFailure> {
         let message = JsonDocument::from_value(&message, &self.limits)
-            .map_err(|_| fail(FailureCode::McpProtocol))?;
+            .map_err(FailureCode::McpProtocol.redact())?;
         self.send_bytes(message.as_bytes(), None).await
     }
     async fn send_bytes(
@@ -415,19 +415,19 @@ impl Wire {
                 input
                     .write_all(bytes)
                     .await
-                    .map_err(|_| fail(FailureCode::McpTransport))?;
+                    .map_err(FailureCode::McpTransport.redact())?;
                 input
                     .write_all(b"\n")
                     .await
-                    .map_err(|_| fail(FailureCode::McpTransport))?;
+                    .map_err(FailureCode::McpTransport.redact())?;
                 input
                     .flush()
                     .await
-                    .map_err(|_| fail(FailureCode::McpTransport))
+                    .map_err(FailureCode::McpTransport.redact())
             },
         )
         .await
-        .map_err(|_| fail(FailureCode::McpTimeout))?
+        .map_err(FailureCode::McpTimeout.redact())?
     }
 
     async fn read(
@@ -440,7 +440,7 @@ impl Wire {
             let count = output
                 .read(&mut chunk)
                 .await
-                .map_err(|_| fail(FailureCode::McpTransport))?;
+                .map_err(FailureCode::McpTransport.redact())?;
             if count == 0 {
                 return Err(fail(FailureCode::McpTransport));
             }
@@ -469,7 +469,7 @@ impl Wire {
             return Ok(());
         }
         let params = JsonDocument::from_value(&params, &self.limits)
-            .map_err(|_| fail(FailureCode::McpProtocol))?;
+            .map_err(FailureCode::McpProtocol.redact())?;
         let reservation = self.reserve(params.as_bytes().len())?;
         self.events
             .try_send((method.into(), params, None, reservation))

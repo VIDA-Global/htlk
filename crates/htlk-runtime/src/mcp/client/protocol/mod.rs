@@ -218,7 +218,7 @@ fn check_sampling(
     limits: &Limits,
 ) -> Result<(), RuntimeFailure> {
     validate_mcp_message(McpMessageKind::SamplingResult, result, limits)
-        .map_err(|_| fail(FailureCode::McpProtocol))?;
+        .map_err(FailureCode::McpProtocol.redact())?;
     sampling_result(
         as_map(get(request, "params")?)?,
         as_map(result.value())?,
@@ -228,7 +228,7 @@ fn check_sampling(
 }
 fn roots(result: &JsonDocument, limits: &Limits) -> Result<(), RuntimeFailure> {
     validate_mcp_message(McpMessageKind::RootsResult, result, limits)
-        .map_err(|_| fail(FailureCode::McpProtocol))?;
+        .map_err(FailureCode::McpProtocol.redact())?;
     let Value::Array(roots) = get(as_map(result.value())?, "roots")? else {
         return Err(fail(FailureCode::McpProtocol));
     };
@@ -284,11 +284,11 @@ fn form_content(content: &Value) -> Result<(), RuntimeFailure> {
 fn schema(schema: &Value, value: &Value, limits: &Limits) -> Result<(), RuntimeFailure> {
     let uri = "urn:htlk:mcp:client-value";
     let value =
-        JsonDocument::from_value(value, limits).map_err(|_| fail(FailureCode::McpProtocol))?;
+        JsonDocument::from_value(value, limits).map_err(FailureCode::McpProtocol.redact())?;
     let validator = prepare_schema(schema, limits)?;
     if validator
         .validate(uri, &value, limits)
-        .map_err(|_| fail(FailureCode::McpProtocol))?
+        .map_err(FailureCode::McpProtocol.redact())?
     {
         Ok(())
     } else {
@@ -297,9 +297,9 @@ fn schema(schema: &Value, value: &Value, limits: &Limits) -> Result<(), RuntimeF
 }
 fn prepare_schema(schema: &Value, limits: &Limits) -> Result<NativeSchemas, RuntimeFailure> {
     let schema =
-        JsonDocument::from_value(schema, limits).map_err(|_| fail(FailureCode::McpProtocol))?;
+        JsonDocument::from_value(schema, limits).map_err(FailureCode::McpProtocol.redact())?;
     let catalog = SchemaCatalog::new(vec![("urn:htlk:mcp:client-value".into(), schema)], limits)
-        .map_err(|_| fail(FailureCode::McpProtocol))?;
+        .map_err(FailureCode::McpProtocol.redact())?;
     NativeSchemas::compile(&catalog, NativeSchemaOptions::default(), limits)
-        .map_err(|_| fail(FailureCode::McpProtocol))
+        .map_err(FailureCode::McpProtocol.redact())
 }

@@ -39,7 +39,7 @@ impl McpInteractionHost {
                     .await
             }
         }
-        .map_err(|e| fail(e.code()))
+        .map_err(RuntimeFailure::from_store)
     }
     fn admit(
         &self,
@@ -49,14 +49,14 @@ impl McpInteractionHost {
         raw: &[u8],
     ) -> Result<SecurityLabels, RuntimeFailure> {
         let request =
-            JsonDocument::new(raw, &self.limits).map_err(|_| fail(FailureCode::McpProtocol))?;
+            JsonDocument::new(raw, &self.limits).map_err(FailureCode::McpProtocol.redact())?;
         validate_client_request(&request, &self.config, &self.limits)
-            .map_err(|_| fail(FailureCode::McpProtocol))?;
+            .map_err(FailureCode::McpProtocol.redact())?;
         let labels = self
             .authorizer
             .request_labels(owner, server, &request)?
             .union(&context.labels, &self.limits)
-            .map_err(|_| fail(FailureCode::Profile))?;
+            .map_err(FailureCode::Profile.redact())?;
         self.authorizer.authorize(
             owner.host(),
             McpClientAuthorization {

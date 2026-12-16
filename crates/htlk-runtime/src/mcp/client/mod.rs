@@ -146,7 +146,7 @@ impl McpOwner {
             Value::Text(name.into()),
         ]);
         let key = JsonDocument::from_value(&identity, limits)
-            .map_err(|_| fail(FailureCode::Input))?
+            .map_err(FailureCode::Input.redact())?
             .digest();
         Ok(Self {
             host,
@@ -297,7 +297,7 @@ impl McpRpcError {
     /// Returns bounded JSON ingress or invalid error shape.
     pub fn from_bytes(bytes: &[u8], limits: &Limits) -> Result<Self, RuntimeFailure> {
         let document =
-            JsonDocument::new(bytes, limits).map_err(|_| fail(FailureCode::McpProtocol))?;
+            JsonDocument::new(bytes, limits).map_err(FailureCode::McpProtocol.redact())?;
         Self::checked(document, bytes.to_vec())
     }
     fn checked(document: JsonDocument, original: Vec<u8>) -> Result<Self, RuntimeFailure> {
@@ -539,7 +539,7 @@ impl McpUsage {
                 .map(|n| {
                     i64::try_from(n)
                         .map(Value::Integer)
-                        .map_err(|_| fail(FailureCode::Profile))
+                        .map_err(FailureCode::Profile.redact())
                 })
                 .transpose()
                 .map(|v| v.unwrap_or(Value::Null))
@@ -566,7 +566,7 @@ impl McpUsage {
                     .map_or(Value::Null, |id| Value::Text(id.clone())),
             ),
         ])?;
-        htlk_executable::cbor::encode(&value, limits).map_err(|_| fail(FailureCode::Profile))?;
+        htlk_executable::cbor::encode(&value, limits).map_err(FailureCode::Profile.redact())?;
         Ok(value)
     }
 }
@@ -696,7 +696,7 @@ impl McpClientPersistence {
         self.store
             .acquire_mcp_owner(context, name, now, expires)
             .await
-            .map_err(|e| fail(e.code()))
+            .map_err(RuntimeFailure::from_store)
     }
     /// Renews a live host owner; the generation and outstanding accounting persist.
     ///
@@ -707,7 +707,7 @@ impl McpClientPersistence {
         self.store
             .renew_mcp_owner(owner, now, expires)
             .await
-            .map_err(|e| fail(e.code()))
+            .map_err(RuntimeFailure::from_store)
     }
     /// Releases host ownership after its transports have stopped. Work evidence
     /// persists; a later acquisition gets a higher generation.
@@ -718,21 +718,21 @@ impl McpClientPersistence {
         self.store
             .release_mcp_owner(owner, self.clock.now_ms()?)
             .await
-            .map_err(|e| fail(e.code()))
+            .map_err(RuntimeFailure::from_store)
     }
     fn lease_times(&self, lease_ms: u64) -> Result<(i64, i64), RuntimeFailure> {
         super::valid_timeout(lease_ms)?;
         let now = self.clock.now_ms()?;
         let expires = now
             .checked_add(lease_ms as i64)
-            .ok_or_else(|| fail(FailureCode::Profile))?;
+            .ok_or_else(FailureCode::Profile.on_missing())?;
         Ok((now, expires))
     }
     async fn validate(&self, owner: &McpOwner) -> Result<(), RuntimeFailure> {
         self.store
             .validate_mcp_owner(owner, self.clock.now_ms()?)
             .await
-            .map_err(|e| fail(e.code()))
+            .map_err(RuntimeFailure::from_store)
     }
 }
 
@@ -776,7 +776,7 @@ fn extensions(
         }
     }
     Ok(Value::Map(
-        Map::try_from_entries(entries).map_err(|_| fail(FailureCode::Profile))?,
+        Map::try_from_entries(entries).map_err(FailureCode::Profile.redact())?,
     ))
 }
 fn capabilities(handlers: &Handlers) -> Result<JsonDocument, RuntimeFailure> {
@@ -808,10 +808,10 @@ fn capabilities(handlers: &Handlers) -> Result<JsonDocument, RuntimeFailure> {
         ));
     }
     let capabilities = JsonDocument::from_value(
-        &Value::Map(Map::try_from_entries(capabilities).map_err(|_| fail(FailureCode::Profile))?),
+        &Value::Map(Map::try_from_entries(capabilities).map_err(FailureCode::Profile.redact())?),
         &Limits::default(),
     )
-    .map_err(|_| fail(FailureCode::Profile))?;
+    .map_err(FailureCode::Profile.redact())?;
     Ok(capabilities)
 }
 impl McpClientConfig {
@@ -898,10 +898,10 @@ impl McpClientConfig {
             settings.capabilities(&Limits::default())?.value().clone(),
         ));
         self.capabilities = JsonDocument::from_value(
-            &Value::Map(Map::try_from_entries(entries).map_err(|_| fail(FailureCode::Profile))?),
+            &Value::Map(Map::try_from_entries(entries).map_err(FailureCode::Profile.redact())?),
             &Limits::default(),
         )
-        .map_err(|_| fail(FailureCode::Profile))?;
+        .map_err(FailureCode::Profile.redact())?;
         self.task_receiver = Some(settings);
         Ok(self)
     }

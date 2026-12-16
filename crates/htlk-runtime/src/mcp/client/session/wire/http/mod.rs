@@ -49,7 +49,7 @@ impl Http {
             .no_deflate()
             .no_zstd()
             .build()
-            .map_err(|_| fail(FailureCode::McpTransport))?;
+            .map_err(FailureCode::McpTransport.redact())?;
         // Legacy static-header endpoints may retain a deployment query. OAuth
         // provider destinations are exact query-free resource indicators.
         let mut resource = parsed.clone();
@@ -60,7 +60,7 @@ impl Http {
             resource,
             limits,
         )
-        .map_err(|_| fail(FailureCode::McpIdentity))?;
+        .map_err(FailureCode::McpIdentity.redact())?;
         Ok(Self {
             client,
             url: parsed,
@@ -147,7 +147,7 @@ impl Http {
         if let Some(session) = &*self
             .session
             .lock()
-            .map_err(|_| fail(FailureCode::Invariant))?
+            .map_err(FailureCode::Invariant.redact())?
         {
             request = request.header("mcp-session-id", session);
         }
@@ -192,7 +192,7 @@ impl Http {
             && self
                 .session
                 .lock()
-                .map_err(|_| fail(FailureCode::Invariant))?
+                .map_err(FailureCode::Invariant.redact())?
                 .is_some()
         {
             wire.end(McpSessionEnd::SessionExpired);
@@ -207,14 +207,14 @@ impl Http {
         if let Some(session) = response.headers().get("mcp-session-id") {
             let session = session
                 .to_str()
-                .map_err(|_| fail(FailureCode::McpProtocol))?;
+                .map_err(FailureCode::McpProtocol.redact())?;
             if session.is_empty() || !session.bytes().all(|b| (0x21..=0x7e).contains(&b)) {
                 return Err(fail(FailureCode::McpProtocol));
             }
             let mut previous = self
                 .session
                 .lock()
-                .map_err(|_| fail(FailureCode::Invariant))?;
+                .map_err(FailureCode::Invariant.redact())?;
             if previous.as_ref().is_some_and(|s| s != session)
                 || (previous.is_none() && !initialize)
             {
@@ -233,13 +233,13 @@ impl Http {
             .body(bytes.to_vec())
             .send()
             .await
-            .map_err(|_| fail(FailureCode::McpTransport))?;
+            .map_err(FailureCode::McpTransport.redact())?;
         self.check(&response, wire, false, reqwest::Method::POST, None)?;
         if response.status() != StatusCode::ACCEPTED
             || response
                 .chunk()
                 .await
-                .map_err(|_| fail(FailureCode::McpTransport))?
+                .map_err(FailureCode::McpTransport.redact())?
                 .is_some()
         {
             return Err(fail(FailureCode::McpProtocol));
@@ -261,13 +261,13 @@ impl Http {
             .header("accept", "application/json, text/event-stream")
             .body(bytes.to_vec());
         if let Some(key) = idempotency_key {
-            let value = reqwest::header::HeaderValue::from_str(key)
-                .map_err(|_| fail(FailureCode::Input))?;
+            let value =
+                reqwest::header::HeaderValue::from_str(key).map_err(FailureCode::Input.redact())?;
             request = request.header("idempotency-key", value);
         }
         let request = request
             .build()
-            .map_err(|_| fail(FailureCode::McpTransport))?;
+            .map_err(FailureCode::McpTransport.redact())?;
         if wire.stop.is_cancelled() {
             return Err(fail(FailureCode::Cancelled));
         }
@@ -276,7 +276,7 @@ impl Http {
             .client
             .execute(request)
             .await
-            .map_err(|_| fail(FailureCode::McpTransport))?;
+            .map_err(FailureCode::McpTransport.redact())?;
         self.check(
             &response,
             wire,
@@ -301,7 +301,7 @@ impl Http {
         while wire
             .pending
             .lock()
-            .map_err(|_| fail(FailureCode::Invariant))?
+            .map_err(FailureCode::Invariant.redact())?
             .contains_key(id)
         {
             let Some(last) = cursor.as_deref().filter(|s: &&str| !s.is_empty()) else {
@@ -338,7 +338,7 @@ impl Http {
         request
             .send()
             .await
-            .map_err(|_| fail(FailureCode::McpTransport))
+            .map_err(FailureCode::McpTransport.redact())
     }
     pub async fn events(&self, wire: &Arc<Wire>) -> Result<(), RuntimeFailure> {
         let mut cursor: Option<String> = None;
@@ -392,7 +392,7 @@ fn destination(
     headers: &BTreeMap<String, String>,
     authenticated: bool,
 ) -> Result<reqwest::Url, RuntimeFailure> {
-    let parsed = reqwest::Url::parse(url).map_err(|_| fail(FailureCode::McpIdentity))?;
+    let parsed = reqwest::Url::parse(url).map_err(FailureCode::McpIdentity.redact())?;
     if !matches!(parsed.scheme(), "http" | "https")
         || !parsed.username().is_empty()
         || parsed.password().is_some()

@@ -135,7 +135,7 @@ impl Wire {
             ("params", request.params.clone()),
         ])?;
         let document =
-            JsonDocument::from_value(&message, limits).map_err(|_| fail(FailureCode::Input))?;
+            JsonDocument::from_value(&message, limits).map_err(FailureCode::Input.redact())?;
         Ok((key, document.as_bytes().to_vec()))
     }
     fn register(
@@ -152,11 +152,11 @@ impl Wire {
             context,
         } = authority;
         let method = request.method.as_str();
-        let progress = request_token(&request.params).map_err(|_| fail(FailureCode::Input))?;
+        let progress = request_token(&request.params).map_err(FailureCode::Input.redact())?;
         let mut pending = self
             .pending
             .lock()
-            .map_err(|_| fail(FailureCode::Invariant))?;
+            .map_err(FailureCode::Invariant.redact())?;
         if pending.len() >= self.config.limits.pending_requests {
             return Err(fail(FailureCode::McpTransport));
         }
@@ -187,12 +187,12 @@ impl Wire {
     }
     fn claim_progress(&self, token: &McpProgressToken) -> Result<(), RuntimeFailure> {
         let digest = JsonDocument::from_value(&token.to_value(), &self.limits)
-            .map_err(|_| fail(FailureCode::Input))?
+            .map_err(FailureCode::Input.redact())?
             .digest();
         let mut used = self
             .used_progress
             .lock()
-            .map_err(|_| fail(FailureCode::Invariant))?;
+            .map_err(FailureCode::Invariant.redact())?;
         if used.contains_key(&digest) {
             return Err(fail(FailureCode::Input));
         }

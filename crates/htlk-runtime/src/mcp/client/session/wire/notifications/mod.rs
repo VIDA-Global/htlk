@@ -87,7 +87,7 @@ impl Wire {
             )));
         }
         validate_mcp_message(shape, document, &self.limits)
-            .map_err(|_| fail(FailureCode::McpProtocol))?;
+            .map_err(FailureCode::McpProtocol.redact())?;
         self.decode_notification(method, document, associated)
             .map(Some)
     }
@@ -118,20 +118,20 @@ impl Wire {
     }
     fn resource_update(&self, params: Option<&Map>) -> Result<McpNotification, RuntimeFailure> {
         let uri = as_text(get(
-            params.ok_or_else(|| fail(FailureCode::McpProtocol))?,
+            params.ok_or_else(FailureCode::McpProtocol.on_missing())?,
             "uri",
         )?)?
         .to_owned();
         let subscription = self
             .subscriptions
             .lock()
-            .map_err(|_| fail(FailureCode::Invariant))?
+            .map_err(FailureCode::Invariant.redact())?
             .get(&uri)
             .map_or(McpResourceUpdateState::Unknown, |state| state.state);
         Ok(McpNotification::ResourceUpdated { uri, subscription })
     }
     fn log_message(&self, params: Option<&Map>) -> Result<McpNotification, RuntimeFailure> {
-        let params = params.ok_or_else(|| fail(FailureCode::McpProtocol))?;
+        let params = params.ok_or_else(FailureCode::McpProtocol.on_missing())?;
         Ok(McpNotification::Logging {
             level: model::logging_level(get(params, "level")?)?,
             logger: params
@@ -139,7 +139,7 @@ impl Wire {
                 .and_then(|v| as_text(v).ok())
                 .map(str::to_owned),
             data: JsonDocument::from_value(get(params, "data")?, &self.limits)
-                .map_err(|_| fail(FailureCode::McpProtocol))?,
+                .map_err(FailureCode::McpProtocol.redact())?,
         })
     }
 }

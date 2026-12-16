@@ -275,7 +275,7 @@ impl McpTaskReceiver {
         self.result_reply(
             request,
             task.protocol_task(&self.representation)
-                .map_err(|e| fail(e.code()))?,
+                .map_err(RuntimeFailure::from_store)?,
         )
         .map(Some)
     }
@@ -283,7 +283,7 @@ impl McpTaskReceiver {
 fn check_envelope(fields: &Map) -> Result<(), RuntimeFailure> {
     let id = fields
         .get("id")
-        .ok_or_else(|| fail(FailureCode::McpProtocol))?;
+        .ok_or_else(FailureCode::McpProtocol.on_missing())?;
     McpRequestId::from_value(id)?;
     if fields.get("jsonrpc") != Some(&Value::Text("2.0".into()))
         || fields.get("result").is_some()

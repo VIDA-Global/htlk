@@ -83,7 +83,7 @@ impl McpProgress {
         };
         let document = result.envelope(limits)?;
         validate_mcp_message(McpMessageKind::ProgressNotification, &document, limits)
-            .map_err(|_| fail(FailureCode::Input))?;
+            .map_err(FailureCode::Input.redact())?;
         Ok(result)
     }
     /// Exact integer/string token.
@@ -107,22 +107,20 @@ impl McpProgress {
             ("progressToken".into(), self.token.to_value()),
             (
                 "progress".into(),
-                Value::Float(
-                    FiniteFloat::new(self.progress).map_err(|_| fail(FailureCode::Input))?,
-                ),
+                Value::Float(FiniteFloat::new(self.progress).map_err(FailureCode::Input.redact())?),
             ),
         ];
         if let Some(total) = self.total {
             fields.push((
                 "total".into(),
-                Value::Float(FiniteFloat::new(total).map_err(|_| fail(FailureCode::Input))?),
+                Value::Float(FiniteFloat::new(total).map_err(FailureCode::Input.redact())?),
             ));
         }
         if let Some(message) = &self.message {
             fields.push(("message".into(), Value::Text(message.clone())));
         }
         Ok(Value::Map(
-            Map::try_from_entries(fields).map_err(|_| fail(FailureCode::Input))?,
+            Map::try_from_entries(fields).map_err(FailureCode::Input.redact())?,
         ))
     }
     pub(crate) fn envelope(&self, limits: &Limits) -> Result<JsonDocument, RuntimeFailure> {
@@ -130,7 +128,7 @@ impl McpProgress {
     }
     pub(crate) fn parse(document: &JsonDocument, limits: &Limits) -> Result<Self, RuntimeFailure> {
         validate_mcp_message(McpMessageKind::ProgressNotification, document, limits)
-            .map_err(|_| fail(FailureCode::McpProtocol))?;
+            .map_err(FailureCode::McpProtocol.redact())?;
         let params = as_map(get(as_map(document.value())?, "params")?)?;
         Self::from_params(params)
     }
@@ -359,7 +357,7 @@ pub(crate) fn envelope(
         ])?,
         limits,
     )
-    .map_err(|_| fail(FailureCode::Input))
+    .map_err(FailureCode::Input.redact())
 }
 pub(crate) fn logging_level(value: &Value) -> Result<McpLoggingLevel, RuntimeFailure> {
     use McpLoggingLevel::*;
@@ -371,5 +369,5 @@ pub(crate) fn logging_level(value: &Value) -> Result<McpLoggingLevel, RuntimeFai
     ]
     .into_iter()
     .find(|candidate| candidate.as_str() == level)
-    .ok_or_else(|| fail(FailureCode::McpProtocol))
+    .ok_or_else(FailureCode::McpProtocol.on_missing())
 }

@@ -457,7 +457,7 @@ impl McpAdapter for NativeMcpAdapter {
                 self.sessions.connect(binding, context, limits),
             )
             .await
-            .map_err(|_| fail(FailureCode::McpTimeout))?
+            .map_err(FailureCode::McpTimeout.redact())?
             .map(|connection| Box::new(connection) as Box<dyn McpConnection + 'a>)
         })
     }
@@ -473,7 +473,7 @@ impl McpAdapter for NativeMcpAdapter {
                 && self.idempotent_bindings.contains(
                     &binding
                         .digest(limits)
-                        .map_err(|_| fail(FailureCode::McpIdentity))?,
+                        .map_err(FailureCode::McpIdentity.redact())?,
                 ))
             .then_some(McpDeduplication::Protocol),
         )
@@ -517,7 +517,7 @@ impl McpAdapter for NativeMcpAdapter {
                 result
             })
             .await
-            .map_err(|_| fail(FailureCode::McpTimeout))?
+            .map_err(FailureCode::McpTimeout.redact())?
         })
     }
 }
@@ -537,7 +537,7 @@ fn valid_timeout(ms: u64) -> Result<(), RuntimeFailure> {
 fn obj<const N: usize>(entries: [(&str, Value); N]) -> Result<Value, RuntimeFailure> {
     Ok(Value::Map(
         Map::try_from_entries(entries.into_iter().map(|(key, value)| (key.into(), value)))
-            .map_err(|_| fail(FailureCode::McpProtocol))?,
+            .map_err(FailureCode::McpProtocol.redact())?,
     ))
 }
 fn as_map(value: &Value) -> Result<&Map, RuntimeFailure> {
@@ -548,7 +548,8 @@ fn as_map(value: &Value) -> Result<&Map, RuntimeFailure> {
     }
 }
 fn get<'a>(map: &'a Map, key: &str) -> Result<&'a Value, RuntimeFailure> {
-    map.get(key).ok_or_else(|| fail(FailureCode::McpProtocol))
+    map.get(key)
+        .ok_or_else(FailureCode::McpProtocol.on_missing())
 }
 fn as_text(value: &Value) -> Result<&str, RuntimeFailure> {
     if let Value::Text(text) = value {

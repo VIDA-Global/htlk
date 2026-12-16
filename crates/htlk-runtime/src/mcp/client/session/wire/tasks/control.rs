@@ -34,7 +34,7 @@ impl Wire {
         let permit = capacity
             .clone()
             .try_acquire_owned()
-            .map_err(|_| fail(FailureCode::Budget))?;
+            .map_err(FailureCode::Budget.redact())?;
         let memory = if cancelling {
             None
         } else {
@@ -63,7 +63,7 @@ impl Wire {
         let mut waits = self
             .task_waits
             .lock()
-            .map_err(|_| fail(FailureCode::Invariant))?;
+            .map_err(FailureCode::Invariant.redact())?;
         if let Some((digest, _)) = waits.get(request_id) {
             return if *digest == request.digest() {
                 Ok(false)
@@ -106,13 +106,13 @@ impl Wire {
         let session = wire
             .stored_session
             .as_ref()
-            .ok_or_else(|| fail(FailureCode::Profile))?;
+            .ok_or_else(FailureCode::Profile.on_missing())?;
         if let Some(reply) = receiver
             .handle_request(
                 &wire.owner,
                 wire.server
                     .digest(&wire.limits)
-                    .map_err(|_| fail(FailureCode::McpIdentity))?,
+                    .map_err(FailureCode::McpIdentity.redact())?,
                 session.id,
                 request,
                 token,
@@ -128,7 +128,7 @@ impl Wire {
             (*self.config).clone(),
             self.config
                 .task_receiver
-                .ok_or_else(|| fail(FailureCode::Profile))?,
+                .ok_or_else(FailureCode::Profile.on_missing())?,
         )
     }
     async fn send_control_reply(

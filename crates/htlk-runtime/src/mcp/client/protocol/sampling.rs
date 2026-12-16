@@ -27,7 +27,7 @@ fn binary(content: &Value, limits: &Limits) -> Result<(), RuntimeFailure> {
     for block in blocks(content) {
         let block = as_map(block)?;
         crate::mcp::protocol::content_binary(block, limits)
-            .map_err(|_| fail(FailureCode::McpProtocol))?;
+            .map_err(FailureCode::McpProtocol.redact())?;
         if block.get("type") == Some(&Value::Text("tool_result".into())) {
             binary(get(block, "content")?, limits)?;
         }
@@ -226,7 +226,7 @@ fn check_input(block: &Map, params: &Map, limits: &Limits) -> Result<(), Runtime
     let tool = tools
         .iter()
         .find(|tool| as_map(tool).is_ok_and(|fields| fields.get("name") == Some(name)))
-        .ok_or_else(|| fail(FailureCode::McpProtocol))?;
+        .ok_or_else(FailureCode::McpProtocol.on_missing())?;
     schema(
         get(as_map(tool)?, "inputSchema")?,
         get(block, "input")?,

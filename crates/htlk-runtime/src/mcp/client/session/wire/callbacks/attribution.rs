@@ -45,7 +45,7 @@ impl Wire {
             let pending = self
                 .pending
                 .lock()
-                .map_err(|_| fail(FailureCode::Invariant))?;
+                .map_err(FailureCode::Invariant.redact())?;
             if origin_id.is_none() && matches!(self.transport, Transport::Stdio { .. }) {
                 origin_id = serialized(&pending)?;
                 if origin_id.is_some() {
@@ -93,8 +93,8 @@ impl Wire {
         let deadline_ms = persistence
             .clock
             .now_ms()?
-            .checked_add(i64::try_from(remaining).map_err(|_| fail(FailureCode::Profile))?)
-            .ok_or_else(|| fail(FailureCode::Profile))?;
+            .checked_add(i64::try_from(remaining).map_err(FailureCode::Profile.redact())?)
+            .ok_or_else(FailureCode::Profile.on_missing())?;
         self.check_operation(operation.as_ref())?;
         let context = McpInteractionContext {
             work: None,
@@ -132,7 +132,7 @@ impl Wire {
                 != self
                     .server
                     .digest(&self.limits)
-                    .map_err(|_| fail(FailureCode::McpIdentity))?
+                    .map_err(FailureCode::McpIdentity.redact())?
                 || !matches!(self.owner.scope(), McpOwnerScope::Run(run) if run == &operation.origin.run_id))
         {
             return Err(fail(FailureCode::McpIdentity));

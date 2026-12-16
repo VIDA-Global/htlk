@@ -51,7 +51,7 @@ impl Wire {
             .len()
             .saturating_add(
                 JsonDocument::from_value(&lease.token.to_value(), &self.limits)
-                    .map_err(|_| fail(FailureCode::McpProtocol))?
+                    .map_err(FailureCode::McpProtocol.redact())?
                     .as_bytes()
                     .len()
                     .saturating_mul(2),
@@ -67,7 +67,7 @@ impl Wire {
         let mut progress = self
             .task_progress
             .lock()
-            .map_err(|_| fail(FailureCode::Invariant))?;
+            .map_err(FailureCode::Invariant.redact())?;
         progress.retain(|_, state| {
             !state.lease.cancellation.is_cancelled()
                 && tokio::time::Instant::now() < state.lease.deadline
@@ -121,7 +121,7 @@ impl Wire {
         let mut pending = self
             .pending
             .lock()
-            .map_err(|_| fail(FailureCode::Invariant))?;
+            .map_err(FailureCode::Invariant.redact())?;
         let found = pending.iter_mut().find(|(_, p)| {
             p.progress
                 .as_ref()
@@ -166,7 +166,7 @@ impl Wire {
         let mut tasks = self
             .task_progress
             .lock()
-            .map_err(|_| fail(FailureCode::Invariant))?;
+            .map_err(FailureCode::Invariant.redact())?;
         let Some(task) = tasks.get_mut(update.token()) else {
             return Ok(McpNotification::Ignored(Ignored::UnknownProgressToken));
         };

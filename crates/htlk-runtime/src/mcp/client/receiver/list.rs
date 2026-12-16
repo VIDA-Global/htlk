@@ -48,10 +48,10 @@ impl McpTaskReceiver {
             entries.push(("nextCursor".into(), Value::Text(cursor)));
         }
         let page = JsonDocument::from_value(
-            &Value::Map(Map::try_from_entries(entries).map_err(|_| fail(FailureCode::Profile))?),
+            &Value::Map(Map::try_from_entries(entries).map_err(FailureCode::Profile.redact())?),
             &self.representation,
         )
-        .map_err(|_| fail(FailureCode::Profile))?;
+        .map_err(FailureCode::Profile.redact())?;
         self.result_reply(request, page)
     }
     async fn visible_tasks(
@@ -79,7 +79,7 @@ impl McpTaskReceiver {
             {
                 tasks.push(
                     task.protocol_task(&self.representation)
-                        .map_err(|e| fail(e.code()))?
+                        .map_err(RuntimeFailure::from_store)?
                         .value()
                         .clone(),
                 );

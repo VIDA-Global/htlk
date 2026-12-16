@@ -14,7 +14,7 @@ impl Wire {
             .config
             .persistence
             .as_ref()
-            .ok_or_else(|| fail(FailureCode::Profile))?;
+            .ok_or_else(FailureCode::Profile.on_missing())?;
         let mut record = self
             .wait_for_work(context, deadline, receive, persistence)
             .await
@@ -113,9 +113,9 @@ impl Wire {
         let raw = record
             .reply
             .as_ref()
-            .ok_or_else(|| fail(FailureCode::EffectUncertain))?;
+            .ok_or_else(FailureCode::EffectUncertain.on_missing())?;
         let reply =
-            JsonDocument::new(raw, &self.limits).map_err(|_| fail(FailureCode::McpProtocol))?;
+            JsonDocument::new(raw, &self.limits).map_err(FailureCode::McpProtocol.redact())?;
         host.authorize(
             self.owner.host(),
             &self.owner,
@@ -123,7 +123,7 @@ impl Wire {
                 server: self
                     .server
                     .digest(&self.limits)
-                    .map_err(|_| fail(FailureCode::McpIdentity))?,
+                    .map_err(FailureCode::McpIdentity.redact())?,
                 record,
             },
             McpClientAction::Deliver,
@@ -141,7 +141,7 @@ impl Wire {
             .config
             .persistence
             .as_ref()
-            .ok_or_else(|| fail(FailureCode::Profile))?;
+            .ok_or_else(FailureCode::Profile.on_missing())?;
         for attempt in 0..2 {
             self.record_delivery(persistence, id, false).await?;
             match self.send_bytes(raw, None).await {
@@ -173,7 +173,7 @@ impl Wire {
             .store
             .record_mcp_delivery(&self.owner, id, confirmed, persistence.clock.now_ms()?)
             .await
-            .map_err(|e| fail(e.code()))?;
+            .map_err(RuntimeFailure::from_store)?;
         Ok(())
     }
 }

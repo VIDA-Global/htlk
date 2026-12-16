@@ -24,7 +24,7 @@ impl Wire {
             .task_controls
             .clone()
             .try_acquire_owned()
-            .map_err(|_| fail(FailureCode::Budget))?;
+            .map_err(FailureCode::Budget.redact())?;
         let wire = self.clone();
         tokio::spawn(async move {
             let (_permit, _memory) = (permit, memory);
@@ -33,16 +33,16 @@ impl Wire {
                     (*wire.config).clone(),
                     wire.config
                         .task_receiver
-                        .ok_or_else(|| fail(FailureCode::Profile))?,
+                        .ok_or_else(FailureCode::Profile.on_missing())?,
                 )?;
                 let session = wire
                     .stored_session
                     .as_ref()
-                    .ok_or_else(|| fail(FailureCode::Profile))?;
+                    .ok_or_else(FailureCode::Profile.on_missing())?;
                 let server = wire
                     .server
                     .digest(&wire.limits)
-                    .map_err(|_| fail(FailureCode::McpIdentity))?;
+                    .map_err(FailureCode::McpIdentity.redact())?;
                 if let Some(acceptance) = receiver
                     .accept(&wire.owner, server, session.id, interaction, &request)
                     .await?
@@ -65,15 +65,15 @@ impl Wire {
             .config
             .persistence
             .as_ref()
-            .ok_or_else(|| fail(FailureCode::Profile))?;
+            .ok_or_else(FailureCode::Profile.on_missing())?;
         let session = self
             .stored_session
             .as_ref()
-            .ok_or_else(|| fail(FailureCode::Profile))?;
+            .ok_or_else(FailureCode::Profile.on_missing())?;
         let server = self
             .server
             .digest(&self.limits)
-            .map_err(|_| fail(FailureCode::McpIdentity))?;
+            .map_err(FailureCode::McpIdentity.redact())?;
         let host = McpInteractionHost::new((*self.config).clone())?;
         let record = host
             .record(&self.owner, acceptance.task.interaction_id())
@@ -140,7 +140,7 @@ impl Wire {
                 persistence.clock.now_ms()?,
             )
             .await
-            .map_err(|e| fail(e.code()))?;
+            .map_err(RuntimeFailure::from_store)?;
         Ok(())
     }
 }

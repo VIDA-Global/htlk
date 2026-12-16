@@ -85,7 +85,7 @@ impl Exchange {
                 tokio::select! {
                     biased;
                     result = &mut *receive, if observed.is_none() => {
-                        let reply = result.map_err(|_| fail(FailureCode::McpTransport))?;
+                        let reply = result.map_err(FailureCode::McpTransport.redact())?;
                         if sent { return Ok(reply); }
                         *observed = Some(reply);
                     },

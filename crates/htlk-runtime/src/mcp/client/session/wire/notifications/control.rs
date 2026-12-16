@@ -41,7 +41,7 @@ impl Wire {
         }
         let document = model::envelope("notifications/roots/list_changed", obj([])?, &self.limits)?;
         validate_mcp_message(McpMessageKind::RootsChanged, &document, &self.limits)
-            .map_err(|_| fail(FailureCode::Input))?;
+            .map_err(FailureCode::Input.redact())?;
         self.submit_control(Control::RootsChanged, document, cancellation)
             .await
     }
@@ -138,7 +138,7 @@ impl Wire {
         let incoming = self
             .incoming
             .lock()
-            .map_err(|_| fail(FailureCode::Invariant))?;
+            .map_err(FailureCode::Invariant.redact())?;
         if !incoming
             .get(request)
             .is_some_and(|(actual, _)| actual == digest)
@@ -148,10 +148,10 @@ impl Wire {
         let mut progress = self
             .callback_progress
             .lock()
-            .map_err(|_| fail(FailureCode::Invariant))?;
+            .map_err(FailureCode::Invariant.redact())?;
         let state = progress
             .get_mut(request)
-            .ok_or_else(|| fail(FailureCode::Fenced))?;
+            .ok_or_else(FailureCode::Fenced.on_missing())?;
         self.advance(state, update)?;
         Ok((state.context.clone(), state.request.clone()))
     }
@@ -164,7 +164,7 @@ impl Wire {
             .config
             .persistence
             .as_ref()
-            .ok_or_else(|| fail(FailureCode::Profile))?
+            .ok_or_else(FailureCode::Profile.on_missing())?
             .clock
             .now_ms()?;
         if state.cancellation.is_cancelled() || now >= state.deadline_ms {
@@ -186,12 +186,12 @@ impl Wire {
             .config
             .authorizer
             .as_ref()
-            .ok_or_else(|| fail(FailureCode::Profile))?;
+            .ok_or_else(FailureCode::Profile.on_missing())?;
         let additional = authorizer.result_labels(self.owner.host(), &self.owner, document)?;
         let labels = context
             .labels
             .union(&additional, &self.limits)
-            .map_err(|_| fail(FailureCode::Profile))?;
+            .map_err(FailureCode::Profile.redact())?;
         authorizer.authorize(
             self.owner.host(),
             McpClientAuthorization {
@@ -201,7 +201,7 @@ impl Wire {
                 server: Some(
                     self.server
                         .digest(&self.limits)
-                        .map_err(|_| fail(FailureCode::McpIdentity))?,
+                        .map_err(FailureCode::McpIdentity.redact())?,
                 ),
                 interaction_id: Some(context.interaction_id),
                 request_digest: Some(request.digest()),
@@ -228,7 +228,7 @@ impl Wire {
         let mut progress = self
             .callback_progress
             .lock()
-            .map_err(|_| fail(FailureCode::Invariant))?;
+            .map_err(FailureCode::Invariant.redact())?;
         if progress.values().any(|state| state.token == token) {
             return Err(fail(FailureCode::McpProtocol));
         }
@@ -256,14 +256,16 @@ impl Wire {
                 let (wire, request, cancellation) =
                     (wire.clone(), request_id.clone(), cancellation.clone());
                 Box::pin(async move {
-                    let wire = wire.upgrade().ok_or_else(|| fail(FailureCode::Fenced))?;
+                    let wire = wire
+                        .upgrade()
+                        .ok_or_else(FailureCode::Fenced.on_missing())?;
                     let document = update.envelope(&wire.limits)?;
                     validate_mcp_message(
                         McpMessageKind::ProgressNotification,
                         &document,
                         &wire.limits,
                     )
-                    .map_err(|_| fail(FailureCode::Input))?;
+                    .map_err(FailureCode::Input.redact())?;
                     wire.submit_control(
                         Control::Progress {
                             request,

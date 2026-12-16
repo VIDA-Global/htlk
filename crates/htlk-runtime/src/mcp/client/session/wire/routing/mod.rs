@@ -37,7 +37,7 @@ impl Wire {
             return Err(fail(FailureCode::McpProtocol));
         }
         let document =
-            JsonDocument::new(bytes, &self.limits).map_err(|_| fail(FailureCode::McpProtocol))?;
+            JsonDocument::new(bytes, &self.limits).map_err(FailureCode::McpProtocol.redact())?;
         let fields = as_map(document.value())?;
         if fields.get("jsonrpc") != Some(&Value::Text("2.0".into())) {
             return Err(fail(FailureCode::McpProtocol));
@@ -79,7 +79,7 @@ impl Wire {
             return Ok(None);
         };
         let Some(task_id) =
-            mcp_related_task_id(params).map_err(|_| fail(FailureCode::McpProtocol))?
+            mcp_related_task_id(params).map_err(FailureCode::McpProtocol.redact())?
         else {
             return Ok(None);
         };
@@ -87,7 +87,7 @@ impl Wire {
             .config
             .persistence
             .as_ref()
-            .ok_or_else(|| fail(FailureCode::McpProtocol))?;
+            .ok_or_else(FailureCode::McpProtocol.on_missing())?;
         Ok(Some(
             persistence
                 .store
@@ -95,16 +95,16 @@ impl Wire {
                     &self.owner,
                     self.stored_session
                         .as_ref()
-                        .ok_or_else(|| fail(FailureCode::Profile))?
+                        .ok_or_else(FailureCode::Profile.on_missing())?
                         .id,
                     self.server
                         .digest(&self.limits)
-                        .map_err(|_| fail(FailureCode::McpIdentity))?,
+                        .map_err(FailureCode::McpIdentity.redact())?,
                     task_id,
                     persistence.clock.now_ms()?,
                 )
                 .await
-                .map_err(|e| fail(e.code()))?,
+                .map_err(RuntimeFailure::from_store)?,
         ))
     }
     async fn default_response(

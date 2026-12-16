@@ -17,7 +17,7 @@ impl Wire {
         let request = self
             .pending
             .lock()
-            .map_err(|_| fail(FailureCode::Invariant))?
+            .map_err(FailureCode::Invariant.redact())?
             .remove(&id);
         if let Some(request) = request {
             self.deliver(id, request, result, raw_result).await?;
@@ -28,10 +28,9 @@ impl Wire {
         let pending = self
             .pending
             .lock()
-            .map_err(|_| fail(FailureCode::Invariant))?;
+            .map_err(FailureCode::Invariant.redact())?;
         if let Some(request) = pending.get(id) {
-            JsonDocument::new(bytes, &request.limits)
-                .map_err(|_| fail(FailureCode::McpProtocol))?;
+            JsonDocument::new(bytes, &request.limits).map_err(FailureCode::McpProtocol.redact())?;
             if !request.sent.load(Ordering::Acquire) {
                 return Err(fail(FailureCode::McpProtocol));
             }
@@ -53,7 +52,7 @@ impl Wire {
             let raw = payload::member(bytes, "result", &self.limits)?;
             (
                 Ok(JsonDocument::new(raw, &self.limits)
-                    .map_err(|_| fail(FailureCode::McpProtocol))?),
+                    .map_err(FailureCode::McpProtocol.redact())?),
                 Some(raw.to_vec()),
             )
         } else {

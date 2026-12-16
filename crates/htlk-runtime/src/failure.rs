@@ -7,6 +7,52 @@ use htlk_executable::{
 };
 use std::{fmt, str::FromStr};
 
+#[test]
+fn protected_transport_details_never_enter_graph_visible_records() {
+    let limits = Limits::default();
+    let remote = "private server detail";
+    for (code, wire) in [
+        (FailureCode::McpProtocol, "MCP_PROTOCOL"),
+        (FailureCode::McpTransport, "MCP_TRANSPORT"),
+        (FailureCode::McpIdentity, "MCP_IDENTITY"),
+    ] {
+        let failure = Err::<(), _>(remote).map_err(code.redact()).unwrap_err();
+        let absent = None::<()>.ok_or_else(code.on_missing()).unwrap_err();
+        let record = failure.to_value(&limits).unwrap();
+        assert_eq!(absent.to_value(&limits).unwrap(), record);
+        let Value::Map(fields) = &record else {
+            panic!("expected a failure record")
+        };
+        assert_eq!(fields.len(), 2);
+        assert_eq!(fields.get("code"), Some(&Value::Text(wire.into())));
+        let Some(Value::Text(message)) = fields.get("message") else {
+            panic!("missing message")
+        };
+        assert!(!message.is_empty());
+        assert!(!message.contains(remote));
+        assert_eq!(
+            RuntimeFailure::from_value(&record, &limits).unwrap(),
+            failure
+        );
+    }
+}
+
+#[test]
+fn persistence_failures_retain_authority_integrity_and_deadline_classifications() {
+    use crate::store::StoreError;
+    for (cause, expected) in [
+        (StoreError::Fenced, "E_FENCED"),
+        (StoreError::Corrupt, "E_DIGEST"),
+        (StoreError::Invalid, "E_INPUT"),
+        (StoreError::Database, "E_INVARIANT"),
+        (StoreError::Deadline(FailureCode::McpTimeout), "MCP_TIMEOUT"),
+    ] {
+        let failure = RuntimeFailure::from_store(cause);
+        assert_eq!(failure.code().as_str(), expected);
+        assert!(!failure.message().contains(&cause.to_string()));
+    }
+}
+
 /// Protected causal metadata, stored separately from graph-visible error values.
 /// Inspection must authorize access to both the source outcome and this location.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,6 +147,16 @@ pub enum FailureBoundary {
     Output,
 }
 impl FailureCode {
+    /// Discard protected details at the boundary, allocating the fixed message
+    /// only on the failure path.
+    pub(crate) fn redact<E>(self) -> impl FnOnce(E) -> RuntimeFailure {
+        move |_| RuntimeFailure::new(self)
+    }
+
+    pub(crate) fn on_missing(self) -> impl FnOnce() -> RuntimeFailure {
+        move || RuntimeFailure::new(self)
+    }
+
     /// Maps actual-value checks without turning operational errors, limit
     /// exhaustion, absence or unavailable dependencies into schema mismatches.
     pub fn for_evaluation(error: &EvaluationError, boundary: FailureBoundary) -> Self {
@@ -127,6 +183,10 @@ pub struct RuntimeFailure {
     message: String,
 }
 impl RuntimeFailure {
+    pub(crate) fn from_store(error: crate::store::StoreError) -> Self {
+        Self::new(error.code())
+    }
+
     /// Creates the fixed redacted message for a failure classification.
     pub fn new(code: FailureCode) -> Self {
         Self {

@@ -62,15 +62,15 @@ impl Wire {
             .config
             .persistence
             .as_ref()
-            .ok_or_else(|| fail(FailureCode::Profile))?;
+            .ok_or_else(FailureCode::Profile.on_missing())?;
         let session = self
             .stored_session
             .as_ref()
-            .ok_or_else(|| fail(FailureCode::Profile))?;
+            .ok_or_else(FailureCode::Profile.on_missing())?;
         let id = persistence
             .store
             .mcp_interaction_id(session.id, request_id)
-            .map_err(|e| fail(e.code()))?;
+            .map_err(RuntimeFailure::from_store)?;
         Ok((persistence, id))
     }
     fn dispatch(self: &Arc<Self>, callback: Callback) -> Result<(), RuntimeFailure> {
@@ -90,7 +90,7 @@ impl Wire {
         let mut incoming = self
             .incoming
             .lock()
-            .map_err(|_| fail(FailureCode::Invariant))?;
+            .map_err(FailureCode::Invariant.redact())?;
         if let Some((digest, _)) = incoming.get(request_id) {
             if *digest != request.digest() {
                 return Err(fail(FailureCode::McpProtocol));
@@ -98,7 +98,7 @@ impl Wire {
             if self
                 .accepted_callbacks
                 .lock()
-                .map_err(|_| fail(FailureCode::Invariant))?
+                .map_err(FailureCode::Invariant.redact())?
                 .contains(request_id)
             {
                 self.replay_task_acceptance(request.clone(), id)?;
@@ -149,7 +149,7 @@ impl Wire {
             .executors
             .callbacks
             .as_ref()
-            .ok_or_else(|| fail(FailureCode::Profile))?
+            .ok_or_else(FailureCode::Profile.on_missing())?
             .submit(async move {
                 wire.run_callback(work_host, work_context, work_request, raw)
                     .await

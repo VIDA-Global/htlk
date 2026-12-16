@@ -121,13 +121,13 @@ impl McpTaskReceiverSettings {
                 (
                     "requests",
                     Value::Map(
-                        Map::try_from_entries(requests).map_err(|_| fail(FailureCode::Profile))?,
+                        Map::try_from_entries(requests).map_err(FailureCode::Profile.redact())?,
                     ),
                 ),
             ])?,
             limits,
         )
-        .map_err(|_| fail(FailureCode::Profile))
+        .map_err(FailureCode::Profile.redact())
     }
     fn request_capabilities(&self) -> Result<Vec<(String, Value)>, RuntimeFailure> {
         let mut requests = vec![];
@@ -189,7 +189,7 @@ impl McpTaskReceiver {
         let persistence = config
             .persistence
             .clone()
-            .ok_or_else(|| fail(FailureCode::Profile))?;
+            .ok_or_else(FailureCode::Profile.on_missing())?;
         settings.check_handlers(&config)?;
         let representation = persistence.store.config().limits.clone();
         if settings.limits.result_bytes() < representation.max_document_bytes / 8 + 256
@@ -260,10 +260,10 @@ impl McpTaskReceiver {
                 self.settings.limits,
             )
             .await
-            .map_err(|e| fail(e.code()))?;
+            .map_err(RuntimeFailure::from_store)?;
         let result = task
             .acceptance(&self.representation)
-            .map_err(|e| fail(e.code()))?;
+            .map_err(RuntimeFailure::from_store)?;
         Ok(Some(McpReceivedTaskAcceptance { task, result }))
     }
 
@@ -281,7 +281,7 @@ impl McpTaskReceiver {
         }
         let underlying = mcp_without_task_augmentation(request, &self.representation)?;
         validate_client_request(&underlying, &self.config, &self.representation)
-            .map_err(|_| fail(FailureCode::McpProtocol))?;
+            .map_err(FailureCode::McpProtocol.redact())?;
         Ok(true)
     }
     fn store_error_reply(
@@ -333,7 +333,7 @@ impl McpTaskReceiver {
         if bytes.len() > self.settings.wait.response_bytes {
             return Err(fail(FailureCode::Budget));
         }
-        JsonDocument::new(&bytes, &self.representation).map_err(|_| fail(FailureCode::McpProtocol))
+        JsonDocument::new(&bytes, &self.representation).map_err(FailureCode::McpProtocol.redact())
     }
 }
 
@@ -363,14 +363,14 @@ pub fn mcp_without_task_augmentation(
                 .filter(|(key, _)| *key != "task")
                 .map(|(key, value)| (key.into(), value.clone())),
         )
-        .map_err(|_| fail(FailureCode::McpProtocol))?;
+        .map_err(FailureCode::McpProtocol.redact())?;
         entries.push(("params".into(), Value::Map(params)));
     }
     JsonDocument::from_value(
-        &Value::Map(Map::try_from_entries(entries).map_err(|_| fail(FailureCode::McpProtocol))?),
+        &Value::Map(Map::try_from_entries(entries).map_err(FailureCode::McpProtocol.redact())?),
         limits,
     )
-    .map_err(|_| fail(FailureCode::McpProtocol))
+    .map_err(FailureCode::McpProtocol.redact())
 }
 
 /// Adds task association to nested request/notification params, preserving the
@@ -407,11 +407,11 @@ pub fn mcp_with_received_task_metadata(
         .collect();
     entries.push((
         "_meta".into(),
-        Value::Map(Map::try_from_entries(meta).map_err(|_| fail(FailureCode::McpProtocol))?),
+        Value::Map(Map::try_from_entries(meta).map_err(FailureCode::McpProtocol.redact())?),
     ));
     JsonDocument::from_value(
-        &Value::Map(Map::try_from_entries(entries).map_err(|_| fail(FailureCode::McpProtocol))?),
+        &Value::Map(Map::try_from_entries(entries).map_err(FailureCode::McpProtocol.redact())?),
         limits,
     )
-    .map_err(|_| fail(FailureCode::McpProtocol))
+    .map_err(FailureCode::McpProtocol.redact())
 }

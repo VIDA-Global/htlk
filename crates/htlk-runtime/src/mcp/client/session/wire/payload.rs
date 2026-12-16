@@ -94,7 +94,7 @@ fn container_end(bytes: &[u8], start: usize) -> Result<usize, RuntimeFailure> {
             b'}' | b']' => {
                 depth = depth
                     .checked_sub(1)
-                    .ok_or_else(|| fail(FailureCode::McpProtocol))?;
+                    .ok_or_else(FailureCode::McpProtocol.on_missing())?;
                 if depth == 0 {
                     return Ok(at + 1);
                 }
