@@ -283,8 +283,8 @@ failure. Release publishing depends on both ordinary validation and coverage.
 
 Coverage validation rejects missing/malformed/duplicate core measurements, new
 unconfigured production crates, invalid baseline configuration and absent branch
-instrumentation. Percentage and uncovered-line comparisons are advisory; `--check`
-remains available for explicit strict local comparisons. Node tests also exercise CLI
+instrumentation. CI and releases use `--check` to enforce percentage floors.
+Uncovered-line counts are diagnostic. Node tests also exercise CLI
 failure statuses and the facade's transition from reexports to executable code.
 
 ## Documentation checks

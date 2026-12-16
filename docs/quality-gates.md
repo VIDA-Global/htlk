@@ -19,7 +19,7 @@ python3 -m venv target/quality
 source target/quality/bin/activate
 pip install -r tools/quality/requirements.txt
 python -m unittest discover tools/quality
-python tools/quality/structure.py "$base"
+python tools/quality/structure.py
 node --test tools/quality/*.test.mjs
 node tools/quality/history.mjs
 cargo machete
@@ -39,24 +39,24 @@ node tools/quality/mutation.mjs target/quality.patch
 
 ## Interpreting failures
 
-- Stable coverage checks lines, functions and missed-line budgets; nightly checks
-  lines and branches. The runtime's original advisory allowance predated the current
-  suite. Runs on main and a dependency PR missed 3,641 and 3,637 lines respectively;
-  the enforced allowance is 3,650. Changed lines with LCOV counts require 95%
+- Stable coverage checks lines and functions; nightly checks lines and branches.
+  Each crate requires 95% lines, 95% functions and 90% branches, except
+  `htlk-executable` (98%, 97%, 95% respectively) and the facade (100% for
+  applicable metrics). Changed lines with LCOV counts require 95%
   coverage on PRs. Missing file evidence fails; inspect the report for sources
   containing only declarations. Unmapped lines don't count toward the percentage.
 - Mutation testing runs all-feature workspace library tests for candidates found
-  in the diff. Catch at least 80% of viable mutants; timeouts and incomplete runs
+  in the diff. Catch at least 85% of viable mutants; timeouts and incomplete runs
   fail. No candidates or only unbuildable mutants yield no score. Inspect missed
   mutations and test independent observable outcomes.
 - [Limits](../tools/quality/policy.json) apply to Rust source trees including
-  inline tests. Existing violations may not grow. The previous tree is measured
-  afresh, so improvements above the limit become the next ceiling. Renamed or
-  moved functions are new. Split complex decisions into cohesive helpers.
+  inline tests. Every function must meet the same ceilings: 10 cyclomatic,
+  15 cognitive, 60 lines, 4 nesting levels and 6 arguments. Workspace duplication
+  must stay at or below 3%. Unsafe keywords are prohibited.
   The checker counts conditional branches, match arms, short-circuit operators and
   `?` for cyclomatic complexity. Cognitive complexity weights control constructs
   by nesting. Length counts body token lines excluding standalone delimiters.
-  Arguments include receivers. Unsafe keywords are counted per file.
+  Arguments include receivers.
   Duplication counts lines in both copies of exact 70-token spans, ignoring comments.
 - Token vocabulary volume, the derived maintainability estimate, comment lines,
   and 30/90-day churn are diagnostic. They do not determine merge eligibility.

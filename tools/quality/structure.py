@@ -1,4 +1,4 @@
-"""Compare Rust source trees using stable file, enclosing item and function names."""
+"""Enforce absolute structural limits across the committed Rust source tree."""
 import collections
 import json
 import math
@@ -112,10 +112,10 @@ def qualified(node):
     return "::".join(reversed(parts))
 
 
-def regressions(before, after):
-    for name, metrics in after.items():
+def violations(measurements):
+    for name, metrics in measurements.items():
         for key, value in metrics.items():
-            ceiling = max(LIMITS[key], before.get(name, {}).get(key, 0))
+            ceiling = LIMITS[key]
             if value > ceiling:
                 yield f"{name}: {key} {value} > {ceiling}"
 
@@ -128,10 +128,9 @@ def sources(ref):
 
 
 if __name__ == "__main__":
-    before, baseline = analyze(sources(sys.argv[1]))
-    after, current = analyze(sources("HEAD"))
-    failures = list(regressions(before, after))
-    output = f"Base: {baseline}\n\nCandidate: {current}\n" + "\n".join(failures)
+    measurements, current = analyze(sources("HEAD"))
+    failures = list(violations(measurements))
+    output = f"Candidate: {current}\nViolations: {len(failures)}\n" + "\n".join(failures)
     print(output)
     if "GITHUB_STEP_SUMMARY" in os.environ:
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:

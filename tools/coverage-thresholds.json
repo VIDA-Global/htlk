@@ -1,7 +1,7 @@
 {
-  "htlk-analyzer": { "lines": 91.6, "functions": 89, "max_uncovered_lines": 506 },
-  "htlk-compiler": { "lines": 94.8, "functions": 81, "max_uncovered_lines": 193 },
-  "htlk-executable": { "lines": 98.1, "functions": 97, "max_uncovered_lines": 100 },
-  "htlk-runtime": { "lines": 90.3, "functions": 81.5, "max_uncovered_lines": 3650 },
-  "htlk": { "lines": 100, "functions": 100, "max_uncovered_lines": 0 }
+  "htlk-analyzer": { "lines": 95, "functions": 95 },
+  "htlk-compiler": { "lines": 95, "functions": 95 },
+  "htlk-executable": { "lines": 98, "functions": 97 },
+  "htlk-runtime": { "lines": 95, "functions": 95 },
+  "htlk": { "lines": 100, "functions": 100 }
 }

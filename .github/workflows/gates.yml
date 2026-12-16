@@ -116,7 +116,6 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || 'HEAD^' }}
         run: |
           base=$(git rev-parse --verify "${BASE}^{commit}")
-          echo "BASE_SHA=$base" >> "$GITHUB_ENV"
           if [[ "$base" != e658e1840d60cc16c28d7bd3776ce1b45f8bca06 ]]; then
             node tools/quality/policy.mjs "$base"
           fi
@@ -128,4 +127,4 @@ jobs:
           source "$RUNNER_TEMP/quality/bin/activate"
           pip install --only-binary=:all: -r tools/quality/requirements.txt
           python -m unittest discover tools/quality
-          python tools/quality/structure.py "$BASE_SHA"
+          python tools/quality/structure.py

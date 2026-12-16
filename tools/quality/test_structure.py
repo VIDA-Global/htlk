@@ -1,16 +1,17 @@
 import unittest
-from structure import analyze, regressions
+from structure import analyze, violations
 
 
-class Ratchet(unittest.TestCase):
-    def test_existing_debt_does_not_cover_new_or_worse_functions(self):
-        def measure(name, depth):
-            source = f"fn {name}() {{" + "if true {" * depth + "}" * (depth + 1)
-            return analyze([("src/lib.rs", source.encode())])[0]
-        before = measure("old", 5)
-        self.assertFalse(list(regressions(before, measure("old", 4))))
-        self.assertTrue(list(regressions(before, measure("old", 6))))
-        self.assertTrue(list(regressions(before, measure("new", 5))))
+class StructuralLimits(unittest.TestCase):
+    def test_all_functions_are_checked_at_the_boundary(self):
+        def measure(size, arguments):
+            params = ", ".join(f"x{i}: i32" for i in range(arguments))
+            body = "".join(f"work({i});\n" for i in range(size))
+            source = f"fn existing({params}) {{\n{body}}}"
+            return list(violations(analyze([("src/lib.rs", source.encode())])[0]))
+        self.assertFalse(measure(60, 6))
+        self.assertIn("lines 61 > 60", measure(61, 6)[0])
+        self.assertIn("arguments 7 > 6", measure(60, 7)[0])
 
     def test_invalid_and_missing_sources_fail(self):
         for data in [[], [("bad.rs", b"fn (")]]:
