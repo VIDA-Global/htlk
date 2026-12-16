@@ -1,4 +1,6 @@
 //! Independent stdio peers observe idle delivery, correlation and bounded teardown.
+#[path = "mcp_client_sessions/admission.rs"]
+mod admission;
 #[path = "support/store.rs"]
 mod test_store;
 use htlk_executable::{

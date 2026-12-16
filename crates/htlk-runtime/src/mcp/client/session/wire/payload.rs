@@ -1,6 +1,8 @@
 //! Extract an exact top-level value only after complete strict JSON admission.
 //! This scanner establishes a byte span, never salvages malformed protocol ingress.
 use super::*;
+#[cfg(test)]
+mod tests;
 
 pub(super) fn member<'a>(
     bytes: &'a [u8],
