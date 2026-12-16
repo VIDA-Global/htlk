@@ -1,6 +1,7 @@
 //! Separate correlated task completion from errors retrieving the result.
 use super::*;
 use crate::mcp::client::{McpClientPersistence, McpRpcError};
+use crate::store::McpRemoteTaskAddress;
 impl McpRemoteTask {
     /// Retrieves the underlying tool result, including while input_required so
     /// related callbacks can make progress. This RPC is independently bounded;
@@ -108,14 +109,18 @@ impl McpRemoteTask {
             .store
             .record_mcp_remote_task_retrieval_error(
                 self.session.owner(),
-                self.session
-                    .durable_identity()
-                    .ok_or(McpTaskError::InvalidInput)?,
-                self.session
-                    .server()
-                    .digest(self.session.representation_limits())
-                    .map_err(|_| McpTaskError::InvalidInput)?,
-                key,
+                McpRemoteTaskAddress {
+                    session: self
+                        .session
+                        .durable_identity()
+                        .ok_or(McpTaskError::InvalidInput)?,
+                    server: self
+                        .session
+                        .server()
+                        .digest(self.session.representation_limits())
+                        .map_err(|_| McpTaskError::InvalidInput)?,
+                    key,
+                },
                 error.as_bytes().to_vec(),
                 persistence
                     .clock

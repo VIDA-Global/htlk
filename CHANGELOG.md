@@ -33,6 +33,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Changed
 
+- **Breaking (0.2.0):** Remote task claims, acceptance, updates and error records
+  take `McpRemoteTaskAddress` after the owner. `SqliteStore::claim_mcp_remote_task`
+  also takes `McpRemoteTaskIntent` followed by the observed time.
 - **Breaking (0.2.0):** `SqliteStore::track_mcp_url_callback` takes `McpUrlCallback`,
   `record_mcp_url_required_error` takes `McpUrlFailure`, and
   `submit_mcp_url_consent` takes `McpUrlAddress` and `McpUrlSubmission`.

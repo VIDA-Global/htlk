@@ -1,6 +1,7 @@
 //! Claim the logical operation once before dispatch. Acceptance is not a final result.
 use super::*;
 use crate::mcp::client::McpClientPersistence;
+use crate::store::{McpRemoteTaskAddress, McpRemoteTaskIntent};
 impl McpPreparedToolCall {
     /// Executes exactly one request. In particular, PossiblySent after a lost
     /// create acknowledgement is returned unchanged and never reissued.
@@ -105,20 +106,26 @@ impl McpPreparedToolCall {
             .store
             .claim_mcp_remote_task(
                 self.session.owner(),
-                self.session
-                    .durable_identity()
-                    .ok_or(McpTaskError::InvalidInput)?,
-                self.session
-                    .server()
-                    .digest(self.session.representation_limits())
-                    .map_err(|_| McpTaskError::InvalidInput)?,
-                self.logical_key,
-                self.descriptor.clone(),
-                self.params.clone(),
-                context.cloned(),
+                McpRemoteTaskAddress {
+                    session: self
+                        .session
+                        .durable_identity()
+                        .ok_or(McpTaskError::InvalidInput)?,
+                    server: self
+                        .session
+                        .server()
+                        .digest(self.session.representation_limits())
+                        .map_err(|_| McpTaskError::InvalidInput)?,
+                    key: self.logical_key,
+                },
+                McpRemoteTaskIntent {
+                    descriptor: self.descriptor.clone(),
+                    params: self.params.clone(),
+                    context: context.cloned(),
+                    deadline_ms: deadline,
+                    maximum: self.session.client_limits().requests_per_session,
+                },
                 now,
-                deadline,
-                self.session.client_limits().requests_per_session,
             )
             .await
             .map_err(|e| McpTaskError::Persistence(e.code()))?;
@@ -187,14 +194,18 @@ impl McpPreparedToolCall {
             .store
             .accept_mcp_remote_task(
                 self.session.owner(),
-                self.session
-                    .durable_identity()
-                    .ok_or(McpTaskError::InvalidInput)?,
-                self.session
-                    .server()
-                    .digest(self.session.representation_limits())
-                    .map_err(|_| McpTaskError::InvalidInput)?,
-                self.logical_key,
+                McpRemoteTaskAddress {
+                    session: self
+                        .session
+                        .durable_identity()
+                        .ok_or(McpTaskError::InvalidInput)?,
+                    server: self
+                        .session
+                        .server()
+                        .digest(self.session.representation_limits())
+                        .map_err(|_| McpTaskError::InvalidInput)?,
+                    key: self.logical_key,
+                },
                 task.state.clone(),
                 reply.raw_result.clone().unwrap_or_else(|| {
                     success(reply)

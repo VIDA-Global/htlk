@@ -471,6 +471,13 @@ idle GET after the creation RPC ended, and retain ordinary ancestor budget check
 Automatic cross-epoch graph-task recovery is not implemented; retained identities
 support explicit host reconciliation without permitting another create.
 
+For direct store access, pass `McpRemoteTaskAddress { session, server, key }`
+after the owner when claiming, accepting or updating a task, or recording a
+creation or retrieval error. Use the original logical key. The store scopes it to
+the owner and server. `claim_mcp_remote_task(owner, address, intent, now_ms)`
+uses `McpRemoteTaskIntent` for the descriptor, augmented parameters, attempt
+context, deadline and record ceiling. Only a fresh claim permits a send.
+
 For incoming sampling/elicitation tasks, install ordinary handlers, persistence and
 authorization, then call `with_task_receiver` with checked `McpTaskReceiverSettings`.
 Set request-type flags explicitly; derived capabilities include only those installed

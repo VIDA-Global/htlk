@@ -8,6 +8,7 @@ use htlk_executable::{
 };
 use htlk_runtime::store::McpInteractionIngress;
 use htlk_runtime::store::{McpLateEvidence, McpReplySubmission};
+use htlk_runtime::store::{McpRemoteTaskAddress, McpRemoteTaskIntent};
 use htlk_runtime::{
     HostContext,
     clock::CoordinatorClock,
@@ -1367,27 +1368,27 @@ fn independent_outbound_claims_scope_identity_and_recheck_terminal_and_final_evi
         let descriptor=doc(r#"{"name":"work","inputSchema":{"type":"object"},"execution":{"taskSupport":"optional"}}"#);
         let params=doc(r#"{"name":"work","arguments":{},"task":{"ttl":100}}"#);
         let (one,two)=tokio::join!(
-            f.first.claim_mcp_remote_task(&f.owner,f.session.id,f.session.server,key,descriptor.clone(),params.clone(),None,20,900,16),
-            f.second.claim_mcp_remote_task(&f.owner,f.session.id,f.session.server,key,descriptor.clone(),params.clone(),None,20,900,16),
+            f.first.claim_mcp_remote_task(&f.owner,McpRemoteTaskAddress{session: f.session.id,server: f.session.server,key},McpRemoteTaskIntent{descriptor: descriptor.clone(),params: params.clone(),context: None,deadline_ms: 900,maximum: 16},20),
+            f.second.claim_mcp_remote_task(&f.owner,McpRemoteTaskAddress{session: f.session.id,server: f.session.server,key},McpRemoteTaskIntent{descriptor: descriptor.clone(),params: params.clone(),context: None,deadline_ms: 900,maximum: 16},20),
         );
         assert_ne!(one.unwrap(),two.unwrap());
         let initial=doc(r#"{"taskId":"remote-private","status":"working","createdAt":"1970-01-01T00:00:00.020Z","lastUpdatedAt":"1970-01-01T00:00:00.020Z","ttl":100,"pollInterval":1}"#);
         let state=McpTaskState::from_document(initial.clone(),&representation()).unwrap();
         let acceptance=doc(&format!("{{\"task\":{}}}",std::str::from_utf8(initial.as_bytes()).unwrap()));
-        f.first.accept_mcp_remote_task(&f.owner,f.session.id,f.session.server,key,state.clone(),acceptance.as_bytes().to_vec(),20).await.unwrap();
+        f.first.accept_mcp_remote_task(&f.owner,McpRemoteTaskAddress{session: f.session.id,server: f.session.server,key},state.clone(),acceptance.as_bytes().to_vec(),20).await.unwrap();
         let resolved=f.second.resolve_mcp_remote_task(&f.owner,f.session.id,f.session.server,state.task_id(),20).await.unwrap();
         assert!(resolved.origin.is_none());
         assert_eq!(resolved.expires_ms,Some(120));
         let bob=f.second.acquire_mcp_owner(&host("bob"),"receiver",20,1000).await.unwrap();
         let bob_session=f.second.open_mcp_epoch(&bob,f.session.server,20).await.unwrap();
-        assert!(f.second.claim_mcp_remote_task(&bob,bob_session.id,bob_session.server,key,descriptor.clone(),params.clone(),None,20,900,16).await.unwrap());
+        assert!(f.second.claim_mcp_remote_task(&bob,McpRemoteTaskAddress{session: bob_session.id,server: bob_session.server,key},McpRemoteTaskIntent{descriptor: descriptor.clone(),params: params.clone(),context: None,deadline_ms: 900,maximum: 16},20).await.unwrap());
         assert_eq!(f.second.resolve_mcp_remote_task(&bob,bob_session.id,bob_session.server,state.task_id(),20).await.unwrap_err(),StoreError::Missing);
         let final_result=doc(r#"{"content":[],"_meta":{"io.modelcontextprotocol/related-task":{"taskId":"remote-private"}}}"#);
-        f.second.update_mcp_remote_task(&f.owner,f.session.id,f.session.server,key,None,Some((false,final_result.as_bytes().to_vec())),20).await.unwrap();
+        f.second.update_mcp_remote_task(&f.owner,McpRemoteTaskAddress{session: f.session.id,server: f.session.server,key},None,Some((false,final_result.as_bytes().to_vec())),20).await.unwrap();
         let snapshot=f.first.inspect_mcp_remote_task_intent(&f.owner,f.session.server,key).await.unwrap();
         assert_eq!(snapshot.result_status,Some(McpTaskStatus::Completed));
         assert_eq!(snapshot.final_payload.unwrap().1,final_result.as_bytes());
-        assert_eq!(f.first.update_mcp_remote_task(&f.owner,f.session.id,f.session.server,key,Some(state),None,20).await.unwrap_err(),StoreError::Terminal);
+        assert_eq!(f.first.update_mcp_remote_task(&f.owner,McpRemoteTaskAddress{session: f.session.id,server: f.session.server,key},Some(state),None,20).await.unwrap_err(),StoreError::Terminal);
         assert_eq!(f.first.resolve_mcp_remote_task(&f.owner,f.session.id,f.session.server,"remote-private",20).await.unwrap_err(),StoreError::Terminal);
         if test_store::postgres_selected() {
             #[cfg(feature="postgres")]

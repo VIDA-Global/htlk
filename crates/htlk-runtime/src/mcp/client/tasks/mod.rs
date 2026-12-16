@@ -8,6 +8,7 @@ mod result;
 mod time;
 mod wait;
 use super::{McpClientReply, McpClientSession};
+use crate::store::McpRemoteTaskAddress;
 use htlk_analyzer::{
     McpDescriptorKind, McpMessageKind, validate_mcp_descriptor, validate_mcp_message,
 };
@@ -469,14 +470,18 @@ impl McpRemoteTask {
             .store
             .update_mcp_remote_task(
                 self.session.owner(),
-                self.session
-                    .durable_identity()
-                    .ok_or(McpTaskError::InvalidInput)?,
-                self.session
-                    .server()
-                    .digest(self.session.representation_limits())
-                    .map_err(|_| McpTaskError::InvalidInput)?,
-                key,
+                McpRemoteTaskAddress {
+                    session: self
+                        .session
+                        .durable_identity()
+                        .ok_or(McpTaskError::InvalidInput)?,
+                    server: self
+                        .session
+                        .server()
+                        .digest(self.session.representation_limits())
+                        .map_err(|_| McpTaskError::InvalidInput)?,
+                    key,
+                },
                 state,
                 final_payload,
                 persistence

@@ -5,6 +5,7 @@ use htlk_executable::{
     JsonDocument, McpTransport, ServerIdentity,
     cbor::{Limits, Value},
 };
+use htlk_runtime::store::McpRemoteTaskAddress;
 use htlk_runtime::{
     HostContext,
     mcp::{McpCancellation, McpDelivery, McpEndpoint, client::*},
@@ -682,9 +683,11 @@ fn retrieval_rpc_errors_are_retained_without_installing_an_underlying_final_resu
                 store
                     .update_mcp_remote_task(
                         &owner,
-                        session.durable_identity().unwrap(),
-                        server,
-                        key,
+                        McpRemoteTaskAddress {
+                            session: session.durable_identity().unwrap(),
+                            server,
+                            key
+                        },
                         None,
                         Some((true, error.as_bytes().to_vec())),
                         htlk_runtime::clock::CoordinatorClock::now_ms(&SystemClock).unwrap()

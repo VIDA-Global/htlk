@@ -2,6 +2,7 @@
 use super::super::notifications::ProgressLease;
 use super::*;
 use crate::mcp::client::interactions::Source;
+use crate::store::McpRemoteTaskAddress;
 use tokio::time::Instant;
 struct Registration<'a> {
     id: &'a McpRequestId,
@@ -66,11 +67,14 @@ impl Wire {
                 .store
                 .record_mcp_remote_task_create_error(
                     &self.owner,
-                    session.id,
-                    self.server
-                        .digest(&self.limits)
-                        .map_err(|_| fail(FailureCode::McpIdentity))?,
-                    key,
+                    McpRemoteTaskAddress {
+                        session: session.id,
+                        server: self
+                            .server
+                            .digest(&self.limits)
+                            .map_err(|_| fail(FailureCode::McpIdentity))?,
+                        key,
+                    },
                     error.as_bytes().to_vec(),
                     persistence.clock.now_ms()?,
                 )
@@ -103,11 +107,14 @@ impl Wire {
             .store
             .accept_mcp_remote_task(
                 &self.owner,
-                session,
-                self.server
-                    .digest(&self.limits)
-                    .map_err(|_| fail(FailureCode::McpIdentity))?,
-                key,
+                McpRemoteTaskAddress {
+                    session,
+                    server: self
+                        .server
+                        .digest(&self.limits)
+                        .map_err(|_| fail(FailureCode::McpIdentity))?,
+                    key,
+                },
                 state,
                 reply
                     .raw_result
