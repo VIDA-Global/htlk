@@ -20,6 +20,8 @@ use std::{
 // Include the actual SQL core for explicit corruption/transaction fault injection.
 #[path = "mcp_url_interactions/integrity.rs"]
 mod integrity;
+#[path = "mcp_url_interactions/registration.rs"]
+mod registration;
 #[path = "../src/store/mcp/url/state/mod.rs"]
 mod state;
 
