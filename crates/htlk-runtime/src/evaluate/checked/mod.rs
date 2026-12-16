@@ -175,13 +175,6 @@ impl<C: EvaluationContext> CheckedContext<'_, '_, C> {
         meter: &mut EvaluationMeter<'_>,
     ) -> Result<(), Error> {
         use crate::{ExpressionKind as E, ValueTypeKind as K};
-        if !self
-            .plan
-            .analysis
-            .retains_schema_root(meter.expression_path())
-        {
-            return Ok(());
-        }
         if matches!(expression.kind(), E::Ref { .. }) {
             return Ok(());
         }
