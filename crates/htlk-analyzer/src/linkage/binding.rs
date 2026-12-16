@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::digest::Digest;
 use crate::{
     BuiltinType, DocumentError as Error, DocumentFields, InferenceContext, InferenceRevision,
-    JsonDocument, McpBinding, McpBindingKind as Kind, NodeFields, PortTable, ValueTypeKind,
+    JsonDocument, McpBinding, McpBindingKind as Kind, NodeFields, Port, PortTable, ValueTypeKind,
 };
 
 pub(crate) fn descriptor(
@@ -15,6 +15,22 @@ pub(crate) fn descriptor(
     f: &DocumentFields,
     l: &Limits,
 ) -> Result<(), Error> {
+    let m = descriptor_map(binding, f)?;
+    check_selection(m, binding.kind())?;
+    match binding.kind() {
+        Kind::Prompt { .. } => prompt_arguments(m).map(|_| ()),
+        Kind::Tool {
+            input_schema,
+            output_schema,
+            ..
+        } => {
+            tool_schema(m, "inputSchema", Some(*input_schema), f, l)?;
+            tool_schema(m, "outputSchema", *output_schema, f, l)
+        }
+        Kind::Resource { .. } | Kind::Template { .. } => Ok(()),
+    }
+}
+fn descriptor_map<'a>(binding: &McpBinding, f: &'a DocumentFields) -> Result<&'a Map, Error> {
     let json = f
         .documents
         .get(&binding.descriptor())
@@ -22,106 +38,98 @@ pub(crate) fn descriptor(
     let Value::Map(m) = json.value() else {
         return Err(Error::InvalidDescriptor("object"));
     };
-    let (key, selected) = match binding.kind() {
+    Ok(m)
+}
+fn check_selection(m: &Map, kind: &Kind) -> Result<(), Error> {
+    let (key, selected) = match kind {
         Kind::Tool { name, .. } | Kind::Prompt { name } => ("name", name),
         Kind::Resource { uri } => ("uri", uri),
         Kind::Template { uri_template } => ("uriTemplate", uri_template),
     };
     match m.get(key) {
-        Some(Value::Text(actual)) if actual == selected => (),
-        _ => return Err(Error::InvalidDescriptor(key)),
+        Some(Value::Text(actual)) if actual == selected => Ok(()),
+        _ => Err(Error::InvalidDescriptor(key)),
     }
-    if matches!(binding.kind(), Kind::Prompt { .. }) {
-        prompt_arguments(m)?;
+}
+fn tool_schema(
+    m: &Map,
+    key: &'static str,
+    id: Option<Digest>,
+    f: &DocumentFields,
+    l: &Limits,
+) -> Result<(), Error> {
+    let (id, schema) = match (id, m.get(key)) {
+        (None, None) => return Ok(()),
+        (Some(id), Some(schema)) => (id, schema),
+        (Some(_), None) => return Err(Error::InvalidDescriptor(key)),
+        (None, Some(_)) => return Err(Error::ToolSchemaMismatch(key)),
+    };
+    let stored = f
+        .documents
+        .get(&id)
+        .ok_or(Error::MissingRecord("tool schema document"))?;
+    // A callable schema must establish an object-root constraint. Full
+    // admission (including reference chains) belongs to schema resolution.
+    if !matches!(schema, Value::Map(_)) {
+        return Err(Error::InvalidDescriptor(key));
     }
-    if let Kind::Tool {
-        input_schema,
-        output_schema,
-        ..
-    } = binding.kind()
-    {
-        for (key, id) in [
-            ("inputSchema", Some(*input_schema)),
-            ("outputSchema", *output_schema),
-        ] {
-            let id = match (id, m.get(key)) {
-                (None, None) => continue,
-                (Some(id), Some(_)) => id,
-                (Some(_), None) => return Err(Error::InvalidDescriptor(key)),
-                (None, Some(_)) => return Err(Error::ToolSchemaMismatch(key)),
-            };
-            let stored = f
-                .documents
-                .get(&id)
-                .ok_or(Error::MissingRecord("tool schema document"))?;
-            let schema = m.get(key).ok_or(Error::InvalidDescriptor(key))?;
-            // A callable schema must establish an object-root constraint. Full
-            // admission (including reference chains) belongs to schema resolution.
-            if !matches!(schema, Value::Map(_)) {
-                return Err(Error::InvalidDescriptor(key));
-            }
-            let extracted = JsonDocument::from_value(schema, l)?;
-            if extracted.digest() != id || extracted.as_bytes() != stored.as_bytes() {
-                return Err(Error::ToolSchemaMismatch(key));
-            }
-        }
+    let extracted = JsonDocument::from_value(schema, l)?;
+    if extracted.digest() != id || extracted.as_bytes() != stored.as_bytes() {
+        return Err(Error::ToolSchemaMismatch(key));
     }
     Ok(())
 }
 
 pub(crate) fn ports(n: &NodeFields, binding: &McpBinding, f: &DocumentFields) -> Result<(), Error> {
-    if let Kind::Tool { input_schema, .. } = binding.kind() {
-        schema_port(&n.inputs, "arguments", *input_schema)?;
-        builtin_output(&n.outputs, BuiltinType::McpToolResult)?;
-    }
     match binding.kind() {
-        Kind::Resource { .. } => {
-            if !n.inputs.is_empty() {
-                return Err(Error::McpInterfaceMismatch);
-            }
-            builtin_output(&n.outputs, BuiltinType::McpResourceResult)?;
+        Kind::Tool { input_schema, .. } => {
+            schema_port(&n.inputs, "arguments", *input_schema)?;
+            builtin_output(&n.outputs, BuiltinType::McpToolResult)
         }
-        Kind::Prompt { .. } => {
-            builtin_output(&n.outputs, BuiltinType::McpPromptResult)?;
-            let port = n
-                .inputs
-                .get("arguments")
-                .filter(|p| p.required())
-                .ok_or(Error::McpInterfaceMismatch)?;
-            if n.inputs.len() != 1 {
-                return Err(Error::McpInterfaceMismatch);
-            }
-            let ValueTypeKind::Record(fields) = port.value_type().kind() else {
-                return Err(Error::McpInterfaceMismatch);
-            };
-            let descriptor = f
-                .documents
-                .get(&binding.descriptor())
-                .ok_or(Error::MissingRecord("descriptor document"))?;
-            let Value::Map(m) = descriptor.value() else {
-                return Err(Error::InvalidDescriptor("object"));
-            };
-            // Bound repeated-use work by each node's encoded argument fields.
-            // The descriptor itself is fully checked once by descriptor().
-            let count = argument_array(m)?.len();
-            if fields.len() != count {
-                return Err(Error::McpInterfaceMismatch);
-            }
-            let expected = prompt_arguments(m)?;
-            for (name, port) in fields {
-                if expected.get(name.as_str()) != Some(&port.required())
-                    || !matches!(
-                        port.value_type().kind(),
-                        ValueTypeKind::Builtin(BuiltinType::String)
-                    )
-                {
-                    return Err(Error::McpInterfaceMismatch);
-                }
-            }
+        Kind::Resource { .. } if !n.inputs.is_empty() => Err(Error::McpInterfaceMismatch),
+        Kind::Resource { .. } => builtin_output(&n.outputs, BuiltinType::McpResourceResult),
+        Kind::Prompt { .. } => prompt_ports(n, binding, f),
+        Kind::Template { .. } => Ok(()), // The caller supplies the parsed variables to template_ports.
+    }
+}
+fn prompt_ports(n: &NodeFields, binding: &McpBinding, f: &DocumentFields) -> Result<(), Error> {
+    builtin_output(&n.outputs, BuiltinType::McpPromptResult)?;
+
+    let fields = argument_fields(n)?;
+    let m = descriptor_map(binding, f)?;
+    // Bound repeated-use work by each node's encoded argument fields.
+    // The descriptor itself is fully checked once by descriptor().
+    let count = argument_array(m)?.len();
+    if fields.len() != count {
+        return Err(Error::McpInterfaceMismatch);
+    }
+    let expected = prompt_arguments(m)?;
+    for (name, port) in fields {
+        if expected.get(name.as_str()) != Some(&port.required())
+            || !matches!(
+                port.value_type().kind(),
+                ValueTypeKind::Builtin(BuiltinType::String)
+            )
+        {
+            return Err(Error::McpInterfaceMismatch);
         }
-        _ => (),
     }
     Ok(())
+}
+
+fn argument_fields(n: &NodeFields) -> Result<&[(String, Port)], Error> {
+    let port = n
+        .inputs
+        .get("arguments")
+        .filter(|p| p.required())
+        .ok_or(Error::McpInterfaceMismatch)?;
+    if n.inputs.len() != 1 {
+        return Err(Error::McpInterfaceMismatch);
+    }
+    let ValueTypeKind::Record(fields) = port.value_type().kind() else {
+        return Err(Error::McpInterfaceMismatch);
+    };
+    Ok(fields)
 }
 pub(crate) fn inference(
     binding: &McpBinding,
@@ -179,17 +187,7 @@ fn builtin_output(table: &PortTable, ty: BuiltinType) -> Result<(), Error> {
 }
 pub(crate) fn template_ports(n: &NodeFields, variables: &BTreeSet<&str>) -> Result<(), Error> {
     builtin_output(&n.outputs, BuiltinType::McpResourceResult)?;
-    let port = n
-        .inputs
-        .get("arguments")
-        .filter(|p| p.required())
-        .ok_or(Error::McpInterfaceMismatch)?;
-    if n.inputs.len() != 1 {
-        return Err(Error::McpInterfaceMismatch);
-    }
-    let ValueTypeKind::Record(fields) = port.value_type().kind() else {
-        return Err(Error::McpInterfaceMismatch);
-    };
+    let fields = argument_fields(n)?;
     if fields.len() != variables.len()
         || fields.iter().any(|(name, p)| {
             !variables.contains(name.as_str())

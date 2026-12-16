@@ -5,7 +5,6 @@ use error::LinkageError as DocumentError;
 use htlk_executable::*;
 
 mod analyzed;
-mod binding_validation;
 mod context;
 mod diagnostic;
 mod error;

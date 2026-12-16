@@ -128,8 +128,8 @@ const model = implementation('htlk.model-implementation/0.1\n', [
 const analyzer = implementation('htlk.analyzer-implementation/0.1\n', [
   rawDigest(model),
   ...sources('htlk-analyzer', [
-    'implementation.rs', 'lib.rs', 'analyzed.rs', 'error.rs', 'context.rs', 'diagnostic.rs', 'regex.rs', 'linkage.rs', 'linked.rs',
-    'binding_validation.rs', 'graph_verify.rs', 'structure.rs', 'type_check/mod.rs',
+    'implementation.rs', 'lib.rs', 'analyzed.rs', 'error.rs', 'context.rs', 'diagnostic.rs', 'regex.rs', 'linkage/mod.rs', 'linked.rs',
+    'linkage/binding.rs', 'graph_verify.rs', 'structure.rs', 'type_check/mod.rs',
     'type_check/compatibility.rs', 'type_check/unification.rs', 'type_check/projection.rs',
     'type_check/accounting.rs', 'type_check/resolution.rs',
     'type_check/inference.rs', 'type_check/calls.rs',

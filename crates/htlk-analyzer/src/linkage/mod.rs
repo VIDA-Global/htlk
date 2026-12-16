@@ -1,4 +1,6 @@
 //! Semantic document closure, interfaces and offline schema linkage.
+mod binding;
+
 use crate::{
     LinkageError as Error, NativeSchemaOptions, NativeSchemas, SchemaCatalog, StructuralSummary,
 };
@@ -179,7 +181,7 @@ fn validate_mcp(
         if let Some(evidence) = binding.inference_evidence() {
             related.push(format!("/documents/{evidence}"));
         }
-        crate::binding_validation::inference(binding, document.fields(), limits, &mut inferred)?;
+        binding::inference(binding, document.fields(), limits, &mut inferred)?;
     }
     Ok(())
 }
@@ -373,9 +375,9 @@ fn verify_inner(
                         .ok_or(Error::MissingRecord("binding"))?;
                     used.bindings.insert(*binding);
                     related.push(format!("/bindings/{binding}"));
-                    crate::binding_validation::ports(n, b, f)?;
+                    binding::ports(n, b, f)?;
                     if let Some(variables) = template_variables.get(binding) {
-                        crate::binding_validation::template_ports(n, variables)?;
+                        binding::template_ports(n, variables)?;
                     }
                 }
                 Operation::Scope(d) | Operation::Loop { body: d, .. } => {
@@ -430,7 +432,7 @@ fn verify_inner(
         if f.documents.contains_key(&binding.descriptor()) {
             related.push(format!("/documents/{}", binding.descriptor()));
         }
-        crate::binding_validation::descriptor(binding, f, l)?;
+        binding::descriptor(binding, f, l)?;
     }
     for (id, lib) in &f.libraries {
         for (name, sig) in lib.functions() {

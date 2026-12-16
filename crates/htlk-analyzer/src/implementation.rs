@@ -9,8 +9,8 @@ pub fn implementation_digest() -> Digest {
     let sources:&[&[u8]]=&[
         model.as_bytes(),
         include_bytes!("implementation.rs"),include_bytes!("lib.rs"),include_bytes!("analyzed.rs"),
-        include_bytes!("error.rs"),include_bytes!("context.rs"),include_bytes!("diagnostic.rs"),include_bytes!("regex.rs"),include_bytes!("linkage.rs"),include_bytes!("linked.rs"),
-        include_bytes!("binding_validation.rs"),include_bytes!("graph_verify.rs"),
+        include_bytes!("error.rs"),include_bytes!("context.rs"),include_bytes!("diagnostic.rs"),include_bytes!("regex.rs"),include_bytes!("linkage/mod.rs"),include_bytes!("linked.rs"),
+        include_bytes!("linkage/binding.rs"),include_bytes!("graph_verify.rs"),
         include_bytes!("structure.rs"),include_bytes!("type_check/mod.rs"),
         include_bytes!("type_check/compatibility.rs"),include_bytes!("type_check/unification.rs"),include_bytes!("type_check/projection.rs"),
         include_bytes!("type_check/accounting.rs"),include_bytes!("type_check/resolution.rs"),
