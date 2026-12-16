@@ -1,4 +1,6 @@
 //! Independent stdio/HTTP peers exercise protocol tasks without SDKs or hooks.
+#[path = "mcp_tasks/boundaries.rs"]
+mod boundaries;
 #[path = "support/store.rs"]
 mod test_store;
 use htlk_executable::{
@@ -246,6 +248,9 @@ fn invalid_acceptance_and_task_lifecycle_are_rejected_with_original_wire_evidenc
     actix::System::new().block_on(async {
         for scenario in [
             "bad-initial",
+            "mixed-content",
+            "mixed-error",
+            "accept-unrelated",
             "negative-ttl",
             "fractional-ttl",
             "negative-poll",
