@@ -1,0 +1,4 @@
+{
+  "min": { "patch": 95, "mutation": 80 },
+  "max": { "cyclomatic": 10, "cognitive": 15, "lines": 80, "nesting": 4, "arguments": 7, "duplication": 5, "unsafe": 0 }
+}
