@@ -1,4 +1,6 @@
 //! Live extension uses real compiler joins and mounts existing scope instances.
+#[path = "runtime_extension/shape.rs"]
+mod shape;
 mod support;
 use htlk::{
     compiler::{JoinEdge, JoinEndpoint, JoinInput, JoinOperand, JoinOutput, JoinSpec},
@@ -362,24 +364,14 @@ fn compiler_join_mounts_either_operand_and_closes_planning_wait_atomically() {
                 (&added.canonical_document, &old.canonical_document)
             };
             let composed = compiler.join_graphs(left, right, &spec, &catalogs).unwrap();
-            let mut nonadditive = composed.canonical_document.fields().clone();
-            let mut definition = nonadditive.scopes[&nonadditive.root_scope].fields().clone();
-            definition.preconditions = htlk_executable::Expression::literal(
-                htlk_executable::ScalarLiteral::Boolean(false),
-            );
-            let definition = htlk_executable::Scope::new(definition, &Limits::default()).unwrap();
-            nonadditive.scopes.remove(&nonadditive.root_scope);
-            nonadditive.root_scope = definition.digest(&Limits::default()).unwrap();
-            nonadditive
-                .scopes
-                .insert(nonadditive.root_scope, definition);
-            let nonadditive = compiler
-                .compile_document(
-                    htlk_executable::CanonicalDocument::new(nonadditive, &Limits::default())
-                        .unwrap(),
-                    &catalogs,
-                )
-                .unwrap();
+            let nonadditive: Vec<_> = shape::variants(&composed.canonical_document)
+                .map(|(case, document)| {
+                    (
+                        case,
+                        compiler.compile_document(document, &catalogs).unwrap(),
+                    )
+                })
+                .collect();
             let store = SqliteStore::in_memory(StoreConfig::default())
                 .await
                 .unwrap();
@@ -402,10 +394,12 @@ fn compiler_join_mounts_either_operand_and_closes_planning_wait_atomically() {
                 .register_graph(&caller, &composed.executable_bytes, &[])
                 .await
                 .unwrap();
-            runtime
-                .register_graph(&caller, &nonadditive.executable_bytes, &[])
-                .await
-                .unwrap();
+            for (_, candidate) in &nonadditive {
+                runtime
+                    .register_graph(&caller, &candidate.executable_bytes, &[])
+                    .await
+                    .unwrap();
+            }
             let engine = ExecutionEngine::launch(
                 runtime.clone(),
                 ExecutionConfig {
@@ -462,16 +456,50 @@ fn compiler_join_mounts_either_operand_and_closes_planning_wait_atomically() {
                     idempotency_key: "close".into(),
                 }),
             };
-            request.composed_fingerprint = nonadditive.fingerprint;
+            for (case, candidate) in nonadditive {
+                request.composed_fingerprint = candidate.fingerprint;
+                assert_eq!(
+                    runtime
+                        .extend_run(&caller, &run.run_id, &request, case)
+                        .await
+                        .unwrap_err()
+                        .code(),
+                    FailureCode::Extension,
+                    "{case}"
+                );
+                assert_eq!(
+                    store.run_header(&run.run_id).await.unwrap().fingerprint,
+                    old.fingerprint
+                );
+                assert_eq!(
+                    store
+                        .records(&run.run_id, RecordFamily::Invocation, None, 100)
+                        .await
+                        .unwrap(),
+                    old_nodes
+                );
+            }
+            request.composed_fingerprint = composed.fingerprint;
             assert_eq!(
                 runtime
-                    .extend_run(&caller, &run.run_id, &request, "nonadditive")
+                    .extend_run(&caller, &run.run_id, &request, "")
                     .await
                     .unwrap_err()
                     .code(),
-                FailureCode::Extension
+                FailureCode::Input
             );
-            request.composed_fingerprint = composed.fingerprint;
+            request
+                .inputs
+                .insert("unknown".parse().unwrap(), InputValue::Inline(Value::Null));
+            assert_eq!(
+                runtime
+                    .extend_run(&caller, &run.run_id, &request, "unknown-input")
+                    .await
+                    .unwrap_err()
+                    .code(),
+                FailureCode::Input
+            );
+            request.inputs.clear();
             request.inputs.insert(
                 "renamed".parse().unwrap(),
                 InputValue::Inline(Value::Text("changed".into())),
