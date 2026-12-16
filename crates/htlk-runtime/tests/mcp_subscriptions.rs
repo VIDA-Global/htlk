@@ -1,5 +1,7 @@
 //! Durable lifecycle evidence from independent Node peers and competing database
 //! connections. Notifications never authorize resource acquisition or tool calls.
+#[path = "mcp_subscriptions/ledger.rs"]
+mod ledger;
 #[path = "support/store.rs"]
 mod test_store;
 use htlk_executable::{
