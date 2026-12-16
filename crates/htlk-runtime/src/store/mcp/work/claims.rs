@@ -161,11 +161,13 @@ impl Work<'_, '_> {
         run::admit(
             tx,
             owner,
-            old.session,
-            old.origin.as_ref(),
-            method,
-            old.labels.clone(),
-            old.deadline_ms,
+            run::Admission {
+                session: old.session,
+                origin: old.origin.as_ref(),
+                method,
+                labels: old.labels.clone(),
+                deadline: old.deadline_ms,
+            },
             now,
             limits,
         )?;

@@ -197,7 +197,7 @@ impl SqliteStore {
             let origin=context.as_ref().map(|c|c.origin.clone());
             let labels=context.as_ref().map_or_else(SecurityLabels::default,|c|c.labels.clone());
             if context.as_ref().is_some_and(|c|c.server!=server) {return Err(StoreError::Fenced)}
-            let (labels,deadline)=run::admit(&tx,&owner,session,origin.as_ref(),"tools/call",labels,deadline_ms,now,&limits)?;
+            let (labels,deadline)=run::admit(&tx,&owner,run::Admission{session,origin: origin.as_ref(),method: "tools/call",labels,deadline: deadline_ms},now,&limits)?;
             let existing:Option<(Vec<u8>,Vec<u8>,Option<String>)>=tx.query_row("SELECT descriptor,params,origin_attempt FROM mcp_remote_tasks WHERE intent_key=?1 AND owner_key=?2 AND server_digest=?3",params![key.to_string(),owner.key().to_string(),server.to_string()],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?;
             if let Some((d,p,a))=existing {
                 if d!=descriptor.as_bytes() || p!=params_doc.as_bytes() || a!=origin.as_ref().map(|o|o.attempt_id.to_string()) {return Err(StoreError::IdempotencyConflict)}
