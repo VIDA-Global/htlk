@@ -1,0 +1,158 @@
+//! The compiler must distinguish static rejection from a checked runtime boundary.
+use crate::{
+    ExpressionTypeEnvironment, ExpressionTypeError, RuntimeTypeCheck, RuntimeTypeCheckKind,
+    callback_compatibility, check_expression,
+};
+use htlk_executable::{
+    BuiltinType as B, Expression, ExpressionContext, ExpressionKind, Port, TypeContext,
+    ValueReference, ValueType as Ty, ValueTypeKind as Kind, cbor::Limits,
+};
+
+#[derive(Debug)]
+enum Admission {
+    Static,
+    Checked,
+    Disjoint,
+}
+use Admission::*;
+
+fn ty(kind: Kind) -> Ty {
+    Ty::new(kind, TypeContext::Signature, &Limits::default()).unwrap()
+}
+
+fn boundary(actual: Ty, expected: Ty, admission: Admission) {
+    let limits = Limits::default();
+    let source = ValueReference::Input("data".parse().unwrap());
+    let mut env = ExpressionTypeEnvironment::default();
+    let input = Port::new(actual, true);
+    env.references.insert(source.clone(), input.clone());
+    let expression = Expression::new(
+        ExpressionKind::Ref {
+            source,
+            path: vec![],
+        },
+        &limits,
+    )
+    .unwrap();
+    let expected = Port::new(expected, true);
+    let result = check_expression(
+        &expression,
+        ExpressionContext::Preconditions,
+        &env,
+        Some(&expected),
+        &limits,
+    );
+    let checks = match admission {
+        Disjoint => {
+            assert_eq!(result.unwrap_err(), ExpressionTypeError::TypeMismatch);
+            return;
+        }
+        Static => vec![],
+        Checked => vec![RuntimeTypeCheck {
+            expression_path: vec![],
+            kind: RuntimeTypeCheckKind::Value(expected.clone()),
+        }],
+    };
+    let report = result.unwrap();
+    assert_eq!(report.result(), &input);
+    assert_eq!(report.boundary(), Some(&expected));
+    assert_eq!(report.runtime_checks(), checks, "{input:?} → {expected:?}");
+}
+
+fn choices(values: &[&str]) -> Ty {
+    ty(Kind::Enum(values.iter().map(|s| (*s).to_owned()).collect()))
+}
+
+#[test]
+fn enum_intersection_requires_checking_only_for_partial_overlap() {
+    let allowed = choices(&["blue", "green"]);
+    boundary(choices(&["green"]), allowed.clone(), Static);
+    boundary(choices(&["red", "green"]), allowed.clone(), Checked);
+    boundary(choices(&["red"]), allowed, Disjoint);
+}
+
+#[test]
+fn unions_distinguish_every_some_and_no_compatible_alternatives() {
+    let string = Ty::builtin(B::String);
+    let boolean = Ty::builtin(B::Boolean);
+    let integer = Ty::builtin(B::Integer);
+    let either = ty(Kind::Union(vec![string.clone(), boolean.clone()]));
+    boundary(either.clone(), Ty::builtin(B::Json), Static);
+    boundary(either.clone(), boolean.clone(), Checked);
+    boundary(either.clone(), integer.clone(), Disjoint);
+    boundary(string.clone(), either, Static);
+    let limited = ty(Kind::Union(vec![choices(&["red"]), boolean]));
+    boundary(string, limited.clone(), Checked);
+    boundary(integer, limited, Disjoint);
+}
+
+fn record(name: &str, value: B, required: bool) -> Ty {
+    ty(Kind::Record(vec![(
+        name.into(),
+        Port::new(Ty::builtin(value), required),
+    )]))
+}
+
+#[test]
+fn record_presence_and_field_type_are_independent_constraints() {
+    let required = record("id", B::Integer, true);
+    let optional = record("id", B::Integer, false);
+    let other = record("extra", B::Boolean, true);
+    boundary(other.clone(), required.clone(), Disjoint);
+    boundary(other, optional.clone(), Checked);
+    boundary(required.clone(), optional.clone(), Static);
+    boundary(optional.clone(), required.clone(), Checked);
+    boundary(record("id", B::Boolean, true), optional.clone(), Disjoint);
+    boundary(record("id", B::Boolean, false), optional, Checked);
+    boundary(record("id", B::Json, true), required, Checked);
+}
+
+#[test]
+fn maps_constrain_extra_keys_but_cannot_promise_a_required_key() {
+    let strings = ty(Kind::Map(Box::new(Ty::builtin(B::String))));
+    for (value, required, to_map, from_map) in [
+        (B::String, false, Checked, Static),
+        (B::String, true, Checked, Checked),
+        (B::Boolean, false, Checked, Checked),
+        (B::Boolean, true, Disjoint, Disjoint),
+    ] {
+        let shape = record("name", value, required);
+        boundary(shape.clone(), strings.clone(), to_map);
+        boundary(strings.clone(), shape, from_map);
+    }
+}
+
+fn callback(parameters: Vec<Port>, required: bool) -> Ty {
+    ty(Kind::Function {
+        parameters,
+        returns: Box::new(Port::new(Ty::builtin(B::String), required)),
+    })
+}
+
+#[test]
+fn callback_parameters_widen_while_results_preserve_required_presence() {
+    let required = Port::new(Ty::builtin(B::String), true);
+    let optional = Port::new(Ty::builtin(B::String), false);
+    let strict = callback(vec![required.clone()], true);
+    let relaxed = callback(vec![optional.clone()], true);
+    let absent = callback(vec![required.clone()], false);
+    let subset = callback(vec![Port::new(choices(&["ok"]), true)], true);
+    let two = callback(vec![required, optional], true);
+    let check = |actual, expected| {
+        callback_compatibility(actual, expected, &Limits::default(), u64::MAX).into_result()
+    };
+    assert_eq!(check(&relaxed, &strict), Ok(()));
+    assert_eq!(check(&strict, &absent), Ok(()));
+    assert_eq!(check(&strict, &subset), Ok(()));
+    for (actual, expected) in [
+        (&strict, &relaxed),
+        (&absent, &strict),
+        (&subset, &strict),
+        (&two, &strict),
+    ] {
+        assert_eq!(
+            check(actual, expected),
+            Err(ExpressionTypeError::CallbackMismatch)
+        );
+    }
+}

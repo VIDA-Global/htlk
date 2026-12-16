@@ -1,5 +1,7 @@
 //! Directional compatibility, including runtime obligations and callback variance.
 use super::*;
+#[cfg(test)]
+mod tests;
 type Relation = Result<Match, ExpressionTypeError>;
 impl Checker<'_> {
     pub(super) fn compatible(
