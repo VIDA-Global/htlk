@@ -1,4 +1,11 @@
 //! Durable MCP attempts, intent-before-send, response-before-acceptance and safe retry.
+mod dispatch;
+mod normalize;
+mod prepare;
+mod recorded;
+use crate::records::SecurityLabels;
+use htlk_executable::digest::Digest;
+use normalize::normalize;
 mod capacity;
 mod failure;
 mod outcome;
@@ -72,755 +79,144 @@ async fn operate_inner(
         .get(binding_id)
         .ok_or_else(err)?;
     let invocation: InvocationId = record.key.id.parse().map_err(|_| err())?;
-    let parameters = if let Some(Value::Text(id)) = map(&record.payload)?.get("attempt_id") {
-        field(
-            &runtime
-                .store
-                .record(lease.run_id(), &key(RecordFamily::Attempt, id))
-                .await?
-                .payload,
-            "params",
-        )?
-        .clone()
-    } else {
-        request(runtime, scope, binding, record).await?.1
-    };
-    let mut policy = runtime
-        .policy
-        .mcp_policy_for_request(&scope.context, binding, &parameters)?;
-    let effective = ExecutionLimits::from_value(
-        field(&record.payload, "effective_limits")?,
-        &runtime.config.limits,
-    )
-    .map_err(|_| err())?;
-    let now = runtime
-        .store
-        .coordinator_time(runtime.clock.now_ms()?)
-        .await?;
-    if let Some(Value::Integer(due)) = map(&record.payload)?.get("retry_at")
-        && now < *due
-    {
-        return Ok(false);
+    Call {
+        runtime,
+        lease,
+        scope,
+        node,
+        record,
+        binding,
+        binding_id: *binding_id,
+        invocation,
     }
-    if let Some(Value::Text(attempt_id)) = map(&record.payload)?.get("attempt_id") {
+    .advance(retry.max_attempts())
+    .await
+}
+struct Call<'a> {
+    runtime: &'a Arc<Runtime>,
+    lease: &'a RunLease,
+    scope: &'a ScopeState,
+    node: &'a Node,
+    record: &'a StoredRecord,
+    binding: &'a McpBinding,
+    binding_id: Digest,
+    invocation: InvocationId,
+}
+struct Settings {
+    parameters: Value,
+    policy: McpPolicy,
+    effective: ExecutionLimits,
+}
+impl Call<'_> {
+    async fn settings(&self) -> Result<Settings, RuntimeError> {
+        let Call {
+            runtime,
+            lease,
+            record,
+            scope,
+            binding,
+            ..
+        } = *self;
+        let parameters = if let Some(Value::Text(id)) = map(&record.payload)?.get("attempt_id") {
+            field(
+                &runtime
+                    .store
+                    .record(lease.run_id(), &key(RecordFamily::Attempt, id))
+                    .await?
+                    .payload,
+                "params",
+            )?
+            .clone()
+        } else {
+            request(runtime, scope, binding, record).await?.1
+        };
+        let policy = runtime
+            .policy
+            .mcp_policy_for_request(&scope.context, binding, &parameters)?;
+        let effective = ExecutionLimits::from_value(
+            field(&record.payload, "effective_limits")?,
+            &runtime.config.limits,
+        )
+        .map_err(|_| err())?;
+        Ok(Settings {
+            parameters,
+            policy,
+            effective,
+        })
+    }
+    async fn delayed(&self) -> Result<bool, RuntimeError> {
+        let Call {
+            runtime, record, ..
+        } = *self;
+        let now = runtime
+            .store
+            .coordinator_time(runtime.clock.now_ms()?)
+            .await?;
+        Ok(matches!(map(&record.payload)?.get("retry_at"),Some(Value::Integer(due)) if now < *due))
+    }
+    async fn advance(&self, max_attempts: u64) -> Result<bool, RuntimeError> {
+        let record = self.record;
+        let settings = self.settings().await?;
+        if self.delayed().await? {
+            return Ok(false);
+        }
+        let Some(Value::Text(attempt_id)) = map(&record.payload)?.get("attempt_id") else {
+            return self.prepare(settings, max_attempts).await;
+        };
+        self.resume(attempt_id, settings).await
+    }
+    async fn resume(&self, attempt_id: &str, settings: Settings) -> Result<bool, RuntimeError> {
+        let Self { runtime, lease, .. } = *self;
         let attempt = runtime
             .store
             .record(lease.run_id(), &key(RecordFamily::Attempt, attempt_id))
             .await?;
         match string(&attempt.payload, "dispatch_state")?.as_str() {
-            "response_recorded" => {
-                if !policy.replay_safe
-                    && runtime.mcp.is_some()
-                    && let Ok((verified, _)) = deduplication(
-                        runtime,
-                        binding,
-                        invocation,
-                        field(&attempt.payload, "params")?,
-                    )
-                    && verified != Value::Null
-                    && verified == *field(&attempt.payload, "deduplication")?
-                {
-                    policy.replay_safe = true;
-                }
-                let response = runtime
-                    .store
-                    .record(lease.run_id(), &key(RecordFamily::Response, attempt_id))
-                    .await?;
-                let delivery =
-                    McpDelivery::parse(&string(&response.payload, "delivery")?).ok_or_else(err)?;
-                protocol_error(&response.payload, &runtime.config.limits)?;
-                // Persist the response independently of reservation revisions.
-                // An extension can adopt accounting ancestors while a reply is
-                // arriving. A local CAS retry must never discard that reply or
-                // turn it back into a possibly-sent external request.
-                if delivery != McpDelivery::PossiblySent {
-                    let writes = release(runtime, lease, attempt_id).await?;
-                    if !writes.is_empty() {
-                        step::commit(
-                            runtime,
-                            lease,
-                            format!("release:{attempt_id}"),
-                            writes,
-                            None,
-                        )
-                        .await?;
-                        return Ok(true);
-                    }
-                }
-                policy.replay_safe |= delivery == McpDelivery::NotSent;
-                let mut protected_record = record.clone();
-                protected_record.payload = replace(
-                    &record.payload,
-                    [(
-                        "influence_labels",
-                        labels(&record.payload, &runtime.config.limits)?
-                            .union(
-                                &labels(&response.payload, &runtime.config.limits)?,
-                                &runtime.config.limits,
-                            )?
-                            .union(&policy.result_labels, &runtime.config.limits)?
-                            .to_value(&runtime.config.limits)?,
-                    )],
-                )?;
-                let record = &protected_record;
-                if let Some(Value::Text(code)) = map(&response.payload)?.get("failure_code") {
-                    let observed = map(&response.payload)?
-                        .get("observed_failure_code")
-                        .unwrap_or(&Value::Null)
-                        .clone();
-                    let code: FailureCode = if let Value::Text(observed) = observed {
-                        observed.parse().map_err(|_| err())?
-                    } else {
-                        code.parse().map_err(|_| err())?
-                    };
-                    let code = if delivery == McpDelivery::PossiblySent && !policy.replay_safe {
-                        FailureCode::EffectUncertain
-                    } else {
-                        code
-                    };
-                    return FailedAttempt {
-                        record,
-                        attempt: &attempt,
-                        policy: &policy,
-                        code,
-                    }
-                    .resolve(runtime, lease, node)
-                    .await;
-                }
-                let Value::Bytes(raw) = field(&response.payload, "raw")? else {
-                    return Err(err());
-                };
-                if digest(&response.payload, "raw_digest")?
-                    != htlk_executable::digest::hash_bytes(raw)
-                {
-                    return Err(RuntimeError::failure(FailureCode::Digest));
-                }
-                if field(&attempt.payload, "result_policy")?
-                    != &result_policy_value(binding, &runtime.config.limits)?
-                {
-                    return Err(RuntimeError::failure(FailureCode::Digest));
-                }
-                let result = if matches!(binding.kind(), McpBindingKind::Tool { .. }) {
-                    let attempt_id: AttemptId = attempt.key.id.parse().map_err(|_| err())?;
-                    let evidence_id = evidence::record_id(&attempt.key.id);
-                    let saved = match runtime
-                        .store
-                        .record(
-                            lease.run_id(),
-                            &key(RecordFamily::Observation, &evidence_id),
-                        )
-                        .await
-                    {
-                        Ok(record) => Some(record),
-                        Err(crate::store::StoreError::Missing) => None,
-                        Err(error) => return Err(error.into()),
-                    };
-                    let raw_digest = digest(&response.payload, "raw_digest")?;
-                    if let Some(saved) = &saved
-                        && let Some(code) = evidence::validate_record(
-                            saved,
-                            invocation,
-                            attempt_id,
-                            binding,
-                            raw_digest,
-                            &runtime.config.limits,
-                        )?
-                    {
-                        return FailedAttempt {
-                            record,
-                            attempt: &attempt,
-                            policy: &policy,
-                            code,
-                        }
-                        .resolve(runtime, lease, node)
-                        .await;
-                    }
-                    let assessed = evidence::assess(runtime, &scope.executable, binding, raw);
-                    if saved.is_some()
-                        && let Err(error) = &assessed
-                    {
-                        return FailedAttempt {
-                            record,
-                            attempt: &attempt,
-                            policy: &policy,
-                            code: error.code(),
-                        }
-                        .resolve(runtime, lease, node)
-                        .await;
-                    }
-                    let evidence = evidence::Observation {
-                        identity: (invocation, attempt_id),
-                        binding,
-                        raw_digest,
-                        delivery,
-                    }
-                    .record_value(
-                        assessed.as_ref(),
-                        &labels(&record.payload, &runtime.config.limits)?,
-                        &runtime.config.limits,
-                    )?;
-                    if let Some(saved) = &saved {
-                        if field(&saved.payload, "normalization_digest")?
-                            != field(&evidence, "normalization_digest")?
-                        {
-                            return Err(RuntimeError::failure(FailureCode::Digest));
-                        }
-                    } else {
-                        step::commit(
-                            runtime,
-                            lease,
-                            format!("normalize:{attempt_id}"),
-                            vec![insert(
-                                RecordFamily::Observation,
-                                evidence_id,
-                                evidence,
-                                true,
-                            )],
-                            None,
-                        )
-                        .await?;
-                        return Ok(true);
-                    }
-                    match assessed {
-                        Ok(result) => {
-                            if let Some(failure) = result.failure() {
-                                return FailedAttempt {
-                                    record,
-                                    attempt: &attempt,
-                                    policy: &policy,
-                                    code: failure.code(),
-                                }
-                                .resolve(runtime, lease, node)
-                                .await;
-                            }
-                            result
-                                .envelope()
-                                .to_value(&runtime.config.limits)
-                                .map_err(|error| {
-                                    RuntimeError::from(crate::ToolNormalizationError::Model(error))
-                                })?
-                        }
-                        Err(error) => {
-                            return FailedAttempt {
-                                record,
-                                attempt: &attempt,
-                                policy: &policy,
-                                code: error.code(),
-                            }
-                            .resolve(runtime, lease, node)
-                            .await;
-                        }
-                    }
-                } else {
-                    match normalize(runtime, scope, binding, raw, &attempt.payload).await {
-                        Ok(result) => result,
-                        Err(error) => {
-                            return FailedAttempt {
-                                record,
-                                attempt: &attempt,
-                                policy: &policy,
-                                code: error.code(),
-                            }
-                            .resolve(runtime, lease, node)
-                            .await;
-                        }
-                    }
-                };
-                let proposed = object([(
-                    "value",
-                    object([("state", Value::Text("value".into())), ("value", result)])?,
-                )])?;
-                let influence = labels(&record.payload, &runtime.config.limits)?
-                    .union(
-                        &labels(&response.payload, &runtime.config.limits)?,
-                        &runtime.config.limits,
-                    )?
-                    .union(&policy.result_labels, &runtime.config.limits)?;
-                let accepted = step::accept_node(
-                    runtime,
-                    lease,
-                    scope,
-                    node,
-                    record,
-                    OutputProposal {
-                        values: &proposed,
-                        influence,
-                        parents: vec![],
-                    },
-                )
-                .await;
-                return match accepted {
-                    Ok(()) => Ok(true),
-                    Err(RuntimeError::Failure(failure)) => {
-                        FailedAttempt {
-                            record,
-                            attempt: &attempt,
-                            policy: &policy,
-                            code: failure.code(),
-                        }
-                        .resolve(runtime, lease, node)
-                        .await
-                    }
-                    Err(error) => Err(error),
-                };
-            }
-            "possibly_sent" => {
-                if runtime.mcp.is_some()
-                    && let Ok((verified, _)) = deduplication(
-                        runtime,
-                        binding,
-                        invocation,
-                        field(&attempt.payload, "params")?,
-                    )
-                    && verified == *field(&attempt.payload, "deduplication")?
-                {
-                    policy.replay_safe |= verified != Value::Null;
-                }
-                let code = if policy.replay_safe {
-                    FailureCode::McpTransport
-                } else {
-                    FailureCode::EffectUncertain
-                };
-                return FailedAttempt {
-                    record,
-                    attempt: &attempt,
-                    policy: &policy,
-                    code,
-                }
-                .resolve(runtime, lease, node)
-                .await;
-            }
-            "prepared" => {}
-            _ => return Err(err()),
+            "response_recorded" => self.recorded(attempt_id, &attempt, settings.policy).await,
+            "possibly_sent" => self.uncertain(&attempt, settings.policy).await,
+            "prepared" => self.dispatch(settings).await,
+            _ => Err(err()),
         }
-    } else {
-        require_result_policy(binding, &policy)?;
-        let number = match map(&record.payload)?.get("attempt_number") {
-            None | Some(Value::Null) => 1,
-            Some(Value::Integer(n)) if *n > 0 => u64::try_from(*n)
-                .map_err(|_| err())?
-                .checked_add(1)
-                .ok_or_else(err)?,
-            _ => return Err(err()),
-        };
-        if number > retry.max_attempts() {
-            step::finish_failure(
-                runtime,
-                lease,
-                record,
-                FailureCode::McpTransport,
-                labels(&record.payload, &runtime.config.limits)?,
-            )
-            .await?;
-            return Ok(true);
-        }
-        let attempt =
-            AttemptId::new(invocation, number, &runtime.config.limits).map_err(|_| err())?;
-        let (method, params, uri) = request(runtime, scope, binding, record).await?;
-        let encoded = JsonDocument::from_value(&params, &runtime.config.limits)
-            .map_err(|_| RuntimeError::failure(FailureCode::Input))?;
-        let (dedup, protocol_key) = deduplication(runtime, binding, invocation, &params)?;
-        let protocol_key = protocol_key.map_or(Value::Null, Value::Text);
-        if let Some(previous) = map(&record.payload)?.get("dispatch_deduplication")
-            && (previous != &dedup
-                || field(&record.payload, "dispatch_protocol_key")? != &protocol_key)
-        {
-            return Err(RuntimeError::failure(FailureCode::Policy));
-        }
-        let payload = object([
-            ("dispatch_state", Value::Text("prepared".into())),
-            ("invocation_id", Value::Text(invocation.to_string())),
-            ("number", Value::Integer(number as i64)),
-            ("method", Value::Text(method)),
-            ("params", params),
-            ("deduplication", dedup.clone()),
-            ("protocol_key", protocol_key.clone()),
-            ("encoded_request", Value::Bytes(encoded.as_bytes().to_vec())),
-            ("requested_uri", uri.map_or(Value::Null, Value::Text)),
-            (
-                "result_policy",
-                result_policy_value(binding, &runtime.config.limits)?,
-            ),
-            ("owner_fence", Value::Integer(lease.fence())),
-            (
-                "server_digest",
-                Value::Text(
-                    binding
-                        .server()
-                        .digest(&runtime.config.limits)
-                        .map_err(|_| err())?
-                        .to_string(),
-                ),
-            ),
-            (
-                "timeout_ms",
-                Value::Integer(
-                    i64::try_from(effective.attempt_timeout_ms().ok_or_else(err)?)
-                        .map_err(|_| err())?,
-                ),
-            ),
-        ])?;
-        let payload_node = replace(
-            &record.payload,
-            [
-                ("attempt_id", Value::Text(attempt.to_string())),
-                ("attempt_number", Value::Integer(number as i64)),
-                ("reason", Value::Text("prepared".into())),
-                ("dispatch_deduplication", dedup),
-                ("dispatch_protocol_key", protocol_key),
-            ],
-        )?;
-        step::commit(
+    }
+    async fn uncertain(
+        &self,
+        attempt: &StoredRecord,
+        mut policy: McpPolicy,
+    ) -> Result<bool, RuntimeError> {
+        let Call {
             runtime,
             lease,
-            format!("prepare:{attempt}"),
-            vec![
-                insert(RecordFamily::Attempt, attempt, payload, false),
-                update(record, payload_node, false),
-            ],
-            None,
-        )
-        .await?;
-        return Ok(true);
-    }
-    let attempt_id = string(&record.payload, "attempt_id")?;
-    require_result_policy(binding, &policy)?;
-    let attempt = runtime
-        .store
-        .record(lease.run_id(), &key(RecordFamily::Attempt, &attempt_id))
-        .await?;
-    let uri = map(&attempt.payload)?.get("requested_uri").and_then(|v| {
-        if let Value::Text(s) = v {
-            Some(s.as_str())
-        } else {
-            None
-        }
-    });
-    let influence = labels(&record.payload, &runtime.config.limits)?;
-    let (expected_method, expected_params, expected_uri) =
-        request(runtime, scope, binding, record).await?;
-    if expected_method != string(&attempt.payload, "method")?
-        || expected_params != *field(&attempt.payload, "params")?
-        || parameters != expected_params
-        || expected_uri.map_or(Value::Null, Value::Text)
-            != *field(&attempt.payload, "requested_uri")?
-    {
-        return Err(RuntimeError::failure(FailureCode::Digest));
-    }
-    let input_hash = digest(&record.payload, "input_hash")?;
-    let method = string(&attempt.payload, "method")?;
-    let Value::Bytes(encoded_parameters) = field(&attempt.payload, "encoded_request")? else {
-        return Err(err());
-    };
-    if JsonDocument::from_value(&parameters, &runtime.config.limits)
-        .map_err(|_| err())?
-        .as_bytes()
-        != encoded_parameters
-    {
-        return Err(RuntimeError::failure(FailureCode::Digest));
-    }
-    let idempotency_key = map(&attempt.payload)?.get("protocol_key").and_then(|v| {
-        if let Value::Text(s) = v {
-            Some(s.as_str())
-        } else {
-            None
-        }
-    });
-    let authorize = |protection: &crate::records::SecurityLabels| {
-        runtime.policy.authorize(
-            &scope.context,
-            Authorization::DispatchMcp {
-                method: &method,
-                parameters: &parameters,
-                encoded_parameters,
-                idempotency_key,
-                binding,
-                invocation,
-                input_hash,
-                labels: protection,
-                resource_uri: uri,
-            },
-        )
-    };
-    authorize(&influence)?;
-    if !super::approval::gate(runtime, lease, scope, binding, record, &policy).await? {
-        return Ok(runtime
-            .store
-            .record(lease.run_id(), &record.key)
-            .await?
-            .revision
-            != record.revision);
-    }
-    let adapter = runtime
-        .mcp
-        .as_ref()
-        .ok_or_else(|| RuntimeError::failure(FailureCode::McpIdentity))?;
-    let cancellation =
-        runtime
-            .mcp_control
-            .attempt(lease, invocation, attempt_id.parse().map_err(|_| err())?)?;
-    if cancellation.token.is_cancelled() {
-        return Err(crate::store::StoreError::Fenced.into());
-    }
-    let latest = runtime.store.record(lease.run_id(), &record.key).await?;
-    if latest.final_record {
-        return Err(crate::store::StoreError::Terminal.into());
-    }
-    if latest.revision != record.revision {
-        return Err(crate::store::StoreError::Conflict.into());
-    }
-    let now = runtime
-        .store
-        .coordinator_time(runtime.clock.now_ms()?)
-        .await?;
-    if now >= number(&record.payload, "deadline_ms")? {
-        return Err(RuntimeError::failure(FailureCode::Timeout));
-    }
-    let connect_timeout = effective
-        .attempt_timeout_ms()
-        .ok_or_else(err)?
-        .min((number(&record.payload, "deadline_ms")? - now) as u64);
-    let session_context = crate::mcp::McpRunContext {
-        run_id: lease.run_id().clone(),
-        host: scope.context.clone(),
-        fence: lease.fence(),
-        cancellation: runtime.mcp_control.lifetime(lease)?,
-    };
-    let connected = bounded(
-        &cancellation.token,
-        connect_timeout,
-        runtime.config.cancellation_grace_ms,
-        adapter.connect(binding, &session_context, &runtime.config.limits),
-    )
-    .await;
-    if cancellation.token.is_cancelled() {
-        if let Ok(Ok(mut connection)) = connected {
-            let _ = tokio::time::timeout(
-                std::time::Duration::from_millis(runtime.config.cancellation_grace_ms),
-                connection.close(),
-            )
-            .await;
-        }
-        return Err(crate::store::StoreError::Fenced.into());
-    }
-    let mut connection = match connected {
-        Ok(Ok(connection)) => connection,
-        Ok(Err(error)) => {
-            return OutcomeWriter {
-                runtime,
-                lease,
-                attempt: &attempt,
-            }
-            .record(
-                McpOutcome {
-                    delivery: McpDelivery::NotSent,
-                    result: Err(error),
-                },
-                None,
-                &policy,
-                influence,
-            )
-            .await;
-        }
-        Err(_) => {
-            return OutcomeWriter {
-                runtime,
-                lease,
-                attempt: &attempt,
-            }
-            .record(
-                McpOutcome {
-                    delivery: McpDelivery::NotSent,
-                    result: Err(crate::failure::RuntimeFailure::new(FailureCode::McpTimeout)),
-                },
-                None,
-                &policy,
-                influence,
-            )
-            .await;
-        }
-    };
-    let result = async {
-        if connection.descriptor().digest() != binding.descriptor() {
-            return OutcomeWriter {
-                runtime,
-                lease,
-                attempt: &attempt,
-            }
-            .record(
-                McpOutcome {
-                    delivery: McpDelivery::NotSent,
-                    result: Err(crate::failure::RuntimeFailure::new(
-                        FailureCode::McpDescriptor,
-                    )),
-                },
-                None,
-                &policy,
-                influence,
-            )
-            .await;
-        }
-        // No connection negotiation remains after this policy/approval decision.
-        let mut policy =
-            runtime
-                .policy
-                .mcp_policy_for_request(&scope.context, binding, &parameters)?;
-        require_result_policy(binding, &policy)?;
-        let (verified, protocol_key) = deduplication(
-            runtime,
+            node,
+            record,
             binding,
             invocation,
-            field(&attempt.payload, "params")?,
-        )?;
-        if verified != *field(&attempt.payload, "deduplication")? {
-            return Err(RuntimeError::failure(FailureCode::Policy));
-        }
-        policy.replay_safe |= verified != Value::Null;
-        authorize(&influence)?;
-        if !super::approval::gate(runtime, lease, scope, binding, record, &policy).await? {
-            return Ok(runtime
-                .store
-                .record(lease.run_id(), &record.key)
-                .await?
-                .revision
-                != record.revision);
-        }
-        let now = runtime
-            .store
-            .coordinator_time(runtime.clock.now_ms()?)
-            .await?;
-        if now >= number(&record.payload, "deadline_ms")? {
-            return Err(RuntimeError::failure(FailureCode::Timeout));
-        }
-        if cancellation.token.is_cancelled() {
-            return Err(crate::store::StoreError::Fenced.into());
-        }
-        let mut usage = match reserve(runtime, lease, scope, record, &attempt_id).await {
-            Ok(writes) => writes,
-            Err(error) => {
-                step::finish_failure(runtime, lease, record, error.code(), influence).await?;
-                return Ok(true);
-            }
-        };
-        let node_deadline = number(&record.payload, "deadline_ms")?;
-        let timeout = effective.attempt_timeout_ms().ok_or_else(err)?.min(
-            u64::try_from(node_deadline.saturating_sub(now))
-                .unwrap_or(1)
-                .max(1),
-        );
-        let dispatch_deadline = node_deadline.min(now.saturating_add(timeout as i64));
-        let graph_attempt = recovery::attempt_reference(
-            crate::mcp::client::McpOperationOrigin {
-                run_id: lease.run_id().clone(),
-                invocation_id: invocation,
-                attempt_id: attempt_id.parse().map_err(|_| err())?,
-            },
-            scope.executable.fingerprint(),
-            *binding_id,
-            recovery::Dispatch {
-                fence: lease.fence(),
-                deadline_ms: dispatch_deadline,
-            },
-            &attempt.payload,
-            &runtime.config.limits,
-        )?;
-        usage.push(update(
-            &attempt,
-            replace(
-                &attempt.payload,
-                [
-                    ("dispatch_state", Value::Text("possibly_sent".into())),
-                    ("owner_fence", Value::Integer(lease.fence())),
-                    ("dispatch_deadline_ms", Value::Integer(dispatch_deadline)),
-                    ("policy_version", Value::Text(policy.policy_version.clone())),
-                    ("replay_authorized", Value::Bool(policy.replay_safe)),
-                    (
-                        "result_labels",
-                        policy.result_labels.to_value(&runtime.config.limits)?,
-                    ),
-                    ("input_hash", field(&record.payload, "input_hash")?.clone()),
-                    (
-                        "influence_labels",
-                        influence.to_value(&runtime.config.limits)?,
-                    ),
-                    (
-                        "approval_wait",
-                        if policy.approval_authority.is_some() {
-                            map(&record.payload)?
-                                .get("approval_wait")
-                                .cloned()
-                                .unwrap_or(Value::Null)
-                        } else {
-                            Value::Null
-                        },
-                    ),
-                ],
-            )?,
-            false,
-        ));
-        step::commit(
-            runtime,
-            lease,
-            format!("dispatch:{attempt_id}"),
-            usage,
-            None,
-        )
-        .await?;
-        // A host command or callback can advance the run while this send is in
-        // flight. Persist the response against its own authoritative attempt, not
-        // the scheduling snapshot that preceded dispatch.
-        super::working::with(|set| set.reset(0));
-        let outcome = match bounded(
-            &cancellation.token,
-            timeout,
-            runtime.config.cancellation_grace_ms,
-            connection.invoke_with_context(
-                McpRequest {
-                    response_limits: runtime.config.limits.clone(),
-                    cancellation: cancellation.token.clone(),
-                    cancellation_grace_ms: runtime.config.cancellation_grace_ms,
-                    method: string(&attempt.payload, "method")?,
-                    params: field(&attempt.payload, "params")?.clone(),
-                    timeout_ms: timeout,
-                    max_response_bytes: response_limit(runtime),
-                    idempotency_key: protocol_key,
-                },
-                crate::mcp::McpAttemptContext {
-                    origin: graph_attempt.origin.clone(),
-                    server: binding
-                        .server()
-                        .digest(&runtime.config.limits)
-                        .map_err(|_| err())?,
-                    deadline_ms: dispatch_deadline,
-                    labels: influence.union(&policy.result_labels, &runtime.config.limits)?,
-                    graph_attempt: Some(Arc::new(graph_attempt)),
-                },
-            ),
-        )
-        .await
+            ..
+        } = *self;
+        if runtime.mcp.is_some()
+            && let Ok((verified, _)) = deduplication(
+                runtime,
+                binding,
+                invocation,
+                field(&attempt.payload, "params")?,
+            )
+            && verified == *field(&attempt.payload, "deduplication")?
         {
-            Ok(outcome) => outcome,
-            Err(delivery) => McpOutcome {
-                delivery,
-                result: Err(crate::failure::RuntimeFailure::new(FailureCode::McpTimeout)),
-            },
-        };
-        let protocol_error = connection.take_protocol_error();
-        OutcomeWriter {
-            runtime,
-            lease,
-            attempt: &attempt,
+            policy.replay_safe |= verified != Value::Null;
         }
-        .record(outcome, protocol_error, &policy, influence)
+        let code = if policy.replay_safe {
+            FailureCode::McpTransport
+        } else {
+            FailureCode::EffectUncertain
+        };
+        FailedAttempt {
+            record,
+            attempt,
+            policy: &policy,
+            code,
+        }
+        .resolve(runtime, lease, node)
         .await
     }
-    .await;
-    let _ = tokio::time::timeout(
-        std::time::Duration::from_millis(runtime.config.cancellation_grace_ms),
-        connection.close(),
-    )
-    .await;
-    result
 }
 pub(super) fn response_limit(runtime: &Runtime) -> usize {
     runtime
@@ -946,99 +342,6 @@ pub(super) fn encode_request(
             )
         }
     })
-}
-pub(super) async fn normalize(
-    runtime: &Runtime,
-    scope: &ScopeState,
-    binding: &McpBinding,
-    raw: &[u8],
-    attempt: &Value,
-) -> Result<Value, RuntimeError> {
-    let document = JsonDocument::new(raw, &runtime.config.limits)
-        .map_err(|_| RuntimeError::failure(FailureCode::McpProtocol))?;
-    match binding.kind() {
-        McpBindingKind::Tool { .. } => Err(err()),
-        McpBindingKind::Prompt { .. } => {
-            crate::validate_mcp_prompt_result(&document, &runtime.config.limits)
-                .map_err(|_| RuntimeError::failure(FailureCode::McpProtocol))?;
-            Ok(document.value().clone())
-        }
-        _ => {
-            if !htlk_analyzer::mcp_schema_validators()
-                .map_err(|_| err())?
-                .validate(
-                    &format!("{}:ReadResourceResult", htlk_analyzer::MCP_SCHEMA_URI),
-                    &document,
-                    &runtime.config.limits,
-                )
-                .map_err(|_| err())?
-            {
-                return Err(RuntimeError::failure(FailureCode::McpProtocol));
-            }
-            let Value::Array(contents) = field(document.value(), "contents")? else {
-                return Err(err());
-            };
-            let mut result = Vec::new();
-            let requested_uri = string(attempt, "requested_uri")?;
-            for content in contents {
-                let uri = string(content, "uri")?;
-                runtime.policy.authorize(
-                    &scope.context,
-                    Authorization::ReadResource {
-                        binding,
-                        requested_uri: &requested_uri,
-                        uri: &uri,
-                    },
-                )?;
-                let mut fields = vec![("uri".into(), Value::Text(uri))];
-                if let Some(mime) = map(content)?.get("mimeType") {
-                    fields.push(("mime_type".into(), mime.clone()));
-                }
-                if let Some(value) = map(content)?.get("text") {
-                    fields.push(("kind".into(), Value::Text("text".into())));
-                    fields.push(("text".into(), value.clone()));
-                } else {
-                    use base64::Engine as _;
-                    let blob = string(content, "blob")?;
-                    let bytes = base64::engine::general_purpose::STANDARD
-                        .decode(blob)
-                        .map_err(|_| RuntimeError::failure(FailureCode::McpProtocol))?;
-                    if bytes.len() > runtime.config.limits.max_document_bytes {
-                        return Err(RuntimeError::failure(FailureCode::McpProtocol));
-                    }
-                    fields.push(("kind".into(), Value::Text("bytes".into())));
-                    fields.push(("data".into(), Value::Bytes(bytes)));
-                }
-                result.push(Value::Map(Map::try_from_entries(fields)?));
-            }
-            let result = object([
-                (
-                    "server_identity",
-                    Value::Text(
-                        binding
-                            .server()
-                            .digest(&runtime.config.limits)
-                            .map_err(|_| err())?
-                            .to_string(),
-                    ),
-                ),
-                (
-                    "descriptor_digest",
-                    Value::Text(binding.descriptor().to_string()),
-                ),
-                ("requested_uri", field(attempt, "requested_uri")?.clone()),
-                ("contents", Value::Array(result)),
-            ])?;
-            crate::validate_resource_snapshot(
-                &result,
-                binding,
-                &string(attempt, "requested_uri")?,
-                &runtime.config.limits,
-            )
-            .map_err(|_| RuntimeError::failure(FailureCode::McpProtocol))?;
-            Ok(result)
-        }
-    }
 }
 pub(super) fn require_result_policy(
     binding: &McpBinding,

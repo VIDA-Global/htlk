@@ -123,6 +123,21 @@ impl Assessment {
     }
 }
 impl Observation<'_> {
+    pub(in crate::execution::mcp) fn saved_failure(
+        &self,
+        saved: Option<&StoredRecord>,
+        limits: &Limits,
+    ) -> Result<Option<FailureCode>, RuntimeError> {
+        let Some(saved) = saved else { return Ok(None) };
+        validate_record(
+            saved,
+            self.identity.0,
+            self.identity.1,
+            self.binding,
+            self.raw_digest,
+            limits,
+        )
+    }
     pub(in crate::execution::mcp) fn record_value(
         &self,
         result: Result<&NormalizedToolResult, &ToolNormalizationError>,
