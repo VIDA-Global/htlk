@@ -11,16 +11,14 @@ mod catalogs;
 mod compiler;
 mod diagnostic;
 mod input_value;
-mod inspect;
 mod join;
 pub use join::{JoinEdge, JoinEndpoint, JoinInput, JoinOperand, JoinOutput, JoinSpec};
 mod lower;
 mod modules;
 mod parser;
-mod provenance;
 
 pub use bundle::{ModuleRef, SourceBundle, SourcePackage, SourcePackageManifest};
-pub use inspect::{ExportIndexEntry, ExportKind, ExportSummary, ModuleInspectionSuccess};
+pub use modules::{ExportIndexEntry, ExportKind, ExportSummary, ModuleInspectionSuccess};
 
 pub use catalogs::MCPCatalogInputs;
 pub use compiler::{

@@ -27,36 +27,59 @@ pub(crate) fn expression(path: &str, e: &Expression, source: &Expr, out: &mut Ve
             expression(&format!("{path}/1"), value, base, out);
         }
         (ExpressionKind::List(values), ExprKind::List(sources)) => {
-            for (i, (e, s)) in values.iter().zip(sources).enumerate() {
-                expression(&format!("{path}/1/{i}"), e, s, out)
-            }
+            positional(path, 1, values, sources, out);
         }
         (ExpressionKind::Record(fields), ExprKind::Record(sources)) => {
-            for (i, (name, e)) in fields.iter().enumerate() {
-                if let Some((_, s)) = sources.iter().find(|(n, _)| n == name) {
-                    expression(&format!("{path}/1/{i}/1"), e, s, out)
-                }
-            }
+            record(path, fields, sources, out);
         }
         (ExpressionKind::Call { arguments, .. }, ExprKind::Call(_, sources)) => {
-            for (i, (e, s)) in arguments.iter().zip(sources).enumerate() {
-                expression(&format!("{path}/2/{i}"), e, s, out)
-            }
+            positional(path, 2, arguments, sources, out);
         }
         (ExpressionKind::Render { arguments, .. }, ExprKind::Call(_, sources)) => {
-            if let Some(Expr {
-                value: ExprKind::Record(sources),
-                ..
-            }) = sources.get(1)
-            {
-                for (name, e) in arguments {
-                    if let Some((_, s)) = sources.iter().find(|(n, _)| n == name.as_str()) {
-                        let key = name.as_str().replace('~', "~0").replace('/', "~1");
-                        expression(&format!("{path}/2/{key}"), e, s, out);
-                    }
-                }
-            }
+            render(path, arguments, sources, out);
         }
         _ => {}
+    }
+}
+fn positional(
+    path: &str,
+    field: usize,
+    values: &[Expression],
+    sources: &[Expr],
+    out: &mut Vec<SourceMapEntry>,
+) {
+    for (i, (e, s)) in values.iter().zip(sources).enumerate() {
+        expression(&format!("{path}/{field}/{i}"), e, s, out)
+    }
+}
+fn record(
+    path: &str,
+    fields: &[(String, Expression)],
+    sources: &[(String, Expr)],
+    out: &mut Vec<SourceMapEntry>,
+) {
+    for (i, (name, e)) in fields.iter().enumerate() {
+        if let Some((_, s)) = sources.iter().find(|(n, _)| n == name) {
+            expression(&format!("{path}/1/{i}/1"), e, s, out)
+        }
+    }
+}
+fn render(
+    path: &str,
+    arguments: &[(crate::executable::Identifier, Expression)],
+    sources: &[Expr],
+    out: &mut Vec<SourceMapEntry>,
+) {
+    if let Some(Expr {
+        value: ExprKind::Record(sources),
+        ..
+    }) = sources.get(1)
+    {
+        for (name, e) in arguments {
+            if let Some((_, s)) = sources.iter().find(|(n, _)| n == name.as_str()) {
+                let key = name.as_str().replace('~', "~0").replace('/', "~1");
+                expression(&format!("{path}/2/{key}"), e, s, out);
+            }
+        }
     }
 }

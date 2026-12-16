@@ -120,7 +120,7 @@ impl Session<'_> {
                 self.documentation.insert(path.clone(), d.clone());
             }
             if let Some(authored) = &source.value.guard {
-                crate::provenance::expression(
+                provenance::expression(
                     &format!("{path}/guard"),
                     e.guard(),
                     authored,
@@ -140,7 +140,7 @@ impl Session<'_> {
                 } else {
                     &scope.fields().postconditions
                 };
-                crate::provenance::expression(
+                provenance::expression(
                     &format!("/scopes/{id}/{name}"),
                     normalized,
                     e,
@@ -164,18 +164,13 @@ impl Session<'_> {
             ),
         ] {
             if let Some(e) = e {
-                crate::provenance::expression(
-                    &format!("{path}/{suffix}"),
-                    value,
-                    e,
-                    &mut self.source_map,
-                );
+                provenance::expression(&format!("{path}/{suffix}"), value, e, &mut self.source_map);
             }
         }
         if let (AstOperation::Eval(_, source), Operation::Eval(value)) =
             (&n.operation, &normalized.operation)
         {
-            crate::provenance::expression(
+            provenance::expression(
                 &format!("{path}/operation/1"),
                 value,
                 source,
@@ -185,7 +180,7 @@ impl Session<'_> {
         if let (Some(source), Operation::Loop { until, .. }) =
             (&n.options.until, &normalized.operation)
         {
-            crate::provenance::expression(
+            provenance::expression(
                 &format!("{path}/operation/3"),
                 until,
                 source,

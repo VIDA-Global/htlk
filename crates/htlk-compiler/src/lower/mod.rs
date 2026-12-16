@@ -5,6 +5,7 @@ mod expression;
 mod mcp;
 mod node;
 mod prompt;
+mod provenance;
 mod scope;
 mod types;
 use crate::executable::{
@@ -88,7 +89,7 @@ fn result_type(s: &str) -> Option<BuiltinType> {
         _ => return None,
     })
 }
-fn located(
+pub(crate) fn located(
     mut e: crate::CompilationFailure,
     span: &crate::SourceSpan,
 ) -> crate::CompilationFailure {

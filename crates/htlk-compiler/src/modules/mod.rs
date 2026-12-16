@@ -1,10 +1,12 @@
 //! Exact module import traversal; no directory or package-name searching.
+mod inspect;
 use crate::{
     Compiler, DiagnosticLocation, MCPCatalogInputs, SourceSpan,
     bundle::{ModuleRef, SourceBundle, module_path},
     diagnostic::{Result, fail},
     parser::ast::{DeclKind, Module},
 };
+pub use inspect::*;
 use std::collections::BTreeMap;
 
 pub(crate) fn session<'a>(
@@ -62,20 +64,29 @@ impl Traversal<'_> {
             return Err(e);
         }
         if let Some(i) = self.indices.get(r) {
-            if self.active.len().saturating_add(self.heights[*i]) > self.c.config.frontend.max_depth
-            {
-                return Err(fail("C_SOURCE_LIMIT", "module import depth exceeded"));
-            }
-            if imported
-                && self.modules[*i]
-                    .declarations
-                    .iter()
-                    .any(|d| matches!(d.kind, DeclKind::Graph(_)))
-            {
-                return Err(fail("C_IMPORT", "imported module contains a graph"));
-            }
-            return Ok(*i);
+            return self.cached(*i, imported);
         }
+        let module = self.parse(r, imported, inspection)?;
+        self.active.insert(r.clone(), site);
+        let imports = self.imports(r, &module, inspection)?;
+        self.active.remove(r);
+        self.register(r, module, imports)
+    }
+    fn cached(&self, i: usize, imported: bool) -> Result<usize> {
+        if self.active.len().saturating_add(self.heights[i]) > self.c.config.frontend.max_depth {
+            return Err(fail("C_SOURCE_LIMIT", "module import depth exceeded"));
+        }
+        if imported
+            && self.modules[i]
+                .declarations
+                .iter()
+                .any(|d| matches!(d.kind, DeclKind::Graph(_)))
+        {
+            return Err(fail("C_IMPORT", "imported module contains a graph"));
+        }
+        Ok(i)
+    }
+    fn parse(&mut self, r: &ModuleRef, imported: bool, inspection: bool) -> Result<Module> {
         if self.active.len() >= self.c.config.frontend.max_depth {
             return Err(fail("C_SOURCE_LIMIT", "module import depth exceeded"));
         }
@@ -99,39 +110,54 @@ impl Traversal<'_> {
                 "module graph cardinality is invalid for its compilation role",
             ));
         }
-        self.active.insert(r.clone(), site);
+        Ok(module)
+    }
+    fn imports(
+        &mut self,
+        r: &ModuleRef,
+        module: &Module,
+        inspection: bool,
+    ) -> Result<BTreeMap<String, usize>> {
         let mut imports = BTreeMap::new();
         for import in &module.imports {
             let (alias, path) = &import.value;
             let result = (|| {
-                let (package, module) = path
-                    .split_once('/')
-                    .filter(|(_, m)| module_path(m))
-                    .ok_or_else(|| fail("C_IMPORT", "invalid exact import path"))?;
-                let package_digest = if package == "self" {
-                    r.package_digest
-                } else {
-                    *self.b.packages[&r.package_digest]
-                        .manifest
-                        .dependencies
-                        .get(package)
-                        .ok_or_else(|| {
-                            fail("C_IMPORT", "import requires a direct dependency pin")
-                        })?
-                };
-                let target = ModuleRef {
-                    package_digest,
-                    module_path: module.into(),
-                };
+                let target = self.target(r, path)?;
                 let index = self.visit(&target, true, inspection, Some(import.span.clone()))?;
                 if imports.insert(alias.clone(), index).is_some() {
                     return Err(fail("C_DUPLICATE", "duplicate import alias"));
                 }
                 Ok(())
             })();
-            result.map_err(|mut e|{for d in &mut e.diagnostics{if matches!(&d.location,DiagnosticLocation::CanonicalRecordPath(p) if p.is_empty()){d.location=DiagnosticLocation::SourceSpan(import.span.clone());}}e})?;
+            result.map_err(|e| crate::lower::located(e, &import.span))?;
         }
-        self.active.remove(r);
+        Ok(imports)
+    }
+    fn target(&self, r: &ModuleRef, path: &str) -> Result<ModuleRef> {
+        let (package, module) = path
+            .split_once('/')
+            .filter(|(_, m)| module_path(m))
+            .ok_or_else(|| fail("C_IMPORT", "invalid exact import path"))?;
+        let package_digest = if package == "self" {
+            r.package_digest
+        } else {
+            *self.b.packages[&r.package_digest]
+                .manifest
+                .dependencies
+                .get(package)
+                .ok_or_else(|| fail("C_IMPORT", "import requires a direct dependency pin"))?
+        };
+        Ok(ModuleRef {
+            package_digest,
+            module_path: module.into(),
+        })
+    }
+    fn register(
+        &mut self,
+        r: &ModuleRef,
+        module: Module,
+        imports: BTreeMap<String, usize>,
+    ) -> Result<usize> {
         let height = 1 + imports
             .values()
             .map(|i| self.heights[*i])
