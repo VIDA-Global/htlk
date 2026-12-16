@@ -81,7 +81,7 @@ impl Composite<'_> {
             parent,
             ..
         } = *self;
-        let invocation: InvocationId = record.key.id.parse().map_err(|_| err())?;
+        let invocation: InvocationId = record.key.id.parse().map_err(RuntimeError::invariant)?;
         let (definition, iteration, initializers) = match &node.fields().operation {
             Operation::Scope(definition) => (*definition, None, None),
             Operation::Loop {
@@ -109,7 +109,7 @@ impl Composite<'_> {
         } else {
             ScopeInstanceId::child(invocation, &runtime.config.limits)
         }
-        .map_err(|_| err())?;
+        .map_err(RuntimeError::invariant)?;
         Ok(Child {
             definition,
             iteration,
@@ -176,7 +176,9 @@ impl Composite<'_> {
                         ("status", Value::Text("failed".into())),
                         (
                             "failure",
-                            error.to_value(&runtime.config.limits).map_err(|_| err())?,
+                            error
+                                .to_value(&runtime.config.limits)
+                                .map_err(RuntimeError::invariant)?,
                         ),
                     ],
                 )?,
@@ -202,7 +204,7 @@ impl Composite<'_> {
             field(&record.payload, "effective_limits")?,
             &runtime.config.limits,
         )
-        .map_err(|_| err())?;
+        .map_err(RuntimeError::invariant)?;
         let effective = crate::run::min_limits(&[&inherited, &target.fields().limits])?;
         let now = runtime
             .store
@@ -258,7 +260,7 @@ impl Composite<'_> {
                 timing
                     .effective
                     .to_value(&runtime.config.limits)
-                    .map_err(|_| err())?,
+                    .map_err(RuntimeError::invariant)?,
             ),
             ("outputs", Value::Null),
             ("carried", Value::Map(Map::try_from_entries(carried)?)),
@@ -289,7 +291,10 @@ fn deadline(
     now: i64,
 ) -> Result<i64, RuntimeError> {
     let deadline = now
-        .checked_add(i64::try_from(effective.timeout_ms().ok_or_else(err)?).map_err(|_| err())?)
+        .checked_add(
+            i64::try_from(effective.timeout_ms().ok_or_else(err)?)
+                .map_err(RuntimeError::invariant)?,
+        )
         .ok_or_else(err)?
         .min(number(&record.payload, "deadline_ms")?);
     Ok(deadline)

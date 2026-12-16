@@ -10,7 +10,7 @@ impl SourceSidecar {
         let fields = exact_map(value, 2)?;
         let provenance = text(field(fields, "provenance")?)?
             .parse()
-            .map_err(|_| corrupt())?;
+            .map_err(RuntimeError::corrupt)?;
         let Value::Array(values) = field(fields, "entries")? else {
             return Err(corrupt());
         };
@@ -22,7 +22,7 @@ impl SourceSidecar {
             provenance,
             entries,
         };
-        source.to_value(limits).map_err(|_| corrupt())?;
+        source.to_value(limits).map_err(RuntimeError::corrupt)?;
         Ok(source)
     }
 }
@@ -48,7 +48,7 @@ fn entry(value: &Value, limits: &Limits) -> Result<SourceEntry, RuntimeError> {
     })
 }
 fn canonical_path(fields: &Map, limits: &Limits) -> Result<JsonPointer, RuntimeError> {
-    JsonPointer::new(text(field(fields, "canonical_path")?)?, limits).map_err(|_| corrupt())
+    JsonPointer::new(text(field(fields, "canonical_path")?)?, limits).map_err(RuntimeError::corrupt)
 }
 fn optional(f: &Map, name: &str) -> Result<Option<String>, RuntimeError> {
     Ok(match field(f, name)? {
@@ -63,7 +63,7 @@ fn origin(value: &Value) -> Result<SourceOrigin, RuntimeError> {
     Ok(match origin.as_slice() {
         [Value::Text(kind)] if kind == "inline" => SourceOrigin::Inline,
         [Value::Text(kind), package, module, path] if kind == "module" => SourceOrigin::Module {
-            package_digest: text(package)?.parse().map_err(|_| corrupt())?,
+            package_digest: text(package)?.parse().map_err(RuntimeError::corrupt)?,
             module_path: text(module)?.into(),
             source_path: text(path)?.into(),
         },

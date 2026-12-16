@@ -80,13 +80,13 @@ impl Runtime {
         fingerprint: Digest,
     ) -> Result<(Vec<u8>, CanonicalDocument), RuntimeError> {
         let bytes = self.store.graph_bytes(fingerprint).await?;
-        let envelope =
-            ExecutableEnvelope::decode(&bytes, &self.config.limits).map_err(|_| corrupt())?;
+        let envelope = ExecutableEnvelope::decode(&bytes, &self.config.limits)
+            .map_err(RuntimeError::corrupt)?;
         if envelope.fingerprint() != fingerprint {
             return Err(corrupt());
         }
         let document = CanonicalDocument::decode(envelope.payload(), &self.config.limits)
-            .map_err(|_| corrupt())?;
+            .map_err(RuntimeError::corrupt)?;
         Ok((bytes, document))
     }
 }

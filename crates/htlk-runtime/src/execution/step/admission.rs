@@ -137,7 +137,7 @@ impl Admission<'_> {
             &selected,
             &self.runtime.config.limits,
         )
-        .map_err(|_| err())?;
+        .map_err(RuntimeError::invariant)?;
         match gate {
             AdmissionDecision::Pending => {
                 self.defer(&selected);
@@ -356,7 +356,7 @@ impl Admission<'_> {
                     "effective_limits",
                     effective
                         .to_value(&runtime.config.limits)
-                        .map_err(|_| err())?,
+                        .map_err(RuntimeError::invariant)?,
                 ),
             ],
         )?;
@@ -383,10 +383,13 @@ impl Admission<'_> {
             field(&scope.record.payload, "effective_limits")?,
             &runtime.config.limits,
         )
-        .map_err(|_| err())?;
+        .map_err(RuntimeError::invariant)?;
         let effective = crate::run::min_limits(&[&inherited, &node.fields().limits])?;
         let deadline = now
-            .checked_add(i64::try_from(effective.timeout_ms().ok_or_else(err)?).map_err(|_| err())?)
+            .checked_add(
+                i64::try_from(effective.timeout_ms().ok_or_else(err)?)
+                    .map_err(RuntimeError::invariant)?,
+            )
             .ok_or_else(err)?
             .min(number(&scope.record.payload, "deadline_ms")?);
         Ok((effective, deadline))

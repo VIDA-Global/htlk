@@ -15,7 +15,7 @@ impl AdmissionTime {
                 observed,
                 clock,
             } => {
-                let current = clock.now_ms().map_err(|_| StoreError::Invalid)?;
+                let current = clock.now_ms().map_err(StoreError::invalid)?;
                 timestamp(current)?;
                 (current.max(observed), Some(not_after_ms))
             }
@@ -278,10 +278,10 @@ fn decode(
         return Err(StoreError::Corrupt);
     }
     let value = cbor::decode(
-        row.get_ref(0)?.as_blob().map_err(|_| StoreError::Corrupt)?,
+        row.get_ref(0)?.as_blob().map_err(StoreError::corrupt)?,
         limits,
     )?;
     let metadata = crate::artifact::ArtifactMetadata::from_value(&value, limits)
-        .map_err(|_| StoreError::Corrupt)?;
+        .map_err(StoreError::corrupt)?;
     Ok(metadata)
 }

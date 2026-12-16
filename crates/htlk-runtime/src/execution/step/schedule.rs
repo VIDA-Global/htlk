@@ -111,7 +111,7 @@ impl Tick<'_> {
         {
             return Ok(false);
         }
-        let id: ScopeInstanceId = record.key.id.parse().map_err(|_| err())?;
+        let id: ScopeInstanceId = record.key.id.parse().map_err(RuntimeError::invariant)?;
         if let Some(Value::Integer(deadline)) = map(&record.payload)?.get("deadline_ms") {
             *wake_at = (*wake_at).min(*deadline);
         }
@@ -324,7 +324,7 @@ impl Tick<'_> {
             return Ok(Progress::Changed);
         }
         if external {
-            let mut observations = runtime.quiescent.lock().map_err(|_| err())?;
+            let mut observations = runtime.quiescent.lock().map_err(RuntimeError::invariant)?;
             if observations.len() >= 4096 && !observations.contains_key(lease.run_id()) {
                 observations.pop_first();
             }
@@ -354,8 +354,8 @@ fn initial(
     if scope.nodes.contains_key(node.id()) {
         return Err(err());
     }
-    let invocation =
-        InvocationId::new(scope.id, node.id(), &runtime.config.limits).map_err(|_| err())?;
+    let invocation = InvocationId::new(scope.id, node.id(), &runtime.config.limits)
+        .map_err(RuntimeError::invariant)?;
     let payload = object([
         ("record_version", Value::Text("0.1".into())),
         ("scope_instance_id", Value::Text(scope.id.to_string())),
@@ -364,7 +364,7 @@ fn initial(
             "definition_digest",
             Value::Text(
                 node.digest(&runtime.config.limits)
-                    .map_err(|_| err())?
+                    .map_err(RuntimeError::invariant)?
                     .to_string(),
             ),
         ),
@@ -401,8 +401,8 @@ async fn scheduling_invocations(
     for group in nodes.chunks(runtime.store.config().max_page_size.min(16)) {
         let mut cold = BTreeMap::new();
         for node in group {
-            let invocation =
-                InvocationId::new(scope, node.id(), &runtime.config.limits).map_err(|_| err())?;
+            let invocation = InvocationId::new(scope, node.id(), &runtime.config.limits)
+                .map_err(RuntimeError::invariant)?;
             let key = key(RecordFamily::Invocation, invocation);
             if let Some(record) = working::with(|set| set.get(&key)).flatten() {
                 records.insert(node.id().clone(), record);

@@ -126,11 +126,16 @@ impl<'a> InvocationCheckpoint<'a> {
             _ => return Ok(None),
         };
         Ok(Some(FailureCause {
-            invocation: self.record.key.id.parse().map_err(|_| err())?,
+            invocation: self
+                .record
+                .key
+                .id
+                .parse()
+                .map_err(RuntimeError::invariant)?,
             code,
             location: Some(
                 JsonPointer::new(&format!("/scopes/{scope}/nodes/{index}"), limits)
-                    .map_err(|_| err())?,
+                    .map_err(RuntimeError::invariant)?,
             ),
         }))
     }
@@ -152,7 +157,7 @@ impl NodeCompletion {
     pub fn failure_value(&self, limits: &Limits) -> Result<Value, RuntimeError> {
         match self {
             Self::Skipped => Ok(Value::Null),
-            Self::Failed(error) => error.to_value(limits).map_err(|_| err()),
+            Self::Failed(error) => error.to_value(limits).map_err(RuntimeError::invariant),
         }
     }
 }

@@ -183,7 +183,7 @@ fn resolve(
         owner,
         session,
         server,
-        key.parse().map_err(|_| StoreError::Corrupt)?,
+        key.parse().map_err(StoreError::corrupt)?,
         limits,
     )?;
     Ok(record)
@@ -249,11 +249,11 @@ fn validate_execution_error(
     limits: &Limits,
 ) -> Result<(), StoreError> {
     use crate::mcp::client::{McpRpcError, McpTaskStatus, mcp_related_task_id};
-    let error = McpRpcError::from_bytes(bytes, limits).map_err(|_| StoreError::Invalid)?;
+    let error = McpRpcError::from_bytes(bytes, limits).map_err(StoreError::invalid)?;
     if !matches!(
         task.status(),
         McpTaskStatus::Failed | McpTaskStatus::Cancelled
-    ) || mcp_related_task_id(error.document().value()).map_err(|_| StoreError::Invalid)?
+    ) || mcp_related_task_id(error.document().value()).map_err(StoreError::invalid)?
         != Some(task.task_id())
     {
         return Err(StoreError::Invalid);

@@ -125,7 +125,7 @@ fn retained_size(
             &result
                 .labels
                 .to_value(limits)
-                .map_err(|_| StoreError::Corrupt)?,
+                .map_err(StoreError::corrupt)?,
             limits,
         )?
         .len()
@@ -155,10 +155,10 @@ fn merge_protection(
         .optional()?;
     if let Some(existing) = existing {
         let previous = SecurityLabels::from_value(&cbor::decode(&existing, limits)?, limits)
-            .map_err(|_| StoreError::Corrupt)?;
+            .map_err(StoreError::corrupt)?;
         protection = protection
             .union(&previous, limits)
-            .map_err(|_| StoreError::Invalid)?;
+            .map_err(StoreError::invalid)?;
     } else {
         let count: i64 = tx.query_row(
             "SELECT count(*) FROM mcp_late_results WHERE interaction_id=?1",
@@ -216,9 +216,9 @@ fn assemble(
         work_delivery,
         digest,
     } = identity;
-    validate_reply(request, &reply, limits).map_err(|_| StoreError::Corrupt)?;
+    validate_reply(request, &reply, limits).map_err(StoreError::corrupt)?;
     let labels = SecurityLabels::from_value(&cbor::decode(&protection, limits)?, limits)
-        .map_err(|_| StoreError::Corrupt)?;
+        .map_err(StoreError::corrupt)?;
     Ok(McpLateReply {
         digest,
         raw_digest,
@@ -239,13 +239,13 @@ fn read_identity(row: &rusqlite::Row<'_>) -> Result<EvidenceId, StoreError> {
     let raw_digest = row
         .get::<_, String>(3)?
         .parse()
-        .map_err(|_| StoreError::Corrupt)?;
+        .map_err(StoreError::corrupt)?;
     let work_delivery =
         McpWorkDelivery::parse(&row.get::<_, String>(4)?).ok_or(StoreError::Corrupt)?;
     let digest = row
         .get::<_, String>(0)?
         .parse()
-        .map_err(|_| StoreError::Corrupt)?;
+        .map_err(StoreError::corrupt)?;
     Ok(EvidenceId {
         raw_digest,
         work_delivery,

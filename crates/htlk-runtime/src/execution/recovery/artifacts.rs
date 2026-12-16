@@ -21,7 +21,7 @@ fn decode(
     let Value::Bytes(bytes) = field(&record.payload, "input_checkpoint")? else {
         return Err(corrupt());
     };
-    let checkpoint = InputManifest::decode(bytes, ports, limits).map_err(|_| corrupt())?;
+    let checkpoint = InputManifest::decode(bytes, ports, limits).map_err(RuntimeError::corrupt)?;
     if checkpoint.to_value(limits)? != *field(&record.payload, "inputs")? {
         return Err(corrupt());
     }
@@ -64,7 +64,7 @@ async fn check_entry(
             &runtime.config.limits,
             &executable.policy().fields().evaluator_limits,
         )
-        .map_err(|_| corrupt())?;
+        .map_err(RuntimeError::corrupt)?;
         ids.insert(*artifact_id);
     }
     Ok(())
@@ -79,7 +79,7 @@ pub(super) fn collect(value: &Value, ids: &mut BTreeSet<ArtifactId>) -> Result<(
                 if let Value::Map(entry) = entry
                     && let Some(Value::Text(id)) = entry.get("artifact_id")
                 {
-                    ids.insert(id.parse().map_err(|_| corrupt())?);
+                    ids.insert(id.parse().map_err(RuntimeError::corrupt)?);
                 }
             }
         }
@@ -103,7 +103,7 @@ impl Recovery<'_> {
             return Err(corrupt());
         }
         let metadata = ArtifactMetadata::from_value(&artifact.payload, &runtime.config.limits)
-            .map_err(|_| corrupt())?;
+            .map_err(RuntimeError::corrupt)?;
         let (executable, ports, port) = match metadata.producer() {
             ArtifactProducer::RunInput {
                 run_id,
@@ -137,7 +137,7 @@ impl Recovery<'_> {
         } else {
             ScopeInstanceId::extended_root(run_id, extension_number, &runtime.config.limits)
         }
-        .map_err(|_| corrupt())?;
+        .map_err(RuntimeError::corrupt)?;
         let (executable, definition) = self.definitions.get(&scope).ok_or_else(corrupt)?;
         Ok((
             executable,

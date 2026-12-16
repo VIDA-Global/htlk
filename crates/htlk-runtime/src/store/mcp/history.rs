@@ -52,12 +52,12 @@ fn run_owner(tx: &Db, run_id: &RunId, limits: &Limits) -> Result<McpOwner, Store
         return Err(StoreError::Corrupt);
     };
     let owner = McpOwner::new(
-        HostContext::new(principal.clone(), limits).map_err(|_| StoreError::Corrupt)?,
+        HostContext::new(principal.clone(), limits).map_err(StoreError::corrupt)?,
         McpOwnerScope::Run(run_id.clone()),
         header.fence,
         limits,
     )
-    .map_err(|_| StoreError::Corrupt)?;
+    .map_err(StoreError::corrupt)?;
     Ok(owner)
 }
 fn validate_page(
@@ -76,7 +76,7 @@ fn validate_page(
     let mut count = 0;
     while let Some(row) = rows.next()? {
         *after = row.get(0)?;
-        let id = after.parse().map_err(|_| StoreError::Corrupt)?;
+        let id = after.parse().map_err(StoreError::corrupt)?;
         let record = interaction(tx, owner, id, limits)?.ok_or(StoreError::Corrupt)?;
         run::validate(tx, owner, &record, limits)?;
         count += 1;
@@ -100,12 +100,12 @@ pub(in crate::store) fn run_metadata(
     let mut labels = SecurityLabels::default();
     let mut retained = 0usize;
     while let Some(row) = rows.next()? {
-        let bytes = row.get_ref(1)?.as_blob().map_err(|_| StoreError::Corrupt)?;
+        let bytes = row.get_ref(1)?.as_blob().map_err(StoreError::corrupt)?;
         labels = merge_labels(labels, bytes, &mut retained, limits)?;
         ids.push(
             row.get::<_, String>(0)?
                 .parse()
-                .map_err(|_| StoreError::Corrupt)?,
+                .map_err(StoreError::corrupt)?,
         );
     }
     Ok((ids, labels))
@@ -123,9 +123,9 @@ fn merge_labels(
         return Err(StoreError::Invalid);
     }
     let protection = SecurityLabels::from_value(&cbor::decode(bytes, limits)?, limits)
-        .map_err(|_| StoreError::Corrupt)?;
+        .map_err(StoreError::corrupt)?;
     let labels = labels
         .union(&protection, limits)
-        .map_err(|_| StoreError::Invalid)?;
+        .map_err(StoreError::invalid)?;
     Ok(labels)
 }

@@ -153,7 +153,7 @@ impl Runtime {
             &arguments,
             &self.config.limits,
         )
-        .map_err(|_| RuntimeError::failure(FailureCode::Input))?;
+        .map_err(RuntimeError::invalid_input)?;
         let command = Command {
             run: run.clone(),
             context: context.clone(),
@@ -323,7 +323,7 @@ impl Attempt<'_> {
             generation as u64,
             &runtime.config.limits,
         )
-        .map_err(|_| err())?;
+        .map_err(RuntimeError::invariant)?;
         let Value::Bytes(checkpoint) = field(&old_scope.payload, "input_checkpoint")? else {
             return Err(err());
         };
@@ -354,8 +354,8 @@ impl Attempt<'_> {
         let selection = self.select(&previous, candidates).await?;
         let id = previous.id;
         let preserved = selection.preserved;
-        let mount =
-            InvocationId::new(id, preserved.id(), &runtime.config.limits).map_err(|_| err())?;
+        let mount = InvocationId::new(id, preserved.id(), &runtime.config.limits)
+            .map_err(RuntimeError::invariant)?;
         let usage = runtime
             .store
             .record(lease.run_id(), &key(RecordFamily::Usage, "run"))
@@ -411,7 +411,7 @@ fn execution_context(
 ) -> Result<HostContext, RuntimeError> {
     let limits =
         ExecutionLimits::from_value(field(&usage.payload, "limits")?, &runtime.config.limits)
-            .map_err(|_| err())?;
+            .map_err(RuntimeError::invariant)?;
     let execution_context = HostContext::new(
         string(&old_scope.payload, "principal")?,
         &runtime.config.limits,

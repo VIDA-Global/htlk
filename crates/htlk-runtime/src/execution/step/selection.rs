@@ -59,7 +59,7 @@ fn bind_carried(
     if let Some(carried) = map(&scope.record.payload)?.get("carried") {
         for (name, value) in map(carried)?.iter() {
             frame.bind(
-                ValueReference::Carried(name.parse().map_err(|_| err())?),
+                ValueReference::Carried(name.parse().map_err(RuntimeError::invariant)?),
                 entry(value)?.map_or(Slot::Absent, Slot::Artifact),
                 labels(&scope.record.payload, limits)?,
             );
@@ -116,7 +116,10 @@ fn restore(record: &StoredRecord, limits: &cbor::Limits) -> Result<GuardEvaluati
 fn encode_guard(result: &GuardEvaluation, limits: &cbor::Limits) -> Result<Value, RuntimeError> {
     let (value, error) = match &result.state {
         GuardState::Value(v) => (Value::Bool(*v), Value::Null),
-        GuardState::Error(error) => (Value::Null, error.to_value(limits).map_err(|_| err())?),
+        GuardState::Error(error) => (
+            Value::Null,
+            error.to_value(limits).map_err(RuntimeError::invariant)?,
+        ),
         GuardState::Pending => return Err(err()),
     };
     object([
@@ -215,7 +218,7 @@ pub(in crate::execution) async fn bindings(
             |id| guards[id].clone(),
             &runtime.config.limits,
         )
-        .map_err(|_| err())?;
+        .map_err(RuntimeError::invariant)?;
         let selected = resolve(selection, &edges, scope, &runtime.config.limits)?;
         result.insert(name, selected);
     }
@@ -236,7 +239,7 @@ fn resolve(
                 .ok_or_else(err)?;
             selected
                 .resolve(source(scope, edge.source(), limits)?)
-                .map_err(|_| err())?
+                .map_err(RuntimeError::invariant)?
         }
     })
 }

@@ -58,7 +58,7 @@ fn input(
         htlk_executable::TypeContext::Value,
         limits,
     )
-    .map_err(|_| corrupt())?;
+    .map_err(RuntimeError::corrupt)?;
     let policy = field(&wait.payload, "authorization_policy")?;
     let owner = scopes
         .iter()
@@ -108,12 +108,12 @@ fn identity(
         "input" if generation == 0 => WaitId::input(invocation, limits),
         "approval" => WaitId::approval(
             invocation,
-            u64::try_from(generation).map_err(|_| corrupt())?,
+            u64::try_from(generation).map_err(RuntimeError::corrupt)?,
             limits,
         ),
         _ => return Err(corrupt()),
     }
-    .map_err(|_| corrupt())?;
+    .map_err(RuntimeError::corrupt)?;
     if expected.to_string() != wait.key.id
         || number(&wait.payload, "expires_at")? > number(&node.payload, "deadline_ms")?
     {
@@ -137,14 +137,15 @@ fn reply(wait: &StoredRecord, limits: &Limits) -> Result<(), RuntimeError> {
     let Value::Bytes(raw) = field(&wait.payload, "reply_value")? else {
         return Err(corrupt());
     };
-    let value = htlk_executable::cbor::decode(raw, limits).map_err(|_| corrupt())?;
+    let value = htlk_executable::cbor::decode(raw, limits).map_err(RuntimeError::corrupt)?;
     let ty = htlk_executable::ValueType::from_value(
         field(&wait.payload, "response_type")?,
         htlk_executable::TypeContext::Value,
         limits,
     )
-    .map_err(|_| corrupt())?;
-    let digest = crate::identity::ValueDigest::new(&ty, &value, limits).map_err(|_| corrupt())?;
+    .map_err(RuntimeError::corrupt)?;
+    let digest =
+        crate::identity::ValueDigest::new(&ty, &value, limits).map_err(RuntimeError::corrupt)?;
     if string(&wait.payload, "accepted_reply_digest")? != digest.to_string() {
         return Err(corrupt());
     }
@@ -158,8 +159,8 @@ fn approval(
     limits: &Limits,
 ) -> Result<(), RuntimeError> {
     let request = field(&wait.payload, "approval_request")?;
-    let digest =
-        crate::identity::hash("approval_request", &[request], limits).map_err(|_| corrupt())?;
+    let digest = crate::identity::hash("approval_request", &[request], limits)
+        .map_err(RuntimeError::corrupt)?;
     if string(&wait.payload, "request_digest")? != digest.to_string()
         || field(request, "input_hash")? != field(&node.payload, "input_hash")?
         || string(request, "invocation_id")? != invocation.to_string()

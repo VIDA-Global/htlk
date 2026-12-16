@@ -24,7 +24,7 @@ pub(super) async fn gate(
     let Some(authority) = &policy.approval_authority else {
         return Ok(true);
     };
-    let invocation: InvocationId = record.key.id.parse().map_err(|_| err())?;
+    let invocation: InvocationId = record.key.id.parse().map_err(RuntimeError::invariant)?;
     let gate = Gate {
         runtime,
         lease,
@@ -33,7 +33,7 @@ pub(super) async fn gate(
     };
     let request = gate.request(scope, binding, authority, policy)?;
     let digest = crate::identity::hash("approval_request", &[&request], &runtime.config.limits)
-        .map_err(|_| err())?;
+        .map_err(RuntimeError::invariant)?;
     gate.reconcile(scope, request, digest).await
 }
 struct Gate<'a> {
@@ -72,7 +72,7 @@ impl Gate<'_> {
                 Value::Text(
                     binding
                         .digest(&runtime.config.limits)
-                        .map_err(|_| err())?
+                        .map_err(RuntimeError::invariant)?
                         .to_string(),
                 ),
             ),
@@ -207,7 +207,7 @@ impl Gate<'_> {
             invocation,
         } = *self;
         let id = WaitId::approval(invocation, generation as u64, &runtime.config.limits)
-            .map_err(|_| err())?;
+            .map_err(RuntimeError::invariant)?;
         if runtime
             .store
             .coordinator_time(runtime.clock.now_ms()?)

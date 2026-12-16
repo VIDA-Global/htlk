@@ -48,7 +48,7 @@ fn run_header(
     position: i64,
     limits: &Limits,
 ) -> Result<RunHeader, StoreError> {
-    let run = RunId::new(text(row, 1, limits)?, limits).map_err(|_| StoreError::Corrupt)?;
+    let run = RunId::new(text(row, 1, limits)?, limits).map_err(StoreError::corrupt)?;
     let (_, header) = historical_header(db, &run, position, limits)?;
     Ok(header)
 }
@@ -124,7 +124,7 @@ fn change(
             namespace: pin.namespace.clone(),
             position: number,
         },
-        run_id: RunId::new(run, limits).map_err(|_| StoreError::Corrupt)?,
+        run_id: RunId::new(run, limits).map_err(StoreError::corrupt)?,
         key,
         sequence,
     }))

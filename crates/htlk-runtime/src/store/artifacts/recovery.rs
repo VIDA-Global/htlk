@@ -54,14 +54,14 @@ fn recovery_ids(
         let mut rows = statement.query([run.as_str()])?;
         while let Some(row) = rows.next()? {
             let id: String = row.get(0)?;
-            ids.insert(id.parse().map_err(|_| StoreError::Corrupt)?);
+            ids.insert(id.parse().map_err(StoreError::corrupt)?);
         }
     }
     Ok(ids)
 }
 fn restore(tx: &Transaction<'_>, id: ArtifactId, limits: &Limits) -> Result<(), StoreError> {
     let (run, value) = record(tx, id, limits)?;
-    let metadata = ArtifactMetadata::from_value(&value, limits).map_err(|_| StoreError::Corrupt)?;
+    let metadata = ArtifactMetadata::from_value(&value, limits).map_err(StoreError::corrupt)?;
     if metadata.artifact_id() != id {
         return Err(StoreError::Corrupt);
     }
@@ -105,8 +105,8 @@ fn record(
     if !final_record {
         return Err(StoreError::Corrupt);
     }
-    let run = RunId::new(run, limits).map_err(|_| StoreError::Corrupt)?;
-    let value = cbor::decode(&raw, limits).map_err(|_| StoreError::Corrupt)?;
+    let run = RunId::new(run, limits).map_err(StoreError::corrupt)?;
+    let value = cbor::decode(&raw, limits).map_err(StoreError::corrupt)?;
     Ok((run, value))
 }
 fn verify_blob(
@@ -124,6 +124,6 @@ fn verify_blob(
         .ok_or(StoreError::Corrupt)?;
     metadata
         .verify_value(&bytes, limits)
-        .map_err(|_| StoreError::Corrupt)?;
+        .map_err(StoreError::corrupt)?;
     Ok(())
 }

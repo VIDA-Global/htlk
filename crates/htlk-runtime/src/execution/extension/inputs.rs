@@ -148,7 +148,7 @@ impl Inputs<'_> {
             &runtime.config.limits,
             &executable.policy().fields().evaluator_limits,
         )
-        .map_err(|_| RuntimeError::failure(FailureCode::Input))?;
+        .map_err(RuntimeError::invalid_input)?;
         Ok(())
     }
     fn prepare(

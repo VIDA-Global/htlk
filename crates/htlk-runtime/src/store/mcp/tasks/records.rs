@@ -44,7 +44,7 @@ fn result(
     let result = match (row.get::<_, Option<String>>(12)?, row.get_ref(13)?) {
         (None, rusqlite::types::ValueRef::Null) => None,
         (Some(kind), rusqlite::types::ValueRef::Blob(bytes)) if bytes.len() <= result_capacity => {
-            let payload = JsonDocument::new(bytes, limits).map_err(|_| StoreError::Corrupt)?;
+            let payload = JsonDocument::new(bytes, limits).map_err(StoreError::corrupt)?;
             check_related(row, &payload, id)?;
             Some(evidence(row, kind, payload)?)
         }
@@ -76,7 +76,7 @@ fn evidence(
         payload,
         source_reply_digest: row
             .get::<_, Option<String>>(15)?
-            .map(|v| v.parse().map_err(|_| StoreError::Corrupt))
+            .map(|v| v.parse().map_err(StoreError::corrupt))
             .transpose()?,
     })
 }
@@ -99,7 +99,7 @@ fn timing(row: &Row<'_>) -> Result<Timing, StoreError> {
 fn digest(row: &Row<'_>, column: usize) -> Result<Digest, StoreError> {
     row.get::<_, String>(column)?
         .parse()
-        .map_err(|_| StoreError::Corrupt)
+        .map_err(StoreError::corrupt)
 }
 fn decode(
     row: &Row<'_>,
@@ -209,7 +209,7 @@ fn verify_reply(
     limits: &Limits,
 ) -> Result<(), StoreError> {
     let reply = JsonDocument::new(work.reply.as_deref().ok_or(StoreError::Corrupt)?, limits)
-        .map_err(|_| StoreError::Corrupt)?;
+        .map_err(StoreError::corrupt)?;
     let original = field(
         map(reply.value())?,
         if result.is_error { "error" } else { "result" },

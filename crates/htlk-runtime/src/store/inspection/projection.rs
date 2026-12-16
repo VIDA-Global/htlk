@@ -63,7 +63,7 @@ fn identities(
     limits: &Limits,
 ) -> Result<(Vec<RecordKey>, usize), StoreError> {
     let mut keys = Vec::new();
-    let value = cbor::decode(payload, limits).map_err(|_| StoreError::Corrupt)?;
+    let value = cbor::decode(payload, limits).map_err(StoreError::corrupt)?;
     let body = body(kind, &value)?;
     let mut bytes = run.len().saturating_add(128);
     if let Some(body) = body {

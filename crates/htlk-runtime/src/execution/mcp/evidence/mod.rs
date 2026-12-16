@@ -126,15 +126,15 @@ pub(super) fn binding_for_view<'a>(
     if tokens.len() != 4 || tokens[0] != "scopes" || tokens[2] != "nodes" {
         return Err(err());
     }
-    let scope: Digest = tokens[1].parse().map_err(|_| err())?;
-    let index: usize = tokens[3].parse().map_err(|_| err())?;
+    let scope: Digest = tokens[1].parse().map_err(RuntimeError::invariant)?;
+    let index: usize = tokens[3].parse().map_err(RuntimeError::invariant)?;
     let node = document
         .fields()
         .scopes
         .get(&scope)
         .and_then(|scope| scope.fields().nodes.get(index))
         .ok_or_else(err)?;
-    if node.digest(limits).map_err(|_| err())? != view.definition_digest
+    if node.digest(limits).map_err(RuntimeError::invariant)? != view.definition_digest
         || node.id().as_str() != view.local_id
     {
         return Err(RuntimeError::failure(FailureCode::Digest));

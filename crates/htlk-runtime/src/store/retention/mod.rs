@@ -9,11 +9,8 @@ mod collection;
 mod expiry;
 mod protection;
 fn decode(row: &rusqlite::Row<'_>, index: usize, limits: &Limits) -> Result<Value, StoreError> {
-    let bytes = row
-        .get_ref(index)?
-        .as_blob()
-        .map_err(|_| StoreError::Corrupt)?;
-    cbor::decode(bytes, limits).map_err(|_| StoreError::Corrupt)
+    let bytes = row.get_ref(index)?.as_blob().map_err(StoreError::corrupt)?;
+    cbor::decode(bytes, limits).map_err(StoreError::corrupt)
 }
 pub(super) fn expired(
     db: &rusqlite::Connection,
@@ -48,7 +45,7 @@ fn tombstone(value: Value, id: ArtifactId) -> Result<i64, StoreError> {
     let Some(Value::Integer(time)) = value.get("expired_at_ms") else {
         return Err(StoreError::Corrupt);
     };
-    timestamp(*time).map_err(|_| StoreError::Corrupt)?;
+    timestamp(*time).map_err(StoreError::corrupt)?;
     Ok(*time)
 }
 pub(super) fn check_references(
@@ -80,7 +77,7 @@ fn check_manifest(
     for (_, entry) in manifest.iter() {
         let Value::Map(entry) = entry else { continue };
         if let Some(Value::Text(id)) = entry.get("artifact_id") {
-            let id: ArtifactId = id.parse().map_err(|_| StoreError::Corrupt)?;
+            let id: ArtifactId = id.parse().map_err(StoreError::corrupt)?;
             if expired(tx, id, limits)?.is_some() {
                 return Err(StoreError::Expired);
             }

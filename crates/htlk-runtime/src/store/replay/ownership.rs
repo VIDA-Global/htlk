@@ -12,8 +12,7 @@ impl ReplayState {
         {
             return Err(StoreError::Corrupt);
         }
-        check_authority(&self.header, &lease, entry.timestamp_ms)
-            .map_err(|_| StoreError::Corrupt)?;
+        check_authority(&self.header, &lease, entry.timestamp_ms).map_err(StoreError::corrupt)?;
         self.header.owner = None;
         self.header.expires_at_ms = None;
         Ok(())
@@ -44,7 +43,7 @@ impl ReplayState {
             JournalEvent::OwnershipAcquired => self.acquire(lease.fence, entry.timestamp_ms),
             JournalEvent::OwnershipRenewed => {
                 check_authority(&self.header, lease, entry.timestamp_ms)
-                    .map_err(|_| StoreError::Corrupt)?;
+                    .map_err(StoreError::corrupt)?;
                 if self.header.expires_at_ms.is_some_and(|old| expiry < old) {
                     return Err(StoreError::Corrupt);
                 }

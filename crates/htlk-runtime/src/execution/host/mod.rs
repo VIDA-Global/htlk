@@ -125,7 +125,7 @@ fn receipt_key(
         ],
         limits,
     )
-    .map_err(|_| err())?
+    .map_err(RuntimeError::invariant)?
     .to_string())
 }
 pub(super) async fn recorded(
@@ -185,16 +185,19 @@ pub(super) async fn route(runtime: &Runtime, command: Command) -> Result<Value, 
     let address = runtime
         .execution
         .lock()
-        .map_err(|_| err())?
+        .map_err(RuntimeError::invariant)?
         .as_ref()
         .and_then(actix::WeakAddr::upgrade)
         .ok_or_else(|| RuntimeError::failure(FailureCode::Fenced))?;
-    let first = address.send(command.clone()).await.map_err(|_| err())?;
+    let first = address
+        .send(command.clone())
+        .await
+        .map_err(RuntimeError::invariant)?;
     if matches!(&first, Err(error) if error.code() == FailureCode::Fenced) {
         return address
             .send(WakeCommand(command))
             .await
-            .map_err(|_| err())?;
+            .map_err(RuntimeError::invariant)?;
     }
     first
 }

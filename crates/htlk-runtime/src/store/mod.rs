@@ -244,7 +244,7 @@ impl Store {
     fn check_text(&self, text: &str) -> Result<(), StoreError> {
         htlk_executable::record_accounting::RecordAccounting::new(&self.config.limits)?
             .text(text, 0)
-            .map_err(|_| StoreError::Invalid)
+            .map_err(StoreError::invalid)
     }
 }
 
@@ -335,8 +335,8 @@ fn load_header(db: &rusqlite::Connection, run: &RunId) -> Result<RunHeader, Stor
     };
     Ok(RunHeader {
         run_id: run.clone(),
-        fingerprint: fingerprint.parse().map_err(|_| StoreError::Corrupt)?,
-        root_scope: root_scope.parse().map_err(|_| StoreError::Corrupt)?,
+        fingerprint: fingerprint.parse().map_err(StoreError::corrupt)?,
+        root_scope: root_scope.parse().map_err(StoreError::corrupt)?,
         status,
         sequence,
         owner,
@@ -450,7 +450,7 @@ fn append_journal(
     let representation = event_value(run, sequence, &event, payload);
     htlk_executable::record_accounting::RecordAccounting::new(limits)?
         .value(&representation, 0)
-        .map_err(|_| StoreError::Invalid)?;
+        .map_err(StoreError::invalid)?;
     tx.execute("INSERT INTO journal(run_id,sequence,event_type,record_version,actor,timestamp_ms,causation,command_id,payload,pure_receipt) VALUES(?1,?2,?3,'0.1',?4,?5,?6,?7,?8,?9)", params![run,sequence,event.kind,event.actor,event.timestamp,event.causation,event.command,payload,pure_receipt])?;
     inspection::project(tx, run, event.kind, payload, limits)?;
     Ok(())
@@ -506,6 +506,15 @@ pub enum StoreError {
     Corrupt,
 }
 impl StoreError {
+    // Conversion failures in a proposed command are distinct from failures
+    // reading an authoritative record, even when both use the same codec.
+    pub(crate) fn invalid<E>(_: E) -> Self {
+        Self::Invalid
+    }
+    pub(crate) fn corrupt<E>(_: E) -> Self {
+        Self::Corrupt
+    }
+
     /// Runtime classification for operational handling; missing/conflict detail
     /// remains a host API concern rather than being guessed from backend text.
     pub const fn code(self) -> FailureCode {

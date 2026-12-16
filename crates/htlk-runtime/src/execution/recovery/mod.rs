@@ -150,7 +150,7 @@ impl<'a> Recovery<'a> {
     ) -> Result<(InvocationId, &StoredRecord), RuntimeError> {
         let id = string(&record.payload, "invocation_id")?
             .parse()
-            .map_err(|_| corrupt())?;
+            .map_err(RuntimeError::corrupt)?;
         Ok((id, self.invocations.get(&id).ok_or_else(corrupt)?))
     }
     async fn validate_origins(&mut self) -> Result<BTreeSet<ArtifactId>, RuntimeError> {
@@ -182,7 +182,8 @@ fn check_usage(
     outstanding: &mut BTreeMap<String, i64>,
     limits: &Limits,
 ) -> Result<(), RuntimeError> {
-    ExecutionLimits::from_value(field(&usage.payload, "limits")?, limits).map_err(|_| corrupt())?;
+    ExecutionLimits::from_value(field(&usage.payload, "limits")?, limits)
+        .map_err(RuntimeError::corrupt)?;
     let reserved = number(&usage.payload, "concurrency_reserved")?;
     if reserved != outstanding.remove(&usage.key.id).unwrap_or(0)
         || number(&usage.payload, "calls_spent")? < reserved

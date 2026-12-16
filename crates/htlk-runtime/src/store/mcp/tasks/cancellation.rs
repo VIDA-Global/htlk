@@ -193,7 +193,7 @@ fn cancel_request(
 ) -> Result<(String, Digest, Digest), StoreError> {
     let fields = map(request.value())?;
     check_envelope(fields)?;
-    let id = McpRequestId::from_value(field(fields, "id")?).map_err(|_| StoreError::Invalid)?;
+    let id = McpRequestId::from_value(field(fields, "id")?).map_err(StoreError::invalid)?;
     let Value::Text(task_id) = field(map(field(fields, "params")?)?, "taskId")? else {
         return Err(StoreError::Invalid);
     };

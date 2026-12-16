@@ -51,7 +51,7 @@ fn page(
     let mut rows = statement.query(params![after, page_size as i64])?;
     while let Some(row) = rows.next()? {
         let value: String = row.get(0)?;
-        let id: Digest = value.parse().map_err(|_| StoreError::Corrupt)?;
+        let id: Digest = value.parse().map_err(StoreError::corrupt)?;
         candidates.insert(id);
     }
     Ok(candidates)
@@ -67,8 +67,7 @@ fn references(
     let mut rows = statement.query([])?;
     while let Some(row) = rows.next()? {
         let value = decode(row, 0, limits)?;
-        let metadata =
-            ArtifactMetadata::from_value(&value, limits).map_err(|_| StoreError::Corrupt)?;
+        let metadata = ArtifactMetadata::from_value(&value, limits).map_err(StoreError::corrupt)?;
         let blob = metadata.storage_reference();
         if candidates.contains(&blob) {
             found.insert(blob);

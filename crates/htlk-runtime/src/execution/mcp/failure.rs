@@ -42,7 +42,7 @@ impl FailedAttempt<'_> {
             return Err(err());
         };
         let attempt_number =
-            u64::try_from(number(&attempt.payload, "number")?).map_err(|_| err())?;
+            u64::try_from(number(&attempt.payload, "number")?).map_err(RuntimeError::invariant)?;
         let delay = if map(&attempt.payload)?.get("host_recovered") == Some(&Value::Bool(true)) {
             None
         } else {
@@ -87,7 +87,7 @@ impl FailedAttempt<'_> {
             .store
             .coordinator_time(runtime.clock.now_ms()?)
             .await?;
-        let due = now.saturating_add(i64::try_from(delay).map_err(|_| err())?);
+        let due = now.saturating_add(i64::try_from(delay).map_err(RuntimeError::invariant)?);
         if due < number(&record.payload, "deadline_ms")? {
             let payload = replace(
                 &record.payload,

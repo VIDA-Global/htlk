@@ -78,11 +78,14 @@ fn authority(
     limits: &Limits,
 ) -> Result<(), RuntimeError> {
     let effective = ExecutionLimits::from_value(field(&node.payload, "effective_limits")?, limits)
-        .map_err(|_| corrupt())?;
+        .map_err(RuntimeError::corrupt)?;
     let timeout = number(&attempt.payload, "timeout_ms")?;
     let owner = number(&attempt.payload, "owner_fence")?;
     if digest(&attempt.payload, "server_digest")?
-        != binding.server().digest(limits).map_err(|_| corrupt())?
+        != binding
+            .server()
+            .digest(limits)
+            .map_err(RuntimeError::corrupt)?
     {
         return Err(corrupt());
     }
@@ -112,10 +115,10 @@ fn identity(
     let number = number(&attempt.payload, "number")?;
     let id = AttemptId::new(
         invocation,
-        u64::try_from(number).map_err(|_| corrupt())?,
+        u64::try_from(number).map_err(RuntimeError::corrupt)?,
         limits,
     )
-    .map_err(|_| corrupt())?;
+    .map_err(RuntimeError::corrupt)?;
     if id.to_string() != attempt.key.id {
         return Err(corrupt());
     }
@@ -140,7 +143,7 @@ fn encoding(attempt: &StoredRecord, limits: &Limits) -> Result<(), RuntimeError>
         return Err(corrupt());
     };
     if JsonDocument::from_value(field(&attempt.payload, "params")?, limits)
-        .map_err(|_| corrupt())?
+        .map_err(RuntimeError::corrupt)?
         .as_bytes()
         != encoded
     {
@@ -200,9 +203,9 @@ fn evidence(
 fn failures(response: &StoredRecord) -> Result<(), RuntimeError> {
     string(&response.payload, "failure_code")?
         .parse::<FailureCode>()
-        .map_err(|_| corrupt())?;
+        .map_err(RuntimeError::corrupt)?;
     if let Some(Value::Text(code)) = map(&response.payload)?.get("observed_failure_code") {
-        code.parse::<FailureCode>().map_err(|_| corrupt())?;
+        code.parse::<FailureCode>().map_err(RuntimeError::corrupt)?;
     }
     Ok(())
 }

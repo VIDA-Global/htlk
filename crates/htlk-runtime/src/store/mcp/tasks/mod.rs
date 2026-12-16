@@ -377,7 +377,7 @@ fn task_session(
 }
 fn document(entries: Vec<(String, Value)>, limits: &Limits) -> Result<JsonDocument, StoreError> {
     JsonDocument::from_value(&Value::Map(Map::try_from_entries(entries)?), limits)
-        .map_err(|_| StoreError::Invalid)
+        .map_err(StoreError::invalid)
 }
 fn related_payload(
     value: &Value,

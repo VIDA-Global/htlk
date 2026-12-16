@@ -19,20 +19,20 @@ mod run;
 mod waits;
 use waits::{wait_records, wait_view};
 fn parsed<T: std::str::FromStr>(v: &Value, name: &str) -> Result<T, RuntimeError> {
-    string(v, name)?.parse().map_err(|_| err())
+    string(v, name)?.parse().map_err(RuntimeError::invariant)
 }
 fn optional_id<T: std::str::FromStr>(v: &Value, name: &str) -> Result<Option<T>, RuntimeError> {
     optional_text(v, name)?
-        .map(|s| s.parse().map_err(|_| err()))
+        .map(|s| s.parse().map_err(RuntimeError::invariant))
         .transpose()
 }
 fn iteration(v: &Value) -> Result<Option<u64>, RuntimeError> {
     optional_number(v, "iteration")?
-        .map(|n| u64::try_from(n).map_err(|_| err()))
+        .map(|n| u64::try_from(n).map_err(RuntimeError::invariant))
         .transpose()
 }
 fn unsigned(v: &Value, name: &str) -> Result<u64, RuntimeError> {
-    u64::try_from(number(v, name)?).map_err(|_| err())
+    u64::try_from(number(v, name)?).map_err(RuntimeError::invariant)
 }
 fn decisions(records: Vec<StoredRecord>) -> Vec<DecisionView> {
     records
@@ -318,7 +318,7 @@ fn optional_limits(
     match map(value)?.get("effective_limits") {
         None | Some(Value::Null) => Ok(None),
         Some(value) => Ok(Some(
-            ExecutionLimits::from_value(value, limits).map_err(|_| err())?,
+            ExecutionLimits::from_value(value, limits).map_err(RuntimeError::invariant)?,
         )),
     }
 }
@@ -329,7 +329,7 @@ fn optional_failure(
     match map(value)?.get("failure") {
         None | Some(Value::Null) => Ok(None),
         Some(value) => Ok(Some(
-            RuntimeFailure::from_value(value, limits).map_err(|_| err())?,
+            RuntimeFailure::from_value(value, limits).map_err(RuntimeError::invariant)?,
         )),
     }
 }
@@ -359,7 +359,7 @@ async fn all(
         for row in page {
             budget
                 .value(&row.payload, 1)
-                .map_err(|_| RuntimeError::failure(FailureCode::Input))?;
+                .map_err(RuntimeError::invalid_input)?;
             rows.push(row);
         }
     }

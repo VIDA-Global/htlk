@@ -86,7 +86,7 @@ impl SqliteStore {
         let protection = cbor::encode(
             &labels
                 .to_value(&self.config.limits)
-                .map_err(|_| StoreError::Invalid)?,
+                .map_err(StoreError::invalid)?,
             &self.config.limits,
         )?;
         let run = run.clone();

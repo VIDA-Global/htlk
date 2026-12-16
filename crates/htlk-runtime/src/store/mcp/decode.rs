@@ -1,6 +1,8 @@
 //! Reconstruct and cross-check protected durable callback records.
 use super::*;
 use crate::store::db::Row;
+#[cfg(all(test, feature = "sqlite"))]
+mod tests;
 pub(super) fn interaction(
     db: &Db,
     owner: &McpOwner,
@@ -59,7 +61,7 @@ impl Wire {
     }
 }
 fn request(row: &Row<'_>, limits: &Limits) -> Result<(Vec<u8>, Digest, Digest), StoreError> {
-    let request = row.get_ref(3)?.as_blob().map_err(|_| StoreError::Corrupt)?;
+    let request = row.get_ref(3)?.as_blob().map_err(StoreError::corrupt)?;
     if request.len() > limits.max_document_bytes / 8 {
         return Err(StoreError::Corrupt);
     }
@@ -70,7 +72,7 @@ fn request(row: &Row<'_>, limits: &Limits) -> Result<(Vec<u8>, Digest, Digest), 
         return Err(StoreError::Corrupt);
     }
     let canonical = JsonDocument::new(request, limits)
-        .map_err(|_| StoreError::Corrupt)?
+        .map_err(StoreError::corrupt)?
         .digest();
     if canonical.to_string() != request_digest {
         return Err(StoreError::Corrupt);
@@ -92,7 +94,7 @@ fn reply(row: &Row<'_>, request: &[u8], limits: &Limits) -> Result<SavedReply, S
         if reply.len() > limits.max_document_bytes / 8 {
             return Err(StoreError::Corrupt);
         }
-        validate_reply(request, reply, limits).map_err(|_| StoreError::Corrupt)?;
+        validate_reply(request, reply, limits).map_err(StoreError::corrupt)?;
     }
     Ok(SavedReply {
         bytes: reply,
@@ -114,7 +116,7 @@ fn ancestry(
     };
     match values.as_slice() {
         [Value::Text(parent), Value::Integer(depth @ 2..=1024)] => Ok((
-            Some(parent.parse().map_err(|_| StoreError::Corrupt)?),
+            Some(parent.parse().map_err(StoreError::corrupt)?),
             *depth as usize,
         )),
         _ => Err(StoreError::Corrupt),
@@ -133,8 +135,8 @@ fn origin(row: &Row<'_>, owner: &McpOwner) -> Result<Option<McpOperationOrigin>,
             {
                 Some(McpOperationOrigin {
                     run_id: run.clone(),
-                    invocation_id: invocation.parse().map_err(|_| StoreError::Corrupt)?,
-                    attempt_id: attempt.parse().map_err(|_| StoreError::Corrupt)?,
+                    invocation_id: invocation.parse().map_err(StoreError::corrupt)?,
+                    attempt_id: attempt.parse().map_err(StoreError::corrupt)?,
                 })
             }
             (None, None, None, _) => None,
@@ -174,7 +176,7 @@ fn delivery(row: &Row<'_>) -> Result<Delivery, StoreError> {
         transport_accepted: row.get(14)?,
         settlement_digest: row
             .get::<_, Option<String>>(15)?
-            .map(|id| id.parse().map_err(|_| StoreError::Corrupt))
+            .map(|id| id.parse().map_err(StoreError::corrupt))
             .transpose()?,
     })
 }
@@ -190,9 +192,9 @@ fn assemble(
     let session = row
         .get::<_, String>(0)?
         .parse()
-        .map_err(|_| StoreError::Corrupt)?;
+        .map_err(StoreError::corrupt)?;
     let labels =
-        SecurityLabels::from_value(&wire.protection, limits).map_err(|_| StoreError::Corrupt)?;
+        SecurityLabels::from_value(&wire.protection, limits).map_err(StoreError::corrupt)?;
     let State {
         generation,
         revision,
@@ -237,10 +239,9 @@ fn assemble(
     })
 }
 fn check_identity(record: &McpStoredInteraction, limits: &Limits) -> Result<(), StoreError> {
-    let request_doc =
-        JsonDocument::new(&record.request, limits).map_err(|_| StoreError::Corrupt)?;
+    let request_doc = JsonDocument::new(&record.request, limits).map_err(StoreError::corrupt)?;
     let request_id = McpRequestId::from_value(field(map(request_doc.value())?, "id")?)
-        .map_err(|_| StoreError::Corrupt)?;
+        .map_err(StoreError::corrupt)?;
     if identity(
         "interaction",
         vec![
@@ -295,7 +296,7 @@ fn check_reply(record: &McpStoredInteraction, limits: &Limits) -> Result<(), Sto
         } else {
             record.work_delivery
         };
-        validate_work_reply(reply, delivery, limits).map_err(|_| StoreError::Corrupt)?;
+        validate_work_reply(reply, delivery, limits).map_err(StoreError::corrupt)?;
     }
     Ok(())
 }
@@ -321,6 +322,6 @@ fn settlement(
     record.labels = record
         .labels
         .union(&evidence.labels, limits)
-        .map_err(|_| StoreError::Corrupt)?;
+        .map_err(StoreError::corrupt)?;
     Ok(())
 }

@@ -78,7 +78,7 @@ async fn operate_inner(
         .bindings
         .get(binding_id)
         .ok_or_else(err)?;
-    let invocation: InvocationId = record.key.id.parse().map_err(|_| err())?;
+    let invocation: InvocationId = record.key.id.parse().map_err(RuntimeError::invariant)?;
     Call {
         runtime,
         lease,
@@ -137,7 +137,7 @@ impl Call<'_> {
             field(&record.payload, "effective_limits")?,
             &runtime.config.limits,
         )
-        .map_err(|_| err())?;
+        .map_err(RuntimeError::invariant)?;
         Ok(Settings {
             parameters,
             policy,
@@ -265,7 +265,7 @@ fn deduplication(
             Some(McpDeduplication::Protocol) => {
                 let key = invocation
                     .effect_key(&runtime.config.limits)
-                    .map_err(|_| err())?
+                    .map_err(RuntimeError::invariant)?
                     .to_string();
                 (
                     object([
@@ -334,7 +334,8 @@ pub(super) fn encode_request(
             Some(uri.clone()),
         ),
         McpBindingKind::Template { uri_template } => {
-            let uri = crate::expand_uri_template(uri_template, &args, limits).map_err(|_| err())?;
+            let uri = crate::expand_uri_template(uri_template, &args, limits)
+                .map_err(RuntimeError::invariant)?;
             (
                 "resources/read".into(),
                 object([("uri", Value::Text(uri.clone()))])?,

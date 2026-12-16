@@ -61,9 +61,9 @@ fn origin(row: &Row<'_>, limits: &Limits) -> Result<Option<McpOperationOrigin>, 
     ) {
         (None, None, None) => None,
         (Some(run), Some(invocation), Some(attempt)) => Some(McpOperationOrigin {
-            run_id: RunId::new(run, limits).map_err(|_| StoreError::Corrupt)?,
-            invocation_id: invocation.parse().map_err(|_| StoreError::Corrupt)?,
-            attempt_id: attempt.parse().map_err(|_| StoreError::Corrupt)?,
+            run_id: RunId::new(run, limits).map_err(StoreError::corrupt)?,
+            invocation_id: invocation.parse().map_err(StoreError::corrupt)?,
+            attempt_id: attempt.parse().map_err(StoreError::corrupt)?,
         }),
         _ => return Err(StoreError::Corrupt),
     };
@@ -90,10 +90,10 @@ impl Evidence<'_, '_> {
             .checked(0, 10)?
             .map(|bytes| {
                 McpTaskState::from_document(
-                    JsonDocument::new(&bytes, limits).map_err(|_| StoreError::Corrupt)?,
+                    JsonDocument::new(&bytes, limits).map_err(StoreError::corrupt)?,
                     limits,
                 )
-                .map_err(|_| StoreError::Corrupt)
+                .map_err(StoreError::corrupt)
             })
             .transpose()?;
         Ok(task)
@@ -112,7 +112,7 @@ impl Evidence<'_, '_> {
         let final_payload = match (row.get::<_, Option<String>>(8)?, self.checked(9, 12)?) {
             (None, None) => None,
             (Some(kind), Some(bytes)) => {
-                JsonDocument::new(&bytes, limits).map_err(|_| StoreError::Corrupt)?;
+                JsonDocument::new(&bytes, limits).map_err(StoreError::corrupt)?;
                 Some((is_execution_error(&kind, &bytes, task, limits)?, bytes))
             }
             _ => return Err(StoreError::Corrupt),
@@ -125,7 +125,7 @@ impl Evidence<'_, '_> {
         let result_status = status(row)?;
         let create_error = self.creation_error(accepted)?;
         let labels = SecurityLabels::from_value(&cbor::decode(&protection, limits)?, limits)
-            .map_err(|_| StoreError::Corrupt)?;
+            .map_err(StoreError::corrupt)?;
         Ok(Metadata {
             labels,
             result_status,
@@ -139,7 +139,7 @@ impl Evidence<'_, '_> {
         let create_error = self.checked(14, 15)?;
         if let Some(error) = &create_error {
             crate::mcp::client::McpRpcError::from_bytes(error, limits)
-                .map_err(|_| StoreError::Corrupt)?;
+                .map_err(StoreError::corrupt)?;
             if accepted {
                 return Err(StoreError::Corrupt);
             }
@@ -157,7 +157,7 @@ fn is_execution_error(
         "result" => Ok(false),
         "error" => {
             validate_execution_error(bytes, task.ok_or(StoreError::Corrupt)?, limits)
-                .map_err(|_| StoreError::Corrupt)?;
+                .map_err(StoreError::corrupt)?;
             Ok(true)
         }
         _ => Err(StoreError::Corrupt),
@@ -168,18 +168,18 @@ fn check_initial(
     acceptance: &[u8],
     limits: &Limits,
 ) -> Result<(), StoreError> {
-    let parsed = JsonDocument::new(acceptance, limits).map_err(|_| StoreError::Corrupt)?;
+    let parsed = JsonDocument::new(acceptance, limits).map_err(StoreError::corrupt)?;
     let initial = map(parsed.value())?
         .get("task")
         .ok_or(StoreError::Corrupt)?;
     let initial = McpTaskState::from_document(
-        JsonDocument::from_value(initial, limits).map_err(|_| StoreError::Corrupt)?,
+        JsonDocument::from_value(initial, limits).map_err(StoreError::corrupt)?,
         limits,
     )
-    .map_err(|_| StoreError::Corrupt)?;
+    .map_err(StoreError::corrupt)?;
     initial
         .validate_successor(task)
-        .map_err(|_| StoreError::Corrupt)?;
+        .map_err(StoreError::corrupt)?;
     Ok(())
 }
 fn status(row: &Row<'_>) -> Result<Option<crate::mcp::client::McpTaskStatus>, StoreError> {

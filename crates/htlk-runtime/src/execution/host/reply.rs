@@ -32,7 +32,7 @@ impl Runtime {
             &value,
             &self.config.limits,
         )
-        .map_err(|_| RuntimeError::failure(FailureCode::Input))?;
+        .map_err(RuntimeError::invalid_input)?;
         let command = Command {
             run,
             context: context.clone(),
@@ -101,7 +101,7 @@ fn response_type(runtime: &Runtime, record: &StoredRecord) -> Result<ValueType, 
         TypeContext::Value,
         &runtime.config.limits,
     )
-    .map_err(|_| err())?;
+    .map_err(RuntimeError::invariant)?;
     Ok(ty)
 }
 fn reply_digest(
@@ -114,7 +114,7 @@ fn reply_digest(
         value,
         &runtime.config.limits,
     )
-    .map_err(|_| err())
+    .map_err(RuntimeError::invariant)
 }
 pub(in crate::execution) async fn reply_writes(
     runtime: &Runtime,
@@ -188,7 +188,7 @@ async fn validate(
         &runtime.config.limits,
         &executable.policy().fields().evaluator_limits,
     )
-    .map_err(|_| RuntimeError::failure(FailureCode::Input))?;
+    .map_err(RuntimeError::invalid_input)?;
     check_time(runtime, record).await
 }
 async fn owner(

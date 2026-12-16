@@ -48,13 +48,13 @@ fn resources(
 }
 fn validate(runtime: &Runtime, document: &JsonDocument) -> Result<(), RuntimeError> {
     if !htlk_analyzer::mcp_schema_validators()
-        .map_err(|_| err())?
+        .map_err(RuntimeError::invariant)?
         .validate(
             &format!("{}:ReadResourceResult", htlk_analyzer::MCP_SCHEMA_URI),
             document,
             &runtime.config.limits,
         )
-        .map_err(|_| err())?
+        .map_err(RuntimeError::invariant)?
     {
         return Err(RuntimeError::failure(FailureCode::McpProtocol));
     }
@@ -99,7 +99,7 @@ fn snapshot(
                 binding
                     .server()
                     .digest(&runtime.config.limits)
-                    .map_err(|_| err())?
+                    .map_err(RuntimeError::invariant)?
                     .to_string(),
             ),
         ),

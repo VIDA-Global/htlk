@@ -48,7 +48,7 @@ impl SqliteStore {
                 if !row.get::<_, bool>(1)? {
                     return Err(StoreError::Corrupt);
                 }
-                let bytes = row.get_ref(0)?.as_blob().map_err(|_| StoreError::Corrupt)?;
+                let bytes = row.get_ref(0)?.as_blob().map_err(StoreError::corrupt)?;
                 decode_metadata(bytes, id, &limits)
             })
             .await
@@ -122,7 +122,7 @@ fn blob_length(tx: &rusqlite::Transaction<'_>, reference: Digest) -> Result<usiz
         )
         .optional()?
         .ok_or(StoreError::Missing)?;
-    usize::try_from(length).map_err(|_| StoreError::Corrupt)
+    usize::try_from(length).map_err(StoreError::corrupt)
 }
 fn read_blob(
     tx: &rusqlite::Transaction<'_>,
@@ -132,7 +132,7 @@ fn read_blob(
     let mut statement = tx.prepare("SELECT value_bytes FROM value_blobs WHERE blob_digest=?1")?;
     let mut rows = statement.query([reference.to_string()])?;
     let row = rows.next()?.ok_or(StoreError::Corrupt)?;
-    let bytes = row.get_ref(0)?.as_blob().map_err(|_| StoreError::Corrupt)?;
+    let bytes = row.get_ref(0)?.as_blob().map_err(StoreError::corrupt)?;
     if bytes.len() > limits.max_document_bytes {
         return Err(StoreError::Invalid);
     }

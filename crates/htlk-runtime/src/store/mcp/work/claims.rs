@@ -82,7 +82,7 @@ impl SqliteStore {
             let Value::Array(claim) = cbor::decode(&claim, &limits)? else { return Err(StoreError::Corrupt); };
             let [Value::Text(id_text), descriptor] = claim.as_slice() else { return Err(StoreError::Corrupt); };
             let outcome: Option<Vec<u8>> = tx.query_row("SELECT payload FROM mcp_events WHERE owner_key=?1 AND interaction_id=?2 AND kind='native_operation_outcome'", params![owner.key().to_string(), id.to_string()], |row| row.get(0)).optional()?;
-            let evidence = crate::mcp::client::McpHostWorkEvidence { claim_id: id_text.parse().map_err(|_| StoreError::Corrupt)?, descriptor: descriptor.clone(), native_outcome: outcome.map(|bytes| cbor::decode(&bytes, &limits)).transpose()? };
+            let evidence = crate::mcp::client::McpHostWorkEvidence { claim_id: id_text.parse().map_err(StoreError::corrupt)?, descriptor: descriptor.clone(), native_outcome: outcome.map(|bytes| cbor::decode(&bytes, &limits)).transpose()? };
             tx.commit()?;
             Ok((record, Some(evidence)))
         }).await.map_err(StoreError::from_worker)
@@ -117,7 +117,7 @@ impl Work<'_, '_> {
             ]),
             limits,
         )
-        .map_err(|_| StoreError::Invalid)?
+        .map_err(StoreError::invalid)?
         .digest();
         Event {
             interaction: Some(id),
@@ -154,7 +154,7 @@ impl Work<'_, '_> {
             limits,
             ref old,
         } = *self;
-        let request = JsonDocument::new(&old.request, limits).map_err(|_| StoreError::Corrupt)?;
+        let request = JsonDocument::new(&old.request, limits).map_err(StoreError::corrupt)?;
         let Value::Text(method) = field(map(request.value())?, "method")? else {
             return Err(StoreError::Corrupt);
         };
@@ -230,11 +230,9 @@ fn protect(
     let protection = record
         .labels
         .union(labels, limits)
-        .map_err(|_| StoreError::Invalid)?;
+        .map_err(StoreError::invalid)?;
     let protection = cbor::encode(
-        &protection
-            .to_value(limits)
-            .map_err(|_| StoreError::Invalid)?,
+        &protection.to_value(limits).map_err(StoreError::invalid)?,
         limits,
     )?;
     if protection.len() > limits.max_document_bytes / 8 {

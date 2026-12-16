@@ -30,7 +30,7 @@ fn view(
         validation,
         delivery,
         failure_code,
-        attempt_id: a.key.id.parse().map_err(|_| err())?,
+        attempt_id: a.key.id.parse().map_err(RuntimeError::invariant)?,
         number: unsigned(&a.payload, "number")?,
         dispatch_state: string(&a.payload, "dispatch_state")?,
         method: string(&a.payload, "method")?,

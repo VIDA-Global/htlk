@@ -49,7 +49,7 @@ fn bounded_entry(
     retained: &mut usize,
     limits: &Limits,
 ) -> Result<Option<McpJournalFact>, StoreError> {
-    let bytes = row.get_ref(4)?.as_blob().map_err(|_| StoreError::Corrupt)?;
+    let bytes = row.get_ref(4)?.as_blob().map_err(StoreError::corrupt)?;
     let kind: String = row.get(1)?;
     *retained = charged(*retained, bytes, &kind)?;
     if *retained > limits.max_document_bytes {
@@ -72,7 +72,7 @@ fn decode(
     Ok(McpJournalFact {
         interaction_id: row
             .get::<_, Option<String>>(5)?
-            .map(|id| id.parse().map_err(|_| StoreError::Corrupt))
+            .map(|id| id.parse().map_err(StoreError::corrupt))
             .transpose()?,
         sequence: row.get(0)?,
         kind,

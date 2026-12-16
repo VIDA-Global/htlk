@@ -15,7 +15,7 @@ pub(in crate::store) fn check_artifact_write(
         return Err(StoreError::Terminal);
     }
     let metadata =
-        ArtifactMetadata::from_value(&write.payload, limits).map_err(|_| StoreError::Corrupt)?;
+        ArtifactMetadata::from_value(&write.payload, limits).map_err(StoreError::corrupt)?;
     if metadata.artifact_id().to_string() != write.key.id {
         return Err(StoreError::Corrupt);
     }
@@ -80,9 +80,8 @@ fn load_invocation(
     if !row.get::<_, bool>(0)? {
         return Err(StoreError::Corrupt);
     }
-    let bytes = row.get_ref(1)?.as_blob().map_err(|_| StoreError::Corrupt)?;
-    let Value::Map(invocation) = cbor::decode(bytes, limits).map_err(|_| StoreError::Corrupt)?
-    else {
+    let bytes = row.get_ref(1)?.as_blob().map_err(StoreError::corrupt)?;
+    let Value::Map(invocation) = cbor::decode(bytes, limits).map_err(StoreError::corrupt)? else {
         return Err(StoreError::Corrupt);
     };
     Ok(invocation)
@@ -131,7 +130,7 @@ fn reserve(
         } => (
             "run_input",
             run_id.to_string(),
-            i64::try_from(*extension_number).map_err(|_| StoreError::Corrupt)?,
+            i64::try_from(*extension_number).map_err(StoreError::corrupt)?,
             port,
         ),
         ArtifactProducer::NodeOutput {
@@ -177,7 +176,7 @@ fn published_outputs(
     invocation: &cbor::Map,
     limits: &Limits,
 ) -> Result<(), StoreError> {
-    let invocation_id: InvocationId = key.parse().map_err(|_| StoreError::Corrupt)?;
+    let invocation_id: InvocationId = key.parse().map_err(StoreError::corrupt)?;
     let Some(Value::Map(outputs)) = invocation.get("outputs") else {
         return Err(StoreError::Corrupt);
     };
@@ -225,9 +224,9 @@ fn published_metadata(
         return Err(StoreError::Corrupt);
     }
     let value = cbor::decode(
-        row.get_ref(0)?.as_blob().map_err(|_| StoreError::Corrupt)?,
+        row.get_ref(0)?.as_blob().map_err(StoreError::corrupt)?,
         limits,
     )
-    .map_err(|_| StoreError::Corrupt)?;
+    .map_err(StoreError::corrupt)?;
     ArtifactMetadata::from_value(&value, limits).map_err(artifact_error)
 }

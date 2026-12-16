@@ -86,7 +86,7 @@ impl Runtime {
         let observed_blocked = self
             .quiescent
             .lock()
-            .map_err(|_| err())?
+            .map_err(RuntimeError::invariant)?
             .get(run)
             .is_some_and(|(sequence, wake_at)| *sequence == header.sequence && now < *wake_at);
         let blocked = header.status == RunStatus::Running
@@ -185,7 +185,7 @@ fn root_outputs(header: &RunHeader, root: &StoredRecord) -> Result<Option<Value>
 }
 fn scope_view(record: &StoredRecord, limits: &cbor::Limits) -> Result<ScopeView, RuntimeError> {
     Ok(ScopeView {
-        scope_instance_id: record.key.id.parse().map_err(|_| err())?,
+        scope_instance_id: record.key.id.parse().map_err(RuntimeError::invariant)?,
         origin_executable: digest(&record.payload, "origin_executable")?,
         definition_digest: digest(&record.payload, "definition_digest")?,
         scope_use: use_site(&record.payload)?,

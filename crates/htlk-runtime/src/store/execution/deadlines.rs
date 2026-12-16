@@ -66,7 +66,7 @@ impl DeadlineObservation {
         let mut statement = tx.prepare("SELECT family,record_id,revision,payload FROM records WHERE run_id=?1 AND ((family='usage' AND record_id='run') OR (family IN ('scope','invocation') AND final=0)) ORDER BY family DESC,record_id")?;
         let mut rows = statement.query([run.as_str()])?;
         while let Some(row) = rows.next()? {
-            let raw = row.get_ref(3)?.as_blob().map_err(|_| StoreError::Corrupt)?;
+            let raw = row.get_ref(3)?.as_blob().map_err(StoreError::corrupt)?;
             let payload = transitions::decode_stored(raw, limits)?;
             let Value::Map(fields) = &payload else {
                 return Err(StoreError::Corrupt);

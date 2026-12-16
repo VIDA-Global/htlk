@@ -32,6 +32,6 @@ pub(super) fn replay_delay(
     {
         return Ok(None);
     }
-    let index = usize::try_from(attempt - 1).map_err(|_| err())?;
+    let index = usize::try_from(attempt - 1).map_err(RuntimeError::invariant)?;
     Ok(Some(*retry.backoff_ms().get(index).ok_or_else(err)?))
 }

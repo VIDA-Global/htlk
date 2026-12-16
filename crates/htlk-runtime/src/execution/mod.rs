@@ -120,10 +120,7 @@ impl ExecutionEngine {
         }
         // Reserve routing before starting any workers. Concurrent launches must
         // never leave two supervisors sharing a single host-command address.
-        let mut execution = runtime
-            .execution
-            .lock()
-            .map_err(|_| RuntimeError::failure(FailureCode::Invariant))?;
+        let mut execution = runtime.execution.lock().map_err(RuntimeError::invariant)?;
         if execution
             .as_ref()
             .and_then(WeakAddr::upgrade)
@@ -163,7 +160,7 @@ impl ExecutionEngine {
         self.address
             .send(AttachRun(run.clone()))
             .await
-            .map_err(|_| RuntimeError::failure(FailureCode::Invariant))?
+            .map_err(RuntimeError::invariant)?
     }
     /// Stops local coordination without changing terminal outcomes or redispatching
     /// effects. Restart reacquires ownership after existing leases expire.
@@ -174,7 +171,7 @@ impl ExecutionEngine {
         self.address
             .send(Stop)
             .await
-            .map_err(|_| RuntimeError::failure(FailureCode::Invariant))
+            .map_err(RuntimeError::invariant)
     }
 }
 struct Worker;

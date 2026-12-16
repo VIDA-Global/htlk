@@ -134,7 +134,7 @@ impl Iteration<'_> {
                     .collect(),
                 &runtime.config.limits,
             )
-            .map_err(|_| err())
+            .map_err(RuntimeError::invariant)
         };
         let next_validation = validate_selected(
             runtime,
@@ -182,7 +182,7 @@ impl Iteration<'_> {
         frame.influence.base = influence.clone();
         for (name, value) in map(next)?.iter() {
             frame.bind(
-                ValueReference::Next(name.parse().map_err(|_| err())?),
+                ValueReference::Next(name.parse().map_err(RuntimeError::invariant)?),
                 entry(value)?.map_or(Slot::Absent, Slot::Artifact),
                 influence.clone(),
             );

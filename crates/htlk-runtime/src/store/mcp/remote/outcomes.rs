@@ -107,7 +107,7 @@ impl Remote<'_> {
         if bytes.len() > limits.max_document_bytes / 8 {
             return Err(StoreError::Invalid);
         }
-        let document = JsonDocument::new(&bytes, limits).map_err(|_| StoreError::Invalid)?;
+        let document = JsonDocument::new(&bytes, limits).map_err(StoreError::invalid)?;
         if error {
             validate_execution_error(&bytes, previous, limits)?;
         } else {
@@ -119,9 +119,8 @@ impl Remote<'_> {
         let tx = self.tx;
         let key = self.address.key;
         let limits = self.limits;
-        crate::validate_mcp_tool_result(document, limits).map_err(|_| StoreError::Invalid)?;
-        if crate::mcp::client::mcp_related_task_id(document.value())
-            .map_err(|_| StoreError::Invalid)?
+        crate::validate_mcp_tool_result(document, limits).map_err(StoreError::invalid)?;
+        if crate::mcp::client::mcp_related_task_id(document.value()).map_err(StoreError::invalid)?
             != Some(previous.task_id())
         {
             return Err(StoreError::Invalid);
@@ -183,13 +182,13 @@ fn validate_acceptance(
     if task.status() != crate::mcp::client::McpTaskStatus::Working {
         return Err(StoreError::Invalid);
     }
-    let parsed = JsonDocument::new(acceptance, limits).map_err(|_| StoreError::Invalid)?;
+    let parsed = JsonDocument::new(acceptance, limits).map_err(StoreError::invalid)?;
     htlk_analyzer::validate_mcp_message(
         htlk_analyzer::McpMessageKind::CreateTaskResult,
         &parsed,
         limits,
     )
-    .map_err(|_| StoreError::Invalid)?;
+    .map_err(StoreError::invalid)?;
     check_creation(task, &parsed)
 }
 fn check_creation(task: &McpTaskState, parsed: &JsonDocument) -> Result<(), StoreError> {
@@ -198,7 +197,7 @@ fn check_creation(task: &McpTaskState, parsed: &JsonDocument) -> Result<(), Stor
         return Err(StoreError::Invalid);
     }
     if let Some(related) =
-        crate::mcp::client::mcp_related_task_id(parsed.value()).map_err(|_| StoreError::Invalid)?
+        crate::mcp::client::mcp_related_task_id(parsed.value()).map_err(StoreError::invalid)?
         && related != task.task_id()
     {
         return Err(StoreError::Invalid);

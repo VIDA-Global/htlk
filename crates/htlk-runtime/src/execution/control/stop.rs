@@ -146,7 +146,7 @@ impl Stop<'_> {
                         "failure",
                         error
                             .to_value(&self.runtime.config.limits)
-                            .map_err(|_| err())?,
+                            .map_err(RuntimeError::invariant)?,
                     ),
                     ("reason", Value::Null),
                 ],
@@ -195,7 +195,7 @@ impl Stop<'_> {
                         "failure",
                         error
                             .to_value(&self.runtime.config.limits)
-                            .map_err(|_| err())?,
+                            .map_err(RuntimeError::invariant)?,
                     ),
                     (
                         "influence_labels",

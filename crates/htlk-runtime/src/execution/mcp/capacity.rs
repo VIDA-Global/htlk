@@ -144,7 +144,7 @@ async fn charge(
 }
 fn increment(runtime: &Runtime, value: Value) -> Result<Value, RuntimeError> {
     let limits = ExecutionLimits::from_value(field(&value, "limits")?, &runtime.config.limits)
-        .map_err(|_| err())?;
+        .map_err(RuntimeError::invariant)?;
     let spent = number(&value, "calls_spent")?;
     let concurrent = number(&value, "concurrency_reserved")?;
     if limits

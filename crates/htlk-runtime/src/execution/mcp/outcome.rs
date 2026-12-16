@@ -26,7 +26,7 @@ impl OutcomeWriter<'_> {
             .run_client_metadata(
                 lease.run_id(),
                 None,
-                Some(attempt_id.parse().map_err(|_| err())?),
+                Some(attempt_id.parse().map_err(RuntimeError::invariant)?),
             )
             .await?
             .1;

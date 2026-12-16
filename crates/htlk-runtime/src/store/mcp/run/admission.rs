@@ -69,7 +69,7 @@ fn roots(
     )?;
     labels = labels
         .union(&protection(&scope.payload, limits)?, limits)
-        .map_err(|_| StoreError::Invalid)?;
+        .map_err(StoreError::invalid)?;
     deadline = deadline.min(number(&scope.payload, "deadline_ms")?);
     if now >= deadline {
         return Err(StoreError::Deadline(FailureCode::Timeout));
@@ -169,7 +169,7 @@ fn inherit(
     *deadline = (*deadline).min(number(&record.payload, "deadline_ms")?);
     *labels = labels
         .union(&protection(&record.payload, limits)?, limits)
-        .map_err(|_| StoreError::Invalid)?;
+        .map_err(StoreError::invalid)?;
     Ok(())
 }
 fn check_identity(
@@ -180,13 +180,12 @@ fn check_identity(
 ) -> Result<(), StoreError> {
     let invocation: InvocationId = text(&attempt.payload, "invocation_id")?
         .parse()
-        .map_err(|_| StoreError::Corrupt)?;
-    let number =
-        u64::try_from(number(&attempt.payload, "number")?).map_err(|_| StoreError::Corrupt)?;
+        .map_err(StoreError::corrupt)?;
+    let number = u64::try_from(number(&attempt.payload, "number")?).map_err(StoreError::corrupt)?;
     if attempt.final_record
         || node.final_record
         || invocation != origin.invocation_id
-        || AttemptId::new(invocation, number, limits).map_err(|_| StoreError::Corrupt)?
+        || AttemptId::new(invocation, number, limits).map_err(StoreError::corrupt)?
             != origin.attempt_id
     {
         return Err(StoreError::Fenced);
@@ -217,10 +216,10 @@ fn initial(
     if let Some(protected) = map(&attempt.payload)?.get("result_labels") {
         labels = labels
             .union(
-                &SecurityLabels::from_value(protected, limits).map_err(|_| StoreError::Corrupt)?,
+                &SecurityLabels::from_value(protected, limits).map_err(StoreError::corrupt)?,
                 limits,
             )
-            .map_err(|_| StoreError::Invalid)?;
+            .map_err(StoreError::invalid)?;
     }
     Ok((labels, deadline))
 }

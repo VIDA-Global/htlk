@@ -59,7 +59,7 @@ impl GraphResponseCommit {
             return Err(StoreError::Invalid);
         }
         let header = load_header(tx, lease.run_id())?;
-        let now = runs::observed_time(tx, clock.now_ms().map_err(|_| StoreError::Invalid)?)?;
+        let now = runs::observed_time(tx, clock.now_ms().map_err(StoreError::invalid)?)?;
         check_authority(&header, lease, now)?;
         // Covers the exact checkpoints used by preparation and policy, including
         // response labels, active ancestry and the outstanding reservation.

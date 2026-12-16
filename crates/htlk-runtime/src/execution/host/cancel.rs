@@ -25,7 +25,7 @@ impl Runtime {
             &Value::Text(reason.into()),
             &self.config.limits,
         )
-        .map_err(|_| RuntimeError::failure(FailureCode::Input))?;
+        .map_err(RuntimeError::invalid_input)?;
         let command = Command {
             run: run.clone(),
             context: context.clone(),

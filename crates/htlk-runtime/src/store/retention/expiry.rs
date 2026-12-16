@@ -56,7 +56,7 @@ fn origin(
         [id.to_string()],
         |r| r.get(0),
     )?;
-    let run = RunId::new(source, limits).map_err(|_| StoreError::Corrupt)?;
+    let run = RunId::new(source, limits).map_err(StoreError::corrupt)?;
     load_header(tx, &run)
 }
 fn tombstone_write(
@@ -74,7 +74,7 @@ fn tombstone_write(
             metadata
                 .security_labels()
                 .to_value(limits)
-                .map_err(|_| StoreError::Invalid)?,
+                .map_err(StoreError::invalid)?,
         ),
     ])?);
     let write = RecordWrite {

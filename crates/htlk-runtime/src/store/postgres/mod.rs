@@ -122,7 +122,7 @@ impl PostgresStore {
         settings.validate()?;
         super::validate_config(&config)?;
         let maximum =
-            i64::try_from(config.limits.max_document_bytes).map_err(|_| StoreError::Invalid)?;
+            i64::try_from(config.limits.max_document_bytes).map_err(StoreError::invalid)?;
         let connection = worker::Connection::start(move || {
             Database::connect(settings, initialize, maximum)
                 .map(|db| store_db::Connection::Postgres(Box::new(db)))

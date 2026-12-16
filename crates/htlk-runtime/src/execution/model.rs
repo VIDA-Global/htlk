@@ -41,7 +41,9 @@ pub(super) fn string(value: &Value, name: &str) -> Result<String, RuntimeError> 
     Ok(text(field(value, name)?)?.into())
 }
 pub(super) fn digest(value: &Value, name: &str) -> Result<Digest, RuntimeError> {
-    string(value, name)?.parse().map_err(|_| err())
+    string(value, name)?
+        .parse()
+        .map_err(RuntimeError::invariant)
 }
 pub(super) fn number(value: &Value, name: &str) -> Result<i64, RuntimeError> {
     if let Value::Integer(n) = field(value, name)? {
@@ -109,13 +111,15 @@ pub(super) fn entry(value: &Value) -> Result<Option<ArtifactId>, RuntimeError> {
     match text(field(value, "state")?)? {
         "absent" => Ok(None),
         "value" => Ok(Some(
-            string(value, "artifact_id")?.parse().map_err(|_| err())?,
+            string(value, "artifact_id")?
+                .parse()
+                .map_err(RuntimeError::invariant)?,
         )),
         _ => Err(err()),
     }
 }
 pub(super) fn failure(value: &Value, limits: &Limits) -> Result<RuntimeFailure, RuntimeError> {
-    RuntimeFailure::from_value(field(value, "failure")?, limits).map_err(|_| err())
+    RuntimeFailure::from_value(field(value, "failure")?, limits).map_err(RuntimeError::invariant)
 }
 pub(super) fn use_site(value: &Value) -> Result<htlk_analyzer::ScopeUse, RuntimeError> {
     let Value::Array(parts) = field(value, "scope_use")? else {
@@ -125,8 +129,8 @@ pub(super) fn use_site(value: &Value) -> Result<htlk_analyzer::ScopeUse, Runtime
         [Value::Text(tag)] if tag == "root" => Ok(htlk_analyzer::ScopeUse::Root),
         [Value::Text(tag), Value::Text(scope), Value::Text(node)] if tag == "node" => {
             Ok(htlk_analyzer::ScopeUse::Node {
-                scope: scope.parse().map_err(|_| err())?,
-                node: node.parse().map_err(|_| err())?,
+                scope: scope.parse().map_err(RuntimeError::invariant)?,
+                node: node.parse().map_err(RuntimeError::invariant)?,
             })
         }
         _ => Err(err()),
@@ -177,13 +181,17 @@ pub(super) fn decode_causes(
         .iter()
         .map(|c| {
             Ok(crate::failure::FailureCause {
-                invocation: string(c, "invocation_id")?.parse().map_err(|_| err())?,
-                code: string(c, "code")?.parse().map_err(|_| err())?,
+                invocation: string(c, "invocation_id")?
+                    .parse()
+                    .map_err(RuntimeError::invariant)?,
+                code: string(c, "code")?
+                    .parse()
+                    .map_err(RuntimeError::invariant)?,
                 location: match field(c, "location")? {
                     Value::Null => None,
                     value => Some(
                         htlk_executable::JsonPointer::new(text(value)?, limits)
-                            .map_err(|_| err())?,
+                            .map_err(RuntimeError::invariant)?,
                     ),
                 },
             })

@@ -247,7 +247,7 @@ impl SqliteStore {
         let (run, key, limits) = (run.clone(), key.clone(), self.config.limits.clone());
         self.connection.read(move |db|->Result<StoredRecord,StoreError>{
             let (revision, final_record, payload) = db.query_row("SELECT revision,final,payload FROM records WHERE run_id=?1 AND family=?2 AND record_id=?3", params![run.as_str(),key.family.as_str(),key.id], |row| {
-                let payload = row.get_ref(2)?.as_blob().map_err(|_| StoreError::Corrupt).and_then(|bytes| decode_stored(bytes, &limits));
+                let payload = row.get_ref(2)?.as_blob().map_err(StoreError::corrupt).and_then(|bytes| decode_stored(bytes, &limits));
                 Ok((row.get::<_,i64>(0)?, row.get::<_,bool>(1)?, payload))
             })?;
             if revision<1 {return Err(StoreError::Corrupt)}
@@ -258,7 +258,7 @@ impl SqliteStore {
         if page_size == 0 || page_size > self.config.max_page_size {
             return Err(StoreError::Invalid);
         }
-        i64::try_from(page_size).map_err(|_| StoreError::Invalid)
+        i64::try_from(page_size).map_err(StoreError::invalid)
     }
 }
 
@@ -316,7 +316,7 @@ impl PreparedTransition {
         ] {
             RecordAccounting::new(limits)?
                 .text(text, 0)
-                .map_err(|_| StoreError::Invalid)?;
+                .map_err(StoreError::invalid)?;
         }
         let body = transition_body(&mut transition, limits)?;
         let request_digest = command_digest(
@@ -611,12 +611,10 @@ pub(super) fn transition_body(
     transition.writes.sort_by(|a, b| a.key.cmp(&b.key));
     let mut unique = BTreeSet::new();
     let mut accounting = RecordAccounting::new(limits)?;
-    accounting
-        .collection(4, 0)
-        .map_err(|_| StoreError::Invalid)?;
+    accounting.collection(4, 0).map_err(StoreError::invalid)?;
     accounting
         .collection(transition.writes.len(), 1)
-        .map_err(|_| StoreError::Invalid)?;
+        .map_err(StoreError::invalid)?;
     let mut writes = Vec::new();
     for write in &transition.writes {
         next_revision(write.expected_revision)?;
@@ -647,7 +645,7 @@ pub(super) fn transition_body(
     let body = Value::Array(vec![Value::Array(writes), status, root, expected]);
     RecordAccounting::new(limits)?
         .value(&body, 0)
-        .map_err(|_| StoreError::Invalid)?;
+        .map_err(StoreError::invalid)?;
     Ok(body)
 }
 pub(super) fn command_digest(
@@ -667,7 +665,7 @@ pub(super) fn command_digest(
         ],
         limits,
     )
-    .map_err(|_| StoreError::Invalid)
+    .map_err(StoreError::invalid)
 }
 pub(super) fn decode_stored(bytes: &[u8], limits: &Limits) -> Result<Value, StoreError> {
     cbor::decode(bytes, limits).map_err(|e| {
@@ -683,10 +681,7 @@ pub(super) fn text(
     index: usize,
     limits: &Limits,
 ) -> Result<String, StoreError> {
-    let text = row
-        .get_ref(index)?
-        .as_str()
-        .map_err(|_| StoreError::Corrupt)?;
+    let text = row.get_ref(index)?.as_str().map_err(StoreError::corrupt)?;
     if text.len() > limits.max_document_bytes {
         return Err(StoreError::Invalid);
     }
@@ -697,26 +692,24 @@ fn account_write(
     accounting: &mut RecordAccounting<'_>,
     write: &RecordWrite,
 ) -> Result<(), StoreError> {
-    accounting
-        .collection(5, 2)
-        .map_err(|_| StoreError::Invalid)?;
+    accounting.collection(5, 2).map_err(StoreError::invalid)?;
     accounting
         .text(write.key.family.as_str(), 3)
-        .map_err(|_| StoreError::Invalid)?;
+        .map_err(StoreError::invalid)?;
     accounting
         .text(&write.key.id, 3)
-        .map_err(|_| StoreError::Invalid)?;
+        .map_err(StoreError::invalid)?;
     accounting
         .value(
             &write.expected_revision.map_or(Value::Null, Value::Integer),
             3,
         )
-        .map_err(|_| StoreError::Invalid)?;
+        .map_err(StoreError::invalid)?;
     accounting
         .value(&Value::Bool(write.final_record), 3)
-        .map_err(|_| StoreError::Invalid)?;
+        .map_err(StoreError::invalid)?;
     accounting
         .value(&write.payload, 3)
-        .map_err(|_| StoreError::Invalid)?;
+        .map_err(StoreError::invalid)?;
     Ok(())
 }

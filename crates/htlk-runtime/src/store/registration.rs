@@ -15,7 +15,7 @@ impl SqliteStore {
             .and_then(|()| accounting.text(&fingerprint.to_string(), 1))
             .and_then(|()| accounting.text(&id.to_string(), 1))
             .and_then(|()| accounting.value(value, 1))
-            .map_err(|_| StoreError::Invalid)?;
+            .map_err(StoreError::invalid)?;
         let payload = cbor::encode(value, &self.config.limits)?;
         if htlk_executable::digest::hash_bytes(&payload) != id {
             return Err(StoreError::Corrupt);
@@ -63,9 +63,9 @@ impl SqliteStore {
         if admitted
             .document()
             .envelope(&self.config.limits)
-            .map_err(|_| StoreError::Invalid)?
+            .map_err(StoreError::invalid)?
             .encode(&self.config.limits)
-            .map_err(|_| StoreError::Invalid)?
+            .map_err(StoreError::invalid)?
             != bytes
         {
             return Err(StoreError::Corrupt);
@@ -92,7 +92,7 @@ impl SqliteStore {
                     db.prepare("SELECT envelope FROM graphs WHERE fingerprint=?1")?;
                 let mut rows = statement.query([fingerprint.to_string()])?;
                 let row = rows.next()?.ok_or(StoreError::Missing)?;
-                let bytes = row.get_ref(0)?.as_blob().map_err(|_| StoreError::Corrupt)?;
+                let bytes = row.get_ref(0)?.as_blob().map_err(StoreError::corrupt)?;
                 if bytes.len() > limits.max_document_bytes {
                     return Err(StoreError::Invalid);
                 }
@@ -188,12 +188,12 @@ fn page(
 }
 fn decode_row(row: &rusqlite::Row<'_>, limits: &Limits) -> Result<(Digest, Value), StoreError> {
     let id: String = row.get(0)?;
-    let raw = row.get_ref(1)?.as_blob().map_err(|_| StoreError::Corrupt)?;
+    let raw = row.get_ref(1)?.as_blob().map_err(StoreError::corrupt)?;
     let digest = htlk_executable::digest::hash_bytes(raw);
     if digest.to_string() != id {
         return Err(StoreError::Corrupt);
     }
-    let value = cbor::decode(raw, limits).map_err(|_| StoreError::Corrupt)?;
+    let value = cbor::decode(raw, limits).map_err(StoreError::corrupt)?;
     Ok((digest, value))
 }
 #[cfg(all(test, feature = "sqlite"))]

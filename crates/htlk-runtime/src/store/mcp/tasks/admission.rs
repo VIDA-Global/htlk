@@ -135,7 +135,7 @@ fn augmentation(
     budget: McpReceivedTaskLimits,
     limits: &Limits,
 ) -> Result<(String, u64), StoreError> {
-    let request = JsonDocument::new(&work.request, limits).map_err(|_| StoreError::Corrupt)?;
+    let request = JsonDocument::new(&work.request, limits).map_err(StoreError::corrupt)?;
     let fields = map(request.value())?;
     let Value::Text(method) = field(fields, "method")? else {
         return Err(StoreError::Invalid);

@@ -18,7 +18,7 @@ impl Runtime {
                     run_id: run,
                     scope_instance_id: string(&wait.payload, "scope_instance_id")?
                         .parse()
-                        .map_err(|_| err())?,
+                        .map_err(RuntimeError::invariant)?,
                     labels: &protection,
                 },
             )?;
@@ -90,7 +90,7 @@ fn view(
         authorization_policy: fields.get("authorization_policy").cloned(),
         request_digest,
         approval_request: fields.get("approval_request").cloned(),
-        wait_id: wait.key.id.parse().map_err(|_| err())?,
+        wait_id: wait.key.id.parse().map_err(RuntimeError::invariant)?,
         purpose: string(&wait.payload, "purpose")?,
         topic: string(&wait.payload, "topic")?,
         request_artifact_id,

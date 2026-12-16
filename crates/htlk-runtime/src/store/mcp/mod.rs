@@ -217,7 +217,7 @@ impl SqliteStore {
             let mut statement = db.prepare("SELECT interaction_id FROM mcp_interactions WHERE owner_key=?1 AND interaction_id>?2 ORDER BY interaction_id LIMIT ?3")?;
             let mut rows = statement.query(params![key, after.map_or_else(String::new, |id| id.to_string()), count])?;
             let mut ids = Vec::new();
-            while let Some(row) = rows.next()? { ids.push(row.get::<_, String>(0)?.parse().map_err(|_| StoreError::Corrupt)?); }
+            while let Some(row) = rows.next()? { ids.push(row.get::<_, String>(0)?.parse().map_err(StoreError::corrupt)?); }
             Ok(ids)
         }).await.map_err(StoreError::from_worker)
     }

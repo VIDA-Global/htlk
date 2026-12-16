@@ -66,7 +66,7 @@ impl SqliteStore {
                         &mcp::run_metadata(db, &run, None, None, &limits)?.1,
                         &limits,
                     )
-                    .map_err(|_| StoreError::Invalid)?;
+                    .map_err(StoreError::invalid)?;
                 Ok(labels)
             })
             .await
@@ -214,17 +214,17 @@ fn page(
                 family,
                 id: id.into(),
             },
-            cbor::decode(raw, limits).map_err(|_| StoreError::Corrupt)?,
+            cbor::decode(raw, limits).map_err(StoreError::corrupt)?,
         )?);
     }
     Ok(result)
 }
 
 fn text_id<'a>(row: &'a rusqlite::Row<'_>) -> Result<&'a str, StoreError> {
-    row.get_ref(0)?.as_str().map_err(|_| StoreError::Corrupt)
+    row.get_ref(0)?.as_str().map_err(StoreError::corrupt)
 }
 fn blob<'a>(row: &'a rusqlite::Row<'_>) -> Result<&'a [u8], StoreError> {
-    row.get_ref(3)?.as_blob().map_err(|_| StoreError::Corrupt)
+    row.get_ref(3)?.as_blob().map_err(StoreError::corrupt)
 }
 fn stored(
     row: &rusqlite::Row<'_>,
@@ -244,7 +244,7 @@ fn unique(
     limits: &Limits,
 ) -> Result<(RunId, StoredRecord), StoreError> {
     let row = rows.next()?.ok_or(StoreError::Missing)?;
-    let run = RunId::new(text_id(row)?.into(), limits).map_err(|_| StoreError::Corrupt)?;
+    let run = RunId::new(text_id(row)?.into(), limits).map_err(StoreError::corrupt)?;
     let record = stored(row, key, cbor::decode(blob(row)?, limits)?)?;
     if rows.next()?.is_some() {
         return Err(StoreError::Corrupt);
@@ -260,7 +260,7 @@ fn run_ids(rows: &mut rusqlite::Rows<'_>, limits: &Limits) -> Result<Vec<RunId>,
         if bytes > limits.max_document_bytes {
             return Err(StoreError::Invalid);
         }
-        result.push(RunId::new(id.into(), limits).map_err(|_| StoreError::Corrupt)?);
+        result.push(RunId::new(id.into(), limits).map_err(StoreError::corrupt)?);
     }
     Ok(result)
 }
@@ -295,18 +295,18 @@ fn include_protection(
     limits: &Limits,
 ) -> Result<SecurityLabels, StoreError> {
     let value = cbor::decode(
-        row.get_ref(0)?.as_blob().map_err(|_| StoreError::Corrupt)?,
+        row.get_ref(0)?.as_blob().map_err(StoreError::corrupt)?,
         limits,
     )
-    .map_err(|_| StoreError::Corrupt)?;
+    .map_err(StoreError::corrupt)?;
     if let Value::Map(fields) = value {
         for name in ["influence_labels", "security_labels"] {
             if let Some(value) = fields.get(name) {
                 let protected =
-                    SecurityLabels::from_value(value, limits).map_err(|_| StoreError::Corrupt)?;
+                    SecurityLabels::from_value(value, limits).map_err(StoreError::corrupt)?;
                 labels = labels
                     .union(&protected, limits)
-                    .map_err(|_| StoreError::Invalid)?;
+                    .map_err(StoreError::invalid)?;
             }
         }
     }
@@ -320,7 +320,7 @@ fn project(
     accounting: &mut RecordAccounting<'_>,
 ) -> Result<StoredRecord, StoreError> {
     let id: String = row.get(0)?;
-    let value = cbor::decode(blob(row)?, limits).map_err(|_| StoreError::Corrupt)?;
+    let value = cbor::decode(blob(row)?, limits).map_err(StoreError::corrupt)?;
     let Value::Map(value) = value else {
         return Err(StoreError::Corrupt);
     };
@@ -335,6 +335,6 @@ fn project(
     accounting
         .text(&id, 1)
         .and_then(|()| accounting.value(&payload, 1))
-        .map_err(|_| StoreError::Invalid)?;
+        .map_err(StoreError::invalid)?;
     stored(row, RecordKey { family, id }, payload)
 }

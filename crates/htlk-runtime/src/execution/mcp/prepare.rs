@@ -35,8 +35,8 @@ impl Call<'_> {
             .await?;
             return Ok(true);
         }
-        let attempt =
-            AttemptId::new(invocation, number, &runtime.config.limits).map_err(|_| err())?;
+        let attempt = AttemptId::new(invocation, number, &runtime.config.limits)
+            .map_err(RuntimeError::invariant)?;
         let prepared = self.freeze().await?;
         let payload = self.payload(number, &settings.effective, prepared)?;
         self.commit_prepared(attempt, number, payload).await
@@ -89,7 +89,7 @@ impl Call<'_> {
         } = *self;
         let (method, params, uri) = request(runtime, scope, binding, record).await?;
         let encoded = JsonDocument::from_value(&params, &runtime.config.limits)
-            .map_err(|_| RuntimeError::failure(FailureCode::Input))?;
+            .map_err(RuntimeError::invalid_input)?;
         let (dedup, protocol_key) = deduplication(runtime, binding, invocation, &params)?;
         let protocol_key = protocol_key.map_or(Value::Null, Value::Text);
         if let Some(previous) = map(&record.payload)?.get("dispatch_deduplication")
@@ -149,7 +149,7 @@ impl Call<'_> {
                     binding
                         .server()
                         .digest(&runtime.config.limits)
-                        .map_err(|_| err())?
+                        .map_err(RuntimeError::invariant)?
                         .to_string(),
                 ),
             ),
@@ -157,7 +157,7 @@ impl Call<'_> {
                 "timeout_ms",
                 Value::Integer(
                     i64::try_from(effective.attempt_timeout_ms().ok_or_else(err)?)
-                        .map_err(|_| err())?,
+                        .map_err(RuntimeError::invariant)?,
                 ),
             ),
         ])?;
@@ -168,7 +168,7 @@ fn next_number(record: &StoredRecord) -> Result<u64, RuntimeError> {
     let number = match map(&record.payload)?.get("attempt_number") {
         None | Some(Value::Null) => 1,
         Some(Value::Integer(n)) if *n > 0 => u64::try_from(*n)
-            .map_err(|_| err())?
+            .map_err(RuntimeError::invariant)?
             .checked_add(1)
             .ok_or_else(err)?,
         _ => return Err(err()),

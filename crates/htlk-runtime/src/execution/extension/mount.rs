@@ -31,8 +31,8 @@ impl Mount<'_> {
             host::receipt(runtime, command, response)?,
         ];
         for node in &root.fields().nodes {
-            let invocation =
-                InvocationId::new(id, node.id(), &runtime.config.limits).map_err(|_| err())?;
+            let invocation = InvocationId::new(id, node.id(), &runtime.config.limits)
+                .map_err(RuntimeError::invariant)?;
             let mut payload = node_payload(runtime, id, new, node, manifest.influence_labels())?;
             if node.id() == preserved.id() {
                 payload = self.mounted(&payload)?;
@@ -143,8 +143,8 @@ impl Mount<'_> {
         let Operation::Scope(definition) = node.fields().operation else {
             return Err(invalid());
         };
-        let sibling =
-            ScopeInstanceId::child(invocation, &runtime.config.limits).map_err(|_| err())?;
+        let sibling = ScopeInstanceId::child(invocation, &runtime.config.limits)
+            .map_err(RuntimeError::invariant)?;
         Ok(insert(
             RecordFamily::Scope,
             sibling,
@@ -205,7 +205,7 @@ fn node_payload(
             "definition_digest",
             Value::Text(
                 node.digest(&runtime.config.limits)
-                    .map_err(|_| err())?
+                    .map_err(RuntimeError::invariant)?
                     .to_string(),
             ),
         ),

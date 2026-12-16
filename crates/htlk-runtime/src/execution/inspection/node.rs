@@ -245,7 +245,7 @@ fn definition(
         .position(|n| n.id().as_str() == local_id)
         .ok_or_else(err)?;
     let canonical_path = JsonPointer::new(&format!("/scopes/{definition}/nodes/{index}"), limits)
-        .map_err(|_| err())?;
+        .map_err(RuntimeError::invariant)?;
     let manifest = match field(payload, "input_checkpoint")? {
         Value::Null => None,
         Value::Bytes(bytes) => Some(InputManifest::decode(
@@ -359,10 +359,10 @@ fn checkpoint(
     limits: &cbor::Limits,
 ) -> Result<(Option<Digest>, Option<RuntimeFailure>), RuntimeError> {
     let hash = nullable(record, "input_hash")?
-        .map(|v| text(&v)?.parse().map_err(|_| err()))
+        .map(|v| text(&v)?.parse().map_err(RuntimeError::invariant))
         .transpose()?;
     let failure = nullable(record, "failure")?
-        .map(|v| RuntimeFailure::from_value(&v, limits).map_err(|_| err()))
+        .map(|v| RuntimeFailure::from_value(&v, limits).map_err(RuntimeError::invariant))
         .transpose()?;
     Ok((hash, failure))
 }

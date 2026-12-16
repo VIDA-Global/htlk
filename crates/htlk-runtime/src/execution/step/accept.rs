@@ -75,7 +75,7 @@ impl Acceptance<'_> {
                 parents.push(id)
             }
         }
-        let invocation: InvocationId = record.key.id.parse().map_err(|_| err())?;
+        let invocation: InvocationId = record.key.id.parse().map_err(RuntimeError::invariant)?;
         let now = runtime
             .store
             .coordinator_time(runtime.clock.now_ms()?)

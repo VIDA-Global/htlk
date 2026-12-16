@@ -127,7 +127,7 @@ impl Runtime {
             &arguments,
             &self.config.limits,
         )
-        .map_err(|_| RuntimeError::failure(FailureCode::Input))
+        .map_err(RuntimeError::invalid_input)
     }
 
     /// Checks a retained receipt for the exact original request without admitting work.
@@ -342,16 +342,16 @@ fn request_arguments(
     let mut accounting = RecordAccounting::new(codec)?;
     accounting
         .collection(inputs.len(), 0)
-        .map_err(|_| RuntimeError::failure(FailureCode::Input))?;
+        .map_err(RuntimeError::invalid_input)?;
     let mut values = Vec::new();
     for (name, input) in inputs {
         accounting
             .text(name.as_str(), 1)
-            .map_err(|_| RuntimeError::failure(FailureCode::Input))?;
+            .map_err(RuntimeError::invalid_input)?;
         let value = input.to_value(codec)?;
         accounting
             .value(&value, 1)
-            .map_err(|_| RuntimeError::failure(FailureCode::Input))?;
+            .map_err(RuntimeError::invalid_input)?;
         values.push((name.to_string(), value));
     }
     let mut arguments = vec![
@@ -360,7 +360,7 @@ fn request_arguments(
             "limits".into(),
             limits
                 .to_value(codec)
-                .map_err(|_| RuntimeError::failure(FailureCode::Input))?,
+                .map_err(RuntimeError::invalid_input)?,
         ),
     ];
     if let Some(deadline) = not_after_ms {

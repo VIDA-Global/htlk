@@ -277,7 +277,10 @@ fn sample_context(
     limits: &Limits,
 ) -> Result<InferenceContext, RuntimeError> {
     let selected_context = InferenceContext {
-        server: binding.server().digest(limits).map_err(|_| err())?,
+        server: binding
+            .server()
+            .digest(limits)
+            .map_err(RuntimeError::invariant)?,
         descriptor: binding.descriptor(),
         extraction_policy: binding
             .result_policy()
@@ -303,7 +306,7 @@ fn output(view: &crate::execution::NodeView) -> Result<crate::identity::Artifact
     let outputs = view.outputs.as_ref().ok_or_else(err)?;
     let id = string(field(outputs, "value")?, "artifact_id")?
         .parse()
-        .map_err(|_| err())?;
+        .map_err(RuntimeError::invariant)?;
     Ok(id)
 }
 fn check_producer(

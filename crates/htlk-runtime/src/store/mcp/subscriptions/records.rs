@@ -51,7 +51,7 @@ impl SqliteStore {
         if maximum == 0 || maximum > self.config.max_page_size {
             return Err(StoreError::Invalid);
         }
-        let count = i64::try_from(maximum).map_err(|_| StoreError::Invalid)?;
+        let count = i64::try_from(maximum).map_err(StoreError::invalid)?;
         let (owner, limits) = (owner.clone(), self.config.limits.clone());
         self.connection
             .call(move |db| -> Result<_, StoreError> {
@@ -106,7 +106,7 @@ fn entry(
     let id = row
         .get::<_, String>(0)?
         .parse()
-        .map_err(|_| StoreError::Corrupt)?;
+        .map_err(StoreError::corrupt)?;
     let record = load(tx, owner, id, limits)?.ok_or(StoreError::Corrupt)?;
     Ok(record)
 }
@@ -176,7 +176,7 @@ fn decode(
         id,
         server,
         uri,
-        session: session.parse().map_err(|_| StoreError::Corrupt)?,
+        session: session.parse().map_err(StoreError::corrupt)?,
         generation,
         revision,
         state,
@@ -199,8 +199,8 @@ fn validate(
         consumers,
         ..
     } = row;
-    validate_keys(uri, "stored", limits).map_err(|_| StoreError::Corrupt)?;
-    let server = server.parse().map_err(|_| StoreError::Corrupt)?;
+    validate_keys(uri, "stored", limits).map_err(StoreError::corrupt)?;
+    let server = server.parse().map_err(StoreError::corrupt)?;
     if id != subscription_id(owner, server, uri, limits)?
         || *revision <= 0
         || *generation <= 0
@@ -240,7 +240,7 @@ fn lifecycle(
     }
     let operation = operation
         .as_ref()
-        .map(|s| s.parse().map_err(|_| StoreError::Corrupt))
+        .map(|s| s.parse().map_err(StoreError::corrupt))
         .transpose()?;
     Ok((state, gap_count, operation))
 }

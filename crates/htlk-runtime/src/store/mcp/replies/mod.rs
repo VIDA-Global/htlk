@@ -306,7 +306,7 @@ impl Reply {
         let protection = encode_protection(
             &old.labels
                 .union(&self.labels, limits)
-                .map_err(|_| StoreError::Invalid)?,
+                .map_err(StoreError::invalid)?,
             limits,
         )?;
         let outstanding = work_delivery == McpWorkDelivery::Uncertain;
@@ -331,9 +331,7 @@ impl Reply {
 }
 fn encode_protection(protection: &SecurityLabels, limits: &Limits) -> Result<Vec<u8>, StoreError> {
     let protection = cbor::encode(
-        &protection
-            .to_value(limits)
-            .map_err(|_| StoreError::Invalid)?,
+        &protection.to_value(limits).map_err(StoreError::invalid)?,
         limits,
     )?;
     if protection.len() > limits.max_document_bytes / 8 {
@@ -346,8 +344,8 @@ pub(in crate::store::mcp) fn validate_reply(
     reply: &[u8],
     limits: &Limits,
 ) -> Result<(), StoreError> {
-    let request = JsonDocument::new(request, limits).map_err(|_| StoreError::Corrupt)?;
-    let reply = JsonDocument::new(reply, limits).map_err(|_| StoreError::Invalid)?;
+    let request = JsonDocument::new(request, limits).map_err(StoreError::corrupt)?;
+    let reply = JsonDocument::new(reply, limits).map_err(StoreError::invalid)?;
     let fields = map(reply.value())?;
     if fields.get("jsonrpc") != Some(&Value::Text("2.0".into()))
         || fields.get("id") != map(request.value())?.get("id")
@@ -374,7 +372,7 @@ pub(in crate::store::mcp) fn validate_work_reply(
     delivery: McpWorkDelivery,
     limits: &Limits,
 ) -> Result<(), StoreError> {
-    let reply = JsonDocument::new(reply, limits).map_err(|_| StoreError::Invalid)?;
+    let reply = JsonDocument::new(reply, limits).map_err(StoreError::invalid)?;
     if delivery != McpWorkDelivery::Completed && map(reply.value())?.get("result").is_some() {
         return Err(StoreError::Invalid);
     }

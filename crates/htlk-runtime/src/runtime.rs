@@ -36,7 +36,7 @@ impl HostContext {
     pub fn new(principal: String, limits: &Limits) -> Result<Self, RuntimeError> {
         RecordAccounting::new(limits)?
             .text(&principal, 0)
-            .map_err(|_| RuntimeError::failure(FailureCode::Input))?;
+            .map_err(RuntimeError::invalid_input)?;
         Ok(Self { principal })
     }
     /// Exact authenticated user/service identity supplied by the host.
@@ -527,7 +527,7 @@ impl Runtime {
         if let Some(cached) = self
             .cache
             .lock()
-            .map_err(|_| RuntimeError::failure(FailureCode::Invariant))?
+            .map_err(RuntimeError::invariant)?
             .get(&fingerprint)
             .cloned()
         {
@@ -575,10 +575,7 @@ impl Runtime {
         if self.config.max_cached_executables == 0 {
             return Ok(());
         }
-        let mut cache = self
-            .cache
-            .lock()
-            .map_err(|_| RuntimeError::failure(FailureCode::Invariant))?;
+        let mut cache = self.cache.lock().map_err(RuntimeError::invariant)?;
         if !cache.contains_key(&executable.fingerprint())
             && cache.len() >= self.config.max_cached_executables
         {
@@ -599,13 +596,13 @@ fn attestation_value(
     let mut accounting = RecordAccounting::new(limits)?;
     accounting
         .collection(2, 0)
-        .map_err(|_| RuntimeError::failure(FailureCode::Input))?;
+        .map_err(RuntimeError::invalid_input)?;
     accounting
         .text(context.principal(), 1)
-        .map_err(|_| RuntimeError::failure(FailureCode::Input))?;
+        .map_err(RuntimeError::invalid_input)?;
     accounting
         .collection(attestations.len(), 1)
-        .map_err(|_| RuntimeError::failure(FailureCode::Input))?;
+        .map_err(RuntimeError::invalid_input)?;
     let mut values = Vec::new();
     for attestation in attestations {
         if attestation.evidence.len() > limits.max_document_bytes
@@ -622,7 +619,7 @@ fn attestation_value(
         ])?);
         accounting
             .value(&value, 2)
-            .map_err(|_| RuntimeError::failure(FailureCode::Input))?;
+            .map_err(RuntimeError::invalid_input)?;
         values.push(value);
     }
     Ok(Value::Array(vec![
@@ -652,6 +649,17 @@ pub enum RuntimeError {
     Inference(Box<htlk_analyzer::InferenceError>),
 }
 impl RuntimeError {
+    // A decoding error has different authority depending on where its bytes
+    // came from. Classify at the call site without retaining the source data.
+    pub(crate) fn invalid_input<E>(_: E) -> Self {
+        Self::failure(FailureCode::Input)
+    }
+    pub(crate) fn corrupt<E>(_: E) -> Self {
+        Self::failure(FailureCode::Digest)
+    }
+    pub(crate) fn invariant<E>(_: E) -> Self {
+        Self::failure(FailureCode::Invariant)
+    }
     pub(crate) fn failure(code: FailureCode) -> Self {
         Self::Failure(RuntimeFailure::new(code))
     }

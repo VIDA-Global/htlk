@@ -22,7 +22,7 @@ impl Admission<'_> {
         let mut values_budget = RecordAccounting::new(&self.runtime.config.limits)?;
         values_budget
             .collection(root.fields().inputs.len(), 0)
-            .map_err(|_| RuntimeError::failure(FailureCode::Input))?;
+            .map_err(RuntimeError::invalid_input)?;
         let mut labels_budget = RecordAccounting::new(&self.runtime.config.limits)?;
         for (name, port) in root.fields().inputs.iter() {
             let (value, source) = self
@@ -34,7 +34,7 @@ impl Admission<'_> {
                     .input_labels(context, fingerprint, name, value.as_deref())?;
             labels_budget
                 .value(&labels.to_value(&self.runtime.config.limits)?, 0)
-                .map_err(|_| RuntimeError::failure(FailureCode::Input))?;
+                .map_err(RuntimeError::invalid_input)?;
             bound.push(BoundInput {
                 name: name.clone(),
                 value,
@@ -212,7 +212,7 @@ impl Admission<'_> {
             outcomes: BTreeMap::new(),
         };
         let scope_id = ScopeInstanceId::root(run_id, &self.runtime.config.limits)
-            .map_err(|_| RuntimeError::failure(FailureCode::Invariant))?;
+            .map_err(RuntimeError::invariant)?;
         let authorize = |labels: &SecurityLabels| {
             self.runtime.policy.authorize(
                 context,
@@ -259,5 +259,5 @@ fn charge_input(
         .collection(2, 1)
         .and_then(|()| accounting.text(name.as_str(), 2))
         .and_then(|()| accounting.value(value, 2))
-        .map_err(|_| RuntimeError::failure(FailureCode::Input))
+        .map_err(RuntimeError::invalid_input)
 }

@@ -143,7 +143,7 @@ fn notice_range(
     row: &rusqlite::Row<'_>,
     limits: &Limits,
 ) -> Result<(RunId, OutboxRange), StoreError> {
-    let run = RunId::new(text(row, 0, limits)?, limits).map_err(|_| StoreError::Corrupt)?;
+    let run = RunId::new(text(row, 0, limits)?, limits).map_err(StoreError::corrupt)?;
     let range = outbox_range(row.get(1)?, row.get(2)?, row.get(3)?)?;
     Ok((run, range))
 }
@@ -221,7 +221,7 @@ fn payload<'a>(row: &'a rusqlite::Row<'_>, limits: &Limits) -> Result<&'a [u8], 
     if text(row, 2, limits)? != "0.1" {
         return Err(StoreError::Corrupt);
     }
-    let raw = row.get_ref(7)?.as_blob().map_err(|_| StoreError::Corrupt)?;
+    let raw = row.get_ref(7)?.as_blob().map_err(StoreError::corrupt)?;
     if raw.len() > limits.max_document_bytes {
         return Err(StoreError::Invalid);
     }

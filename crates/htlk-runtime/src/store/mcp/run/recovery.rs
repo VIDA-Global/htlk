@@ -10,8 +10,7 @@ pub(in crate::store::mcp) fn validate(
     let McpOwnerScope::Run(run) = owner.scope() else {
         return Err(StoreError::Invalid);
     };
-    let request =
-        JsonDocument::new(&interaction.request, limits).map_err(|_| StoreError::Corrupt)?;
+    let request = JsonDocument::new(&interaction.request, limits).map_err(StoreError::corrupt)?;
     let method = text(request.value(), "method")?;
     let Some(origin) = &interaction.origin else {
         return if method == "roots/list" {
@@ -75,10 +74,10 @@ fn check_identity(
     if text(&attempt.payload, "invocation_id")? != origin.invocation_id.to_string()
         || AttemptId::new(
             origin.invocation_id,
-            u64::try_from(number(&attempt.payload, "number")?).map_err(|_| StoreError::Corrupt)?,
+            u64::try_from(number(&attempt.payload, "number")?).map_err(StoreError::corrupt)?,
             limits,
         )
-        .map_err(|_| StoreError::Corrupt)?
+        .map_err(StoreError::corrupt)?
             != origin.attempt_id
     {
         return Err(StoreError::Corrupt);

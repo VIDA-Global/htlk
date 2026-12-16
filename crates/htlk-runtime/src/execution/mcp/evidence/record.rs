@@ -91,7 +91,12 @@ impl Assessment {
         let normalization = object([
             (
                 "binding_digest",
-                Value::Text(binding.digest(limits).map_err(|_| err())?.to_string()),
+                Value::Text(
+                    binding
+                        .digest(limits)
+                        .map_err(RuntimeError::invariant)?
+                        .to_string(),
+                ),
             ),
             ("raw_digest", Value::Text(raw_digest.to_string())),
             (
@@ -164,7 +169,7 @@ impl Observation<'_> {
                 "canonical_path",
                 Value::Text(format!(
                     "/bindings/{}",
-                    binding.digest(limits).map_err(|_| err())?
+                    binding.digest(limits).map_err(RuntimeError::invariant)?
                 )),
             ),
             (
@@ -201,7 +206,7 @@ fn processing_failure(normalization: &Value) -> Result<Option<FailureCode>, Runt
         Value::Bool(true) => Ok(Some(
             string(normalization, "failure_code")?
                 .parse()
-                .map_err(|_| err())?,
+                .map_err(RuntimeError::invariant)?,
         )),
         _ => Err(err()),
     }
@@ -242,7 +247,7 @@ fn binding_identity(
     binding: &McpBinding,
     limits: &Limits,
 ) -> Result<(), RuntimeError> {
-    let expected = binding.digest(limits).map_err(|_| err())?;
+    let expected = binding.digest(limits).map_err(RuntimeError::invariant)?;
     if digest(normalization, "binding_digest")? != expected
         || field(&record.payload, "failure_code")? != field(normalization, "failure_code")?
         || string(&record.payload, "canonical_path")? != format!("/bindings/{}", expected)
@@ -280,7 +285,7 @@ fn candidates(
         }
         *remaining -= 512;
         let (sources, truncated) = sources(candidate.sources(), remaining, limits)?;
-        output.try_reserve(1).map_err(|_| err())?;
+        output.try_reserve(1).map_err(RuntimeError::invariant)?;
         output.push(object([
             ("kind", Value::Text("candidate".into())),
             ("id", Value::Text(format!("candidate_{index}"))),
@@ -316,7 +321,7 @@ fn sources(
             break;
         }
         *remaining -= bytes;
-        sources.try_reserve(1).map_err(|_| err())?;
+        sources.try_reserve(1).map_err(RuntimeError::invariant)?;
         sources.push(source);
     }
     Ok((sources, truncated))
@@ -331,7 +336,7 @@ fn diagnostics(
             return Ok(true);
         }
         remaining -= 256;
-        output.try_reserve(1).map_err(|_| err())?;
+        output.try_reserve(1).map_err(RuntimeError::invariant)?;
         output.push(object([
             ("kind", Value::Text("parse".into())),
             ("category", Value::Text(diagnostic.category.into())),
@@ -376,5 +381,7 @@ fn source_value(source: crate::ExtractionSource) -> Result<Value, RuntimeError> 
     })
 }
 fn integer(value: usize) -> Result<Value, RuntimeError> {
-    Ok(Value::Integer(i64::try_from(value).map_err(|_| err())?))
+    Ok(Value::Integer(
+        i64::try_from(value).map_err(RuntimeError::invariant)?,
+    ))
 }

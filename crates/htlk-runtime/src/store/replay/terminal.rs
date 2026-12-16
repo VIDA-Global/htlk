@@ -38,7 +38,7 @@ impl ReplayState {
             })
             .ok_or(StoreError::Corrupt)?;
         let metadata = crate::artifact::ArtifactMetadata::from_value(&source.0.payload, limits)
-            .map_err(|_| StoreError::Corrupt)?;
+            .map_err(StoreError::corrupt)?;
         if !source.0.final_record
             || metadata.artifact_id().to_string() != id
             || fields.get("influence_labels")
@@ -46,7 +46,7 @@ impl ReplayState {
                     &metadata
                         .security_labels()
                         .to_value(limits)
-                        .map_err(|_| StoreError::Corrupt)?,
+                        .map_err(StoreError::corrupt)?,
                 )
         {
             return Err(StoreError::Corrupt);

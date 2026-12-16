@@ -258,7 +258,7 @@ fn collect_due(
         }
         result
             .runs
-            .push(RunId::new(id, limits).map_err(|_| StoreError::Corrupt)?);
+            .push(RunId::new(id, limits).map_err(StoreError::corrupt)?);
     }
     Ok(result)
 }

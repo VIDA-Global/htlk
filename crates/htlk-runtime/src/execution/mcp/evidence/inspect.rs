@@ -63,7 +63,7 @@ impl Inspection<'_> {
             .find(|entry| entry.attempt_id == attempt)
             .ok_or_else(|| RuntimeError::failure(FailureCode::Input))?;
         if AttemptId::new(invocation, selected.number, &self.runtime.config.limits)
-            .map_err(|_| err())?
+            .map_err(RuntimeError::invariant)?
             != attempt
         {
             return Err(RuntimeError::failure(FailureCode::Digest));
@@ -224,7 +224,9 @@ impl Inspection<'_> {
         result.payload_kind = Some(payload_kind);
         let take = raw.len().min(self.remaining);
         let mut returned = Vec::new();
-        returned.try_reserve_exact(take).map_err(|_| err())?;
+        returned
+            .try_reserve_exact(take)
+            .map_err(RuntimeError::invariant)?;
         returned.extend_from_slice(&raw[..take]);
         result.raw_response = Some(returned);
         result.raw_truncated = take != raw.len();
@@ -314,7 +316,7 @@ impl Inspection<'_> {
 }
 fn recorded_status(result: &mut McpEvidenceView, value: &Value) -> Result<(), RuntimeError> {
     result.failure_code = match map(value)?.get("failure_code") {
-        Some(Value::Text(code)) => Some(code.parse().map_err(|_| err())?),
+        Some(Value::Text(code)) => Some(code.parse().map_err(RuntimeError::invariant)?),
         Some(Value::Null) => None,
         _ => return Err(err()),
     };

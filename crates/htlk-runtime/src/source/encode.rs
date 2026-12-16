@@ -10,11 +10,13 @@ impl SourceSidecar {
         let mut accounting = RecordAccounting::new(limits)?;
         accounting
             .collection(self.entries.len(), 1)
-            .map_err(|_| invalid())?;
+            .map_err(RuntimeError::invalid_input)?;
         let mut entries = Vec::new();
         for entry in &self.entries {
             let value = encode_entry(entry)?;
-            accounting.value(&value, 2).map_err(|_| invalid())?;
+            accounting
+                .value(&value, 2)
+                .map_err(RuntimeError::invalid_input)?;
             entries.push(value);
         }
         let value = object([
@@ -28,17 +30,21 @@ impl SourceSidecar {
         let mut preflight = RecordAccounting::new(limits)?;
         preflight
             .collection(self.entries.len(), 0)
-            .map_err(|_| invalid())?;
+            .map_err(RuntimeError::invalid_input)?;
         for entry in &self.entries {
             for token in entry.canonical_path.tokens() {
-                preflight.text(token, 1).map_err(|_| invalid())?;
+                preflight
+                    .text(token, 1)
+                    .map_err(RuntimeError::invalid_input)?;
             }
             preflight_origin(&entry.origin, &mut preflight)?;
             for text in [entry.declaration_name.as_ref(), entry.description.as_ref()]
                 .into_iter()
                 .flatten()
             {
-                preflight.text(text, 1).map_err(|_| invalid())?;
+                preflight
+                    .text(text, 1)
+                    .map_err(RuntimeError::invalid_input)?;
             }
         }
         Ok(())
@@ -56,8 +62,10 @@ fn preflight_origin(
         } => preflight
             .text(module_path, 1)
             .and_then(|()| preflight.text(source_path, 1))
-            .map_err(|_| invalid())?,
-        SourceOrigin::Synthetic { reason } => preflight.text(reason, 1).map_err(|_| invalid())?,
+            .map_err(RuntimeError::invalid_input)?,
+        SourceOrigin::Synthetic { reason } => preflight
+            .text(reason, 1)
+            .map_err(RuntimeError::invalid_input)?,
         SourceOrigin::Inline => {}
     }
     Ok(())

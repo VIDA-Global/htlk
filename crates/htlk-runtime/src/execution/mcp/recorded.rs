@@ -142,9 +142,9 @@ impl Recorded<'_> {
                 .unwrap_or(&Value::Null)
                 .clone();
             let code: FailureCode = if let Value::Text(observed) = observed {
-                observed.parse().map_err(|_| err())?
+                observed.parse().map_err(RuntimeError::invariant)?
             } else {
-                code.parse().map_err(|_| err())?
+                code.parse().map_err(RuntimeError::invariant)?
             };
             let code = if *delivery == McpDelivery::PossiblySent && !policy.replay_safe {
                 FailureCode::EffectUncertain
@@ -216,7 +216,7 @@ impl Recorded<'_> {
             invocation,
             ..
         } = *self.call;
-        let attempt_id: AttemptId = attempt.key.id.parse().map_err(|_| err())?;
+        let attempt_id: AttemptId = attempt.key.id.parse().map_err(RuntimeError::invariant)?;
         let evidence_id = evidence::record_id(&attempt.key.id);
         let saved = self.observation(&evidence_id).await?;
         let raw_digest = digest(&self.response.payload, "raw_digest")?;

@@ -49,8 +49,7 @@ impl SqliteStore {
         if bytes.len() > limits.max_document_bytes / 8 {
             return Err(StoreError::Invalid);
         }
-        crate::mcp::client::McpRpcError::from_bytes(bytes, limits)
-            .map_err(|_| StoreError::Invalid)?;
+        crate::mcp::client::McpRpcError::from_bytes(bytes, limits).map_err(StoreError::invalid)?;
         Ok(address)
     }
 }

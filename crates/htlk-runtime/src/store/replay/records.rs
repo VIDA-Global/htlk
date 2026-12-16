@@ -8,8 +8,7 @@ impl ReplayState {
     ) -> Result<(), StoreError> {
         let [owner, fence, body] = array::<3>(&entry.payload)?;
         let lease = ownership::lease(entry, owner, fence)?;
-        check_authority(&self.header, &lease, entry.timestamp_ms)
-            .map_err(|_| StoreError::Corrupt)?;
+        check_authority(&self.header, &lease, entry.timestamp_ms).map_err(StoreError::corrupt)?;
         if self.header.status.is_terminal() {
             return Err(StoreError::Corrupt);
         }
@@ -45,10 +44,8 @@ impl ReplayState {
     fn replace_root(&mut self, root: &Value) -> Result<(), StoreError> {
         if !matches!(root, Value::Null) {
             let [fingerprint, root] = array::<2>(root)?;
-            self.header.fingerprint = string(fingerprint)?
-                .parse()
-                .map_err(|_| StoreError::Corrupt)?;
-            self.header.root_scope = string(root)?.parse().map_err(|_| StoreError::Corrupt)?;
+            self.header.fingerprint = string(fingerprint)?.parse().map_err(StoreError::corrupt)?;
+            self.header.root_scope = string(root)?.parse().map_err(StoreError::corrupt)?;
         }
         Ok(())
     }
@@ -135,7 +132,7 @@ impl ReplayState {
         if old.is_some_and(|(r, _)| r.final_record) || old.map(|(r, _)| r.revision) != expected {
             return Err(StoreError::Corrupt);
         }
-        let revision = next_revision(expected).map_err(|_| StoreError::Corrupt)?;
+        let revision = next_revision(expected).map_err(StoreError::corrupt)?;
         Ok((revision, old.map_or(0, |(_, size)| *size)))
     }
 }

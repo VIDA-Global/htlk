@@ -2,7 +2,7 @@
 use super::*;
 impl PreparedRun {
     pub(crate) fn root(&self) -> Result<ScopeInstanceId, StoreError> {
-        ScopeInstanceId::root(&self.run_id, &self.limits).map_err(|_| StoreError::Invalid)
+        ScopeInstanceId::root(&self.run_id, &self.limits).map_err(StoreError::invalid)
     }
     pub(crate) fn initial_records(
         &self,
@@ -75,13 +75,13 @@ impl PreparedRun {
                 "effective_limits".into(),
                 self.scope_limits
                     .to_value(&self.limits)
-                    .map_err(|_| StoreError::Invalid)?,
+                    .map_err(StoreError::invalid)?,
             ),
             (
                 "requested_limits".into(),
                 self.requested_limits
                     .to_value(&self.limits)
-                    .map_err(|_| StoreError::Invalid)?,
+                    .map_err(StoreError::invalid)?,
             ),
             ("run_context".into(), Value::Text(root.to_string())),
             ("outputs".into(), Value::Null),
@@ -118,14 +118,14 @@ impl PreparedRun {
                 "inputs".into(),
                 self.inputs
                     .to_value(&self.limits)
-                    .map_err(|_| StoreError::Invalid)?,
+                    .map_err(StoreError::invalid)?,
             ),
             (
                 "input_checkpoint".into(),
                 Value::Bytes(
                     self.inputs
                         .encode(&self.limits)
-                        .map_err(|_| StoreError::Invalid)?,
+                        .map_err(StoreError::invalid)?,
                 ),
             ),
             (
@@ -133,7 +133,7 @@ impl PreparedRun {
                 self.inputs
                     .influence_labels()
                     .to_value(&self.limits)
-                    .map_err(|_| StoreError::Invalid)?,
+                    .map_err(StoreError::invalid)?,
             ),
         ])
     }
@@ -144,7 +144,7 @@ impl PreparedRun {
     ) -> Result<Vec<(String, Value)>, StoreError> {
         let failed = self.failure.is_some();
         let error = self.failure.as_ref().map_or(Ok(Value::Null), |f| {
-            f.to_value(&self.limits).map_err(|_| StoreError::Invalid)
+            f.to_value(&self.limits).map_err(StoreError::invalid)
         })?;
         let precondition = match self.failure.as_ref() {
             None => Value::Bool(true),
@@ -182,10 +182,10 @@ impl PreparedRun {
     }
     fn artifact_records(&self, now: i64, records: &mut Vec<RecordWrite>) -> Result<(), StoreError> {
         for artifact in &self.artifacts {
-            let metadata = artifact.metadata_at(now).map_err(|_| StoreError::Invalid)?;
+            let metadata = artifact.metadata_at(now).map_err(StoreError::invalid)?;
             let payload = metadata
                 .to_value(&self.limits)
-                .map_err(|_| StoreError::Invalid)?;
+                .map_err(StoreError::invalid)?;
             records.push(RecordWrite {
                 key: RecordKey {
                     family: RecordFamily::Artifact,
@@ -204,7 +204,7 @@ impl PreparedRun {
                 "limits".into(),
                 self.run_limits
                     .to_value(&self.limits)
-                    .map_err(|_| StoreError::Invalid)?,
+                    .map_err(StoreError::invalid)?,
             ),
             (
                 "deadline_ms".into(),
@@ -240,12 +240,12 @@ fn deadline_value(
     let timeout = if let Some(bound) = not_after_ms {
         timeout.min(
             u64::try_from(bound.checked_sub(now).ok_or(StoreError::Invalid)?)
-                .map_err(|_| StoreError::Invalid)?,
+                .map_err(StoreError::invalid)?,
         )
     } else {
         timeout
     };
-    let timeout = i64::try_from(timeout).map_err(|_| StoreError::Invalid)?;
+    let timeout = i64::try_from(timeout).map_err(StoreError::invalid)?;
     if timeout <= 0 {
         return Err(StoreError::Invalid);
     }
@@ -279,5 +279,5 @@ fn timer(
 fn cbor_check(value: &Value, limits: &Limits) -> Result<(), StoreError> {
     RecordAccounting::new(limits)?
         .value(value, 0)
-        .map_err(|_| StoreError::Invalid)
+        .map_err(StoreError::invalid)
 }

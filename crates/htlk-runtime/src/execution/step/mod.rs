@@ -280,7 +280,9 @@ pub(super) async fn scope_failure_with(
             ("status", Value::Text("failed".into())),
             (
                 "failure",
-                error.to_value(&runtime.config.limits).map_err(|_| err())?,
+                error
+                    .to_value(&runtime.config.limits)
+                    .map_err(RuntimeError::invariant)?,
             ),
             (
                 "influence_labels",

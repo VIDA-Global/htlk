@@ -6,7 +6,7 @@ pub(super) async fn scope(
     scope: &StoredRecord,
     artifacts: &mut BTreeSet<ArtifactId>,
 ) -> Result<(ScopeInstanceId, Origin), RuntimeError> {
-    let id: ScopeInstanceId = scope.key.id.parse().map_err(|_| corrupt())?;
+    let id: ScopeInstanceId = scope.key.id.parse().map_err(RuntimeError::corrupt)?;
     let executable = runtime
         .admitted(digest(&scope.payload, "origin_executable")?)
         .await?;
@@ -99,7 +99,7 @@ pub(super) fn resolve<'a>(
 ) -> Result<(ScopeInstanceId, &'a Executable, &'a Node), RuntimeError> {
     let scope: ScopeInstanceId = string(&node.payload, "scope_instance_id")?
         .parse()
-        .map_err(|_| corrupt())?;
+        .map_err(RuntimeError::corrupt)?;
     let (executable, definition) = definitions.get(&scope).ok_or_else(corrupt)?;
     let local = string(&node.payload, "local_id")?;
     let definition = executable.document().fields().scopes[definition]
@@ -117,11 +117,11 @@ fn identity(
     node: &StoredRecord,
     limits: &Limits,
 ) -> Result<InvocationId, RuntimeError> {
-    let id = InvocationId::new(scope, definition.id(), limits).map_err(|_| corrupt())?;
+    let id = InvocationId::new(scope, definition.id(), limits).map_err(RuntimeError::corrupt)?;
     if id.to_string() != node.key.id
         || digest(&node.payload, "origin_executable")? != executable.fingerprint()
         || digest(&node.payload, "definition_digest")?
-            != definition.digest(limits).map_err(|_| corrupt())?
+            != definition.digest(limits).map_err(RuntimeError::corrupt)?
     {
         return Err(corrupt());
     }
@@ -146,7 +146,7 @@ pub(super) async fn invocation(
     labels(&node.payload, &runtime.config.limits)?;
     collect(&node.payload, artifacts)?;
     if let Some(Value::Text(child)) = map(&node.payload)?.get("child_scope")
-        && !definitions.contains_key(&child.parse().map_err(|_| corrupt())?)
+        && !definitions.contains_key(&child.parse().map_err(RuntimeError::corrupt)?)
     {
         return Err(corrupt());
     }
@@ -160,7 +160,7 @@ async fn invocation_inputs(
     artifacts: &mut BTreeSet<ArtifactId>,
 ) -> Result<(), RuntimeError> {
     let checkpoint =
-        InvocationCheckpoint::parse(node, &runtime.config.limits).map_err(|_| corrupt())?;
+        InvocationCheckpoint::parse(node, &runtime.config.limits).map_err(RuntimeError::corrupt)?;
     if !matches!(field(&node.payload, "input_checkpoint")?, Value::Null) {
         manifest(runtime, executable, node, ports, artifacts).await?;
     } else if checkpoint.is_admitted() {

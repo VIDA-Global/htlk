@@ -72,7 +72,7 @@ impl Dispatch<'_> {
             return Err(err());
         };
         if JsonDocument::from_value(&self.settings.parameters, &self.call.runtime.config.limits)
-            .map_err(|_| err())?
+            .map_err(RuntimeError::invariant)?
             .as_bytes()
             != encoded
         {
@@ -250,7 +250,7 @@ impl Dispatch<'_> {
         result
     }
     fn id(&self) -> Result<AttemptId, RuntimeError> {
-        self.attempt_id.parse().map_err(|_| err())
+        self.attempt_id.parse().map_err(RuntimeError::invariant)
     }
     async fn not_sent(&self, error: RuntimeFailure) -> Result<bool, RuntimeError> {
         self.writer()
@@ -394,7 +394,7 @@ impl Dispatch<'_> {
             crate::mcp::client::McpOperationOrigin {
                 run_id: lease.run_id().clone(),
                 invocation_id: invocation,
-                attempt_id: attempt_id.parse().map_err(|_| err())?,
+                attempt_id: attempt_id.parse().map_err(RuntimeError::invariant)?,
             },
             scope.executable.fingerprint(),
             binding_id,
@@ -495,7 +495,7 @@ impl Dispatch<'_> {
                     server: binding
                         .server()
                         .digest(&runtime.config.limits)
-                        .map_err(|_| err())?,
+                        .map_err(RuntimeError::invariant)?,
                     deadline_ms: dispatch_deadline,
                     labels: influence.union(&policy.result_labels, &runtime.config.limits)?,
                     graph_attempt: Some(Arc::new(graph_attempt)),

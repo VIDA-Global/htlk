@@ -58,12 +58,12 @@ impl Runtime {
         let (_, document) = self.source_document(fingerprint).await?;
         let wire = document
             .to_value(&self.config.limits)
-            .map_err(|_| invalid())?;
+            .map_err(RuntimeError::invalid_input)?;
         for entry in &source.entries {
             entry
                 .canonical_path
                 .resolve_value(&wire)
-                .map_err(|_| invalid())?;
+                .map_err(RuntimeError::invalid_input)?;
         }
         Ok(())
     }
@@ -145,8 +145,12 @@ impl Runtime {
         }
         let (_, old) = self.source_document(from).await?;
         let (_, new) = self.source_document(to).await?;
-        let old = old.to_value(&self.config.limits).map_err(|_| corrupt())?;
-        let new = new.to_value(&self.config.limits).map_err(|_| corrupt())?;
+        let old = old
+            .to_value(&self.config.limits)
+            .map_err(RuntimeError::corrupt)?;
+        let new = new
+            .to_value(&self.config.limits)
+            .map_err(RuntimeError::corrupt)?;
         self.copy_sources(context, from, to, &old, &new).await
     }
     async fn copy_sources(
@@ -171,7 +175,9 @@ impl Runtime {
                     let id = self
                         .attach_source_with_labels(context, to, &sidecar, &attachment.labels)
                         .await?;
-                    accounting.text(&id.to_string(), 0).map_err(|_| invalid())?;
+                    accounting
+                        .text(&id.to_string(), 0)
+                        .map_err(RuntimeError::invalid_input)?;
                     ids.push(id);
                 }
             }

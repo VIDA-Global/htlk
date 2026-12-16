@@ -113,9 +113,9 @@ fn protection(
     let labels = old
         .labels
         .union(&evidence.labels, limits)
-        .map_err(|_| StoreError::Invalid)?;
+        .map_err(StoreError::invalid)?;
     let protection = cbor::encode(
-        &labels.to_value(limits).map_err(|_| StoreError::Invalid)?,
+        &labels.to_value(limits).map_err(StoreError::invalid)?,
         limits,
     )?;
     if protection.len() > limits.max_document_bytes / 8 {

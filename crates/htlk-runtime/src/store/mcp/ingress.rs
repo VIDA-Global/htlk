@@ -93,7 +93,7 @@ impl McpInteractionIngress {
         {
             return Err(StoreError::Invalid);
         }
-        JsonDocument::new(request, limits).map_err(|_| StoreError::Invalid)
+        JsonDocument::new(request, limits).map_err(StoreError::invalid)
     }
 }
 fn check_envelope(fields: &cbor::Map) -> Result<(), StoreError> {
@@ -119,7 +119,7 @@ impl Callback {
         let document = ingress.document(limits)?;
         let fields = map(document.value())?;
         let request_id =
-            McpRequestId::from_value(field(fields, "id")?).map_err(|_| StoreError::Invalid)?;
+            McpRequestId::from_value(field(fields, "id")?).map_err(StoreError::invalid)?;
         check_envelope(fields)?;
         let id = identity(
             "interaction",
@@ -260,7 +260,7 @@ fn inherit_parent(
 ) -> Result<usize, StoreError> {
     *labels = labels
         .union(&previous.labels, limits)
-        .map_err(|_| StoreError::Invalid)?;
+        .map_err(StoreError::invalid)?;
     previous
         .depth
         .checked_add(1)
@@ -287,7 +287,7 @@ impl Admission<'_> {
             limits,
         } = *self;
         let protection = cbor::encode(
-            &labels.to_value(limits).map_err(|_| StoreError::Invalid)?,
+            &labels.to_value(limits).map_err(StoreError::invalid)?,
             limits,
         )?;
         if protection.len() > limits.max_document_bytes / 8 {

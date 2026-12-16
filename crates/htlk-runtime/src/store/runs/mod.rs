@@ -84,7 +84,7 @@ impl SqliteStore {
             format!("run:{}:{next}", block.namespace),
             &self.config.limits,
         )
-        .map_err(|_| StoreError::Invalid)
+        .map_err(StoreError::invalid)
     }
     pub(crate) async fn host_receipt(
         &self,
@@ -139,9 +139,7 @@ impl HostRequest {
     }
     pub(crate) fn check(&self, limits: &Limits) -> Result<(), StoreError> {
         let mut accounting = htlk_executable::record_accounting::RecordAccounting::new(limits)?;
-        accounting
-            .collection(5, 0)
-            .map_err(|_| StoreError::Invalid)?;
+        accounting.collection(5, 0).map_err(StoreError::invalid)?;
         for text in [
             &self.principal,
             &self.method,
@@ -149,7 +147,7 @@ impl HostRequest {
             &self.key,
             &self.digest.to_string(),
         ] {
-            accounting.text(text, 1).map_err(|_| StoreError::Invalid)?;
+            accounting.text(text, 1).map_err(StoreError::invalid)?;
         }
         if self.key.is_empty() {
             return Err(StoreError::Invalid);
@@ -186,9 +184,7 @@ fn receipt(
     if now >= expiry {
         return Err(StoreError::Expired);
     }
-    Ok(Some(
-        RunId::new(run, limits).map_err(|_| StoreError::Corrupt)?,
-    ))
+    Ok(Some(RunId::new(run, limits).map_err(StoreError::corrupt)?))
 }
 #[cfg(all(test, feature = "sqlite"))]
 mod tests {

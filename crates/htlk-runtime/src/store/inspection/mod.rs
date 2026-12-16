@@ -352,7 +352,7 @@ impl Store {
             .await?;
         let metadata =
             crate::artifact::ArtifactMetadata::from_value(&record.payload, &self.config.limits)
-                .map_err(|_| StoreError::Corrupt)?;
+                .map_err(StoreError::corrupt)?;
         if !record.final_record || metadata.artifact_id() != id {
             return Err(StoreError::Corrupt);
         }
@@ -498,8 +498,8 @@ impl Header {
         };
         let header = RunHeader {
             run_id: run.clone(),
-            fingerprint: self.fingerprint.parse().map_err(|_| StoreError::Corrupt)?,
-            root_scope: self.root.parse().map_err(|_| StoreError::Corrupt)?,
+            fingerprint: self.fingerprint.parse().map_err(StoreError::corrupt)?,
+            root_scope: self.root.parse().map_err(StoreError::corrupt)?,
             status,
             sequence: self.sequence,
             owner: self.owner,
@@ -521,7 +521,7 @@ fn check_header(number: i64, header: &RunHeader, limits: &Limits) -> Result<(), 
     }
     RecordAccounting::new(limits)?
         .value(&header_value(header), 0)
-        .map_err(|_| StoreError::Invalid)?;
+        .map_err(StoreError::invalid)?;
     Ok(())
 }
 fn historical_record(

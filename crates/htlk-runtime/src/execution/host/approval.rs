@@ -40,7 +40,7 @@ impl Runtime {
             &args,
             &self.config.limits,
         )
-        .map_err(|_| err())?;
+        .map_err(RuntimeError::invariant)?;
         let command = Command {
             run,
             context: context.clone(),
@@ -279,7 +279,7 @@ fn resolve(
                 } else {
                     crate::failure::RuntimeFailure::new(FailureCode::ApprovalDenied)
                         .to_value(&runtime.config.limits)
-                        .map_err(|_| err())?
+                        .map_err(RuntimeError::invariant)?
                 },
             ),
         ],

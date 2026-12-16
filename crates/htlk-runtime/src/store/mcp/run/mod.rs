@@ -31,7 +31,7 @@ fn record(
         revision: row.get(0)?,
         final_record: row.get(1)?,
         payload: cbor::decode(
-            row.get_ref(2)?.as_blob().map_err(|_| StoreError::Corrupt)?,
+            row.get_ref(2)?.as_blob().map_err(StoreError::corrupt)?,
             limits,
         )?,
     })
@@ -52,7 +52,7 @@ fn number(value: &Value, key: &str) -> Result<i64, StoreError> {
 }
 fn protection(value: &Value, limits: &Limits) -> Result<SecurityLabels, StoreError> {
     match map(value)?.get("influence_labels") {
-        Some(value) => SecurityLabels::from_value(value, limits).map_err(|_| StoreError::Corrupt),
+        Some(value) => SecurityLabels::from_value(value, limits).map_err(StoreError::corrupt),
         None => Ok(SecurityLabels::default()),
     }
 }

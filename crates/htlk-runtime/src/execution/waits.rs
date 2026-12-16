@@ -38,8 +38,9 @@ pub(super) async fn operate(
     node: &Node,
     record: &StoredRecord,
 ) -> Result<bool, RuntimeError> {
-    let invocation: InvocationId = record.key.id.parse().map_err(|_| err())?;
-    let wait_id = WaitId::input(invocation, &runtime.config.limits).map_err(|_| err())?;
+    let invocation: InvocationId = record.key.id.parse().map_err(RuntimeError::invariant)?;
+    let wait_id =
+        WaitId::input(invocation, &runtime.config.limits).map_err(RuntimeError::invariant)?;
     let input = InputWait {
         runtime,
         lease,
@@ -125,7 +126,7 @@ impl InputWait<'_> {
             .coordinator_time(runtime.clock.now_ms()?)
             .await?;
         let expiry = now
-            .checked_add(i64::try_from(timeout_ms).map_err(|_| err())?)
+            .checked_add(i64::try_from(timeout_ms).map_err(RuntimeError::invariant)?)
             .ok_or_else(err)?
             .min(number(&record.payload, "deadline_ms")?);
         Ok(expiry)
@@ -154,7 +155,8 @@ impl InputWait<'_> {
         let policy = runtime.policy.wait_policy(
             &scope.context,
             scope.executable.fingerprint(),
-            node.digest(&runtime.config.limits).map_err(|_| err())?,
+            node.digest(&runtime.config.limits)
+                .map_err(RuntimeError::invariant)?,
             topic,
             &value.value,
         )?;
@@ -204,7 +206,7 @@ impl InputWait<'_> {
                     .ok_or_else(err)?
                     .value_type()
                     .to_value(TypeContext::Value, &runtime.config.limits)
-                    .map_err(|_| err())?,
+                    .map_err(RuntimeError::invariant)?,
             ),
             ("expires_at", Value::Integer(expiry)),
             (
@@ -243,7 +245,7 @@ impl InputWait<'_> {
                         "failure",
                         crate::failure::RuntimeFailure::new(FailureCode::WaitExpired)
                             .to_value(&runtime.config.limits)
-                            .map_err(|_| err())?,
+                            .map_err(RuntimeError::invariant)?,
                     ),
                     ("reason", Value::Null),
                 ],

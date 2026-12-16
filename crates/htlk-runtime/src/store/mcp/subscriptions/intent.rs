@@ -139,7 +139,7 @@ impl Write<'_> {
                 Value::Text(id.to_string()),
                 Value::Text(previous_session.to_string()),
                 Value::Text(session.to_string()),
-                Value::Integer(i64::try_from(record.gap_count).map_err(|_| StoreError::Corrupt)?),
+                Value::Integer(i64::try_from(record.gap_count).map_err(StoreError::corrupt)?),
             ]),
         }
         .append(tx, owner, limits)?;

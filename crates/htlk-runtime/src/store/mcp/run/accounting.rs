@@ -29,8 +29,7 @@ pub(in crate::store::mcp) fn reserve(
     let Some(origin) = &interaction.origin else {
         return Ok(());
     };
-    let request =
-        JsonDocument::new(&interaction.request, limits).map_err(|_| StoreError::Corrupt)?;
+    let request = JsonDocument::new(&interaction.request, limits).map_err(StoreError::corrupt)?;
     let method = text(request.value(), "method")?;
     if method == "roots/list" {
         return Ok(());
@@ -131,7 +130,7 @@ fn charges(
 }
 fn available(usage: &StoredRecord, limits: &Limits) -> Result<(i64, i64), StoreError> {
     let bounds = ExecutionLimits::from_value(field(map(&usage.payload)?, "limits")?, limits)
-        .map_err(|_| StoreError::Corrupt)?;
+        .map_err(StoreError::corrupt)?;
     let spent = number(&usage.payload, "calls_spent")?;
     let concurrent = number(&usage.payload, "concurrency_reserved")?;
     if spent < 0 || concurrent < 0 {
@@ -178,8 +177,7 @@ pub(in crate::store::mcp) fn release(
     let Some(origin) = &interaction.origin else {
         return Ok(());
     };
-    let request =
-        JsonDocument::new(&interaction.request, limits).map_err(|_| StoreError::Corrupt)?;
+    let request = JsonDocument::new(&interaction.request, limits).map_err(StoreError::corrupt)?;
     if text(request.value(), "method")? == "roots/list" {
         return Ok(());
     }

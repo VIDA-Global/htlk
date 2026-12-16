@@ -43,7 +43,7 @@ pub(in crate::execution) fn contract_diagnostic(
             .ok_or_else(err)?;
         (
             InvocationId::new(scope.id, node.id(), &runtime.config.limits)
-                .map_err(|_| err())?
+                .map_err(RuntimeError::invariant)?
                 .to_string(),
             format!("/scopes/{definition}/nodes/{index}/{site}"),
         )
@@ -108,7 +108,8 @@ fn diagnostic(
     let DiagnosticSite { scope, node, .. } = location;
     let invocation = node
         .map(|node| {
-            InvocationId::new(scope.id, node.id(), &runtime.config.limits).map_err(|_| err())
+            InvocationId::new(scope.id, node.id(), &runtime.config.limits)
+                .map_err(RuntimeError::invariant)
         })
         .transpose()?;
     Ok(insert(
@@ -123,7 +124,9 @@ fn diagnostic(
             ("canonical_path", Value::Text(path)),
             (
                 "failure",
-                error.to_value(&runtime.config.limits).map_err(|_| err())?,
+                error
+                    .to_value(&runtime.config.limits)
+                    .map_err(RuntimeError::invariant)?,
             ),
             (
                 "influence_labels",
@@ -194,13 +197,16 @@ fn binding_failures(
                         "error",
                         f.error
                             .to_value(&runtime.config.limits)
-                            .map_err(|_| err())?,
+                            .map_err(RuntimeError::invariant)?,
                     ),
                     (
                         "source_error",
                         f.source_error
                             .as_ref()
-                            .map(|e| e.to_value(&runtime.config.limits).map_err(|_| err()))
+                            .map(|e| {
+                                e.to_value(&runtime.config.limits)
+                                    .map_err(RuntimeError::invariant)
+                            })
                             .transpose()?
                             .unwrap_or(Value::Null),
                     ),

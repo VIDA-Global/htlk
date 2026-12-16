@@ -55,10 +55,10 @@ fn consumer_held(
     audit: i64,
     limits: &Limits,
 ) -> Result<bool, StoreError> {
-    if row.get_ref(1)?.as_str().map_err(|_| StoreError::Corrupt)? == "running" {
+    if row.get_ref(1)?.as_str().map_err(StoreError::corrupt)? == "running" {
         return Ok(true);
     }
-    let run = RunId::new(source.into(), limits).map_err(|_| StoreError::Corrupt)?;
+    let run = RunId::new(source.into(), limits).map_err(StoreError::corrupt)?;
     Ok(now < protected_until(tx, &run, audit, limits)?)
 }
 fn terminal_time(
@@ -71,7 +71,7 @@ fn terminal_time(
     while let Some(row) = rows.next()? {
         if terminal(row, limits)? {
             let time: i64 = row.get(1)?;
-            timestamp(time).map_err(|_| StoreError::Corrupt)?;
+            timestamp(time).map_err(StoreError::corrupt)?;
             return Ok(time);
         }
     }
@@ -105,7 +105,7 @@ fn protected_until(
         )
         .optional()?;
     let audit = if let Some(raw) = stored {
-        let Value::Map(usage) = cbor::decode(&raw, limits).map_err(|_| StoreError::Corrupt)? else {
+        let Value::Map(usage) = cbor::decode(&raw, limits).map_err(StoreError::corrupt)? else {
             return Err(StoreError::Corrupt);
         };
         match usage.get("audit_retention_ms") {

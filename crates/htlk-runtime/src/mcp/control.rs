@@ -36,7 +36,7 @@ impl McpControl {
     pub fn lifetime(&self, lease: &RunLease) -> Result<Arc<McpCancellation>, RuntimeError> {
         self.executions
             .lock()
-            .map_err(|_| RuntimeError::failure(FailureCode::Invariant))?
+            .map_err(RuntimeError::invariant)?
             .get(&(lease.run_id().clone(), lease.owner().into()))
             .and_then(Weak::upgrade)
             .ok_or_else(|| RuntimeError::failure(FailureCode::Fenced))
@@ -46,10 +46,7 @@ impl McpControl {
         lease: &RunLease,
         token: &Arc<McpCancellation>,
     ) -> Result<(), RuntimeError> {
-        let mut executions = self
-            .executions
-            .lock()
-            .map_err(|_| RuntimeError::failure(FailureCode::Invariant))?;
+        let mut executions = self.executions.lock().map_err(RuntimeError::invariant)?;
         executions.retain(|_, v| v.strong_count() > 0);
         executions.insert(
             (lease.run_id().clone(), lease.owner().into()),
@@ -66,7 +63,7 @@ impl McpControl {
         let parent = self
             .executions
             .lock()
-            .map_err(|_| RuntimeError::failure(FailureCode::Invariant))?
+            .map_err(RuntimeError::invariant)?
             .get(&(lease.run_id().clone(), lease.owner().into()))
             .and_then(Weak::upgrade);
         let token = Arc::new(
@@ -75,10 +72,7 @@ impl McpControl {
                 .map_or_else(McpCancellation::new, |p| McpCancellation::linked(p)),
         );
         let key = (attempt, lease.fence());
-        let mut attempts = self
-            .attempts
-            .lock()
-            .map_err(|_| RuntimeError::failure(FailureCode::Invariant))?;
+        let mut attempts = self.attempts.lock().map_err(RuntimeError::invariant)?;
         if attempts.contains_key(&key) {
             return Err(crate::store::StoreError::Conflict.into());
         }

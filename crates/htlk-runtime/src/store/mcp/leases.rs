@@ -15,7 +15,7 @@ impl SqliteStore {
         self.connection.call(move |db| -> Result<_, StoreError> {
             let (epoch, server, generation, closed): (u64, String, i64, bool) = db.query_row("SELECT epoch,server_digest,generation,closed FROM mcp_epochs WHERE owner_key=?1 AND session_id=?2", params![owner.key().to_string(), id.to_string()], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))).optional()?.ok_or(StoreError::Missing)?;
             if epoch == 0 { return Err(StoreError::Corrupt); }
-            Ok(McpStoredSession { id, epoch, server: server.parse().map_err(|_| StoreError::Corrupt)?, generation, closed })
+            Ok(McpStoredSession { id, epoch, server: server.parse().map_err(StoreError::corrupt)?, generation, closed })
         }).await.map_err(StoreError::from_worker)
     }
     /// Checks current host/run ownership independently of local transport state.
@@ -90,7 +90,7 @@ impl SqliteStore {
             1,
             &self.config.limits,
         )
-        .map_err(|_| StoreError::Invalid)?;
+        .map_err(StoreError::invalid)?;
         let (context, name, limits) = (
             context.clone(),
             name.to_string(),
@@ -99,7 +99,7 @@ impl SqliteStore {
         self.connection.call(move |db| -> Result<_, StoreError> {
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
 let (generation,now)=next_generation(&tx,prototype.key(),now_ms,expires_ms)?;
-            let owner = McpOwner::new(context.clone(), McpOwnerScope::Host(name.clone()), generation, &limits).map_err(|_| StoreError::Invalid)?;
+            let owner = McpOwner::new(context.clone(), McpOwnerScope::Host(name.clone()), generation, &limits).map_err(StoreError::invalid)?;
             tx.execute("INSERT INTO mcp_owners(owner_key,principal,name,generation,expires_ms,last_time_ms) VALUES(?1,?2,?3,?4,?5,?6)
                 ON CONFLICT(owner_key) DO UPDATE SET generation=excluded.generation,expires_ms=excluded.expires_ms,last_time_ms=excluded.last_time_ms",
                 params![owner.key().to_string(), context.principal(), name, generation, expires_ms, now])?;
@@ -396,7 +396,7 @@ fn check_principal(
     let mut rows = statement.query(params![run.as_str(), header.root_scope.to_string()])?;
     let row = rows.next()?.ok_or(StoreError::Missing)?;
     let scope = cbor::decode(
-        row.get_ref(0)?.as_blob().map_err(|_| StoreError::Corrupt)?,
+        row.get_ref(0)?.as_blob().map_err(StoreError::corrupt)?,
         limits,
     )?;
     if map(&scope)?.get("principal") != Some(&Value::Text(owner.host().principal().into())) {

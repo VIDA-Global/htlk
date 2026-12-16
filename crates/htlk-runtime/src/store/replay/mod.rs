@@ -50,10 +50,8 @@ impl ReplayState {
     pub fn begin(entry: &JournalEntry, limits: &Limits) -> Result<Self, StoreError> {
         creation(entry)?;
         let [fingerprint, root] = array::<2>(&entry.payload)?;
-        let fingerprint = string(fingerprint)?
-            .parse()
-            .map_err(|_| StoreError::Corrupt)?;
-        let root_scope = string(root)?.parse().map_err(|_| StoreError::Corrupt)?;
+        let fingerprint = string(fingerprint)?.parse().map_err(StoreError::corrupt)?;
+        let root_scope = string(root)?.parse().map_err(StoreError::corrupt)?;
         cbor::encode(&entry.payload, limits)?;
         Ok(Self {
             header: RunHeader {
@@ -151,10 +149,7 @@ fn array<const N: usize>(value: &Value) -> Result<&[Value; N], StoreError> {
     let Value::Array(values) = value else {
         return Err(StoreError::Corrupt);
     };
-    values
-        .as_slice()
-        .try_into()
-        .map_err(|_| StoreError::Corrupt)
+    values.as_slice().try_into().map_err(StoreError::corrupt)
 }
 fn string(value: &Value) -> Result<&str, StoreError> {
     if let Value::Text(text) = value {
@@ -178,6 +173,6 @@ fn creation(entry: &JournalEntry) -> Result<(), StoreError> {
     {
         return Err(StoreError::Corrupt);
     }
-    timestamp(entry.timestamp_ms).map_err(|_| StoreError::Corrupt)?;
+    timestamp(entry.timestamp_ms).map_err(StoreError::corrupt)?;
     Ok(())
 }

@@ -65,7 +65,7 @@ fn start_receipt(
     let key = string(key)?;
     let expires_at_ms = check_target(target, fingerprint, expiry, entry.timestamp_ms)?;
     check_actor(entry, principal, method, key)?;
-    let request_digest = string(digest)?.parse().map_err(|_| StoreError::Corrupt)?;
+    let request_digest = string(digest)?.parse().map_err(StoreError::corrupt)?;
     Ok(ReplayedStartReceipt {
         principal: principal.into(),
         fingerprint,

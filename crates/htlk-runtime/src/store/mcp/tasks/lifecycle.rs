@@ -67,7 +67,7 @@ fn from_reply(
     limits: &Limits,
 ) -> Result<Completion, StoreError> {
     let reply = work.reply.as_ref().ok_or(StoreError::Corrupt)?;
-    let parsed = JsonDocument::new(reply, limits).map_err(|_| StoreError::Corrupt)?;
+    let parsed = JsonDocument::new(reply, limits).map_err(StoreError::corrupt)?;
     let fields = map(parsed.value())?;
     let (error, value) = match (fields.get("result"), fields.get("error")) {
         (Some(value), None) => (false, value),

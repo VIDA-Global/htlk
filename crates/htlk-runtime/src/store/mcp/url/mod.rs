@@ -96,7 +96,7 @@ impl SqliteStore {
             let mut rows = statement.query(params![key, after.map_or_else(String::new, |id| id.to_string()), count])?;
             let mut addresses = Vec::new();
             while let Some(row) = rows.next()? {
-                let parse = |column| row.get::<_, String>(column)?.parse().map_err(|_| StoreError::Corrupt);
+                let parse = |column| row.get::<_, String>(column)?.parse().map_err(StoreError::corrupt);
                 addresses.push((parse(0)?, parse(1)?, parse(2)?));
             }
             Ok(addresses)
@@ -177,7 +177,7 @@ impl SqliteStore {
         check_lease_times(now_ms, deadline_ms)?;
         let limits = self.config.limits.clone();
         let required = McpUrlRequiredError::parse(&error, maximum_records, &limits)
-            .map_err(|_| StoreError::Invalid)?
+            .map_err(StoreError::invalid)?
             .ok_or(StoreError::Invalid)?;
         let owner = owner.clone();
         let input = Required {
@@ -405,13 +405,13 @@ fn callback_request(
     if record.session != session || record.generation != owner.generation() {
         return Err(StoreError::Fenced);
     }
-    let request = JsonDocument::new(&record.request, limits).map_err(|_| StoreError::Corrupt)?;
+    let request = JsonDocument::new(&record.request, limits).map_err(StoreError::corrupt)?;
     let fields = map(request.value())?;
     if fields.get("method") != Some(&Value::Text("elicitation/create".into())) {
         return Err(StoreError::Invalid);
     }
     let request = McpUrlRequest::from_params(field(fields, "params")?, limits)
-        .map_err(|_| StoreError::Invalid)?;
+        .map_err(StoreError::invalid)?;
     Ok((record, request))
 }
 fn check_submission(
@@ -427,7 +427,7 @@ fn check_submission(
     if idempotency_key.is_empty() {
         return Err(StoreError::Invalid);
     }
-    McpUrlConsent::from_result(result).map_err(|_| StoreError::Invalid)?;
+    McpUrlConsent::from_result(result).map_err(StoreError::invalid)?;
     Ok(())
 }
 struct Required {
