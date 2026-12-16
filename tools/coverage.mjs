@@ -58,6 +58,16 @@ export function assess(totals, thresholds) {
     if (percent + Number.EPSILON < minimum.lines) {
       recommendations.push(`${name}: ${percent.toFixed(2)}% lines < ${minimum.lines}% baseline`);
     }
+    if (minimum.functions !== undefined) {
+      const { count, covered } = totals[name].functions;
+      if (!Number.isFinite(minimum.functions) || minimum.functions < 0 || minimum.functions > 100) {
+        throw new Error(`Invalid function threshold for ${name}`);
+      }
+      if (!count && lines.count) errors.push(`${name}: missing function instrumentation`);
+      else if (100 * covered < minimum.functions * count) {
+        recommendations.push(`${name}: ${covered}/${count} functions below ${minimum.functions}%`);
+      }
+    }
     if (minimum.branches !== undefined) {
       if (!Number.isFinite(minimum.branches) || minimum.branches < 0 || minimum.branches > 100) {
         throw new Error(`Invalid branch threshold for ${name}`);
