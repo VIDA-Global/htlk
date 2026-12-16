@@ -145,7 +145,7 @@ const native = parts => implementation('htlk.native-implementation/0.1\n', parts
 assert.equal(get(profile, 'core_digest').value, native([
   rawDigest(model), rawDigest(analyzer),
   ...sources('htlk-runtime', [
-    'lib.rs', 'native_profile.rs', 'evaluate.rs', 'checked_evaluate.rs', 'runtime_type.rs',
+    'lib.rs', 'native_profile.rs', 'evaluate.rs', 'checked_evaluate.rs', 'runtime_type/mod.rs', 'runtime_type/builtin.rs', 'runtime_type/projection.rs',
     'schema_projection.rs', 'native_registry.rs', 'verified.rs', 'identity.rs', 'failure.rs', 'records.rs', 'store.rs', 'sqlite_worker.rs',
     'store_db.rs', 'store_postgres.rs', 'store_postgres_client.rs', 'store_postgres.sql',
     'store_transitions.rs', 'store_replay.rs',
