@@ -1,4 +1,5 @@
 use super::*;
+mod publication;
 use crate::{
     Authorization, HostContext, NativeRegistry, Runtime, RuntimeConfig, RuntimePolicy,
     artifact::ArtifactInput, failure::RuntimeFailure, identity::InvocationId,

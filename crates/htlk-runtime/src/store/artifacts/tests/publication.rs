@@ -1,0 +1,153 @@
+use super::*;
+
+fn invocation(lease: &RunLease, name: &str) -> InvocationId {
+    let limits = Limits::default();
+    let scope = ScopeInstanceId::root(lease.run_id(), &limits).unwrap();
+    InvocationId::new(scope, &name.parse().unwrap(), &limits).unwrap()
+}
+
+fn node(id: InvocationId, payload: Value) -> RecordWrite {
+    RecordWrite {
+        key: RecordKey {
+            family: RecordFamily::Invocation,
+            id: id.to_string(),
+        },
+        expected_revision: None,
+        final_record: true,
+        payload,
+    }
+}
+
+fn manifest(entry: &str) -> Value {
+    let text = format!(r#"{{"status":"succeeded","outputs":{{"value":{entry}}}}}"#);
+    htlk_executable::JsonDocument::new(text.as_bytes(), &Limits::default())
+        .unwrap()
+        .value()
+        .clone()
+}
+
+#[actix::test]
+async fn invalid_producer_evidence_rolls_back_metadata_and_allows_exact_slot_retry() {
+    let (store, input, lease) = setup().await;
+    let id = invocation(&lease, "work");
+    let output = node_output(&input, id, "value");
+    store.stage_artifact(&output).await.unwrap();
+    let success = node(id, success_payload(&output));
+    let before = store.run_header(lease.run_id()).await.unwrap();
+    let missing = transition("node", vec![success.clone(), write(&output)]);
+    assert_eq!(
+        store.commit(&lease, missing).await,
+        Err(StoreError::Missing)
+    );
+    assert_eq!(store.run_header(lease.run_id()).await.unwrap(), before);
+    store.stage_artifact(&input).await.unwrap();
+    store
+        .commit(&lease, transition("input", vec![write(&input)]))
+        .await
+        .unwrap();
+    let mut provisional = success.clone();
+    provisional.final_record = false;
+    reject_failed(&store, &lease, &provisional, &output).await;
+    let id_text = output.metadata().artifact_id().to_string();
+    let no_outputs = Value::Map(
+        Map::try_from_entries([("status".into(), Value::Text("succeeded".into()))]).unwrap(),
+    );
+    for payload in [
+        Value::Null,
+        no_outputs,
+        manifest("null"),
+        manifest("{}"),
+        manifest(&format!(
+            r#"{{"state":"absent","artifact_id":"{id_text}"}}"#
+        )),
+        success_payload(&input),
+    ] {
+        reject_failed(&store, &lease, &node(id, payload), &output).await;
+    }
+    publish(&store, &lease, &success, &output).await;
+}
+
+#[actix::test]
+async fn a_success_manifest_cannot_pass_off_another_producers_bytes_as_its_own() {
+    let (store, input, lease) = setup().await;
+    store.stage_artifact(&input).await.unwrap();
+    store
+        .commit(&lease, transition("input", vec![write(&input)]))
+        .await
+        .unwrap();
+    let first = invocation(&lease, "first");
+    let output = node_output(&input, first, "value");
+    store.stage_artifact(&output).await.unwrap();
+    publish(
+        &store,
+        &lease,
+        &node(first, success_payload(&output)),
+        &output,
+    )
+    .await;
+    let second = invocation(&lease, "second");
+    let before = store.run_header(lease.run_id()).await.unwrap();
+    for payload in [
+        success_payload(&input),
+        success_payload(&output),
+        manifest("null"),
+        manifest(r#"{"state":"value"}"#),
+        manifest(r#"{"state":"absent","artifact_id":"other"}"#),
+        manifest(r#"{"state":"value","artifact_id":"other","extra":true}"#),
+    ] {
+        let invalid = transition("second", vec![node(second, payload)]);
+        assert_eq!(
+            store.commit(&lease, invalid).await,
+            Err(StoreError::Corrupt)
+        );
+        assert_eq!(store.run_header(lease.run_id()).await.unwrap(), before);
+    }
+    let absent = node(second, manifest(r#"{"state":"absent"}"#));
+    store
+        .commit(&lease, transition("second", vec![absent.clone()]))
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .record(lease.run_id(), &absent.key)
+            .await
+            .unwrap()
+            .payload,
+        absent.payload
+    );
+}
+
+#[actix::test]
+async fn input_metadata_is_final_and_bound_to_the_exact_run_and_storage_identity() {
+    let (store, input, lease) = setup().await;
+    store.stage_artifact(&input).await.unwrap();
+    let mut provisional = write(&input);
+    provisional.final_record = false;
+    let mut wrong_id = write(&input);
+    wrong_id.key.id = "different".into();
+    let before = store.run_header(lease.run_id()).await.unwrap();
+    for (record, error) in [
+        (provisional, StoreError::Terminal),
+        (wrong_id, StoreError::Corrupt),
+    ] {
+        assert_eq!(
+            store
+                .commit(&lease, transition("input", vec![record]))
+                .await,
+            Err(error)
+        );
+        assert_eq!(store.run_header(lease.run_id()).await.unwrap(), before);
+    }
+    store
+        .commit(&lease, transition("input", vec![write(&input)]))
+        .await
+        .unwrap();
+    let mut overwrite = write(&input);
+    overwrite.expected_revision = Some(1);
+    assert_eq!(
+        store
+            .commit(&lease, transition("overwrite", vec![overwrite]))
+            .await,
+        Err(StoreError::Terminal)
+    );
+}
