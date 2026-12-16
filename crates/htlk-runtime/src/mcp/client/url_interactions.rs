@@ -119,6 +119,13 @@ impl McpUrlRequiredError {
         if values.len() > maximum_interactions {
             return Err(invalid());
         }
+        let interactions = Self::requests(values, limits)?;
+        Ok(Some(Self {
+            error: error.clone(),
+            interactions,
+        }))
+    }
+    fn requests(values: &[Value], limits: &Limits) -> Result<Vec<McpUrlRequest>, RuntimeFailure> {
         let mut ids = BTreeSet::new();
         let mut interactions = Vec::with_capacity(values.len());
         for value in values {
@@ -128,10 +135,7 @@ impl McpUrlRequiredError {
             }
             interactions.push(request);
         }
-        Ok(Some(Self {
-            error: error.clone(),
-            interactions,
-        }))
+        Ok(interactions)
     }
     /// Exact protected original JSON-RPC error, independent of completion state.
     pub fn error(&self) -> &McpRpcError {
@@ -310,14 +314,7 @@ impl fmt::Debug for McpStoredUrlRequiredError {
 /// Returns a protocol failure for malformed notifications, including request IDs.
 pub fn validate_url_completion(notification: &JsonDocument) -> Result<&str, RuntimeFailure> {
     let fields = map(notification.value())?;
-    if text(fields, "jsonrpc")? != "2.0"
-        || text(fields, "method")? != "notifications/elicitation/complete"
-        || fields.get("id").is_some()
-        || fields.get("result").is_some()
-        || fields.get("error").is_some()
-    {
-        return Err(invalid());
-    }
+    check_completion(fields)?;
     let params = map(fields.get("params").ok_or_else(invalid)?)?;
     if params
         .get("_meta")
@@ -326,4 +323,15 @@ pub fn validate_url_completion(notification: &JsonDocument) -> Result<&str, Runt
         return Err(invalid());
     }
     text(params, "elicitationId")
+}
+fn check_completion(fields: &Map) -> Result<(), RuntimeFailure> {
+    if text(fields, "jsonrpc")? != "2.0"
+        || text(fields, "method")? != "notifications/elicitation/complete"
+        || fields.get("id").is_some()
+        || fields.get("result").is_some()
+        || fields.get("error").is_some()
+    {
+        return Err(invalid());
+    }
+    Ok(())
 }

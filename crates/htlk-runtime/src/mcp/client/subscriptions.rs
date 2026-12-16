@@ -329,69 +329,38 @@ impl McpSubscriptionHost {
         cancellation: Arc<McpCancellation>,
         started: Instant,
     ) -> Result<McpSubscriptionReport, RuntimeFailure> {
-        let mut attempted_rpcs = 0;
         let timeout =
             Duration::from_millis(limits.timeout_ms().min(session.client_limits().timeout_ms));
+        let mut budget = Dispatch {
+            started,
+            timeout,
+            limits,
+            cancellation,
+            attempted_rpcs: 0,
+        };
         loop {
             let (record, operation) = match claim {
                 McpSubscriptionClaim::Retained(record) => {
                     return Ok(McpSubscriptionReport {
                         record,
-                        attempted_rpcs,
+                        attempted_rpcs: budget.attempted_rpcs,
                         failure: None,
                     });
                 }
                 McpSubscriptionClaim::Dispatch { record, operation } => (record, operation),
             };
-            let remaining = timeout
-                .saturating_sub(started.elapsed())
-                .as_millis()
-                .min(u64::MAX as u128) as u64;
-            let result = if cancellation.is_cancelled() || remaining == 0 {
-                Err(McpServiceError::Local {
-                    delivery: McpDelivery::NotSent,
-                    failure: RuntimeFailure::new(if cancellation.is_cancelled() {
-                        FailureCode::Cancelled
-                    } else {
-                        FailureCode::McpTimeout
-                    }),
-                })
-            } else {
-                attempted_rpcs += 1;
-                let bounded = McpServiceLimits::new(limits.response_bytes(), remaining)
-                    .map_err(|_| RuntimeFailure::new(FailureCode::Input))?;
-                match operation.action() {
-                    McpSubscriptionAction::Subscribe => {
-                        session
-                            .subscribe_resource(record.uri(), bounded, cancellation.clone())
-                            .await
-                    }
-                    McpSubscriptionAction::Unsubscribe => {
-                        session
-                            .unsubscribe_resource(record.uri(), bounded, cancellation.clone())
-                            .await
-                    }
-                }
-            };
-            let outcome = match &result {
-                Ok(_) => McpSubscriptionOutcome::Acknowledged,
-                Err(error) if error.delivery() == McpDelivery::NotSent => {
-                    McpSubscriptionOutcome::NotSent
-                }
-                Err(_) => McpSubscriptionOutcome::Uncertain,
-            };
+            let failure = budget
+                .send(session, operation.action(), record.uri())
+                .await?;
+            let outcome = disposition(failure.as_ref());
             let record = self
                 .persistence
                 .store
                 .settle_mcp_subscription(session.owner(), &operation, outcome, self.now()?)
                 .await
                 .map_err(store_failure)?;
-            let failure = result.err();
-            if failure.is_some()
-                || record.converged()
-                || attempted_rpcs >= self.limits.transitions()
-                || started.elapsed() >= timeout
-            {
+            let attempted_rpcs = budget.attempted_rpcs;
+            if budget.finished(&record, failure.as_ref(), self.limits.transitions()) {
                 return Ok(McpSubscriptionReport {
                     record,
                     attempted_rpcs,
@@ -411,6 +380,73 @@ impl McpSubscriptionHost {
                 .await
                 .map_err(store_failure)?;
         }
+    }
+}
+fn disposition(failure: Option<&McpServiceError>) -> McpSubscriptionOutcome {
+    match failure {
+        None => McpSubscriptionOutcome::Acknowledged,
+        Some(error) if error.delivery() == McpDelivery::NotSent => McpSubscriptionOutcome::NotSent,
+        Some(_) => McpSubscriptionOutcome::Uncertain,
+    }
+}
+struct Dispatch {
+    started: Instant,
+    timeout: Duration,
+    limits: McpServiceLimits,
+    cancellation: Arc<McpCancellation>,
+    attempted_rpcs: usize,
+}
+impl Dispatch {
+    fn finished(
+        &self,
+        record: &McpStoredSubscription,
+        failure: Option<&McpServiceError>,
+        maximum: usize,
+    ) -> bool {
+        failure.is_some()
+            || record.converged()
+            || self.attempted_rpcs >= maximum
+            || self.started.elapsed() >= self.timeout
+    }
+    async fn send(
+        &mut self,
+        session: &McpClientSession,
+        action: McpSubscriptionAction,
+        uri: &str,
+    ) -> Result<Option<McpServiceError>, RuntimeFailure> {
+        let remaining = self
+            .timeout
+            .saturating_sub(self.started.elapsed())
+            .as_millis()
+            .min(u64::MAX as u128) as u64;
+        let cancellation = &self.cancellation;
+        let result = if cancellation.is_cancelled() || remaining == 0 {
+            Err(McpServiceError::Local {
+                delivery: McpDelivery::NotSent,
+                failure: RuntimeFailure::new(if cancellation.is_cancelled() {
+                    FailureCode::Cancelled
+                } else {
+                    FailureCode::McpTimeout
+                }),
+            })
+        } else {
+            self.attempted_rpcs += 1;
+            let bounded = McpServiceLimits::new(self.limits.response_bytes(), remaining)
+                .map_err(|_| RuntimeFailure::new(FailureCode::Input))?;
+            match action {
+                McpSubscriptionAction::Subscribe => {
+                    session
+                        .subscribe_resource(uri, bounded, cancellation.clone())
+                        .await
+                }
+                McpSubscriptionAction::Unsubscribe => {
+                    session
+                        .unsubscribe_resource(uri, bounded, cancellation.clone())
+                        .await
+                }
+            }
+        };
+        Ok(result.err())
     }
 }
 fn store_failure(error: crate::store::StoreError) -> RuntimeFailure {
