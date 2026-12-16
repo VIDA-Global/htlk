@@ -1,6 +1,8 @@
 //! Durable receiver tasks, including independent-writer cancellation races.
 #[path = "mcp_task_receiver/admission.rs"]
 mod admission;
+#[path = "mcp_task_receiver/ledger.rs"]
+mod ledger;
 #[path = "support/store.rs"]
 mod test_store;
 use htlk_executable::{
