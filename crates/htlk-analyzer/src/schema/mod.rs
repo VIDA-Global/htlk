@@ -6,6 +6,8 @@ mod locations;
 mod native;
 mod projection;
 mod resources;
+#[cfg(test)]
+mod tests;
 pub use catalog::{
     ResolvedSchema, SchemaCatalog, SchemaClosure, SchemaReference, SchemaReferenceKind,
 };
