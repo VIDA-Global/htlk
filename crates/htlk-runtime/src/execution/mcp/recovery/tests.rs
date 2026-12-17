@@ -5,6 +5,40 @@ use crate::failure::RuntimeFailure;
 use crate::mcp::{McpOutcome, client::McpRpcError};
 
 #[actix::test]
+async fn recovery_recomputes_the_attempt_from_its_exact_invocation_and_positive_ordinal() {
+    let (runtime, _, lease, _) = step::tests::waiting_run().await;
+    let limits = &runtime.config.limits;
+    let mut saved = records(&runtime, &lease).await;
+    let invocation_id = saved.invocation.key.id.parse().unwrap();
+    let origin = McpOperationOrigin {
+        run_id: lease.run_id().clone(),
+        invocation_id,
+        attempt_id: AttemptId::new(invocation_id, 2, limits).unwrap(),
+    };
+    let other =
+        InvocationId::new(saved.header.root_scope, &"other".parse().unwrap(), limits).unwrap();
+    for (invocation, ordinal) in [
+        (other, 2),
+        (invocation_id, -1),
+        (invocation_id, 0),
+        (invocation_id, 1),
+        (invocation_id, 2),
+    ] {
+        saved.attempt.payload = object([
+            ("invocation_id", Value::Text(invocation.to_string())),
+            ("number", Value::Integer(ordinal)),
+        ])
+        .unwrap();
+        let check = saved.attempt_identity(&origin, limits);
+        if invocation == invocation_id && ordinal == 2 {
+            check.unwrap();
+        } else {
+            assert_eq!(check.unwrap_err().code(), FailureCode::Digest);
+        }
+    }
+}
+
+#[actix::test]
 async fn recovery_binds_the_local_node_and_attempt_to_the_live_store_owner() {
     let (runtime, _, lease, _) = step::tests::waiting_run().await;
     let limits = &runtime.config.limits;
