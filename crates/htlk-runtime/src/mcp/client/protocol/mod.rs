@@ -1,6 +1,8 @@
 //! Pure client-service admission, including semantic constraints not expressed by
 //! the generated MCP JSON Schema. No schema or URL is fetched during validation.
 mod sampling;
+#[cfg(test)]
+mod tests;
 use super::*;
 use crate::mcp::{as_map, as_text, get};
 use htlk_analyzer::{

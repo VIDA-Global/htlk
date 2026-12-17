@@ -57,21 +57,12 @@ fn capabilities(params: &Map, config: &McpClientConfig) -> Result<bool, RuntimeF
     if config.handler(sampling_service(params)).is_none() {
         return Err(fail(FailureCode::McpProtocol));
     }
-    let tools = config.handler(McpClientService::SamplingTools).is_some();
-    if !tools && (params.get("tools").is_some() || params.get("toolChoice").is_some()) {
-        return Err(fail(FailureCode::McpProtocol));
-    }
-    if params
-        .get("includeContext")
-        .is_some_and(|v| v != &Value::Text("none".into()))
-        && config.handler(McpClientService::SamplingContext).is_none()
-    {
-        return Err(fail(FailureCode::McpProtocol));
-    }
     if !matches!(params.get("maxTokens"), Some(Value::Integer(n)) if *n > 0) {
         return Err(fail(FailureCode::McpProtocol));
     }
-    Ok(tools)
+    // Configuration admits the combined handler only with both extensions.
+    // Use the same service selection as dispatch, including tool history.
+    Ok(config.handler(McpClientService::SamplingTools).is_some())
 }
 fn declarations(params: &Map, limits: &Limits) -> Result<(), RuntimeFailure> {
     if let Some(Value::Array(declarations)) = params.get("tools") {
