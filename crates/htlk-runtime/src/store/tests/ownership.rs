@@ -1,6 +1,45 @@
 use super::*;
 
 #[actix::test]
+async fn clock_regression_cannot_expire_or_shorten_an_existing_lease() {
+    let store = SqliteStore::in_memory(Default::default()).await.unwrap();
+    let mut seed = seed("window");
+    seed.timestamp_ms = 50;
+    let run = seed.run_id.clone();
+    store.create_run(seed).await.unwrap();
+    assert!(matches!(
+        store.acquire(&run, "a".into(), 1, 50).await,
+        Err(StoreError::Invalid)
+    ));
+    let lease = store.acquire(&run, "a".into(), 1, 60).await.unwrap();
+    let before = store.run_header(&run).await.unwrap();
+    assert_eq!(before.last_time_ms, 50);
+    for until in [50, 59] {
+        assert_eq!(
+            store.renew(&lease, 1, until).await,
+            Err(StoreError::Invalid)
+        );
+    }
+    assert!(matches!(
+        store
+            .acquire_inner(&run, "b".into(), 60, 70, Acquisition::Parked)
+            .await,
+        Err(StoreError::Fenced)
+    ));
+    assert_eq!(store.run_header(&run).await.unwrap(), before);
+    assert_eq!(counts(&store).await, (1, 2, 2));
+    store.renew(&lease, 1, 60).await.unwrap();
+    let renewed = store.run_header(&run).await.unwrap();
+    assert_eq!(renewed.fence, lease.fence());
+    assert_eq!(renewed.last_time_ms, 50);
+    assert_eq!(renewed.expires_at_ms, Some(60));
+    assert_eq!(store.renew(&lease, 60, 70).await, Err(StoreError::Fenced));
+    let next = store.acquire(&run, "b".into(), 60, 70).await.unwrap();
+    assert_eq!(next.fence(), lease.fence() + 1);
+    assert_eq!(counts(&store).await, (1, 4, 4));
+}
+
+#[actix::test]
 async fn opening_a_store_enforces_page_and_busy_limits_at_the_inclusive_boundary() {
     let maximum = StoreConfig {
         max_page_size: 4096,
