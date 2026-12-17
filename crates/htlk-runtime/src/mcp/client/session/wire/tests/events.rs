@@ -35,6 +35,45 @@ async fn ended(wire: &Arc<Wire>, reason: McpSessionEnd) {
 }
 
 #[actix::test]
+async fn unavailable_progress_capacity_reports_the_request_without_exposing_remote_task_data() {
+    let (config, mut events) = sink();
+    let fixture = configured(config).await;
+    let wire = &fixture.wire;
+    let id = McpRequestId::Integer(42);
+    let (mut request, _receiver) = pending(42);
+    let lease = wire.take_task_progress(&id, &mut request);
+    let json = r#"{"taskId":"private","status":"working","createdAt":"2025-01-01T00:00:00Z","lastUpdatedAt":"2025-01-01T00:00:00Z","ttl":null}"#;
+    let state = McpTaskState::from_document(
+        JsonDocument::new(json.as_bytes(), &wire.limits).unwrap(),
+        &wire.limits,
+    )
+    .unwrap();
+    let capacity = wire.memory.available_permits();
+    let hold = wire.reserve(capacity - 256).unwrap();
+    wire.install_task_progress(&id, lease, &state);
+    drop(hold);
+    let event = tokio::time::timeout(Duration::from_secs(5), events.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(event.method, "htlk/progress_unavailable");
+    assert_eq!(
+        event.params.value(),
+        &obj([
+            ("request_id", Value::Integer(42)),
+            (
+                "code",
+                Value::Text(FailureCode::McpTransport.as_str().into())
+            )
+        ])
+        .unwrap()
+    );
+    assert!(wire.task_progress.lock().unwrap().is_empty());
+    assert_eq!(wire.session().ended(), None);
+    wire.close().await;
+}
+
+#[actix::test]
 async fn rejected_delivery_stops_ordered_events_and_releases_the_queue_budget() {
     let (config, mut events) = sink();
     let fixture = configured(config).await;

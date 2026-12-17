@@ -4,6 +4,40 @@ mod registration;
 use super::*;
 mod callbacks;
 
+#[actix::test]
+async fn pending_progress_needs_dispatch_and_live_authority_before_advancing() {
+    let fixture = open().await;
+    let wire = &fixture.wire;
+    let id = McpRequestId::Integer(7);
+    let (pending, _receiver) = super::super::tests::pending(12);
+    let sent = pending.sent.clone();
+    let cancellation = pending.cancellation.clone();
+    sent.store(false, Ordering::Release);
+    wire.pending.lock().unwrap().insert(id.clone(), pending);
+    let report = |n| {
+        let json = format!(
+            r#"{{"jsonrpc":"2.0","method":"notifications/progress","params":{{"progressToken":12,"progress":{n}}}}}"#
+        );
+        wire.progress(&document(&json), Some(&id)).unwrap()
+    };
+    assert!(matches!(
+        report(5),
+        McpNotification::Ignored(Ignored::UnknownProgressToken)
+    ));
+    sent.store(true, Ordering::Release);
+    assert!(matches!(report(5),McpNotification::Progress{request_id,..} if request_id==id));
+    assert!(matches!(
+        report(5),
+        McpNotification::Ignored(Ignored::NonMonotonicProgress)
+    ));
+    cancellation.cancel();
+    assert!(matches!(
+        report(6),
+        McpNotification::Ignored(Ignored::ExpiredProgress)
+    ));
+    wire.close().await;
+}
+
 fn document(json: &str) -> JsonDocument {
     JsonDocument::new(json.as_bytes(), &Limits::default()).unwrap()
 }
