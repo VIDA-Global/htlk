@@ -1,6 +1,73 @@
 //! Exercise the durable API directly, independently of client-side validation.
 use super::*;
 
+#[actix::test]
+async fn work_cancellation_preserves_task_identity_and_reserved_calls() {
+    let f = Fixture::new(2, 2).await;
+    let limits = quota(2, 2);
+    let method = "sampling/createMessage";
+    let first = f.accept(&request("1", method, Some("{}")), 900).await;
+    let second = f.accept(&request("2", method, Some("{}")), 900).await;
+    for (id, (work, task)) in [("1", first), ("2", second)] {
+        assert_eq!(task.session(), f.session.id);
+        assert_eq!(task.server(), f.session.server);
+        assert_eq!(task.method(), method);
+        assert_eq!(task.ttl_ms(), limits.default_ttl_ms());
+        assert!(task.ttl_ms() <= limits.maximum_ttl_ms());
+        assert_eq!(
+            field(
+                &task.protocol_task(&representation()).unwrap(),
+                "pollInterval"
+            ),
+            &Value::Integer(limits.poll_interval_ms() as i64)
+        );
+        f.first
+            .begin_mcp_work(&f.owner, work.id, 20, 2, 2)
+            .await
+            .unwrap();
+        f.first
+            .cancel_mcp_work(&f.owner, work.id, 20)
+            .await
+            .unwrap();
+        let source = if id == "2" {
+            let raw = format!(
+                r#"{{"jsonrpc":"2.0","id":{id},"error":{{"code":-32800,"message":"private-cancellation"}}}}"#
+            );
+            let recorded = f
+                .first
+                .record_mcp_cancelled_reply(&f.owner, work.id, raw.into_bytes(), 20)
+                .await
+                .unwrap();
+            assert!(recorded.reply_digest.is_some());
+            recorded.reply_digest
+        } else {
+            None
+        };
+        let read = |now| {
+            f.second.mcp_received_task(
+                &f.owner,
+                f.session.id,
+                f.session.server,
+                task.task_id(),
+                now,
+            )
+        };
+        let saved = read(20).await.unwrap();
+        assert_eq!(saved.status(), McpReceivedTaskStatus::Cancelled);
+        let error = saved.result().unwrap();
+        assert!(error.is_error());
+        assert_eq!(error.source_reply_digest(), source);
+        assert_eq!(field(error.payload(), "code"), &Value::Integer(-32800));
+        assert!(!format!("{saved:?} {error:?}").contains("private-cancellation"));
+        assert_eq!(
+            read(20).await.unwrap().result().unwrap().payload().digest(),
+            error.payload().digest()
+        );
+    }
+    let usage = f.first.mcp_owner_usage(&f.owner).await.unwrap();
+    assert_eq!((usage.calls_spent, usage.outstanding), (2, 2));
+}
+
 fn source(session: &McpStoredSession) -> McpReceiverSession {
     McpReceiverSession {
         session: session.id,

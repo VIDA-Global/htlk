@@ -80,7 +80,20 @@ async fn working_task_recovery_requires_a_valid_identity_lifetime_and_capacity()
     let (_, task) = f
         .accept(&request("1", "sampling/createMessage", Some("{}")), 900)
         .await;
+    let other = f
+        .first
+        .open_mcp_epoch(&f.owner, f.session.server, f.now())
+        .await
+        .unwrap();
     let evidence = Evidence::new(&f, &task);
+    evidence
+        .db
+        .execute(
+            "UPDATE mcp_received_tasks SET session_id=?1",
+            [other.id.to_string()],
+        )
+        .unwrap();
+    evidence.reject(&evidence.id, "foreign session").await;
     for id in ["a".repeat(63), "g".repeat(64)] {
         evidence
             .db
@@ -107,6 +120,69 @@ async fn working_task_recovery_requires_a_valid_identity_lifetime_and_capacity()
     assert_eq!(
         f.first.mcp_owner_usage(&f.owner).await.unwrap().calls_spent,
         0
+    );
+}
+
+#[actix::test]
+async fn failed_task_publication_rolls_back_deadline_cancellation_until_the_result_can_commit() {
+    if test_store::postgres_selected() {
+        return;
+    }
+    let f = Fixture::new(2, 2).await;
+    let (work, task) = f
+        .accept(&request("1", "sampling/createMessage", Some("{}")), 30)
+        .await;
+    f.first
+        .begin_mcp_work(&f.owner, work.id, 20, 2, 2)
+        .await
+        .unwrap();
+    let evidence = Evidence::new(&f, &task);
+    let read = || {
+        f.second
+            .mcp_received_task(&f.owner, f.session.id, f.session.server, task.task_id(), 30)
+    };
+    evidence.db.execute_batch("CREATE TRIGGER suppress BEFORE UPDATE ON mcp_received_tasks BEGIN SELECT RAISE(IGNORE); END;").unwrap();
+    assert_eq!(read().await.unwrap_err(), StoreError::Conflict);
+    assert_eq!(
+        f.first
+            .mcp_interaction(&f.owner, work.id)
+            .await
+            .unwrap()
+            .state,
+        McpWorkState::Intent
+    );
+    evidence
+        .db
+        .execute_batch("DROP TRIGGER suppress; UPDATE mcp_received_tasks SET result_capacity=1;")
+        .unwrap();
+    assert_eq!(read().await.unwrap_err(), StoreError::Invalid);
+    assert_eq!(
+        f.first
+            .mcp_interaction(&f.owner, work.id)
+            .await
+            .unwrap()
+            .state,
+        McpWorkState::Intent
+    );
+    evidence
+        .db
+        .execute_batch(
+            "UPDATE mcp_received_tasks SET result_capacity=(SELECT result_capacity FROM saved)",
+        )
+        .unwrap();
+    let failed = read().await.unwrap();
+    assert_eq!(failed.status(), McpReceivedTaskStatus::Failed);
+    assert_eq!(
+        field(failed.result().unwrap().payload(), "code"),
+        &Value::Integer(-32000)
+    );
+    assert_eq!(
+        f.first
+            .mcp_interaction(&f.owner, work.id)
+            .await
+            .unwrap()
+            .state,
+        McpWorkState::Cancelled
     );
 }
 
