@@ -39,6 +39,51 @@ fn projection_measures_encoded_bytes_without_rewriting_literals_or_nested_fields
 }
 
 #[test]
+fn indexed_lookups_require_both_the_derived_key_and_original_bytes() {
+    let mut db = Client::connect(&settings().connection, postgres::NoTls).unwrap();
+    for (table, column, key) in [
+        ("commands", "command_id", "command_key"),
+        ("record_heads", "run_id", "run_key"),
+        ("record_heads", "record_id", "record_key"),
+        ("artifact_producers", "producer_id", "producer_key"),
+        ("artifact_producers", "port", "port_key"),
+        ("host_receipts", "principal", "principal_key"),
+        ("host_receipts", "target", "target_key"),
+        ("host_receipts", "idempotency_key", "idempotency_key_hash"),
+        ("mcp_resource_subscriptions", "uri", "uri_key"),
+        (
+            "mcp_subscription_consumers",
+            "subscriber_key",
+            "subscriber_key_hash",
+        ),
+        ("mcp_remote_tasks", "task_id", "task_key"),
+    ] {
+        // Simulate both a hash collision and a stale derived key independently.
+        let sql = format!(
+            "WITH {table}(n,{column},{key}) AS (VALUES
+            (1,'one'::bytea,sha256('one')), (2,'two',sha256('one')), (3,'one',sha256('two')))
+            SELECT n FROM {table} t WHERE t.{column}=?1"
+        );
+        let query = dialect(&sql).unwrap();
+        let rows = db.query(&query, &[&b"one".as_slice()]).unwrap();
+        assert_eq!(rows.len(), 1, "{table}.{column}");
+        assert_eq!(rows[0].get::<_, i32>(0), 1);
+    }
+}
+
+#[test]
+fn pure_journal_receipts_use_the_expression_index_without_weakening_exact_identity() {
+    let query = dialect(
+        "SELECT sequence FROM journal WHERE pure_receipt=1 AND run_id=?1 AND command_id=?2",
+    )
+    .unwrap();
+    assert!(query.contains("sha256(command_id)=sha256($2)"));
+    assert!(query.contains("AND command_id=$2"));
+    let ordinary = dialect("SELECT sequence FROM journal WHERE command_id=?1").unwrap();
+    assert_eq!(ordinary, "SELECT sequence FROM journal WHERE command_id=$1");
+}
+
+#[test]
 fn only_indexed_tables_use_derived_lookup_keys_and_full_values_still_decide_equality() {
     let mut db = Client::connect(&settings().connection, postgres::NoTls).unwrap();
     db.batch_execute(
