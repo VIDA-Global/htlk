@@ -1,5 +1,7 @@
 //! Claim the logical operation once before dispatch. Acceptance is not a final result.
 use super::*;
+#[cfg(test)]
+mod tests;
 use crate::mcp::client::McpClientPersistence;
 use crate::store::{McpRemoteTaskAddress, McpRemoteTaskIntent};
 impl McpPreparedToolCall {
