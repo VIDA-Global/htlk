@@ -21,7 +21,7 @@ fn consumers_hold(
     audit: i64,
     limits: &Limits,
 ) -> Result<bool, StoreError> {
-    let mut statement=tx.prepare("SELECT records.run_id,runs.status,records.payload FROM records JOIN runs USING(run_id) ORDER BY records.run_id")?;
+    let mut statement=tx.prepare("SELECT records.run_id,runs.status,records.payload,records.payload_digest FROM records JOIN runs USING(run_id) ORDER BY records.run_id")?;
     let mut rows = statement.query([])?;
     let mut last_checked = run.to_string();
     while let Some(row) = rows.next()? {
@@ -45,7 +45,7 @@ fn consumer(
     if source == run.as_str() || source == last {
         return Ok(None);
     }
-    Ok(references(&decode(row, 2, limits)?, id).then_some(source))
+    Ok(references(&checkpoint(row, 2, limits)?, id).then_some(source))
 }
 fn consumer_held(
     tx: &rusqlite::Transaction<'_>,
@@ -79,7 +79,8 @@ fn terminal_time(
 }
 fn terminal(row: &rusqlite::Row<'_>, limits: &Limits) -> Result<bool, StoreError> {
     let kind: String = row.get(0)?;
-    let value = decode(row, 2, limits)?;
+    let bytes = row.get_ref(2)?.as_blob().map_err(StoreError::corrupt)?;
+    let value = cbor::decode(bytes, limits).map_err(StoreError::corrupt)?;
     let Value::Array(parts) = value else {
         return Err(StoreError::Corrupt);
     };
@@ -97,15 +98,10 @@ fn protected_until(
     audit: i64,
     limits: &Limits,
 ) -> Result<i64, StoreError> {
-    let stored: Option<Vec<u8>> = tx
-        .query_row(
-            "SELECT payload FROM records WHERE run_id=?1 AND family='usage' AND record_id='run'",
-            [run.as_str()],
-            |r| r.get(0),
-        )
-        .optional()?;
-    let audit = if let Some(raw) = stored {
-        let Value::Map(usage) = cbor::decode(&raw, limits).map_err(StoreError::corrupt)? else {
+    let mut statement=tx.prepare("SELECT payload,payload_digest FROM records WHERE run_id=?1 AND family='usage' AND record_id='run'")?;
+    let mut rows = statement.query([run.as_str()])?;
+    let audit = if let Some(row) = rows.next()? {
+        let Value::Map(usage) = checkpoint(row, 0, limits)? else {
             return Err(StoreError::Corrupt);
         };
         match usage.get("audit_retention_ms") {

@@ -63,10 +63,11 @@ fn references(
 ) -> Result<(Blobs, Blobs), StoreError> {
     let mut found = Blobs::new();
     let mut retained = Blobs::new();
-    let mut statement = tx.prepare("SELECT payload FROM records WHERE family='artifact'")?;
+    let mut statement =
+        tx.prepare("SELECT payload,payload_digest FROM records WHERE family='artifact'")?;
     let mut rows = statement.query([])?;
     while let Some(row) = rows.next()? {
-        let value = decode(row, 0, limits)?;
+        let value = checkpoint(row, 0, limits)?;
         let metadata = ArtifactMetadata::from_value(&value, limits).map_err(StoreError::corrupt)?;
         let blob = metadata.storage_reference();
         if candidates.contains(&blob) {

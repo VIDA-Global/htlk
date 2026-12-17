@@ -66,6 +66,49 @@ async fn collection_pages_count_protected_blobs_and_preserve_uncommitted_staging
 }
 
 #[actix::test]
+async fn a_substituted_usage_payload_cannot_shorten_the_saved_audit_window() {
+    let (store, artifact, lease) = published().await;
+    let usage = |duration| {
+        Value::Map(
+            Map::try_from_entries([("audit_retention_ms".into(), Value::Integer(duration))])
+                .unwrap(),
+        )
+    };
+    let mut end = transition(
+        "finish",
+        vec![RecordWrite {
+            key: RecordKey {
+                family: RecordFamily::Usage,
+                id: "run".into(),
+            },
+            expected_revision: None,
+            final_record: true,
+            payload: usage(100),
+        }],
+    );
+    end.next_status = Some(RunStatus::Succeeded);
+    store.commit(&lease, end).await.unwrap();
+    let expire = || store.expire_artifact(artifact.metadata(), "owner", 5, 0);
+    assert_eq!(expire().await.unwrap(), RetentionDisposition::Protected);
+    let before = store.run_header(lease.run_id()).await.unwrap();
+    let bytes = cbor::encode(&usage(1), &Limits::default()).unwrap();
+    store
+        .connection
+        .call(move |db| {
+            db.execute(
+                "UPDATE checkpoint_payloads SET payload=?1 WHERE payload_digest IN
+        (SELECT payload_digest FROM record_heads WHERE family='usage')",
+                [bytes],
+            )
+        })
+        .await
+        .unwrap();
+    assert_eq!(expire().await, Err(StoreError::Corrupt));
+    assert_eq!(store.run_header(lease.run_id()).await.unwrap(), before);
+    assert_eq!(store.collect_garbage(None, 2).await.unwrap().removed, 0);
+}
+
+#[actix::test]
 async fn damaged_expiry_evidence_cannot_authorize_deleting_a_blob() {
     let (store, artifact, lease) = published().await;
     finish(&store, &lease).await;
@@ -98,15 +141,11 @@ async fn damaged_expiry_evidence_cannot_authorize_deleting_a_blob() {
         store
             .connection
             .call(move |db| {
-                db.execute(
-                    "UPDATE record_heads SET final=?1 WHERE family='tombstone'",
-                    [sealed],
-                )?;
-                db.execute(
-                    "UPDATE checkpoint_payloads SET payload=?1 WHERE payload_digest IN
-                    (SELECT payload_digest FROM record_heads WHERE family='tombstone')",
-                    [bytes],
-                )
+                let digest = transitions::checkpoint_payload(db, &bytes)?;
+                Ok::<_, StoreError>(db.execute(
+                    "UPDATE record_heads SET final=?1,payload_digest=?2 WHERE family='tombstone'",
+                    params![sealed, digest],
+                )?)
             })
             .await
             .unwrap();

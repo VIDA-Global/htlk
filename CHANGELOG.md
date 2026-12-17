@@ -8,6 +8,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Security
 
+- Verify checkpoint digests before artifact expiry and garbage collection so
+  corrupted records cannot shorten the saved audit window or authorize deletion.
 - Keep related MCP callbacks within the task's recorded deadline and protection
   even when the host clock advances during admission.
 - Reject remote MCP task associations when the lookup ID disagrees with the

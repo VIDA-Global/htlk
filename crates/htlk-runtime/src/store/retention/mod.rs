@@ -8,8 +8,17 @@ use crate::{
 mod collection;
 mod expiry;
 mod protection;
-fn decode(row: &rusqlite::Row<'_>, index: usize, limits: &Limits) -> Result<Value, StoreError> {
+fn checkpoint(row: &rusqlite::Row<'_>, index: usize, limits: &Limits) -> Result<Value, StoreError> {
     let bytes = row.get_ref(index)?.as_blob().map_err(StoreError::corrupt)?;
+    let digest = row
+        .get_ref(index + 1)?
+        .as_str()
+        .map_err(StoreError::corrupt)?;
+    if bytes.len() > limits.max_document_bytes
+        || htlk_executable::digest::hash_bytes(bytes).to_string() != digest
+    {
+        return Err(StoreError::Corrupt);
+    }
     cbor::decode(bytes, limits).map_err(StoreError::corrupt)
 }
 pub(super) fn expired(
@@ -18,7 +27,7 @@ pub(super) fn expired(
     limits: &Limits,
 ) -> Result<Option<i64>, StoreError> {
     let mut statement =
-        db.prepare("SELECT final,payload FROM records WHERE family='tombstone' AND record_id=?1")?;
+        db.prepare("SELECT final,payload,payload_digest FROM records WHERE family='tombstone' AND record_id=?1")?;
     let mut rows = statement.query([id.to_string()])?;
     let Some(row) = rows.next()? else {
         return Ok(None);
@@ -26,7 +35,7 @@ pub(super) fn expired(
     if !row.get::<_, bool>(0)? {
         return Err(StoreError::Corrupt);
     }
-    let value = decode(row, 1, limits)?;
+    let value = checkpoint(row, 1, limits)?;
     let time = tombstone(value, id)?;
     if rows.next()?.is_some() {
         return Err(StoreError::Corrupt);
