@@ -4,6 +4,8 @@
 
 mod labels;
 mod manifest;
+#[cfg(test)]
+mod tests;
 use crate::{
     failure::RuntimeFailure,
     identity::{self, ArtifactId, IdentityError, ValueDigest},
