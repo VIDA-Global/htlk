@@ -1,6 +1,43 @@
 use super::*;
 
 #[actix::test]
+async fn acceptance_needs_a_send_and_acknowledges_the_latest_attempt_only_once() {
+    let f = Fixture::new().await;
+    let task = f.task(1).await;
+    let record = |accepted, now| {
+        f.store.record_mcp_received_task_acceptance_delivery(
+            &f.owner,
+            f.source,
+            task.task_id(),
+            accepted,
+            now,
+        )
+    };
+    assert_eq!(record(true, 11).await, Err(StoreError::Invalid));
+    record(false, 12).await.unwrap();
+    record(false, 13).await.unwrap();
+    record(true, 14).await.unwrap();
+    record(true, 15).await.unwrap();
+    let events = f.store.mcp_journal(&f.owner, 0, 32).await.unwrap();
+    let receipts: Vec<_> = events
+        .iter()
+        .filter(|e| e.kind.starts_with("receiver_task_acceptance_"))
+        .map(|e| {
+            assert_eq!(e.interaction_id, Some(task.interaction_id));
+            (e.kind.as_str(), e.timestamp_ms, e.payload.clone())
+        })
+        .collect();
+    assert_eq!(
+        receipts,
+        [
+            ("receiver_task_acceptance_send", 12, Value::Integer(1)),
+            ("receiver_task_acceptance_send", 13, Value::Integer(2)),
+            ("receiver_task_acceptance_accepted", 14, Value::Integer(2)),
+        ]
+    );
+}
+
+#[actix::test]
 async fn repeated_input_requests_preserve_revision_time_and_original_expiry() {
     let f = Fixture::new().await;
     let task = f.task(1).await;
