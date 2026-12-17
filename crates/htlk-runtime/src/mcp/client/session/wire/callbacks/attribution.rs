@@ -96,12 +96,15 @@ impl Wire {
             .checked_add(i64::try_from(remaining).map_err(FailureCode::Profile.redact())?)
             .ok_or_else(FailureCode::Profile.on_missing())?;
         self.check_operation(operation.as_ref())?;
+        // Host-owned tasks also carry an absolute cutoff. Converting a monotonic
+        // duration back to coordinator time must not renew their authority.
+        let authority = related
+            .map(|task| (&task.labels, task.deadline_ms))
+            .or_else(|| operation.as_ref().map(|op| (&op.labels, op.deadline_ms)));
         let context = McpInteractionContext {
             work: None,
             progress: None,
-            labels: operation
-                .as_ref()
-                .map_or_else(Default::default, |operation| operation.labels.clone()),
+            labels: authority.map_or_else(Default::default, |(labels, _)| labels.clone()),
             owner: self.owner.clone(),
             server: self.server.clone(),
             epoch: self.epoch,
@@ -116,9 +119,7 @@ impl Wire {
                 .and_then(|record| record.task.as_ref())
                 .map(|state| state.task_id().to_owned()),
             parent_interaction: parent_work.as_ref().map(|parent| parent.interaction_id),
-            deadline_ms: operation.as_ref().map_or(deadline_ms, |operation| {
-                deadline_ms.min(operation.deadline_ms)
-            }),
+            deadline_ms: authority.map_or(deadline_ms, |(_, limit)| deadline_ms.min(limit)),
             cancellation: token,
         };
         if context.depth > self.config.limits.callback_depth {

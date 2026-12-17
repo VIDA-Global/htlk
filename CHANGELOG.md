@@ -8,6 +8,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Security
 
+- Keep related MCP callbacks within the task's recorded deadline and protection
+  even when the host clock advances during admission.
 - Reject remote MCP task associations when the lookup ID disagrees with the
   saved task or the original acceptance no longer passes creation checks.
 
