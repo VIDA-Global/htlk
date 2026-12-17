@@ -82,6 +82,23 @@ fn unqualified_arguments_preserve_literal_types_and_regex_flags() {
 }
 
 #[test]
+fn qualified_paths_consume_each_component_once_and_require_a_final_name() {
+    let source = "worker.outputs.report.title";
+    let parsed = expression(source, 1).unwrap();
+    assert_eq!(parsed.span.end_byte, source.len());
+    let ExprKind::Name(parts) = parsed.value else {
+        panic!()
+    };
+    assert_eq!(parts, ["worker", "outputs", "report", "title"]);
+    for invalid in ["worker.", "worker..title", "worker.outputs.()"] {
+        assert_eq!(
+            expression(invalid, 4).unwrap_err().diagnostics[0].code,
+            "C_SYNTAX"
+        );
+    }
+}
+
+#[test]
 fn qualified_heads_are_names_even_when_the_first_word_can_be_a_literal() {
     for head in ["true", "false", "null", "not"] {
         let expr = expression(&format!(r#"{head}.call("π", """雪""")"#), 2).unwrap();
