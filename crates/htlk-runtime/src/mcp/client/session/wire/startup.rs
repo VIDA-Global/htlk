@@ -1,5 +1,7 @@
 //! Start the selected transport and reserve control capacity before accepting traffic.
 use super::*;
+#[cfg(test)]
+mod tests;
 type Output = Option<tokio::process::ChildStdout>;
 impl Wire {
     pub(in crate::mcp::client::session) fn start(

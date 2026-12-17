@@ -8,6 +8,36 @@ use crate::{
 use htlk_executable::cbor;
 
 #[actix::test]
+async fn idle_wire_observes_durable_owner_revocation_without_another_request() {
+    let store = SqliteStore::in_memory(Default::default()).await.unwrap();
+    let persistence = McpClientPersistence::new(store, Arc::new(SystemClock));
+    let limits = McpClientLimits {
+        frame_bytes: 65536,
+        ..Default::default()
+    };
+    let fixture = configured(
+        McpClientConfig::new(limits, BTreeMap::new(), None)
+            .unwrap()
+            .with_persistence(persistence),
+    )
+    .await;
+    let wire = &fixture.wire;
+    assert_eq!(wire.representation_limits().max_document_bytes, 65536);
+    assert_eq!(wire.client_limits().frame_bytes, 65536);
+    assert_eq!(wire.session().ended(), None);
+    wire.persistence()
+        .unwrap()
+        .release_owner(&wire.owner)
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(3), wire.stop.cancelled())
+        .await
+        .unwrap();
+    assert_eq!(wire.session().ended(), Some(McpSessionEnd::Cancelled));
+    wire.close().await;
+}
+
+#[actix::test]
 async fn abandoned_replies_keep_exact_protected_bytes_once_without_advancing_the_run() {
     let store = SqliteStore::in_memory(Default::default()).await.unwrap();
     let persistence = McpClientPersistence::new(store.clone(), Arc::new(SystemClock));
