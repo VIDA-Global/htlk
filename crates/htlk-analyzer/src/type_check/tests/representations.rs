@@ -36,6 +36,47 @@ fn compare(operator: B, a: T, b: T) -> Result<Vec<RuntimeTypeCheckKind>, Express
 }
 
 #[test]
+fn numeric_schema_comparisons_keep_both_native_number_representations() {
+    use crate::{NativeSchemas, SchemaCatalog, embedded_schema_base};
+    let limits = &Limits::default();
+    let doc = htlk_executable::JsonDocument::new(br#"{"type":"number"}"#, limits).unwrap();
+    let number = ty(K::Schema(doc.digest()));
+    let uri = embedded_schema_base(&doc, limits).unwrap();
+    let catalog = SchemaCatalog::new(vec![(uri, doc)], limits).unwrap();
+    let schemas = NativeSchemas::compile(&catalog, Default::default(), limits).unwrap();
+    for other in [P::Integer, P::Float, P::String] {
+        let mut env = ExpressionTypeEnvironment::default();
+        let comparison = Expression::new(
+            E::Binary {
+                operator: B::Lt,
+                left: Box::new(input(&mut env, "amount", number.clone())),
+                right: Box::new(input(&mut env, "threshold", T::builtin(other))),
+            },
+            limits,
+        )
+        .unwrap();
+        let plan = check_expression_with_schemas(
+            &comparison,
+            ExpressionContext::Eval,
+            &env,
+            None,
+            &schemas,
+            limits,
+        );
+        if other == P::String {
+            assert_eq!(plan.unwrap_err(), ExpressionTypeError::OperandType);
+        } else {
+            assert!(
+                plan.unwrap()
+                    .checks_at(&[])
+                    .iter()
+                    .any(|check| check.kind == Comparison(B::Lt))
+            );
+        }
+    }
+}
+
+#[test]
 fn disjoint_enums_in_a_union_still_share_the_text_representation() {
     let choices = ["north", "south"].map(|label| ty(K::Enum(vec![label.into()])));
     let direction = ty(K::Union(choices.to_vec()));
