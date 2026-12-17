@@ -1,6 +1,8 @@
 //! Bounded JSON parsing and RFC 8785 serialization under HTLK numeric rules.
 
 mod pointer;
+#[cfg(test)]
+mod tests;
 pub use pointer::{JsonPointer, JsonPointerError};
 
 use std::{collections::BTreeMap, fmt, io};
@@ -316,6 +318,7 @@ impl Parser<'_> {
                 self.pos += 1;
                 break;
             }
+            let before = self.pos;
             let count = match byte {
                 0..=31 => return Err(self.syntax()),
                 b'\\' => self.escape_length()?,
@@ -324,6 +327,9 @@ impl Parser<'_> {
                     1
                 }
             };
+            if self.pos <= before {
+                return Err(self.syntax());
+            }
             len = add(
                 len,
                 count,
