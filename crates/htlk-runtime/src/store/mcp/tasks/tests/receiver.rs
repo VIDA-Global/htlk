@@ -37,9 +37,21 @@ fn receiver(
     rows: usize,
     active: usize,
 ) -> Result<McpTaskReceiver, RuntimeFailure> {
+    bounded_receiver(f, service, rows, active, 65536)
+}
+
+fn bounded_receiver(
+    f: &Fixture,
+    service: McpClientService,
+    rows: usize,
+    active: usize,
+    retained_bytes: usize,
+) -> Result<McpTaskReceiver, RuntimeFailure> {
     let host = Arc::new(Host);
     let services = BTreeMap::from([(service, host.clone() as Arc<dyn McpClientHandler>)]);
     let bounds = McpClientLimits {
+        frame_bytes: 16640,
+        retained_bytes,
         callbacks: 2,
         requests_per_session: 4,
         pending_requests: 2,
@@ -72,6 +84,13 @@ async fn either_elicitation_handler_can_back_the_exact_bounded_receiver() {
     use McpClientService::*;
     let f = Fixture::new().await;
     for service in [ElicitationForm, ElicitationUrl] {
+        assert_eq!(
+            bounded_receiver(&f, service, 4, 2, 65535)
+                .err()
+                .unwrap()
+                .code(),
+            FailureCode::Profile
+        );
         let host = receiver(&f, service, 4, 2).unwrap();
         assert!(host.supports("elicitation/create"));
         assert!(!host.supports("sampling/createMessage"));
