@@ -1,4 +1,58 @@
 use super::*;
+
+#[actix::test]
+async fn wait_request_links_require_target_visibility_but_never_read_artifact_content() {
+    let store = Store::in_memory(StoreConfig::default()).await.unwrap();
+    let admitted = graph(&store, "wait.artifact").await;
+    let run = run(&store, &admitted, "wait-run").await;
+    let artifact = publish(&store, &admitted, &run).await;
+    let id = artifact.metadata().artifact_id();
+    let request = write(
+        RecordFamily::Wait,
+        "review",
+        None,
+        object([
+            ("invocation_id", text(run.work)),
+            ("state", text("open")),
+            ("request_artifact_id", text(id)),
+        ]),
+    );
+    store
+        .commit(&run.lease, transition("open", vec![request]))
+        .await
+        .unwrap();
+    let policy = Policy::all();
+    policy.content.store(false, Ordering::SeqCst);
+    let inspector = Inspector::new(store.clone(), policy.clone());
+    let host = context("host", None);
+    let snapshot = inspector
+        .open_snapshot(&host, RunSelector::Id(run.id), None)
+        .await
+        .unwrap();
+    let wait = reference(&snapshot, RecordFamily::Wait, "review");
+    let target = reference(&snapshot, RecordFamily::Artifact, id);
+    store
+        .connection
+        .call(|db| db.execute_batch("DROP TABLE value_blobs"))
+        .await
+        .unwrap();
+    let follow = || {
+        inspector.follow_relations(
+            &host,
+            &snapshot,
+            &wait,
+            RelationKind::WaitRequest,
+            PageRequest::new(1),
+        )
+    };
+    let links = follow().await.unwrap().items;
+    assert_eq!(links.len(), 1);
+    assert_eq!(links[0].target.entity(), target.entity());
+    assert_eq!(links[0].target.position_number(), wait.position_number());
+    *policy.hidden.lock().unwrap() = Some(target.entity().clone());
+    assert!(follow().await.unwrap().items.is_empty());
+}
+
 #[test]
 fn selected_artifact_bytes_are_separate_and_current_expiry_survives_an_old_pin() {
     actix::System::new().block_on(async {
