@@ -1,5 +1,7 @@
 //! Only unconditional binary composition with a preserved operand is admissible.
 use super::*;
+#[cfg(test)]
+mod tests;
 fn truth(e: &Expression) -> bool {
     matches!(
         e.kind(),
