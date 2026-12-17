@@ -274,7 +274,12 @@ pub(in crate::execution) async fn waiting_run() -> (Arc<Runtime>, HostContext, R
     }
     panic!("run did not become blocked")
 }
-async fn accept_reply(runtime: &Runtime, context: &HostContext, lease: &RunLease, wait: WaitId) {
+pub(in crate::execution) async fn accept_reply(
+    runtime: &Runtime,
+    context: &HostContext,
+    lease: &RunLease,
+    wait: WaitId,
+) {
     let value = Value::Bool(false);
     let command = host::Command {
         run: lease.run_id().clone(),

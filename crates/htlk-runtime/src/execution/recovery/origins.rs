@@ -1,5 +1,7 @@
 //! Resolve scope uses and invocation IDs against freshly admitted origins.
 use super::*;
+#[cfg(all(test, feature = "sqlite"))]
+mod tests;
 type Origin = (Arc<Executable>, Digest);
 pub(super) async fn scope(
     runtime: &Runtime,

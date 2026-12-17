@@ -1,5 +1,7 @@
 //! Verify wait ownership, generation and accepted response commitments.
 use super::*;
+#[cfg(all(test, feature = "sqlite"))]
+mod tests;
 impl Recovery<'_> {
     pub(super) async fn waits(&self) -> Result<(), RuntimeError> {
         let runtime = self.runtime;
