@@ -57,6 +57,61 @@ async fn fixture() -> (Supervisor, McpOwner, SqliteStore) {
 }
 
 #[actix::test]
+async fn registry_reuses_live_slots_but_never_revives_a_superseded_generation() {
+    let (supervisor, owner, _) = fixture().await;
+    let limits = &Limits::default();
+    let make =
+        |scope, generation| McpOwner::new(owner.host().clone(), scope, generation, limits).unwrap();
+    let next = make(owner.scope().clone(), owner.generation() + 1);
+    let other = make(McpOwnerScope::Host("other".into()), next.generation() + 1);
+    let enter = |request: &Opening| {
+        let key = (
+            request.owner.key(),
+            request.owner.generation(),
+            request.server.digest(limits).unwrap(),
+        );
+        supervisor.entry(key, request)
+    };
+    let request = opening(&owner);
+    let (first, created) = enter(&request).unwrap();
+    assert!(created);
+    let (same, created) = enter(&request).unwrap();
+    assert!(!created && Arc::ptr_eq(&same.slot, &first.slot));
+    assert_eq!(
+        enter(&opening(&other)).err().unwrap().code(),
+        FailureCode::McpTransport
+    );
+    assert!(!first.stop.is_cancelled());
+    let (replacement, created) = enter(&opening(&next)).unwrap();
+    assert!(created && first.stop.is_cancelled());
+    assert!(!first.lifetime.is_cancelled());
+    assert_eq!(enter(&request).err().unwrap().code(), FailureCode::Fenced);
+    replacement.stop.cancel();
+    let (_, created) = enter(&opening(&next)).unwrap();
+    assert!(created);
+    supervisor.stop.cancel();
+}
+
+#[actix::test]
+async fn a_failed_run_slot_stays_sticky_only_for_its_original_lifetime() {
+    let (supervisor, owner, _) = fixture().await;
+    let limits = &Limits::default();
+    let run = RunId::new("sticky".into(), limits).unwrap();
+    let owner = McpOwner::new(owner.host().clone(), McpOwnerScope::Run(run), 1, limits).unwrap();
+    let request = opening(&owner);
+    let key = (owner.key(), 1, request.server.digest(limits).unwrap());
+    let (slot, _) = supervisor.entry(key, &request).unwrap();
+    slot.stop.cancel();
+    let (same, created) = supervisor.entry(key, &opening(&owner)).unwrap();
+    assert!(!created && Arc::ptr_eq(&slot.slot, &same.slot));
+    request.lifetime.cancel();
+    let (fresh, created) = supervisor.entry(key, &opening(&owner)).unwrap();
+    assert!(created && !fresh.stop.is_cancelled());
+    assert!(!Arc::ptr_eq(&fresh.slot, &slot.slot));
+    supervisor.stop.cancel();
+}
+
+#[actix::test]
 async fn cancellation_before_admission_opens_no_epoch_and_lost_start_closes_its_epoch() {
     let (supervisor, owner, db) = fixture().await;
     let request = opening(&owner);
