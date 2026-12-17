@@ -30,6 +30,43 @@ fn budget() -> Budget {
 }
 
 #[test]
+fn session_and_request_ceilings_apply_across_pages_including_elapsed_time() {
+    let live = McpCancellation::new();
+    for (pages, items, expected) in [
+        (1, 3, McpCatalogStop::PageLimit),
+        (3, 1, McpCatalogStop::ItemLimit),
+    ] {
+        for session_tighter in [true, false] {
+            let (session, request) = if session_tighter {
+                ((pages, items, 10000), (4, 4, 30000))
+            } else {
+                ((4, 4, 30000), (pages, items, 10000))
+            };
+            let client = crate::mcp::client::McpClientLimits {
+                catalog_pages: session.0,
+                catalog_items: session.1,
+                timeout_ms: session.2,
+                ..Default::default()
+            };
+            let limits = McpCatalogLimits::new(request.0, request.1, 256, 200, request.2).unwrap();
+            let mut budget = Budget::new(limits, &client);
+            let mut catalog = empty();
+            budget.started -= Duration::from_secs(3);
+            let page_limits = budget.next(&catalog, &live).unwrap();
+            assert!((1..=7000).contains(&page_limits.timeout_ms));
+            budget
+                .accept(&mut catalog, page(1, 40, Some("resume")), &live)
+                .unwrap();
+            assert!(matches!(
+                (budget.next(&catalog, &live), &expected),
+                (Err(McpCatalogStop::PageLimit), McpCatalogStop::PageLimit)
+                    | (Err(McpCatalogStop::ItemLimit), McpCatalogStop::ItemLimit)
+            ));
+        }
+    }
+}
+
+#[test]
 fn a_rejected_page_preserves_the_exact_resume_cursor_and_cumulative_original_bytes() {
     let mut catalog = empty();
     let budget = budget();

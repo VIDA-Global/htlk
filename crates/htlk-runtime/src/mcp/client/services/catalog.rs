@@ -75,9 +75,7 @@ impl McpClientSession {
         cancellation: Arc<McpCancellation>,
     ) -> Result<McpCatalog, McpServiceError> {
         self.require_capability(kind.protocol().0, None)?;
-        let started = std::time::Instant::now();
-        let deadline =
-            Duration::from_millis(limits.page.timeout_ms.min(self.client_limits().timeout_ms));
+        let budget = Budget::new(limits, self.client_limits());
         let mut seen: BTreeSet<_> = cursor.into_iter().cloned().collect();
         let mut catalog = McpCatalog {
             kind,
@@ -86,15 +84,6 @@ impl McpClientSession {
             response_bytes: 0,
             next_cursor: cursor.cloned(),
             status: McpCatalogStatus::Complete,
-        };
-        let budget = Budget {
-            started,
-            deadline,
-            limits: McpCatalogLimits {
-                pages: limits.pages.min(self.client_limits().catalog_pages),
-                items: limits.items.min(self.client_limits().catalog_items),
-                ..limits
-            },
         };
         let stopped = loop {
             let page_limits = match budget.next(&catalog, &cancellation) {
@@ -159,6 +148,15 @@ struct Budget {
     limits: McpCatalogLimits,
 }
 impl Budget {
+    fn new(mut limits: McpCatalogLimits, client: &crate::mcp::client::McpClientLimits) -> Self {
+        limits.pages = limits.pages.min(client.catalog_pages);
+        limits.items = limits.items.min(client.catalog_items);
+        Self {
+            started: std::time::Instant::now(),
+            deadline: Duration::from_millis(limits.page.timeout_ms.min(client.timeout_ms)),
+            limits,
+        }
+    }
     fn active(&self, cancellation: &McpCancellation) -> Result<(), McpCatalogStop> {
         if cancellation.is_cancelled() {
             return Err(McpCatalogStop::Cancelled);

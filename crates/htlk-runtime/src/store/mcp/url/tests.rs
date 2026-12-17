@@ -1,5 +1,73 @@
 use super::*;
 use crate::failure::FailureCode;
+use crate::{
+    failure::RuntimeFailure,
+    mcp::client::{
+        McpAwaitReply, McpClientAuthorization, McpClientAuthorizer, McpClientConfig,
+        McpClientHandler, McpClientPersistence, McpClientService, McpInteractionHost,
+        McpInteractionResponse, McpUrlAddress,
+    },
+};
+use std::sync::Arc;
+
+struct Host;
+impl crate::clock::CoordinatorClock for Host {
+    fn now_ms(&self) -> Result<i64, RuntimeFailure> {
+        Ok(6)
+    }
+}
+impl McpClientAuthorizer for Host {
+    fn authorize(
+        &self,
+        _: &HostContext,
+        _: McpClientAuthorization<'_>,
+    ) -> Result<(), RuntimeFailure> {
+        Ok(())
+    }
+}
+
+async fn consent(f: &Fixture, id: Digest, params: Digest, callback: Digest) {
+    let persistence = McpClientPersistence::new(f.store.clone(), Arc::new(Host));
+    let handler: Arc<dyn McpClientHandler> = Arc::new(McpAwaitReply::new(persistence.clone()));
+    let config = McpClientConfig::new(
+        Default::default(),
+        [(McpClientService::ElicitationUrl, handler)].into(),
+        None,
+    )
+    .unwrap()
+    .with_persistence(persistence)
+    .with_authorizer(Arc::new(Host));
+    let host = McpInteractionHost::new(config).unwrap();
+    let address = McpUrlAddress {
+        interaction_id: id,
+        server: SERVER,
+        session: f.session,
+    };
+    let submit = |request_digest| {
+        host.respond_url(
+            f.owner.host(),
+            &f.owner,
+            address,
+            McpInteractionResponse {
+                request_digest,
+                idempotency_key: "consent",
+                result: JsonDocument::new(br#"{"action":"accept"}"#, &Limits::default()).unwrap(),
+            },
+        )
+    };
+    assert_eq!(
+        submit(callback).await.unwrap_err().code(),
+        FailureCode::Digest
+    );
+    assert_eq!(f.inspect(id).await.consent, McpUrlConsent::Pending);
+    let receipt = submit(params).await.unwrap();
+    assert_eq!(receipt.interaction_id, id);
+    assert_eq!(
+        submit(params).await.unwrap().reply_digest,
+        receipt.reply_digest
+    );
+    assert_eq!(f.inspect(id).await.consent, McpUrlConsent::Accepted);
+}
 
 const SERVER: Digest = Digest::from_bytes([3; 32]);
 const PARAMS: &str = r#"{"mode":"url","url":"https://example.invalid/visit","message":"Confirm","elicitationId":"visit"}"#;
@@ -171,8 +239,13 @@ async fn a_callback_is_bound_to_the_original_method_and_live_session() {
             assert_eq!(result, Err(StoreError::Invalid));
             continue;
         }
-        let saved = f.inspect(result.unwrap()).await;
+        let id = result.unwrap();
+        let saved = f.inspect(id).await;
         assert_eq!(saved.callback_id, Some(record.id));
+        f.store
+            .begin_mcp_work(&f.owner, record.id, 5, 8, 1)
+            .await
+            .unwrap();
         assert_eq!(saved.consent, McpUrlConsent::Pending);
         assert_eq!(
             saved.request.params().digest(),
@@ -180,6 +253,13 @@ async fn a_callback_is_bound_to_the_original_method_and_live_session() {
                 .unwrap()
                 .digest()
         );
+        consent(
+            &f,
+            id,
+            saved.request.params().digest(),
+            record.request_digest,
+        )
+        .await;
     }
 }
 
