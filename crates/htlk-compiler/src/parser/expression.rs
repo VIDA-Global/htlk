@@ -184,9 +184,7 @@ impl Parser {
     }
     fn call_or_name(&mut self, w: String) -> Result<ExprKind> {
         let mut name = vec![w];
-        while self.eat(".") {
-            name.push(self.dotted_part(Self::identifier)?);
-        }
+        self.dotted_parts(Self::identifier, |part| name.push(part))?;
         if self.eat("(") {
             Ok(ExprKind::Call(name, self.sequence(")", |p| p.expr(0))?))
         } else {
