@@ -1,5 +1,7 @@
 //! Fence session generations before opening a durable epoch. Track every wire through cleanup.
 use super::*;
+#[cfg(all(test, feature = "sqlite"))]
+mod tests;
 use crate::store::McpStoredSession;
 impl Supervisor {
     pub(super) async fn open(&self, request: Opening) -> Result<Arc<Wire>, RuntimeFailure> {
