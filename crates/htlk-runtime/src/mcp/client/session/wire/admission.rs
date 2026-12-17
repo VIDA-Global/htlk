@@ -2,6 +2,8 @@
 use super::*;
 use exchange::Exchange;
 use tokio::time::Instant;
+#[cfg(test)]
+mod tests;
 struct Authority {
     context: Option<McpAttemptContext>,
     task_key: Option<Digest>,

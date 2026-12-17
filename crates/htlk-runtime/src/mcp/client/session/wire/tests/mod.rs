@@ -8,10 +8,14 @@ pub(super) struct Fixture {
 }
 
 pub(super) async fn open() -> Fixture {
+    with_request_limit(2).await
+}
+
+pub(super) async fn with_request_limit(requests_per_session: usize) -> Fixture {
     let limits = Limits::default();
     let bounds = McpClientLimits {
         pending_requests: 2,
-        requests_per_session: 2,
+        requests_per_session,
         callbacks: 2,
         ..Default::default()
     };
