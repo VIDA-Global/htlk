@@ -1,6 +1,7 @@
 use super::super::tests::open;
 use super::*;
 use reqwest::Method;
+mod exchange;
 
 #[test]
 fn only_transport_interruption_with_an_existing_event_id_is_resumable() {
