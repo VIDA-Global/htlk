@@ -4,6 +4,7 @@ mod locations;
 mod references;
 #[path = "../../tests/support/analysis.rs"]
 mod support;
+mod waits;
 
 use super::{NativeSchemaOptions, analyze_document};
 use crate::{DiagnosticSeverity, ScopeUse};
