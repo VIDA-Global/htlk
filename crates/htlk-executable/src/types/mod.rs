@@ -2,6 +2,8 @@
 
 mod builtin;
 mod error;
+#[cfg(test)]
+mod tests;
 pub use builtin::builtin_record_type;
 pub use error::TypeError;
 mod wire;
