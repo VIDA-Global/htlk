@@ -3,6 +3,105 @@ use crate::execution::{control, step};
 use crate::failure::RuntimeFailure;
 use crate::mcp::{McpOutcome, client::McpRpcError};
 
+#[actix::test]
+async fn recovery_binds_the_local_node_and_attempt_to_the_live_store_owner() {
+    let (runtime, _, lease, _) = step::tests::waiting_run().await;
+    let limits = &runtime.config.limits;
+    let mut saved = records(&runtime, &lease).await;
+    let scope = step::tests::root_state(&runtime, &lease).await;
+    let node = &scope.definition.fields().nodes[0];
+    saved.invocation = scope.nodes[node.id()].clone();
+    let invocation_id = saved.invocation.key.id.parse().unwrap();
+    let attempt_id = AttemptId::new(invocation_id, 1, limits).unwrap();
+    let mut claim = McpGraphAttempt {
+        namespace: runtime
+            .store
+            .inspection_position()
+            .await
+            .unwrap()
+            .namespace()
+            .to_owned(),
+        origin: McpOperationOrigin {
+            run_id: lease.run_id().clone(),
+            invocation_id,
+            attempt_id,
+        },
+        executable: saved.header.fingerprint,
+        binding: hash_bytes(b"binding"),
+        request_digest: hash_bytes(b"request"),
+        dispatch_fence: lease.fence(),
+        deadline_ms: 1400,
+    };
+    let verify = |claim: &McpGraphAttempt| {
+        saved.node_identity(scope.id, node, claim, claim.executable, limits)
+    };
+    verify(&claim).unwrap();
+    claim.origin.invocation_id =
+        InvocationId::new(scope.id, &"other".parse().unwrap(), limits).unwrap();
+    assert_eq!(verify(&claim).unwrap_err().code(), FailureCode::Digest);
+    claim.origin.invocation_id = invocation_id;
+    assert_eq!(owner(&runtime, &lease, &claim).await.unwrap(), saved.header);
+    claim.namespace.push('0');
+    assert_eq!(
+        owner(&runtime, &lease, &claim).await.unwrap_err().code(),
+        FailureCode::Digest
+    );
+    claim.namespace.pop();
+    let next = runtime
+        .store
+        .acquire(lease.run_id(), "replacement".into(), 10000, 12000)
+        .await
+        .unwrap();
+    assert_eq!(
+        owner(&runtime, &lease, &claim).await.unwrap_err().code(),
+        StoreError::Fenced.code()
+    );
+    assert_eq!(
+        owner(&runtime, &next, &claim).await.unwrap().fence,
+        next.fence()
+    );
+}
+
+#[actix::test]
+async fn recovery_checks_the_complete_wire_length_before_saving_success_or_error() {
+    let (mut runtime, _, _, _) = step::tests::waiting_run().await;
+    Arc::get_mut(&mut runtime)
+        .unwrap()
+        .config
+        .limits
+        .max_document_bytes = 4096;
+    let delivery = McpDelivery::ResponseReceived;
+    for size in [512, 513] {
+        let raw = format!("{{}}{}", " ".repeat(size - 2)).into_bytes();
+        let outcome = McpOutcome {
+            delivery,
+            result: Ok(raw.clone()),
+        };
+        let success = saved_response(&runtime, outcome, None);
+        let rpc = r#"{"code":-32603,"message":"@"}"#;
+        let bytes = rpc
+            .replace('@', &"x".repeat(size + 1 - rpc.len()))
+            .into_bytes();
+        let error = McpRpcError::from_bytes(&bytes, &runtime.config.limits).unwrap();
+        let failed = McpOutcome {
+            delivery,
+            result: Err(RuntimeFailure::new(FailureCode::McpProtocol)),
+        };
+        let failure = saved_response(&runtime, failed, Some(error));
+        for (result, name, original) in [(success, "raw", raw), (failure, "protocol_error", bytes)]
+        {
+            if size == 512 {
+                assert_eq!(
+                    field(&result.unwrap(), name).unwrap(),
+                    &Value::Bytes(original)
+                );
+            } else {
+                assert_eq!(result.unwrap_err().code(), FailureCode::McpProtocol);
+            }
+        }
+    }
+}
+
 async fn records(runtime: &Runtime, lease: &RunLease) -> Records {
     let header = runtime.store.run_header(lease.run_id()).await.unwrap();
     let mut scope = runtime

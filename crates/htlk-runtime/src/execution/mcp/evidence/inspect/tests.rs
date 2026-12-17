@@ -192,4 +192,54 @@ async fn selected_attempt_binds_the_invocation_and_shares_one_original_and_recor
     let view = reader.view(&node, reader.selected(&node).unwrap(), &binding);
     reject_substitution(&mut reader, &binding, &view);
     budgets(&mut reader, &binding, &view);
+    reconstruction(&mut reader, &binding, &view, node.origin_executable).await;
+}
+
+async fn reconstruction(
+    reader: &mut Inspection<'_>,
+    binding: &McpBinding,
+    original: &McpEvidenceView,
+    origin: Digest,
+) {
+    let executable = reader.runtime.admitted(origin).await.unwrap();
+    let normalize = |bytes: &[u8]| assess(reader.runtime, &executable, binding, bytes).unwrap();
+    let expected = normalize(RAW);
+    let size = expected.envelope().document().as_bytes().len();
+    let mut record = evidence(reader, binding);
+    let observation = Observation {
+        identity: (reader.invocation, reader.attempt),
+        binding,
+        raw_digest: hash_bytes(RAW),
+        delivery: McpDelivery::ResponseReceived,
+    };
+    let mut view = original.clone();
+    reader.remaining = size;
+    // Processing failures do not claim an envelope; successful reconstruction
+    // may be inspected without rewriting the historical failure.
+    reader
+        .normalized(&mut view, normalize(RAW), Some(&record))
+        .unwrap();
+    assert!(view.normalized.is_some());
+    record.payload = observation
+        .record_value(
+            Ok(&expected),
+            &SecurityLabels::default(),
+            &reader.runtime.config.limits,
+        )
+        .unwrap();
+    let mut view = original.clone();
+    let different = normalize(br#"{"content":[{"type":"text","text":"other"}]}"#);
+    assert_eq!(
+        reader
+            .normalized(&mut view, different, Some(&record))
+            .unwrap_err()
+            .code(),
+        FailureCode::Digest
+    );
+    assert!(view.normalized.is_none());
+    reader.remaining = size - 1;
+    reader
+        .normalized(&mut view, expected, Some(&record))
+        .unwrap();
+    assert!(view.normalized_truncated && view.normalized.is_none());
 }
