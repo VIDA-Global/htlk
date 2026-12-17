@@ -53,7 +53,32 @@ impl CoordinatorClock for Clock {
 struct Held {
     descriptors: BTreeMap<Digest, JsonDocument>,
     sent: AtomicUsize,
+    dispatched: tokio::sync::Notify,
     release: AtomicBool,
+}
+impl Held {
+    fn new(graph: &htlk_executable::CanonicalDocument, release: bool) -> Self {
+        let fields = graph.fields();
+        Self {
+            descriptors: fields
+                .bindings
+                .values()
+                .map(|b| (b.descriptor(), fields.documents[&b.descriptor()].clone()))
+                .collect(),
+            sent: AtomicUsize::new(0),
+            dispatched: tokio::sync::Notify::new(),
+            release: AtomicBool::new(release),
+        }
+    }
+    async fn wait_for_dispatch(&self) {
+        tokio::time::timeout(
+            Duration::from_millis(support::store::io_budget_ms(10000)),
+            self.dispatched.notified(),
+        )
+        .await
+        .expect("no MCP dispatch before simulated crash");
+        assert_eq!(self.sent.load(Ordering::SeqCst), 1);
+    }
 }
 const RESPONSE: &[u8] =
     br#"{"content":[],"structuredContent":{"evidence_text":"recorded before crash"}}"#;
@@ -74,6 +99,7 @@ impl McpAdapter for Held {
     ) -> McpFuture<'a, Vec<u8>> {
         Box::pin(async move {
             self.sent.fetch_add(1, Ordering::SeqCst);
+            self.dispatched.notify_one();
             while !self.release.load(Ordering::SeqCst) {
                 actix::clock::sleep(Duration::from_millis(1)).await;
             }
@@ -211,11 +237,12 @@ fn reopened_response_recorded_checkpoint_finishes_with_no_mcp_adapter_and_matche
         let path=std::env::temp_dir().join(format!("htlk-runtime-recovery-{}-{}.sqlite",std::process::id(),NEXT.fetch_add(1,Ordering::SeqCst)));
         let (compiler,registry)=support::native_compiler_with_timeouts(10000,5000);let registry=Arc::new(registry);
         let graph=compiler.compile_source(r#"ir_version="0.1" graph test.crash{inputs={}outputs={value=json}nodes{args=eval(json,{query="question"}) lookup=call(mcp.tool("research","lookup"))}edges{edge args{from=args.outputs.value to=lookup.inputs.arguments}edge value{from=lookup.outputs.value to=outputs.value}}}"#,&support::catalogs()).unwrap();
-        let adapter=Arc::new(Held{descriptors:graph.canonical_document.fields().bindings.values().map(|b|(b.descriptor(),graph.canonical_document.fields().documents[&b.descriptor()].clone())).collect(),sent:AtomicUsize::new(0),release:AtomicBool::new(false)});
+        let adapter=Arc::new(Held::new(&graph.canonical_document,false));
         let clock=Arc::new(Clock(AtomicI64::new(1000)));let store=SqliteStore::open(&path,StoreConfig::default()).await.unwrap();
         let runtime=Arc::new(Runtime::new(store.clone(),registry.clone(),Arc::new(Policy),RuntimeConfig::default()).unwrap().with_clock(clock.clone()).with_mcp(adapter.clone()));let caller=HostContext::new("alice".into(),&Limits::default()).unwrap();runtime.register_graph(&caller,&graph.executable_bytes,&[]).await.unwrap();
         let config=ExecutionConfig{lease_ms:100,poll_interval:Duration::from_millis(1),..Default::default()};let engine=ExecutionEngine::launch(runtime.clone(),config.clone()).unwrap();let run=runtime.start_run(&caller,graph.fingerprint,&BTreeMap::new(),"start",None).await.unwrap();
-        for _ in 0..2000{if adapter.sent.load(Ordering::SeqCst)==1{break}actix::clock::sleep(Duration::from_millis(1)).await;}assert_eq!(adapter.sent.load(Ordering::SeqCst),1);engine.shutdown().await.unwrap();
+        adapter.wait_for_dispatch().await;
+        engine.shutdown().await.unwrap();
         clock.0.store(1200,Ordering::SeqCst);let lease=store.acquire(&run.run_id,"checkpoint-owner".into(),1200,1300).await.unwrap();
         let attempt=store.records(&run.run_id,RecordFamily::Attempt,None,100).await.unwrap().pop().unwrap();
         let mut writes=vec![update(&attempt,change(&attempt.payload,[("dispatch_state",Value::Text("response_recorded".into()))]),true),RecordWrite{key:RecordKey{family:RecordFamily::Response,id:attempt.key.id.clone()},expected_revision:None,final_record:true,payload:object([("raw",Value::Bytes(RESPONSE.to_vec())),("raw_digest",Value::Text(htlk_executable::digest::hash_bytes(RESPONSE).to_string())),("delivery",Value::Text("response_received".into())),("influence_labels",SecurityLabels::default().to_value(&Limits::default()).unwrap())])}];
@@ -322,7 +349,7 @@ fn recorded_mcp_checkpoint_corruption_cannot_change_the_frozen_request_or_publis
         // self-consistently rehashed corruptions at a durable restart checkpoint.
         let normalization_template = {
             let store=SqliteStore::in_memory(StoreConfig::default()).await.unwrap();
-            let adapter=Arc::new(Held{descriptors:graph.canonical_document.fields().bindings.values().map(|b|(b.descriptor(),graph.canonical_document.fields().documents[&b.descriptor()].clone())).collect(),sent:AtomicUsize::new(0),release:AtomicBool::new(true)});
+            let adapter=Arc::new(Held::new(&graph.canonical_document,true));
             let runtime=Arc::new(Runtime::new(store.clone(),registry.clone(),Arc::new(Policy),RuntimeConfig::default()).unwrap().with_mcp(adapter.clone()));
             let caller=HostContext::new("alice".into(),&Limits::default()).unwrap();
             runtime.register_graph(&caller,&graph.executable_bytes,&[]).await.unwrap();
@@ -361,10 +388,10 @@ fn recorded_mcp_checkpoint_corruption_cannot_change_the_frozen_request_or_publis
             (false,"normalization:failure_shape",Value::Integer(7)),
         ];
         for(response_field,field,value)in cases{
-            let adapter=Arc::new(Held{descriptors:graph.canonical_document.fields().bindings.values().map(|b|(b.descriptor(),graph.canonical_document.fields().documents[&b.descriptor()].clone())).collect(),sent:AtomicUsize::new(0),release:AtomicBool::new(false)});
+            let adapter=Arc::new(Held::new(&graph.canonical_document,false));
             let clock=Arc::new(Clock(AtomicI64::new(1000)));let store=SqliteStore::in_memory(StoreConfig::default()).await.unwrap();let caller=HostContext::new("alice".into(),&Limits::default()).unwrap();let runtime=Arc::new(Runtime::new(store.clone(),registry.clone(),Arc::new(Policy),RuntimeConfig::default()).unwrap().with_clock(clock.clone()).with_mcp(adapter.clone()));runtime.register_graph(&caller,&graph.executable_bytes,&[]).await.unwrap();
             let config=ExecutionConfig{lease_ms:100,poll_interval:Duration::from_millis(1),..Default::default()};let engine=ExecutionEngine::launch(runtime.clone(),config.clone()).unwrap();let run=runtime.start_run(&caller,graph.fingerprint,&BTreeMap::new(),"checkpoint",None).await.unwrap();
-            let deadline=std::time::Instant::now()+Duration::from_secs(10);while adapter.sent.load(Ordering::SeqCst)==0{assert!(std::time::Instant::now()<deadline);actix::clock::sleep(Duration::from_millis(1)).await;}
+            adapter.wait_for_dispatch().await;
             engine.shutdown().await.unwrap();clock.0.store(1200,Ordering::SeqCst);let lease=store.acquire(&run.run_id,"checkpoint".into(),1200,1300).await.unwrap();let attempt=store.records(&run.run_id,RecordFamily::Attempt,None,100).await.unwrap().pop().unwrap();
             let Value::Map(attempt_fields)=&attempt.payload else{panic!()};
             let invocation=match attempt_fields.get("invocation_id").unwrap(){Value::Text(id)=>id.parse().unwrap(),_=>panic!()};

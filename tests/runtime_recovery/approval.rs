@@ -96,22 +96,7 @@ async fn recovery_checks_approval_identity_and_input_even_with_a_recomputed_requ
         "invocation_id",
         "valid",
     ] {
-        let adapter = Arc::new(Held {
-            descriptors: graph
-                .canonical_document
-                .fields()
-                .bindings
-                .values()
-                .map(|b| {
-                    (
-                        b.descriptor(),
-                        graph.canonical_document.fields().documents[&b.descriptor()].clone(),
-                    )
-                })
-                .collect(),
-            sent: AtomicUsize::new(0),
-            release: AtomicBool::new(true),
-        });
+        let adapter = Arc::new(Held::new(&graph.canonical_document, true));
         let store = SqliteStore::in_memory(StoreConfig::default())
             .await
             .unwrap();
