@@ -1,6 +1,26 @@
 use super::*;
 
 #[test]
+fn diagnostics_distinguish_representation_failures_and_expose_only_offsets_for_invalid_keys() {
+    for (error, detail) in [
+        (JsonError::UnsafeNumber, "number"),
+        (JsonError::UnsupportedValue, "bytes"),
+        (JsonError::NonCanonical, "canonical"),
+        (JsonError::AllocationFailed, "allocation"),
+        (JsonError::Serialization, "serialization"),
+    ] {
+        assert!(error.to_string().contains(detail));
+    }
+    let error = JsonDocument::new(br#"{"secret":0,"secret":1}"#, &Limits::default()).unwrap_err();
+    let JsonError::DuplicateKey { offset } = error else {
+        panic!("expected duplicate key")
+    };
+    let message = error.to_string();
+    assert!(message.contains(&format!("byte {offset}")));
+    assert!(!message.contains("secret"));
+}
+
+#[test]
 fn unicode_preflight_round_trips_utf16_at_scalar_boundaries_without_consuming_the_delimiter() {
     let limits = Limits::default();
     for scalar in [

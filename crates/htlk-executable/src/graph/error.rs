@@ -1,4 +1,6 @@
 use std::fmt;
+#[cfg(test)]
+mod tests;
 
 use crate::cbor as htlk_cbor;
 use htlk_cbor::LimitKind;
