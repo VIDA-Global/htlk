@@ -6,7 +6,7 @@ mod admission;
 mod exchange;
 mod routing;
 #[cfg(test)]
-mod shutdown_tests;
+mod tests;
 use crate::mcp::{as_map, as_text, get};
 use htlk_executable::McpTransport;
 use std::{

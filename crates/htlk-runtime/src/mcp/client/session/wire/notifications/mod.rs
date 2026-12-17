@@ -7,6 +7,8 @@ use htlk_analyzer::{McpMessageKind, validate_mcp_message};
 mod control;
 mod progress;
 mod subscription;
+#[cfg(test)]
+mod tests;
 use McpNotificationIgnored as Ignored;
 pub(super) struct SubscriptionObservation {
     state: McpResourceUpdateState,

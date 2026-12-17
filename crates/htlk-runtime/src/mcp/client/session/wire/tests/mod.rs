@@ -1,10 +1,21 @@
 use super::*;
 
-#[actix::test]
-async fn owner_shutdown_waits_for_an_evicted_wire() {
+pub(super) struct Fixture {
+    pub(super) wire: Arc<Wire>,
+    registry: Registry,
+    stop: Arc<McpCancellation>,
+    lifetime: Arc<McpCancellation>,
+}
+
+pub(super) async fn open() -> Fixture {
     let limits = Limits::default();
-    let config =
-        Arc::new(McpClientConfig::new(McpClientLimits::default(), BTreeMap::new(), None).unwrap());
+    let bounds = McpClientLimits {
+        pending_requests: 2,
+        requests_per_session: 2,
+        callbacks: 2,
+        ..Default::default()
+    };
+    let config = Arc::new(McpClientConfig::new(bounds, BTreeMap::new(), None).unwrap());
     let stop = Arc::new(McpCancellation::new());
     let lifetime = Arc::new(McpCancellation::new());
     let registry = Registry::default();
@@ -34,6 +45,22 @@ async fn owner_shutdown_waits_for_an_evicted_wire() {
         environment: BTreeMap::new(),
     }, limits, lifetime:lifetime.clone()}).await.unwrap();
 
+    Fixture {
+        wire,
+        registry,
+        stop,
+        lifetime,
+    }
+}
+
+#[actix::test]
+async fn owner_shutdown_waits_for_an_evicted_wire() {
+    let Fixture {
+        wire,
+        registry,
+        stop,
+        lifetime,
+    } = open().await;
     // Force the lookup watcher to win the race while the wire is still open.
     let hold = wire.cleanup.lock().await;
     lifetime.cancel();
