@@ -6,6 +6,8 @@ use crate::store::{McpStoredInteraction, McpWorkClaim, McpWorkState};
 mod attribution;
 mod delivery;
 mod execution;
+#[cfg(test)]
+mod tests;
 use crate::store::McpRemoteTaskRecord;
 use tokio::time::Instant;
 pub(super) struct Callback {

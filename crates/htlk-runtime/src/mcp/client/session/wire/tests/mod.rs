@@ -1,4 +1,7 @@
 use super::*;
+#[cfg(feature = "sqlite")]
+mod callbacks;
+mod registrations;
 
 pub(super) struct Fixture {
     pub(super) wire: Arc<Wire>,
