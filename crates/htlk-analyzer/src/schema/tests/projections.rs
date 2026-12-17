@@ -7,6 +7,57 @@ fn field(name: &str) -> PathStep {
 }
 
 #[test]
+fn declared_fields_stop_at_instance_boundaries_but_include_references_and_conditional_branches() {
+    let (catalog, _) = catalog(
+        r##"{
+        "$id":"https://example.org/root",
+        "properties":{"a":{"properties":{"nested":true}}},
+        "$defs":{"used":{"properties":{"b":true}},"unused":{"properties":{"hidden":true}}},
+        "allOf":[{"$ref":"#/$defs/used"},{"properties":{"a":true}}],
+        "anyOf":[{"properties":{"c":true}}],"oneOf":[{"properties":{"d":true}}],
+        "if":{"properties":{"predicate":true}},
+        "then":{"properties":{"e":true}},"else":{"properties":{"f":true}},
+        "dependentSchemas":{"a/~":{"properties":{"g":true}}},
+        "x-htlk-private-declared-fields":["forged"]
+    }"##,
+    );
+    let limits = Limits::default();
+    let fields = projection::ProjectionAdmission::default()
+        .fields(
+            &catalog,
+            "https://example.org/root",
+            &htlk_executable::JsonPointer::new("", &limits).unwrap(),
+            &limits,
+        )
+        .unwrap();
+    assert_eq!(fields, ["a", "b", "c", "d", "e", "f", "g"]);
+}
+
+#[test]
+fn projection_admission_charges_each_root_even_when_declared_names_are_empty() {
+    let uri = "https://example.org/root";
+    let (catalog, _) =
+        catalog(r#"{"$id":"https://example.org/root","properties":{"":true,"π":true}}"#);
+    let root = htlk_executable::JsonPointer::new("", &Limits::default()).unwrap();
+    // Root pointer, resource location and both field names each occupy one entry.
+    let per_root = uri.len() + "π".len() + 4;
+    for allowance in [2 * per_root - 1, 2 * per_root] {
+        let limits = Limits {
+            max_document_bytes: allowance,
+            ..Default::default()
+        };
+        let mut admission = projection::ProjectionAdmission::default();
+        let mut admit = || admission.fields(&catalog, uri, &root, &limits);
+        assert_eq!(admit().unwrap(), ["", "π"]);
+        if allowance == 2 * per_root {
+            assert_eq!(admit().unwrap(), ["", "π"]);
+        } else {
+            assert_eq!(admit(), Err(NativeSchemaError::AdmissionLimit));
+        }
+    }
+}
+
+#[test]
 fn projection_depth_exhaustion_proves_neither_presence_nor_scalar_family() {
     let (catalog, _) = catalog(
         r##"{"$id":"https://example.org/items","type":"array","items":{
