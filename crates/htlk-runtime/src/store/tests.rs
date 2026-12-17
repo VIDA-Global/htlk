@@ -3,6 +3,7 @@ mod callbacks;
 mod checkpoints;
 mod delivery;
 mod ownership;
+mod partitions;
 mod provenance;
 mod publication;
 mod remote;
