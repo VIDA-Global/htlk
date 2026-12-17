@@ -4,6 +4,8 @@ mod call;
 pub(crate) mod checked;
 mod collection;
 mod projection;
+#[cfg(test)]
+mod tests;
 use projection::project;
 type Evaluated = Result<EvaluationValue, EvaluationError>;
 
