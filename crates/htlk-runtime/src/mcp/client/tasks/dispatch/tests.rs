@@ -4,7 +4,7 @@ use crate::{
     HostContext,
     mcp::{
         McpEndpoint,
-        client::{McpClientConfig, McpOwner, McpOwnerScope, NativeMcpClient},
+        client::{McpClientConfig, McpClientLimits, McpOwner, McpOwnerScope, NativeMcpClient},
     },
 };
 use htlk_executable::{McpTransport, ServerIdentity};
@@ -49,6 +49,15 @@ fn doc(raw: &str) -> JsonDocument {
     JsonDocument::new(raw.as_bytes(), &Limits::default()).unwrap()
 }
 
+fn local_client() -> NativeMcpClient {
+    let limits = McpClientLimits {
+        timeout_ms: 2_000,
+        ..Default::default()
+    };
+    let config = McpClientConfig::new(limits, Default::default(), None).unwrap();
+    NativeMcpClient::new(config).unwrap()
+}
+
 async fn open(client: &NativeMcpClient) -> McpClientSession {
     let limits = Limits::default();
     let owner = McpOwner::new(
@@ -85,8 +94,7 @@ async fn open(client: &NativeMcpClient) -> McpClientSession {
 
 #[actix::test]
 async fn task_creation_requires_a_single_working_identity_and_never_returns_inline_content() {
-    let config = McpClientConfig::new(Default::default(), Default::default(), None).unwrap();
-    let client = NativeMcpClient::new(config).unwrap();
+    let client = local_client();
     let session = open(&client).await;
     let descriptor = doc(
         r#"{"name":"work","inputSchema":{"type":"object"},"execution":{"taskSupport":"optional"}}"#,

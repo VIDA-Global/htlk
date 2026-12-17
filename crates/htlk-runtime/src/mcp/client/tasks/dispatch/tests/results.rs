@@ -16,8 +16,7 @@ fn limits() -> McpTaskLimits {
 
 #[actix::test]
 async fn only_related_rpc_errors_after_failed_or_cancelled_status_establish_a_result() {
-    let config = McpClientConfig::new(Default::default(), Default::default(), None).unwrap();
-    let client = NativeMcpClient::new(config).unwrap();
+    let client = local_client();
     let session = open(&client).await;
     for (id, status, correlated) in [
         ("rpc-live", "working", false),
@@ -43,8 +42,7 @@ async fn only_related_rpc_errors_after_failed_or_cancelled_status_establish_a_re
 
 #[actix::test]
 async fn tool_results_cannot_contradict_terminal_status_or_reopen_completed_work() {
-    let config = McpClientConfig::new(Default::default(), Default::default(), None).unwrap();
-    let client = NativeMcpClient::new(config).unwrap();
+    let client = local_client();
     let session = open(&client).await;
     for (id, status) in [("failure", "completed"), ("success", "failed")] {
         let mut task = resume(&session, id, status);
@@ -78,8 +76,7 @@ async fn tool_results_cannot_contradict_terminal_status_or_reopen_completed_work
 
 #[actix::test]
 async fn cancelled_wait_uses_a_fresh_control_and_failed_poll_preserves_its_reply() {
-    let config = McpClientConfig::new(Default::default(), Default::default(), None).unwrap();
-    let client = NativeMcpClient::new(config).unwrap();
+    let client = local_client();
     let session = open(&client).await;
     let mut active = resume(&session, "live", "working");
     let stop = token();

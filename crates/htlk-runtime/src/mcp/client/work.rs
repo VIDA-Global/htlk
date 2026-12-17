@@ -491,7 +491,8 @@ mod audit_tests {
             let store = crate::store::SqliteStore::in_memory(Default::default()).await.unwrap();
             let actor = HostContext::new("alice".into(), &Limits::default()).unwrap();
             let owner = store.acquire_mcp_owner(&actor, "cache", 1, 1000).await.unwrap();
-            let config = McpClientConfig::new(McpClientLimits::default(), BTreeMap::new(), None).unwrap()
+            let bounds = McpClientLimits { timeout_ms: 2_000, ..Default::default() };
+            let config = McpClientConfig::new(bounds, BTreeMap::new(), None).unwrap()
                 .with_persistence(McpClientPersistence::new(store.clone(), Arc::new(Clock)))
                 .with_authorizer(Arc::new(Policy));
             let client = NativeMcpClient::new(config.clone()).unwrap();
