@@ -1,6 +1,91 @@
 use super::*;
 
 #[actix::test]
+async fn only_valid_related_results_from_the_final_operation_retire_task_progress() {
+    let fixture = open().await;
+    let wire = &fixture.wire;
+    let reply = async |number, target, payload: &str| {
+        let id = McpRequestId::Integer(number);
+        let (mut request, mut receive) = pending(number);
+        request.task_creation = number == 11;
+        request.task_target = target;
+        wire.pending.lock().unwrap().insert(id.clone(), request);
+        let bytes = format!(r#"{{"jsonrpc":"2.0","id":{number},"result":{payload}}}"#);
+        wire.route(bytes.as_bytes(), Some(&id), true).await.unwrap();
+        assert_eq!(
+            receive.try_recv().unwrap().delivery,
+            McpDelivery::ResponseReceived
+        );
+    };
+    let creation = r#"{"task":{"taskId":"live","status":"working","createdAt":"2026-01-01T00:00:00Z","lastUpdatedAt":"2026-01-01T00:00:00Z","ttl":null}}"#;
+    reply(11, None, creation).await;
+    let active = || {
+        wire.task_progress
+            .lock()
+            .unwrap()
+            .contains_key(&McpProgressToken::integer(11))
+    };
+    assert!(active());
+    let result =
+        r#"{"content":[],"_meta":{"io.modelcontextprotocol/related-task":{"taskId":"live"}}}"#;
+    let invalid =
+        r#"{"content":false,"_meta":{"io.modelcontextprotocol/related-task":{"taskId":"live"}}}"#;
+    for (number, task, final_result, payload) in [
+        (12, "live", false, result),
+        (13, "live", true, invalid),
+        (14, "live", true, r#"{"content":[]}"#),
+        (15, "other", true, result),
+    ] {
+        reply(number, Some((task.into(), final_result)), payload).await;
+        assert!(active());
+    }
+    reply(16, Some(("live".into(), true)), result).await;
+    assert!(!active());
+    wire.close().await;
+}
+
+#[actix::test]
+async fn malformed_and_misassociated_replies_cannot_consume_a_sent_request() {
+    let fixture = open().await;
+    let wire = &fixture.wire;
+    let id = McpRequestId::Integer(7);
+    let wrong = McpRequestId::Integer(8);
+    let (request, mut receive) = pending(7);
+    wire.pending.lock().unwrap().insert(id.clone(), request);
+    for (payload, association, allowed) in [
+        (r#""result":{}"#, &wrong, true),
+        (r#""result":{}"#, &id, false),
+        (r#""error":{"code":"1","message":"bad"}"#, &id, true),
+        (r#""error":{"code":1,"message":false}"#, &id, true),
+        (
+            r#""result":{},"error":{"code":1,"message":"bad"}"#,
+            &id,
+            true,
+        ),
+        (r#""result":false"#, &id, true),
+    ] {
+        let bytes = format!(r#"{{"jsonrpc":"2.0","id":7,{payload}}}"#);
+        assert_eq!(
+            wire.route(bytes.as_bytes(), Some(association), allowed)
+                .await
+                .unwrap_err()
+                .code(),
+            FailureCode::McpProtocol
+        );
+        assert!(wire.pending.lock().unwrap().contains_key(&id));
+    }
+    wire.route(
+        br#"{"jsonrpc":"2.0","id":7,"error":{"code":-32602,"message":"invalid"}}"#,
+        Some(&id),
+        true,
+    )
+    .await
+    .unwrap();
+    assert!(receive.try_recv().unwrap().result.unwrap().is_err());
+    wire.close().await;
+}
+
+#[actix::test]
 async fn inline_results_and_rpc_errors_never_install_task_progress() {
     let fixture = open().await;
     let wire = &fixture.wire;
