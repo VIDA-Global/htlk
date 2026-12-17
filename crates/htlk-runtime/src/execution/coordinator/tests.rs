@@ -1,14 +1,14 @@
 use super::*;
 
-async fn coordinator() -> (Coordinator, ExecutionEngine) {
+async fn coordinator() -> Coordinator {
     let (runtime, _, lease, _) = step::tests::waiting_run().await;
     let config = ExecutionConfig {
-        scope: ExecutionScope::Attached,
         poll_interval: Duration::from_secs(2),
         ..Default::default()
     };
-    let engine = ExecutionEngine::launch(runtime.clone(), config.clone()).unwrap();
-    let actor = Coordinator {
+    // Drive handlers directly without a competing discovery loop.
+    let supervisor = Context::<Supervisor>::new();
+    Coordinator {
         stop: Arc::new(crate::mcp::McpCancellation::new()),
         runtime,
         config,
@@ -18,7 +18,7 @@ async fn coordinator() -> (Coordinator, ExecutionEngine) {
         busy: false,
         renewing: false,
         workers: SyncArbiter::start(1, || Worker),
-        parent: engine.address.downgrade(),
+        parent: supervisor.address().downgrade(),
         initial_time: 1000,
         renew_after: 1001,
         checking: false,
@@ -26,8 +26,7 @@ async fn coordinator() -> (Coordinator, ExecutionEngine) {
         deadline_wake: None,
         deadline_hint: None,
         working: None,
-    };
-    (actor, engine)
+    }
 }
 
 #[test]
@@ -39,7 +38,7 @@ fn deadline_delays_are_relative_and_elapsed_deadlines_are_immediate() {
 
 #[actix::test]
 async fn pending_deadline_checks_retain_the_earliest_worker_hint_and_never_defer_a_wake() {
-    let (mut actor, engine) = coordinator().await;
+    let mut actor = coordinator().await;
     let mut ctx = Context::new();
     actor.handle(CheckDeadline, &mut ctx);
     assert!(actor.checking);
@@ -61,12 +60,11 @@ async fn pending_deadline_checks_retain_the_earliest_worker_hint_and_never_defer
     assert_eq!(actor.deadline_wake, Some((scheduled, first)));
     actor.wake_deadline(&mut ctx, Duration::ZERO);
     assert_ne!(actor.deadline_wake.unwrap().1, first);
-    engine.shutdown().await.unwrap();
 }
 
 #[actix::test]
 async fn renewal_starts_at_the_boundary_and_recoverable_work_does_not_stop_the_actor() {
-    let (mut actor, engine) = coordinator().await;
+    let mut actor = coordinator().await;
     let mut ctx = Context::new();
     actor.handle(RenewLease, &mut ctx);
     assert!(!actor.renewing);
@@ -87,5 +85,4 @@ async fn renewal_starts_at_the_boundary_and_recoverable_work_does_not_stop_the_a
     actor.handle(Stop, &mut ctx);
     assert!(actor.stop.is_cancelled());
     assert!(!ctx.state().alive());
-    engine.shutdown().await.unwrap();
 }
