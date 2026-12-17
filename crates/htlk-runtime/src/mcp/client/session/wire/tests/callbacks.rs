@@ -1,5 +1,6 @@
 use super::*;
 use crate::{clock::SystemClock, store::SqliteStore};
+mod delivery;
 
 const PEER: &str = r#"
 const send = value => console.log(JSON.stringify({jsonrpc:"2.0", ...value}));
@@ -132,6 +133,8 @@ async fn typed_callbacks_dispatch_independently_and_invalid_host_results_stay_pr
     assert!(ids.try_recv().is_err());
     for (id, field) in [(first, "result"), (second, "error")] {
         let saved = store.mcp_interaction(&owner, id).await.unwrap();
+        assert_eq!(saved.send_attempts, 1);
+        assert!(!saved.transport_accepted);
         let raw = String::from_utf8(saved.reply.unwrap()).unwrap();
         assert!(!raw.contains("secret"));
         assert!(as_map(doc(&raw).value()).unwrap().get(field).is_some());
