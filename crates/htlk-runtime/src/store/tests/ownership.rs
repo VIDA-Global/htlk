@@ -1,6 +1,56 @@
 use super::*;
 
 #[actix::test]
+async fn invalid_time_and_oversized_owner_are_rejected_before_run_lookup() {
+    let mut config = StoreConfig::default();
+    config.limits.max_document_bytes = 512;
+    let store = SqliteStore::in_memory(config).await.unwrap();
+    let mut request = seed("authority");
+    let id = request.run_id.clone();
+    request.timestamp_ms = -1;
+    assert_eq!(store.create_run(request).await, Err(StoreError::Invalid));
+    // The CBOR text header takes three bytes at this length.
+    let exact = format!("{}x", "π".repeat(254));
+    for (owner, time, expected) in [
+        (exact.clone(), -1, StoreError::Invalid),
+        (format!("{exact}x"), 0, StoreError::Invalid),
+        (exact, 0, StoreError::Missing),
+    ] {
+        assert_eq!(
+            store.acquire(&id, owner, time, 1).await.err(),
+            Some(expected)
+        );
+    }
+    assert_eq!(counts(&store).await, (0, 0, 0));
+}
+
+#[test]
+fn operational_errors_preserve_actionable_codes_and_distinct_storage_diagnostics() {
+    use StoreError as E;
+    for (error, code) in [
+        (E::Budget, FailureCode::Budget),
+        (E::Expired, FailureCode::RetentionExpired),
+        (E::Fenced, FailureCode::Fenced),
+        (E::IdempotencyConflict, FailureCode::IdempotencyConflict),
+        (E::Corrupt, FailureCode::Digest),
+        (E::Invalid, FailureCode::Input),
+    ] {
+        assert_eq!(error.code(), code);
+    }
+    let mut messages = std::collections::BTreeSet::new();
+    for error in [
+        E::Database,
+        E::CommitUnknown,
+        E::Closed,
+        E::Schema,
+        E::Missing,
+        E::Corrupt,
+    ] {
+        assert!(messages.insert(error.to_string()), "{error:?}");
+    }
+}
+
+#[actix::test]
 async fn clock_regression_cannot_expire_or_shorten_an_existing_lease() {
     let store = SqliteStore::in_memory(Default::default()).await.unwrap();
     let mut seed = seed("window");
