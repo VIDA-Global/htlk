@@ -1,4 +1,5 @@
 use super::*;
+mod bindings;
 mod expressions;
 use crate::{DocumentAnalysis, LinkageError as L, LinkedDocument};
 use digest::Digest;
