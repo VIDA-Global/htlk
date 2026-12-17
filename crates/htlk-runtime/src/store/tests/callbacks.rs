@@ -3,6 +3,7 @@ use super::*;
 mod accounting;
 mod claims;
 mod ingress;
+mod leases;
 mod release;
 mod replies;
 use crate::{
@@ -113,8 +114,11 @@ fn accounting(seed: &RunSeed, origin: &McpOperationOrigin) -> Vec<RecordWrite> {
 
 impl Run {
     async fn new(change: impl FnOnce(&mut Vec<RecordWrite>)) -> Self {
-        let limits = Limits::default();
+        Self::with_limits(Limits::default(), change).await
+    }
+    async fn with_limits(limits: Limits, change: impl FnOnce(&mut Vec<RecordWrite>)) -> Self {
         let db = SqliteStore::in_memory(StoreConfig {
+            limits: limits.clone(),
             max_page_size: 1,
             ..Default::default()
         })
