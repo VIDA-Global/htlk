@@ -1,6 +1,8 @@
 //! Graph operation handles over the common bidirectional client; no reader lease
 //! is retained across external work. Runtime authorization and intent remain separate.
 use super::*;
+#[cfg(test)]
+mod tests;
 use client::{
     McpClientConfig, McpClientLimits, McpClientSession, McpOwner, McpOwnerScope, NativeMcpClient,
 };

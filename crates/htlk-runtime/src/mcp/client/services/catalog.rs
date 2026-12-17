@@ -1,5 +1,7 @@
 //! Admit whole pages and preserve the resume cursor at every incomplete stop.
 use super::*;
+#[cfg(test)]
+mod tests;
 impl McpClientSession {
     /// Lists one fully validated page of any catalog category. No operation is
     /// invoked and no descriptor is adopted. The item ceiling also applies to this
