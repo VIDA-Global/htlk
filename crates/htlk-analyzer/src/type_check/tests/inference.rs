@@ -5,6 +5,69 @@ fn expression(kind: E) -> Expression {
 }
 
 #[test]
+fn enclosing_depth_is_charged_once_per_operand_without_charging_siblings_twice() {
+    let env = ExpressionTypeEnvironment::default();
+    let limits = Limits {
+        max_depth: 32,
+        ..Default::default()
+    };
+    let flag = || Expression::literal(L::Boolean(true));
+    for kind in [
+        E::Not(Box::new(flag())),
+        E::Binary {
+            operator: B::And,
+            left: Box::new(flag()),
+            right: Box::new(flag()),
+        },
+        E::Record(vec![("a".into(), flag()), ("b".into(), flag())]),
+        E::List(vec![flag(), flag()]),
+        E::Get {
+            value: Box::new(expression(E::Record(vec![("flag".into(), flag())]))),
+            path: vec![PathStep::Field("flag".into())],
+        },
+    ] {
+        let height = if matches!(kind, E::Get { .. }) { 2 } else { 1 };
+        let expr = expression(kind);
+        let infer = |depth| {
+            let mut checker =
+                Checker::new(ExpressionContext::Eval, &env, Default::default(), &limits);
+            checker.infer(&expr, &[], depth)
+        };
+        infer(32 - height).unwrap();
+        assert_eq!(
+            infer(33 - height),
+            Err(ExpressionTypeError::LimitExceeded {
+                limit: LimitKind::Depth,
+                maximum: 32,
+            })
+        );
+    }
+}
+
+#[test]
+fn unrelated_siblings_do_not_increase_a_subtrees_schema_origin_work() {
+    let mut env = ExpressionTypeEnvironment::default();
+    let source = ValueReference::Input("optional".parse().unwrap());
+    env.references
+        .insert(source.clone(), Port::new(T::builtin(P::Boolean), false));
+    let optional = expression(E::Ref {
+        source,
+        path: vec![],
+    });
+    let list = expression(E::List(vec![optional.clone(), optional]));
+    let limits = Limits::default();
+    let mut checker = Checker::new(ExpressionContext::Eval, &env, Default::default(), &limits);
+    let mut costs = Vec::new();
+    for index in 0..3 {
+        let before = checker.work;
+        checker.infer(&list, &[index], 1).unwrap();
+        costs.push(checker.work - before);
+    }
+    assert_eq!(checker.checks.len(), 6);
+    assert_eq!(costs, vec![costs[0]; 3]);
+}
+
+#[test]
 fn child_error_is_present_and_nullable_and_a_projection_requires_a_runtime_check() {
     let mut env = ExpressionTypeEnvironment::default();
     let name: Identifier = "worker".parse().unwrap();

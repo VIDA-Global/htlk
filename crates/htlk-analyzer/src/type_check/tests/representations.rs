@@ -152,16 +152,17 @@ fn a_null_test_needs_no_content_check_but_two_nullable_inputs_do() {
 #[test]
 fn length_requires_a_check_only_when_some_variants_are_unsized() {
     let limits = &Limits::default();
-    for (variants, expected) in [
-        (vec![P::String, P::Bytes, P::Regex], Ok(vec![])),
+    let union = |variants: [P; 3]| ty(K::Union(variants.into_iter().map(T::builtin).collect()));
+    for (value, expected) in [
+        (T::builtin(P::Json), Ok(vec![Length])),
+        (union([P::String, P::Bytes, P::Regex]), Ok(vec![])),
         (
-            vec![P::Boolean, P::Integer, P::Float],
+            union([P::Boolean, P::Integer, P::Float]),
             Err(ExpressionTypeError::OperandType),
         ),
-        (vec![P::Integer, P::String, P::Null], Ok(vec![Length])),
+        (union([P::Integer, P::String, P::Null]), Ok(vec![Length])),
     ] {
         let mut env = ExpressionTypeEnvironment::default();
-        let value = ty(K::Union(variants.into_iter().map(T::builtin).collect()));
         let call = Expression::new(
             E::Call {
                 function: FunctionId::Core(C::Length),
