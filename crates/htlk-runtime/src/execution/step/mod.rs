@@ -49,7 +49,7 @@ pub(super) use selection::{bindings, frame};
 use std::{collections::BTreeMap, sync::Arc};
 
 #[cfg(all(test, feature = "sqlite"))]
-mod tests;
+pub(super) mod tests;
 
 #[derive(Clone)]
 pub(super) struct ScopeState {

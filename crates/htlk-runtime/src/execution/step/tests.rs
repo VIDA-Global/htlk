@@ -220,7 +220,7 @@ fn review_graph(limits: &Limits) -> (NativeRegistry, Vec<u8>) {
         .unwrap();
     (registry, bytes)
 }
-async fn waiting_run() -> (Arc<Runtime>, HostContext, RunLease, WaitId) {
+pub(in crate::execution) async fn waiting_run() -> (Arc<Runtime>, HostContext, RunLease, WaitId) {
     let limits = Limits::default();
     let (registry, bytes) = review_graph(&limits);
     // Single-record pages exercise the complete paginated observation boundary.

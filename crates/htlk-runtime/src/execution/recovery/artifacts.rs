@@ -1,5 +1,7 @@
 //! Check frozen input bytes, protection and producer port declarations.
 use super::*;
+#[cfg(all(test, feature = "sqlite"))]
+mod tests;
 pub(super) async fn manifest(
     runtime: &Runtime,
     executable: &Executable,
