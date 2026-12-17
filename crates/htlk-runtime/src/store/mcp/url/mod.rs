@@ -7,6 +7,8 @@ use crate::mcp::client::{
 };
 use crate::store::db as state_db;
 mod state;
+#[cfg(all(test, feature = "sqlite"))]
+mod tests;
 
 use crate::mcp::client::McpUrlAddress;
 /// Durable source of a URL callback.

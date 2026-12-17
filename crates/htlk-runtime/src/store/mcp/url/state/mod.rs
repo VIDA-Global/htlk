@@ -19,6 +19,8 @@ use htlk_executable::{
 };
 pub(super) mod consent;
 mod registration;
+#[cfg(test)]
+mod tests;
 pub(super) use consent::{Decision, respond};
 pub(super) use registration::{Registration, register, required};
 
