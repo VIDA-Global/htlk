@@ -13,7 +13,7 @@ async fn failed_creation_cannot_revoke_another_requests_progress_for_the_same_re
     let raw = r#"{"task":{"taskId":"shared","status":"working","createdAt":"2026-01-01T00:00:00Z","lastUpdatedAt":"2026-01-01T00:00:00Z","ttl":null}}"#;
     for (number, payload) in [(11, raw), (12, raw), (13, "{}")] {
         let id = McpRequestId::Integer(number);
-        let (mut request, receive) = pending(number);
+        let (mut request, mut receive) = pending(number);
         if number != 11 {
             // No durable intent exists for these two creation replies.
             request.task_key = Some(Digest::from_bytes([number as u8; 32]));
@@ -21,7 +21,7 @@ async fn failed_creation_cannot_revoke_another_requests_progress_for_the_same_re
         wire.pending.lock().unwrap().insert(id.clone(), request);
         let bytes = format!(r#"{{"jsonrpc":"2.0","id":{number},"result":{payload}}}"#);
         wire.route(bytes.as_bytes(), Some(&id), true).await.unwrap();
-        let reply = receive.await.unwrap();
+        let reply = receive.try_recv().unwrap();
         assert_eq!(reply.delivery, McpDelivery::ResponseReceived);
         assert_eq!(reply.raw_result.as_deref(), Some(payload.as_bytes()));
         if number != 11 {

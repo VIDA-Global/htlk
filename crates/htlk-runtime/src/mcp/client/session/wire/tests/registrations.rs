@@ -9,11 +9,11 @@ async fn inline_results_and_rpc_errors_never_install_task_progress() {
         (9, r#""error":{"code":-32603,"message":"failed"}"#),
     ] {
         let id = McpRequestId::Integer(number);
-        let (request, receiver) = pending(number);
+        let (request, mut receiver) = pending(number);
         wire.pending.lock().unwrap().insert(id.clone(), request);
         let raw = format!(r#"{{"jsonrpc":"2.0","id":{number},{body}}}"#);
         wire.route(raw.as_bytes(), Some(&id), true).await.unwrap();
-        let reply = receiver.await.unwrap();
+        let reply = receiver.try_recv().unwrap();
         assert_eq!(reply.request_id, Some(id));
         assert_eq!(reply.result.unwrap().is_ok(), number == 8);
         assert!(reply.task_registration.is_none());

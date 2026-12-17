@@ -10,7 +10,7 @@ fn ping(wire: &Wire) -> McpRequest {
 async fn only_a_sent_request_can_consume_one_exactly_correlated_response() {
     let fixture = open().await;
     let wire = &fixture.wire;
-    let exchange = wire
+    let mut exchange = wire
         .admit(
             &ping(wire),
             Authority {
@@ -48,7 +48,7 @@ async fn only_a_sent_request_can_consume_one_exactly_correlated_response() {
     wire.route(bytes.as_bytes(), Some(&exchange.key), true)
         .await
         .unwrap();
-    let reply = exchange.receive.await.unwrap();
+    let reply = exchange.receive.try_recv().unwrap();
     assert_eq!(reply.delivery, McpDelivery::ResponseReceived);
     assert_eq!(reply.request_id, Some(exchange.key));
     assert_eq!(reply.raw_result.unwrap(), br#"{ "ok": true }"#);
