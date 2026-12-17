@@ -12,6 +12,10 @@ struct Pending {
     request: Digest,
 }
 impl Pending {
+    async fn invocation(&self) -> StoredRecord {
+        let scope = step::tests::root_state(&self.runtime, &self.lease).await;
+        scope.nodes[&"review".parse::<crate::Identifier>().unwrap()].clone()
+    }
     async fn new() -> Self {
         let (runtime, actor, lease, _) = step::tests::waiting_run().await;
         let scope = step::tests::root_state(&runtime, &lease).await;
@@ -74,6 +78,91 @@ impl Pending {
             },
         };
         apply(self.runtime.clone(), self.lease.clone(), command).await
+    }
+}
+
+#[actix::test]
+async fn approval_expiration_closes_only_its_invocation_and_distinguishes_other_waits() {
+    let p = Pending::new().await;
+    let node = p.invocation().await;
+    let code = control::node_timeout_code(&p.runtime, &p.lease, &node)
+        .await
+        .unwrap();
+    assert_eq!(code, FailureCode::ApprovalDenied);
+    let stop = |id| {
+        control::stop(
+            &p.runtime,
+            &p.lease,
+            control::Target::Invocation(id),
+            code,
+            false,
+            vec![],
+        )
+    };
+    let header = || p.runtime.store.run_header(p.lease.run_id());
+    let before = header().await.unwrap();
+    stop("unrelated".into()).await.unwrap();
+    assert_eq!(header().await.unwrap(), before);
+    stop(node.key.id.clone()).await.unwrap();
+    let after = header().await.unwrap();
+    assert!(!after.status.is_terminal() && after.sequence > before.sequence);
+    let failed = p
+        .runtime
+        .store
+        .record(p.lease.run_id(), &node.key)
+        .await
+        .unwrap();
+    assert!(failed.final_record);
+    assert_eq!(
+        string(field(&failed.payload, "failure").unwrap(), "code").unwrap(),
+        "E_APPROVAL_DENIED"
+    );
+    let waits = control::all(&p.runtime, &p.lease, RecordFamily::Wait)
+        .await
+        .unwrap();
+    assert_eq!(waits.len(), 2);
+    for wait in waits {
+        assert!(wait.final_record);
+        let expected = if wait.key.id == p.id.to_string() {
+            "expired"
+        } else {
+            "cancelled"
+        };
+        assert_eq!(string(&wait.payload, "state").unwrap(), expected);
+    }
+    stop(node.key.id).await.unwrap();
+    assert_eq!(header().await.unwrap(), after);
+}
+
+#[actix::test]
+async fn ordinary_timeout_after_approval_never_reclassifies_a_completed_decision() {
+    for allow in [true, false] {
+        let p = Pending::new().await;
+        let original = p.invocation().await;
+        p.submit(p.request, allow, "decision").await.unwrap();
+        let current = p
+            .runtime
+            .store
+            .record(p.lease.run_id(), &original.key)
+            .await
+            .unwrap();
+        let classify = async |node: &StoredRecord| {
+            control::node_timeout_code(&p.runtime, &p.lease, node)
+                .await
+                .unwrap()
+        };
+        assert_eq!(classify(&current).await, FailureCode::Timeout);
+        // A scheduler can still hold the original waiting snapshot while the
+        // decision transaction has already committed its authoritative row.
+        assert_eq!(
+            classify(&original).await,
+            if allow {
+                FailureCode::Timeout
+            } else {
+                FailureCode::ApprovalDenied
+            }
+        );
+        assert_eq!(current.final_record, !allow);
     }
 }
 
