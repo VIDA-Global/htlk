@@ -48,10 +48,11 @@ fn source_to_native_stdio_http_and_sse_preserves_values_artifacts_and_journals()
     actix::System::new().block_on(async {
         for transport in ["stdio", "http", "sse"] {
             let peer = Peer::new(transport, "success");
-            let h = Harness::new(Some(&peer), 3).await;
+            let h = Harness::continuous(peer.adapter(), 3).await;
             let graph = h.compiler.compile_source(ALL_OPERATIONS, &catalogs(peer.transport)).unwrap();
             for (index, input) in [Value::Null, Value::Text("Unicode café 🦀 and \0".into())].into_iter().enumerate() {
                 let view = h.execute(&graph, BTreeMap::from([("value".parse().unwrap(), InputValue::Inline(input.clone()))]), &format!("value-{index}")).await;
+                assert_eq!(view.header.fence, 1, "{transport}: unexpected ownership change");
                 assert_eq!(view.header.status, RunStatus::Succeeded, "{transport}: {view:#?}");
                 assert_eq!(output(&h.runtime, &view, "value").await, input);
                 for port in ["fixed", "expanded"] {
@@ -338,14 +339,7 @@ fn standalone_and_modular_decision_briefs_execute_through_native_http_and_sse() 
                         )
                         .unwrap(),
                     );
-                    // The peer counts calls across one uninterrupted decision brief.
-                    let h = Harness::launch(
-                        Some(adapter),
-                        4,
-                        Arc::new(Policy),
-                        htlk::runtime::execution::ExecutionConfig::default().lease_ms,
-                    )
-                    .await;
+                    let h = Harness::continuous(adapter, 4).await;
                     let standalone = h
                         .compiler
                         .compile_source(

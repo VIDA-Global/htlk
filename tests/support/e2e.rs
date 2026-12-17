@@ -310,6 +310,16 @@ pub struct Harness {
     _directory: TempDir,
 }
 impl Harness {
+    /// For scenarios that count peer calls across one uninterrupted ownership epoch.
+    pub async fn continuous(adapter: Arc<NativeMcpAdapter>, workers: usize) -> Self {
+        Self::launch(
+            Some(adapter),
+            workers,
+            Arc::new(Policy),
+            ExecutionConfig::default().lease_ms,
+        )
+        .await
+    }
     pub async fn new(peer: Option<&Peer>, workers: usize) -> Self {
         Self::with_adapter(peer.map(Peer::adapter), workers).await
     }
