@@ -138,8 +138,8 @@ async fn full_correlation_table_preserves_pending_delivery_evidence_through_shut
             },
         )
     };
-    let first = admit().await.unwrap();
-    let second = admit().await.unwrap();
+    let mut first = admit().await.unwrap();
+    let mut second = admit().await.unwrap();
     assert_ne!(first.key, second.key);
     first.sent.store(true, Ordering::Release);
     assert_eq!(
@@ -148,9 +148,12 @@ async fn full_correlation_table_preserves_pending_delivery_evidence_through_shut
     );
     assert_eq!(wire.pending.lock().unwrap().len(), 2);
     wire.close().await;
-    let sent = first.receive.await.unwrap();
+    let sent = first.receive.try_recv().unwrap();
     assert_eq!(sent.delivery, McpDelivery::PossiblySent);
     assert_eq!(sent.result.err().unwrap().code(), FailureCode::McpTransport);
-    rejected(second.receive.await.unwrap(), FailureCode::McpTransport);
+    rejected(
+        second.receive.try_recv().unwrap(),
+        FailureCode::McpTransport,
+    );
     assert!(wire.pending.lock().unwrap().is_empty());
 }
