@@ -1,6 +1,7 @@
 //! Lexical contracts for exact source spans and unvisited module headers.
 use super::lexer::{Token, check_header, lex};
 use crate::{DiagnosticLocation, SourceLocation, SourceSpan, executable::cbor::Limits};
+mod grammar;
 
 #[test]
 fn spans_count_authored_utf8_bytes_including_escapes_and_excluding_trivia() {
