@@ -4,6 +4,7 @@ mod batching;
 mod cancellation;
 mod guards;
 mod outputs;
+mod reservations;
 use crate::{
     Authorization, NativeRegistry, RuntimeConfig, RuntimePolicy,
     clock::CoordinatorClock,
