@@ -2,6 +2,7 @@ use super::*;
 mod callbacks;
 mod checkpoints;
 mod delivery;
+mod publication;
 mod remote;
 use std::{
     path::PathBuf,
