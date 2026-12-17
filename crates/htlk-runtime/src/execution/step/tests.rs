@@ -4,6 +4,7 @@ mod batching;
 mod cancellation;
 mod frames;
 mod guards;
+mod inspection;
 mod outputs;
 mod reservations;
 use crate::{
