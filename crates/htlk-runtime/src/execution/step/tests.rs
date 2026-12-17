@@ -2,6 +2,7 @@
 use super::*;
 mod batching;
 mod cancellation;
+mod coordination;
 mod frames;
 mod guards;
 mod inspection;
