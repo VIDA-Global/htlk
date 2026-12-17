@@ -31,6 +31,46 @@ fn request(method: &str, params: &str) -> JsonDocument {
 }
 
 #[test]
+fn roots_require_parseable_file_urls_and_failures_map_to_redacted_rpc_codes() {
+    let limits = &Limits::default();
+    let list = request("roots/list", "{}");
+    let installed = config(&[Roots]).unwrap();
+    let check = |uri: &str| {
+        let result = doc(&format!(
+            r#"{{"roots":[{{"uri":"file:///first"}},{{"uri":"{uri}"}}]}}"#
+        ));
+        validate_client_result(&list, &result, &installed, limits)
+    };
+    check("file:///private%20folder").unwrap();
+    for uri in [
+        "https://private.invalid/",
+        "file://[invalid/private",
+        "file:/private",
+    ] {
+        assert_eq!(check(uri), Err(InvalidResponse));
+    }
+    let unknown = request("private/method", "{}");
+    let malformed = request("roots/list", "false");
+    for (error, code, detail) in [
+        (
+            validate_client_request(&unknown, &installed, limits).unwrap_err(),
+            -32601,
+            "Unsupported",
+        ),
+        (
+            validate_client_request(&malformed, &installed, limits).unwrap_err(),
+            -32602,
+            "parameters",
+        ),
+        (check("file://[private").unwrap_err(), -32603, "result"),
+    ] {
+        assert_eq!(error.rpc_code(), code);
+        let message = error.to_string();
+        assert!(message.contains(detail) && !message.contains("private"));
+    }
+}
+
+#[test]
 fn elicitation_requires_the_exact_installed_mode_before_accepting_content() {
     let limits = &Limits::default();
     let form = config(&[ElicitationForm]).unwrap();
