@@ -11,6 +11,30 @@ fn evidence(usage: i64) -> McpLateEvidence {
 }
 
 #[actix::test]
+async fn rejected_retention_limits_cannot_occupy_the_only_evidence_slot() {
+    let r = Run::new(|_| {}).await;
+    let id = r.started().await;
+    let retain = |usage, maximum| {
+        r.db.retain_mcp_late_reply(&r.owner, id, evidence(usage), maximum)
+    };
+    for invalid in [0, 2] {
+        assert_eq!(retain(1, invalid).await, Err(StoreError::Invalid));
+        assert!(matches!(
+            r.db.mcp_late_replies(&r.owner, id, None, invalid).await,
+            Err(StoreError::Invalid)
+        ));
+    }
+    let digest = retain(2, 1).await.unwrap();
+    assert_eq!(retain(2, 1).await, Ok(digest));
+    assert_eq!(retain(3, 1).await, Err(StoreError::Invalid));
+    let page = r.db.mcp_late_replies(&r.owner, id, None, 1).await.unwrap();
+    assert_eq!(page.len(), 1);
+    assert_eq!(page[0].digest, digest);
+    assert_eq!(page[0].usage, Some(Value::Integer(2)));
+    r.check_charges(2).await;
+}
+
+#[actix::test]
 async fn late_pages_resume_at_the_last_returned_digest_without_releasing_work() {
     let mut r = Run::new(|_| {}).await;
     r.db.config.max_page_size = 16;
