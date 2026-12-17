@@ -1,7 +1,11 @@
 use super::*;
 
-#[actix::test]
-async fn only_a_true_guard_requires_exact_ports_and_ordered_nonempty_edge_failures() {
+#[test]
+fn only_a_true_guard_requires_exact_ports_and_ordered_nonempty_edge_failures() {
+    actix::System::new().block_on(check_guard_admission());
+}
+
+async fn check_guard_admission() {
     let (runtime, _, lease, _) = waiting_run().await;
     let scope = root_state(&runtime, &lease).await;
     let limits = &runtime.config.limits;
@@ -68,8 +72,12 @@ async fn only_a_true_guard_requires_exact_ports_and_ordered_nonempty_edge_failur
     assert_eq!(failures[0].failures[1].causes, [cause]);
 }
 
-#[actix::test]
-async fn stored_guard_causes_distinguish_legacy_omission_from_unreadable_locations() {
+#[test]
+fn stored_guard_causes_distinguish_legacy_omission_from_unreadable_locations() {
+    actix::System::new().block_on(check_stored_causes());
+}
+
+async fn check_stored_causes() {
     let (runtime, _, lease, _) = waiting_run().await;
     let scope = root_state(&runtime, &lease).await;
     let review = "review".parse::<Identifier>().unwrap();

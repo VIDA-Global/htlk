@@ -1,7 +1,11 @@
 use super::*;
 
-#[actix::test]
-async fn due_pages_observe_byte_and_selection_bounds_without_losing_the_next_run() {
+#[test]
+fn due_pages_observe_byte_and_selection_bounds_without_losing_the_next_run() {
+    actix::System::new().block_on(check_due_pages());
+}
+
+async fn check_due_pages() {
     let mut store = SqliteStore::in_memory(Default::default()).await.unwrap();
     let mut ids = Vec::new();
     for prefix in ["a", "b", "c"] {
@@ -36,8 +40,12 @@ async fn due_pages_observe_byte_and_selection_bounds_without_losing_the_next_run
     );
 }
 
-#[actix::test]
-async fn stale_parking_and_cached_deadlines_cannot_hide_a_new_checkpoint() {
+#[test]
+fn stale_parking_and_cached_deadlines_cannot_hide_a_new_checkpoint() {
+    actix::System::new().block_on(check_checkpoint_visibility());
+}
+
+async fn check_checkpoint_visibility() {
     let store = SqliteStore::in_memory(Default::default()).await.unwrap();
     let run = seed("sequence");
     let id = &run.run_id;
