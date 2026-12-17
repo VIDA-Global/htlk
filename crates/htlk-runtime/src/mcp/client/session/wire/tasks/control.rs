@@ -1,5 +1,7 @@
 //! Independent ingress capacity for cancellation and deduplication of live waits.
 use super::*;
+#[cfg(test)]
+mod tests;
 use tokio::sync::OwnedSemaphorePermit;
 impl Wire {
     pub(in crate::mcp::client::session::wire) fn start_task_control(
