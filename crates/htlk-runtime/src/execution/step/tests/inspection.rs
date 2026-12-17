@@ -1,5 +1,62 @@
 use super::*;
 
+#[actix::test]
+async fn a_skipped_producer_and_a_failed_precondition_leave_distinct_consumer_evidence() {
+    let limits = &Limits::default();
+    for enabled in [false, true] {
+        let mut fields = review_scope(limits).fields().clone();
+        let (mut review, _) = review_nodes(limits);
+        review.guard = Expression::literal(ScalarLiteral::Boolean(enabled));
+        review.preconditions = Expression::literal(ScalarLiteral::Boolean(false));
+        let producer = fields
+            .nodes
+            .iter_mut()
+            .find(|n| n.id().as_str() == "review")
+            .unwrap();
+        *producer = Node::new(review, limits).unwrap();
+        let (runtime, context, lease) =
+            start_scope(Scope::new(fields, limits).unwrap(), 65536).await;
+        for _ in 0..24 {
+            match tick(runtime.clone(), lease.clone(), 1).await.unwrap() {
+                Progress::Changed => (),
+                Progress::Terminal => break,
+                _ => panic!("inactive review opened a wait"),
+            }
+        }
+        let run = lease.run_id();
+        let view = runtime.inspect_run(&context, run).await.unwrap();
+        assert_eq!(view.header.status, RunStatus::Failed);
+        assert!(view.waits.is_empty());
+        assert!(view.outputs.is_none());
+        let inspect = async |name: &str| {
+            let id =
+                InvocationId::new(view.header.root_scope, &name.parse().unwrap(), limits).unwrap();
+            runtime.inspect_node(&context, run, id).await.unwrap()
+        };
+        let review = inspect("review").await;
+        let consumer = inspect("consume").await;
+        assert!(review.waits.is_empty());
+        assert_eq!(consumer.bindings.len(), 1);
+        let decision = &consumer.bindings[0].decision;
+        if enabled {
+            assert_eq!(review.failure.unwrap().code(), FailureCode::Preconditions);
+            assert_eq!(consumer.failure.unwrap().code(), FailureCode::Dependency);
+            assert_eq!(string(decision, "state").unwrap(), "failed");
+            assert_eq!(
+                string(&review.bindings[0].decision, "selected_edge").unwrap(),
+                "request"
+            );
+        } else {
+            assert_eq!(review.status, "skipped");
+            assert!(review.bindings.is_empty());
+            assert_eq!(consumer.status, "skipped");
+            assert_eq!(string(decision, "state").unwrap(), "absent");
+            assert_eq!(string(decision, "selected_edge").unwrap(), "answer");
+        }
+        assert_replay(&runtime, &lease).await;
+    }
+}
+
 #[test]
 fn blocked_observation_expires_at_wake_or_on_a_new_journal_sequence() {
     actix::System::new().block_on(check_blocked_observation());
