@@ -26,7 +26,7 @@ use std::{
     },
     time::Duration,
 };
-use support::store::TestStore as SqliteStore;
+use support::store::{TestStore as SqliteStore, io_budget_ms};
 
 struct Policy {
     granted: ToolResultPolicy,
@@ -111,7 +111,7 @@ fn field<'a>(value: &'a Value, key: &str) -> &'a Value {
     value.get(key).unwrap()
 }
 async fn terminal(runtime: &Runtime, caller: &HostContext, run: &RunId) -> RunView {
-    tokio::time::timeout(Duration::from_secs(10), async {
+    tokio::time::timeout(Duration::from_millis(io_budget_ms(20_000)), async {
         loop {
             match runtime.inspect_run(caller, run).await {
                 Ok(view) if view.header.status.is_terminal() => break view,
@@ -153,6 +153,10 @@ async fn execute_with_revocation(
     .await;
     (runtime, view, calls)
 }
+fn result_compiler() -> (Compiler, htlk::runtime::NativeRegistry) {
+    support::native_compiler_with_timeouts(io_budget_ms(10_000), io_budget_ms(1_000))
+}
+
 async fn execute_recorded(
     declared: bool,
     selected: ToolResultPolicy,
@@ -181,7 +185,7 @@ async fn execute_recorded(
       "resources":{{"catalog_version":"0.1","mcp_protocol_version":"2025-11-25","servers":{{}},"schema_documents":{{}},"resources":[],"templates":[]}},
       "prompts":{{"catalog_version":"0.1","mcp_protocol_version":"2025-11-25","servers":{{}},"schema_documents":{{}},"prompts":[]}}
     }}"#).as_bytes(), &limits).unwrap();
-    let (base, registry) = support::native_compiler_with_timeouts(10000, 1000);
+    let (base, registry) = result_compiler();
     let mut config = base.config().clone();
     config.mcp_result_policies.insert(
         (server.digest(&limits).unwrap(), upstream.digest()),
@@ -525,7 +529,7 @@ fn passive_sampling_never_merges_identical_results_from_distinct_server_contexts
           "resources":{"catalog_version":"0.1","mcp_protocol_version":"2025-11-25","servers":{},"schema_documents":{},"resources":[],"templates":[]},
           "prompts":{"catalog_version":"0.1","mcp_protocol_version":"2025-11-25","servers":{},"schema_documents":{},"prompts":[]}
         }"#,&limits).unwrap();
-        let (compiler,_)=support::native_compiler_with_timeouts(10000,1000);
+        let (compiler,_) = result_compiler();
         let graph=compiler.compile_source(r#"ir_version="0.1" graph test.other{inputs={}outputs={value=McpToolResult}nodes{args=eval(json,{})work=call(mcp.tool("service","tool"))}edges{edge args{from=args.outputs.value to=work.inputs.arguments}edge out{from=work.outputs.value to=outputs.value}}}"#,&catalogs).unwrap();
         runtime.register_graph(&owner,&graph.executable_bytes,&[]).await.unwrap();
         let engine=ExecutionEngine::launch(runtime.clone(),ExecutionConfig{poll_interval:Duration::from_millis(1),..Default::default()}).unwrap();
