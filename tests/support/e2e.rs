@@ -321,6 +321,20 @@ impl Harness {
         workers: usize,
         policy: Arc<dyn RuntimePolicy>,
     ) -> Self {
+        Self::launch(
+            adapter,
+            workers,
+            policy,
+            crate::support::store::lease_ms(1000),
+        )
+        .await
+    }
+    pub async fn launch(
+        adapter: Option<Arc<NativeMcpAdapter>>,
+        workers: usize,
+        policy: Arc<dyn RuntimePolicy>,
+        lease_ms: i64,
+    ) -> Self {
         let directory = TempDir::new();
         let (compiler, registry) = crate::support::native_compiler_with_timeouts(
             crate::support::store::io_budget_ms(30000),
@@ -349,7 +363,7 @@ impl Harness {
             ExecutionConfig {
                 workers,
                 max_runs: 3,
-                lease_ms: crate::support::store::lease_ms(1000),
+                lease_ms,
                 poll_interval: Duration::from_millis(2),
                 ..Default::default()
             },

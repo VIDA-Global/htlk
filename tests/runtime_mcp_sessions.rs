@@ -208,7 +208,14 @@ fn compiled_browser_and_sandbox_sequences_preserve_state_and_isolate_concurrent_
                 ),
             ] {
                 let peer = Peer::new(transport, "stateful");
-                let harness = Harness::new(Some(&peer), 2).await;
+                // Session-local handles require an uninterrupted ownership generation.
+                let harness = Harness::launch(
+                    Some(peer.adapter()),
+                    2,
+                    Arc::new(e2e::Policy),
+                    htlk::runtime::execution::ExecutionConfig::default().lease_ms,
+                )
+                .await;
                 let graph = harness
                     .compiler
                     .compile_source(source, &catalogs(peer.transport))
@@ -238,6 +245,10 @@ fn compiled_browser_and_sandbox_sequences_preserve_state_and_isolate_concurrent_
                 }
                 for (run, marker) in runs {
                     let view = terminal(&harness.runtime, &run).await;
+                    assert_eq!(
+                        view.header.fence, 1,
+                        "{transport}: session owner changed for {run}"
+                    );
                     assert_eq!(
                         view.header.status,
                         RunStatus::Succeeded,
