@@ -6,6 +6,8 @@ mod compatibility;
 mod inference;
 mod projection;
 mod resolution;
+#[cfg(test)]
+mod tests;
 mod unification;
 use crate::digest::Digest;
 use crate::{
@@ -476,17 +478,19 @@ impl<'a> Checker<'a> {
         }
     }
     fn solve_deferred(&mut self) -> Result<(), ExpressionTypeError> {
-        while !self.deferred.is_empty() {
+        loop {
             let before = self.bindings.len();
-            let constraints = std::mem::take(&mut self.deferred);
-            for (formal, actual, depth) in constraints {
+            for (formal, actual, depth) in std::mem::take(&mut self.deferred) {
                 self.unify(&formal, &actual, depth)?;
             }
-            if !self.deferred.is_empty() && self.bindings.len() == before {
+            if self.deferred.is_empty() {
+                return Ok(());
+            }
+            // Another pass can only narrow an unresolved union after a new binding.
+            if self.bindings.len() == before {
                 return Err(ExpressionTypeError::AmbiguousGeneric);
             }
         }
-        Ok(())
     }
     fn lookup_cost(&mut self, key_bytes: usize, count: usize) -> Result<(), ExpressionTypeError> {
         self.step(0)?;
