@@ -42,6 +42,22 @@ fn spans_count_authored_utf8_bytes_including_escapes_and_excluding_trivia() {
 }
 
 #[test]
+fn literal_line_endings_require_triple_quotes_but_escapes_decode_in_both_forms() {
+    for (raw, escape) in [("\n", r"\n"), ("\r", r"\r"), ("\r\n", r"\r\n")] {
+        let scan = |input: &str| lex(input, SourceLocation::Inline, 1, &Limits::default());
+        let value = format!("π{raw}雪");
+        assert!(scan(&format!("\"{value}\"")).is_err());
+        let escaped = format!("π{escape}雪");
+        let plain = scan(&format!("\"{escaped}\"")).unwrap();
+        assert_eq!(plain[0].value, Token::String(value.clone()));
+        for body in [&escaped, &value] {
+            let triple = scan(&format!("\"\"\"{body}\"\"\"")).unwrap();
+            assert_eq!(triple[0].value, Token::TripleString(value.clone()));
+        }
+    }
+}
+
+#[test]
 fn incomplete_tokens_report_the_exact_consumed_byte_range() {
     let prefix = "--雪\n";
     for (input, code) in [
