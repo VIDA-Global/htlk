@@ -1,4 +1,5 @@
 use super::*;
+mod links;
 #[test]
 fn authored_edges_recorded_selection_loops_and_extension_origins_stay_distinct() {
     actix::System::new().block_on(async {
@@ -32,6 +33,7 @@ fn authored_edges_recorded_selection_loops_and_extension_origins_stay_distinct()
             .unwrap()
             .reference;
         let work = reference(&old, RecordFamily::Invocation, run.work);
+        links::check(&inspector, &host, &old, &run, repeat, &graph_ref).await;
         authored(&inspector, &host, &old, &graph_ref, &definition, &work).await;
         selection(&inspector, &host, &old, &definition, &work, &policy).await;
         loops(&inspector, &host, &old, repeat, &iterations).await;
@@ -104,6 +106,18 @@ fn initial_writes(
         ("definition_digest", text(repeat_node.digest(&l).unwrap())),
         ("origin_executable", text(admitted.fingerprint())),
         ("status", text("active")),
+        ("failures", links::failures(run)),
+        (
+            "outputs",
+            object([("unused", object([("state", text("absent"))]))]),
+        ),
+        (
+            "data",
+            object([(
+                "causes",
+                Value::Array(vec![object([("invocation_id", text(repeat))])]),
+            )]),
+        ),
     ]);
     vec![
         write(RecordFamily::Invocation, repeat, None, repeat_payload),
