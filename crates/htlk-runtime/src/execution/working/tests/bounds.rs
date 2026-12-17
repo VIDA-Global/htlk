@@ -1,0 +1,106 @@
+use super::*;
+use cbor::Value;
+
+fn write(family: RecordFamily, id: &str, payload: Value) -> RecordWrite {
+    RecordWrite {
+        key: RecordKey {
+            family,
+            id: id.into(),
+        },
+        expected_revision: Some(1),
+        final_record: false,
+        payload,
+    }
+}
+
+#[test]
+fn at_capacity_replacements_still_wake_dependents_and_new_work_remains_runnable() {
+    let mut set = WorkingSet::default();
+    let limits = Limits::default();
+    for index in 0..4096 {
+        let id = index.to_string();
+        set.defer(&id, "0");
+        set.defer(&id, "other");
+        assert!(set.retain(
+            StoredRecord {
+                key: RecordKey {
+                    family: RecordFamily::Invocation,
+                    id
+                },
+                revision: 1,
+                final_record: false,
+                payload: Value::Null
+            },
+            &limits
+        ));
+    }
+    set.defer("overflow", "0");
+    assert!(!set.waiting("overflow"));
+    let overflow = write(RecordFamily::Invocation, "other", Value::Null);
+    let other = overflow.key.clone();
+    set.committed(1, vec![overflow], &limits);
+    assert!(set.get(&other).is_none());
+    assert!(set.waiting("4095"));
+    let replacement = write(RecordFamily::Invocation, "0", Value::Bool(true));
+    let key = replacement.key.clone();
+    set.committed(2, vec![replacement], &limits);
+    assert_eq!(set.get(&key).unwrap().revision, 2);
+    assert_eq!(set.get(&key).unwrap().payload, Value::Bool(true));
+    assert!(!set.waiting("4095"));
+    set.defer("overflow", "0");
+    assert!(set.waiting("overflow"));
+}
+
+#[test]
+fn uncacheable_scope_replacements_force_a_rescan_instead_of_reusing_stale_records() {
+    let limits = Limits {
+        max_document_bytes: 128,
+        ..Default::default()
+    };
+    for value in [Value::Bytes(vec![0; 100]), Value::Bytes(vec![0; 129])] {
+        let mut set = WorkingSet::default();
+        set.committed(
+            1,
+            vec![write(RecordFamily::Scope, "root", Value::Null)],
+            &limits,
+        );
+        set.scopes_complete = true;
+        assert_eq!(set.scopes().len(), 1);
+        set.committed(
+            2,
+            vec![write(RecordFamily::Guard, "guard", value.clone())],
+            &limits,
+        );
+        assert!(set.scopes_complete);
+        set.committed(3, vec![write(RecordFamily::Scope, "root", value)], &limits);
+        assert!(set.scopes().is_empty());
+        assert!(!set.scopes_complete);
+        set.committed(
+            4,
+            vec![write(RecordFamily::Scope, "new", Value::Bool(true))],
+            &limits,
+        );
+        assert_eq!(set.scopes()[0].key.id, "new");
+    }
+}
+
+#[test]
+fn unrelated_writes_leave_deadlines_intact_but_revision_overflow_invalidates_all_hints() {
+    let limits = Limits::default();
+    let mut set = WorkingSet::default();
+    for deadline in [Some(9), Some(7), None, Some(8)] {
+        set.note_deadline(deadline);
+    }
+    set.defer("child", "parent");
+    let mut write = write(RecordFamily::Artifact, "parent", Value::Null);
+    write.expected_revision = Some(i64::MAX);
+    set.committed(1, vec![write.clone()], &limits);
+    assert_eq!(set.sequence, 1);
+    assert!(set.waiting("child"));
+    assert_eq!(set.deadline_hint, Some(7));
+    write.key.family = RecordFamily::Scope;
+    set.committed(2, vec![write], &limits);
+    assert_eq!(set.sequence, 0);
+    assert!(!set.waiting("child"));
+    assert_eq!(set.deadline_hint, None);
+}

@@ -129,6 +129,7 @@ pub(super) fn with<R>(f: impl FnOnce(&mut WorkingSet) -> R) -> Option<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    mod bounds;
 
     #[test]
     fn successive_commits_wake_only_dependents_and_gap_discards_all_hints() {
