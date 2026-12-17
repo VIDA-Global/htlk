@@ -11,6 +11,7 @@ mod initialization;
 mod inspection;
 mod outputs;
 mod reservations;
+mod sources;
 use crate::{
     Authorization, NativeRegistry, RuntimeConfig, RuntimePolicy,
     clock::CoordinatorClock,
