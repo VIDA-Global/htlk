@@ -6,6 +6,80 @@ const ERROR: &[u8] = br#"{"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message
 const OK: &[u8] = br#"{"jsonrpc":"2.0","id":1,"result":{}}"#;
 
 #[actix::test]
+async fn owner_call_and_concurrency_limits_diverge_only_after_explicit_completion() {
+    let r = Run::new(|_| {}).await;
+    let first = r.sample().await.unwrap().id;
+    let second =
+        r.db.receive_run_mcp_interaction(
+            &r.owner,
+            Some(r.origin.clone()),
+            r.request(2, "sampling/createMessage"),
+        )
+        .await
+        .unwrap();
+    let begin = |id, calls, active| r.db.begin_mcp_work(&r.owner, id, 5, calls, active);
+    begin(first, 1, 1).await.unwrap();
+    r.db.cancel_mcp_work(&r.owner, first, 6).await.unwrap();
+    for (calls, active) in [(1, 2), (2, 1)] {
+        assert!(matches!(
+            begin(second.id, calls, active).await,
+            Err(StoreError::Budget)
+        ));
+        let pending = r.db.mcp_interaction(&r.owner, second.id).await.unwrap();
+        assert_eq!(pending.revision, second.revision);
+        assert!(!pending.call_charged && !pending.outstanding);
+        r.check_charges(2).await;
+    }
+    let evidence = McpLateEvidence {
+        reply: OK.to_vec(),
+        labels: Default::default(),
+        work_delivery: Completed,
+        usage: None,
+    };
+    let digest =
+        r.db.retain_mcp_late_reply(&r.owner, first, evidence, 1)
+            .await
+            .unwrap();
+    r.db.settle_mcp_work(&r.owner, first, digest, 7)
+        .await
+        .unwrap();
+    assert!(matches!(
+        begin(second.id, 1, 1).await,
+        Err(StoreError::Budget)
+    ));
+    r.check_charges(1).await;
+    assert!(matches!(
+        begin(second.id, 2, 1).await,
+        Ok(McpWorkClaim::Started(_))
+    ));
+}
+
+#[actix::test]
+async fn pending_work_can_record_a_rejection_but_not_a_cancellation_or_success() {
+    let mut r = Run::new(|_| {}).await;
+    let pending = r.sample().await.unwrap();
+    let id = pending.id;
+    r.db.config.limits.max_document_bytes = 8192;
+    let save = |bytes| r.db.record_mcp_cancelled_reply(&r.owner, id, bytes, 6);
+    assert_eq!(
+        save(ERROR.to_vec()).await.unwrap_err(),
+        StoreError::Terminal
+    );
+    assert_eq!(save(vec![0; 1025]).await.unwrap_err(), StoreError::Invalid);
+    assert_eq!(
+        r.reply(id, "key", OK, Completed, None).await.unwrap_err(),
+        StoreError::Terminal
+    );
+    let saved = r
+        .reply(id, "key", ERROR, McpWorkDelivery::NotStarted, None)
+        .await
+        .unwrap();
+    assert_eq!(saved.revision, pending.revision + 1);
+    assert!(!saved.call_charged && !saved.outstanding);
+    assert_eq!(saved.reply.as_deref(), Some(ERROR));
+}
+
+#[actix::test]
 async fn reconciliation_requires_terminal_uncertainty_and_the_recorded_delivery() {
     let r = Run::new(|_| {}).await;
     let id = r.started().await;
