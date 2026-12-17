@@ -210,6 +210,7 @@ fn sqlite_byte_bounded_pages_make_progress_without_losing_rows() {
     });
 }
 
+#[cfg(feature = "sqlite")]
 fn advance(after: i64, cursors: impl Iterator<Item = i64>) -> i64 {
     cursors.fold(after, |previous, next| {
         assert!(next > previous);
