@@ -96,9 +96,8 @@ impl McpInteractionIngress {
         JsonDocument::new(request, limits).map_err(StoreError::invalid)
     }
 }
-fn check_envelope(fields: &cbor::Map) -> Result<(), StoreError> {
+fn checked_method(fields: &cbor::Map) -> Result<&str, StoreError> {
     if fields.get("jsonrpc") != Some(&Value::Text("2.0".into()))
-        || !matches!(fields.get("method"), Some(Value::Text(_)))
         || fields.get("result").is_some()
         || fields.get("error").is_some()
         || fields
@@ -107,7 +106,10 @@ fn check_envelope(fields: &cbor::Map) -> Result<(), StoreError> {
     {
         return Err(StoreError::Invalid);
     }
-    Ok(())
+    match fields.get("method") {
+        Some(Value::Text(method)) => Ok(method),
+        _ => Err(StoreError::Invalid),
+    }
 }
 impl Callback {
     fn parse(
@@ -120,7 +122,7 @@ impl Callback {
         let fields = map(document.value())?;
         let request_id =
             McpRequestId::from_value(field(fields, "id")?).map_err(StoreError::invalid)?;
-        check_envelope(fields)?;
+        let method = checked_method(fields)?.to_owned();
         let id = identity(
             "interaction",
             vec![
@@ -130,10 +132,6 @@ impl Callback {
             limits,
         )?;
         let request_digest = document.digest();
-        let Value::Text(method) = field(fields, "method")? else {
-            return Err(StoreError::Invalid);
-        };
-        let method = method.clone();
         Ok(Self {
             ingress,
             origin,
@@ -286,13 +284,7 @@ impl Admission<'_> {
             now,
             limits,
         } = *self;
-        let protection = cbor::encode(
-            &labels.to_value(limits).map_err(StoreError::invalid)?,
-            limits,
-        )?;
-        if protection.len() > limits.max_document_bytes / 8 {
-            return Err(StoreError::Invalid);
-        }
+        let protection = encode_protection(labels, limits)?;
         if now >= deadline_ms {
             return Err(StoreError::Deadline(FailureCode::Timeout));
         }

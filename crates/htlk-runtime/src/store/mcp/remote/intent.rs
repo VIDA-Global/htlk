@@ -168,13 +168,6 @@ impl Remote<'_> {
         if count >= maximum {
             return Err(StoreError::Budget);
         }
-        let protection = cbor::encode(
-            &labels.to_value(limits).map_err(StoreError::invalid)?,
-            limits,
-        )?;
-        if protection.len() > limits.max_document_bytes / 8 {
-            return Err(StoreError::Invalid);
-        }
-        Ok(protection)
+        encode_protection(labels, limits)
     }
 }

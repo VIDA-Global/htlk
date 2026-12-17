@@ -31,7 +31,7 @@ impl Run {
         assert_eq!(changed, 1);
     }
 
-    async fn check_charges(&self, concurrent: i64) {
+    pub(super) async fn check_charges(&self, concurrent: i64) {
         let run = &self.origin.run_id;
         let header = self.db.run_header(run).await.unwrap();
         for id in [

@@ -36,6 +36,17 @@ pub use subscriptions::{
 };
 pub use url::{McpUrlCallback, McpUrlFailure, McpUrlSubmission};
 
+fn encode_protection(labels: &SecurityLabels, limits: &Limits) -> Result<Vec<u8>, StoreError> {
+    let bytes = cbor::encode(
+        &labels.to_value(limits).map_err(StoreError::invalid)?,
+        limits,
+    )?;
+    if bytes.len() > limits.max_document_bytes / 8 {
+        return Err(StoreError::Invalid);
+    }
+    Ok(bytes)
+}
+
 /// Durable session identity. Epochs never repeat within a store, and the session
 /// digest includes the store namespace as well as owner and server identity.
 #[derive(Clone, Debug, PartialEq, Eq)]

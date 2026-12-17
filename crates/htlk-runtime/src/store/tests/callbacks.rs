@@ -4,6 +4,7 @@ mod accounting;
 mod claims;
 mod ingress;
 mod release;
+mod replies;
 use crate::{
     HostContext,
     identity::{AttemptId, InvocationId},

@@ -248,13 +248,7 @@ fn protect(
         .labels
         .union(labels, limits)
         .map_err(StoreError::invalid)?;
-    let protection = cbor::encode(
-        &protection.to_value(limits).map_err(StoreError::invalid)?,
-        limits,
-    )?;
-    if protection.len() > limits.max_document_bytes / 8 {
-        return Err(StoreError::Invalid);
-    }
+    let protection = encode_protection(&protection, limits)?;
     tx.execute(
         "UPDATE mcp_interactions SET protection=?2,revision=revision+1 WHERE interaction_id=?1",
         params![id.to_string(), protection],

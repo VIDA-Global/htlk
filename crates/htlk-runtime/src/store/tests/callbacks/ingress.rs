@@ -1,6 +1,105 @@
 use super::*;
 
 #[actix::test]
+async fn claimed_parent_cannot_be_replaced_or_borrowed_by_another_session() {
+    let r = Run::new(|_| {}).await;
+    let parent = r.sample().await.unwrap();
+    let child = |id| r.request(id, "sampling/createMessage");
+    let receive = |parent, origin, req| {
+        r.db.receive_mcp_child_interaction(&r.owner, origin, Some(parent), req)
+    };
+    let origin = || Some(r.origin.clone());
+    let proposed =
+        r.db.mcp_interaction_id(r.session, &crate::mcp::client::McpRequestId::Integer(2))
+            .unwrap();
+    assert_eq!(
+        receive(proposed, origin(), child(2)).await.unwrap_err(),
+        StoreError::Invalid
+    );
+    r.db.begin_mcp_work(&r.owner, parent.id, 5, 8, 8)
+        .await
+        .unwrap();
+    let descriptor = JsonDocument::new(b"{}", &Limits::default()).unwrap();
+    r.db.claim_mcp_host_operation(&r.owner, parent.id, parent.labels, descriptor, 6)
+        .await
+        .unwrap();
+    let other =
+        r.db.open_mcp_epoch(&r.owner, hash_bytes(b"server"), 7)
+            .await
+            .unwrap();
+    let foreign = McpInteractionIngress {
+        session: other.id,
+        ..child(2)
+    };
+    assert_eq!(
+        receive(parent.id, origin(), foreign).await.unwrap_err(),
+        StoreError::Fenced
+    );
+    assert_eq!(
+        receive(parent.id, None, r.request(2, "roots/list"))
+            .await
+            .unwrap_err(),
+        StoreError::Fenced
+    );
+    let saved = receive(parent.id, origin(), child(2)).await.unwrap();
+    assert_eq!(saved.id, proposed);
+    assert_eq!(
+        receive(hash_bytes(b"wrong"), origin(), child(2))
+            .await
+            .unwrap_err(),
+        StoreError::IdempotencyConflict
+    );
+    r.db.cancel_mcp_work(&r.owner, parent.id, 8).await.unwrap();
+    assert_eq!(
+        receive(parent.id, origin(), child(3)).await.unwrap_err(),
+        StoreError::Fenced
+    );
+    assert_eq!(
+        receive(parent.id, origin(), child(2)).await.unwrap().id,
+        saved.id
+    );
+}
+
+#[actix::test]
+async fn host_ingress_checks_durable_time_and_exact_encoded_label_capacity() {
+    let mut r = Run::new(|_| {}).await;
+    let owner =
+        r.db.acquire_mcp_owner(r.owner.host(), "host", 1, 100)
+            .await
+            .unwrap();
+    let session =
+        r.db.open_mcp_epoch(&owner, hash_bytes(b"server"), 10)
+            .await
+            .unwrap()
+            .id;
+    r.db.config.limits.max_document_bytes = 8192;
+    let request = |len, deadline_ms| McpInteractionIngress {
+        session,
+        deadline_ms,
+        labels: SecurityLabels::new(vec!["x".repeat(len)], &Limits::default()).unwrap(),
+        ..r.request(1, "roots/list")
+    };
+    assert_eq!(
+        r.db.receive_run_mcp_interaction(&owner, None, request(1, 20))
+            .await
+            .unwrap_err(),
+        StoreError::Invalid
+    );
+    let receive = |req| r.db.receive_mcp_interaction(&owner, req);
+    assert_eq!(
+        receive(request(1, 10)).await.unwrap_err(),
+        StoreError::Deadline(FailureCode::Timeout)
+    );
+    assert_eq!(
+        receive(request(1021, 20)).await.unwrap_err(),
+        StoreError::Invalid
+    );
+    let accepted = receive(request(1020, 20)).await.unwrap();
+    assert_eq!(accepted.labels.as_slice(), ["x".repeat(1020)]);
+    assert_eq!(accepted.revision, 1);
+}
+
+#[actix::test]
 async fn invalid_callback_envelopes_do_not_occupy_an_epoch_request_id() {
     let r = Run::new(|_| {}).await;
     let receive = |req| {

@@ -329,16 +329,6 @@ impl Reply {
         .append(tx, owner, limits)
     }
 }
-fn encode_protection(protection: &SecurityLabels, limits: &Limits) -> Result<Vec<u8>, StoreError> {
-    let protection = cbor::encode(
-        &protection.to_value(limits).map_err(StoreError::invalid)?,
-        limits,
-    )?;
-    if protection.len() > limits.max_document_bytes / 8 {
-        return Err(StoreError::Invalid);
-    }
-    Ok(protection)
-}
 pub(in crate::store::mcp) fn validate_reply(
     request: &[u8],
     reply: &[u8],
