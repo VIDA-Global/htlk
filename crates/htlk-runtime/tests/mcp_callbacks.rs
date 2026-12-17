@@ -31,6 +31,7 @@ import {createInterface} from 'node:readline';
 const send=value=>process.stdout.write(JSON.stringify(value)+'\n');
 const sample={jsonrpc:'2.0',id:'sample',method:'sampling/createMessage',params:{messages:[{role:'user',content:{type:'text',text:'Question'}}],maxTokens:10,modelPreferences:{hints:[{name:'preferred'}]}}};
 let parent, first, replies=0;
+const reject=code=>send({jsonrpc:'2.0',id:parent,error:{code:-32603,message:`callback check ${code}`}});
 for await(const line of createInterface({input:process.stdin})) {
   const r=JSON.parse(line);
   if(r.method==='initialize') {
@@ -40,18 +41,18 @@ for await(const line of createInterface({input:process.stdin})) {
   else if(r.method==='tools/call') {parent=r.id;send(sample);}
   else if(r.method==='ping') send({jsonrpc:'2.0',id:r.id,result:{}});
   else if(r.id==='sample') {
-    if(r.error) process.exit(22);
+    if(r.error) {reject(22);continue;}
     if(++replies===1) {first=JSON.stringify(r.result);send({jsonrpc:'2.0',id:'barrier',method:'ping'});}
     else {
-      if(first!==JSON.stringify(r.result)) process.exit(23);
+      if(first!==JSON.stringify(r.result)) {reject(23);continue;}
       send({jsonrpc:'2.0',id:'form',method:'elicitation/create',params:{message:'Choose amount',requestedSchema:{type:'object',properties:{amount:{type:'number',minimum:0,maximum:10}},required:['amount']}}});
     }
   } else if(r.id==='barrier') send(sample);
   else if(r.id==='form') {
-    if(r.result?.action!=='accept' || r.result.content.amount!==1.5) process.exit(24);
+    if(r.result?.action!=='accept' || r.result.content?.amount!==1.5) {reject(24);continue;}
     send({jsonrpc:'2.0',id:'url',method:'elicitation/create',params:{mode:'url',message:'Authorize externally',elicitationId:'external',url:'https://example.invalid/authorize'}});
   } else if(r.id==='url') {
-    if(r.result?.action!=='accept' || r.result.content!==undefined) process.exit(25);
+    if(r.result?.action!=='accept' || r.result.content!==undefined) {reject(25);continue;}
     send({jsonrpc:'2.0',method:'notifications/elicitation/complete',params:{elicitationId:'external'}});
     send({jsonrpc:'2.0',id:parent,result:{content:[],structuredContent:{callbackReplies:replies,completed:true}}});
   } else process.exit(26);
@@ -172,7 +173,7 @@ fn sampling_and_addressed_elicitation_finish_inside_one_tool_without_reader_leas
         let (events, mut receive) = tokio::sync::mpsc::channel(16);
         let config = McpClientConfig::new(
             McpClientLimits {
-                timeout_ms: 5000,
+                timeout_ms: test_store::io_budget_ms(5000),
                 ..Default::default()
             },
             BTreeMap::from([
@@ -272,20 +273,23 @@ fn sampling_and_addressed_elicitation_finish_inside_one_tool_without_reader_leas
             }
             ids
         };
-        let (reply, ids) = tokio::time::timeout(Duration::from_secs(8), async {
-            tokio::join!(
-                session.request(
-                    "tools/call",
-                    doc(r#"{"name":"nested"}"#),
-                    Arc::new(McpCancellation::new())
-                ),
-                interaction_client
-            )
+        let invoke = async {
+            let reply = session.request(
+                "tools/call",
+                doc(r#"{"name":"nested"}"#),
+                Arc::new(McpCancellation::new())
+            ).await;
+            assert_eq!(reply.delivery, McpDelivery::ResponseReceived, "{reply:?}");
+            reply.result.unwrap().unwrap()
+        };
+        let (result, ids) = tokio::time::timeout(Duration::from_millis(test_store::io_budget_ms(8000)), async {
+            tokio::join!(invoke, interaction_client)
         })
         .await
         .unwrap();
-        assert_eq!(reply.delivery, McpDelivery::ResponseReceived, "{reply:?}");
-        assert!(reply.result.unwrap().is_ok());
+        let summary = field(result.value(), "structuredContent");
+        assert_eq!(field(summary, "callbackReplies"), &Value::Integer(2));
+        assert_eq!(field(summary, "completed"), &Value::Bool(true));
         assert_eq!(
             model.calls.load(Ordering::SeqCst),
             1,
