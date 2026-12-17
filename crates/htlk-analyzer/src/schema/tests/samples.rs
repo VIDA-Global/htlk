@@ -1,6 +1,7 @@
 use super::*;
 use htlk_executable::{JsonPointer, cbor::Value};
 mod merge;
+mod revision;
 
 fn sample(reference: &str) -> InferenceSample {
     InferenceSample {
