@@ -113,6 +113,10 @@ if (transport === 'stdio') {
     const message = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     if (delayMs > 0) await delayTool(message);
     const body = reply(message, request.headers['x-fixture-server']);
+    if (mode === 'missing-eof' && message.method === 'tools/list' && message.params?.cursor === 'second-page') {
+      response.destroy();
+      return;
+    }
     if (body === null) {
       // Keep the operation pending until the test kills the peer or worker.
       return;
