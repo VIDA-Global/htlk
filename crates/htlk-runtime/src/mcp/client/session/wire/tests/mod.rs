@@ -105,6 +105,20 @@ pub(super) async fn advertised(mut config: McpClientConfig, capabilities: &str) 
 }
 
 #[actix::test]
+async fn closing_an_idle_wire_releases_registry_capacity_without_another_open() {
+    let fixture = open().await;
+    assert_eq!(fixture.registry.lock().unwrap().wires.len(), 1);
+    fixture.wire.close().await;
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !fixture.registry.lock().unwrap().wires.is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("closed wire retained by the supervisor");
+}
+
+#[actix::test]
 async fn owner_shutdown_waits_for_an_evicted_wire() {
     let Fixture {
         wire,
