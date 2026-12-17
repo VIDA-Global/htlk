@@ -56,6 +56,43 @@ fn equal_wire_instants_allow_status_changes_but_subnanosecond_regression_does_no
 }
 
 #[test]
+fn task_updates_can_change_polling_but_not_creation_identity_or_retention() {
+    let limits = &Limits::default();
+    let original = r#"{"taskId":"opaque-secret","status":"working","statusMessage":"private-message","createdAt":"2024-01-01T00:00:00Z","lastUpdatedAt":"2024-01-01T00:00:01Z","ttl":null,"pollInterval":0}"#;
+    let decode = |text: &str| {
+        McpTaskState::from_document(JsonDocument::new(text.as_bytes(), limits).unwrap(), limits)
+    };
+    let task = decode(original).unwrap();
+    assert_eq!(task.remaining_ttl_ms(i64::MAX), None);
+    assert_eq!(task.poll_interval_ms(), Some(0));
+    let debug = format!("{task:?}");
+    assert!(debug.contains("Working"));
+    assert!(!debug.contains("opaque-secret") && !debug.contains("private-message"));
+    let updated = decode(&original.replace("Interval\":0", "Interval\":12")).unwrap();
+    task.validate_successor(&updated).unwrap();
+    assert_eq!(updated.poll_interval_ms(), Some(12));
+    for change in [
+        original.replace("opaque-secret", "different"),
+        original.replace("00:00:00Z", "00:00:00.1Z"),
+        original.replace("null", "0"),
+        original.replace("00:00:01Z", "00:00:00.9Z"),
+    ] {
+        let next = decode(&change).unwrap();
+        assert_eq!(
+            task.validate_successor(&next),
+            Err(McpTaskError::InvalidTransition)
+        );
+    }
+    for invalid in [
+        original.replace("00:00:01Z", "00:00:00+00:01"),
+        original.replace("null", "-1"),
+        original.replace("Interval\":0", "Interval\":-1"),
+    ] {
+        assert_eq!(decode(&invalid).unwrap_err(), McpTaskError::InvalidResponse);
+    }
+}
+
+#[test]
 fn calendar_boundaries_and_zone_syntax_are_checked_before_a_task_can_be_retained() {
     for (year, month, last) in [
         (1900, 2, 28),
