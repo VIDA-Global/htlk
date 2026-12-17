@@ -145,6 +145,43 @@ fn callback(parameters: Vec<Port>, required: bool) -> Ty {
 }
 
 #[test]
+fn directional_comparisons_respect_the_remaining_depth_of_the_enclosing_type() {
+    use super::{Checker, LimitKind};
+    let env = ExpressionTypeEnvironment::default();
+    let limits = Limits::default();
+    let max = limits.max_depth;
+    let compare = |a: &Ty, b: &Ty, depth| {
+        Checker::new(ExpressionContext::Eval, &env, Default::default(), &limits)
+            .compatible(a, b, depth)
+    };
+    let string = Ty::builtin(B::String);
+    let either = ty(Kind::Union(vec![string.clone(), Ty::builtin(B::Boolean)]));
+    let strings = ty(Kind::Map(Box::new(string.clone())));
+    let required = record("id", B::String, true);
+    let optional = record("id", B::String, false);
+    let strict = callback(vec![Port::new(string.clone(), true)], true);
+    let relaxed = callback(vec![Port::new(string.clone(), false)], true);
+    let list = ty(Kind::List(Box::new(string.clone())));
+    let restricted = ty(Kind::List(Box::new(choices(&["ok"]))));
+    for (a, b) in [
+        (&string, &either),
+        (&either, &string),
+        (&required, &optional),
+        (&strings, &required),
+        (&required, &strings),
+        (&relaxed, &strict),
+        (&restricted, &list),
+        (&callback(vec![], true), &callback(vec![], false)),
+    ] {
+        assert!(compare(a, b, max - 1).is_ok());
+        assert!(matches!(compare(a, b, max),
+            Err(ExpressionTypeError::LimitExceeded { limit: LimitKind::Depth, maximum }) if maximum == max
+        ));
+    }
+    assert!(compare(&string, &string, max).is_ok());
+}
+
+#[test]
 fn unresolved_generics_inside_callback_inputs_and_results_preclude_compatibility() {
     let var = ty(Kind::Var("item".parse().unwrap()));
     let collection = ty(Kind::List(Box::new(ty(Kind::Map(Box::new(var.clone()))))));
