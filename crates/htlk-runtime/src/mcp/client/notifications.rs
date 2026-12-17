@@ -5,6 +5,9 @@ use crate::mcp::{as_map, get};
 use htlk_analyzer::{McpMessageKind, validate_mcp_message};
 use htlk_executable::cbor::FiniteFloat;
 
+#[cfg(test)]
+mod tests;
+
 /// Exact protocol progress identity. Integer and string tokens never alias.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct McpProgressToken(McpRequestId);
