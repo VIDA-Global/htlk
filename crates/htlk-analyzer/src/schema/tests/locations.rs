@@ -2,6 +2,29 @@ use super::*;
 use htlk_executable::cbor::LimitKind;
 
 #[test]
+fn schema_resource_paths_remove_only_literal_dot_segments_and_keep_empty_segments() {
+    let limits = Limits::default();
+    let doc = JsonDocument::new(
+        br#"{"$defs":{"a":{"$id":"../a//%2e/"},"b":{"$id":"urn:."}}}"#,
+        &limits,
+    )
+    .unwrap();
+    let resources = SchemaResources::new(&doc, "https://example.org/base/root", &limits).unwrap();
+    let root = htlk_executable::JsonPointer::new("", &limits).unwrap();
+    for (reference, name) in [
+        ("../a//%2e/.", "a"),
+        ("/a//%2e/child/..", "a"),
+        ("../.././a//%2e/", "a"),
+        ("urn:", "b"),
+        ("urn:..", "b"),
+        ("urn:.././.", "b"),
+    ] {
+        let target = resources.resolve(&root, reference, &limits).unwrap();
+        assert_eq!(target.to_string(), format!("/$defs/{name}"), "{reference}");
+    }
+}
+
+#[test]
 fn opaque_child_resources_resolve_local_dynamic_anchors_without_inheriting_the_parent_base() {
     let limits = Limits::default();
     let doc = JsonDocument::new(

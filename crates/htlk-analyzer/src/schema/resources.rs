@@ -444,7 +444,11 @@ fn remove_dots(mut input: &str) -> Result<String, SchemaResourceError> {
     let mut output = String::new();
     output.try_reserve_exact(input.len()).map_err(allocation)?;
     while !input.is_empty() {
-        input = consume_segment(input, &mut output);
+        let rest = consume_segment(input, &mut output);
+        if rest.len() >= input.len() {
+            return Err(SchemaResourceError::InvalidUri);
+        }
+        input = rest;
     }
     Ok(output)
 }

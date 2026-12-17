@@ -174,9 +174,7 @@ impl ProjectionAdmission {
             .and_then(|n| n.checked_add(parent.len()))
             .and_then(|n| n.checked_add(1))
             .ok_or(crate::NativeSchemaError::AdmissionLimit)?;
-        if size > limits.max_document_bytes {
-            return Err(crate::NativeSchemaError::AdmissionLimit);
-        }
+        // Charge the full escaped upper bound before allocating the child.
         self.charge(size, limits)?;
         let escaped = token.replace('~', "~0").replace('/', "~1");
         JsonPointer::new(&format!("{parent}/{escaped}"), limits)
