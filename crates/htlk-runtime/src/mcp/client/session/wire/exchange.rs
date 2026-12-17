@@ -1,5 +1,7 @@
 //! Drive request and response concurrently, retaining observed evidence across timeouts.
 use super::*;
+#[cfg(test)]
+mod tests;
 use tokio::time::Instant;
 type Outcome = Result<McpClientReply, RuntimeFailure>;
 pub(super) struct Exchange {
