@@ -1,4 +1,6 @@
 //! Actual-value checking of pinned MCP results and normalized resource snapshots.
+#[cfg(test)]
+mod tests;
 use htlk_analyzer::{MCP_SCHEMA_URI, McpValidationError, mcp_schema_validators};
 use htlk_executable::{
     JsonDocument, McpBinding, McpBindingKind,
