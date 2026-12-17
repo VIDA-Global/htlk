@@ -75,16 +75,15 @@ const server = http.createServer(async (request, response) => {
   if (!rpc.method && rpc.id?.startsWith?.("sampling-")) {
     const pending = session.sampling.get(rpc.id);
     if (!pending || rpc.error) process.exit(27);
-    const value = JSON.stringify(rpc.result);
-    if (++pending.replies === 1) {
-      pending.value = value;
-      response.destroy(); // The client must retry the saved reply, not model work.
-    } else {
-      if (pending.value !== value) process.exit(28);
-      response.writeHead(202).end();
-      send(pending.response, { jsonrpc: "2.0", id: pending.parent, result: { content: [], structuredContent: { callbackReplies: pending.replies } } });
-      pending.response.end();
-    }
+    const mode = process.env.CALLBACK_ACK;
+    if (++pending.replies === 1) pending.value = body;
+    else if (pending.value !== body) process.exit(28);
+    if (mode === "invalid") response.writeHead(202).end("{}");
+    else if (pending.replies === 1 || mode === "lost") response.destroy();
+    else response.writeHead(202).end();
+    if (pending.replies === 1 && mode !== "invalid") return;
+    send(pending.response, { jsonrpc: "2.0", id: pending.parent, result: { content: [], structuredContent: { callbackReplies: pending.replies } } });
+    pending.response.end();
     return;
   }
   if (!rpc.method && rpc.id?.startsWith?.("ping-")) {

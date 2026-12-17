@@ -390,7 +390,7 @@ fn blocking_callback_cannot_block_io_and_deadline_keeps_late_work_as_evidence() 
     });
 }
 
-struct CountModel(AtomicUsize);
+struct CountModel(Mutex<Vec<Digest>>);
 struct PeerProcess(std::process::Child);
 impl Drop for PeerProcess {
     fn drop(&mut self) {
@@ -405,7 +405,7 @@ impl McpClientHandler for CountModel {
         _: &'a JsonDocument,
     ) -> McpServiceFuture<'a> {
         Box::pin(async move {
-            self.0.fetch_add(1, Ordering::SeqCst);
+            self.0.lock().unwrap().push(context.interaction_id);
             assert_eq!(context.attribution, McpAttribution::ResponseStream);
             McpServiceOutcome::completed(doc(
                 r#"{"role":"assistant","model":"actual","content":{"type":"text","text":"Answer"}}"#,
@@ -416,6 +416,12 @@ impl McpClientHandler for CountModel {
 
 #[test]
 fn lost_http_reply_acknowledgement_retries_saved_bytes_without_another_model_call() {
+    for (mode, attempts) in [("retry", 2), ("lost", 2), ("invalid", 1)] {
+        callback_ack(mode, attempts);
+    }
+}
+
+fn callback_ack(mode: &str, attempts: i64) {
     use std::io::BufRead;
     let mut peer = PeerProcess(
         std::process::Command::new("node")
@@ -424,6 +430,7 @@ fn lost_http_reply_acknowledgement_retries_saved_bytes_without_another_model_cal
                 "/../../tests/support/bidirectional_mcp_peer.mjs"
             ))
             .env("GET_MODE", "405")
+            .env("CALLBACK_ACK", mode)
             .stdout(std::process::Stdio::piped())
             .spawn()
             .unwrap(),
@@ -443,7 +450,7 @@ fn lost_http_reply_acknowledgement_retries_saved_bytes_without_another_model_cal
             .acquire_owner(&caller, "http", 120_000)
             .await
             .unwrap();
-        let model = Arc::new(CountModel(AtomicUsize::new(0)));
+        let model = Arc::new(CountModel(Mutex::new(vec![])));
         let config = McpClientConfig::new(
             McpClientLimits::default(),
             BTreeMap::from([(
@@ -496,9 +503,13 @@ fn lost_http_reply_acknowledgement_retries_saved_bytes_without_another_model_cal
                 field(result.value(), "structuredContent"),
                 "callbackReplies"
             ),
-            &Value::Integer(2)
+            &Value::Integer(attempts)
         );
-        assert_eq!(model.0.load(Ordering::SeqCst), 1);
+        let id = {
+            let calls = model.0.lock().unwrap();
+            assert_eq!(calls.len(), 1);
+            calls[0]
+        };
         assert_eq!(
             store.mcp_owner_usage(&owner).await.unwrap(),
             McpOwnerUsage {
@@ -507,5 +518,12 @@ fn lost_http_reply_acknowledgement_retries_saved_bytes_without_another_model_cal
             }
         );
         client.shutdown().await.unwrap();
+        let saved = store.mcp_interaction(&owner, id).await.unwrap();
+        assert_eq!(saved.send_attempts, attempts as u64, "{mode}");
+        assert_eq!(saved.work_delivery, McpWorkDelivery::Completed);
+        assert!(saved.reply.is_some());
+        if mode != "retry" {
+            assert!(!saved.transport_accepted);
+        }
     });
 }
