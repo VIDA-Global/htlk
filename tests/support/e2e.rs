@@ -208,15 +208,16 @@ pub fn caller() -> HostContext {
     HostContext::new("alice".into(), &Limits::default()).unwrap()
 }
 
+pub fn observation_deadline() -> Instant {
+    Instant::now() + Duration::from_millis(crate::support::store::io_budget_ms(20000))
+}
+
 pub async fn inspect(runtime: &Runtime, run: &RunId) -> RunView {
-    let deadline =
-        Instant::now() + Duration::from_millis(crate::support::store::io_budget_ms(20000));
-    inspection_poll::inspect_when_stable(runtime, &caller(), run, deadline).await
+    inspection_poll::inspect_when_stable(runtime, &caller(), run, observation_deadline()).await
 }
 
 pub async fn terminal(runtime: &Runtime, run: &RunId) -> RunView {
-    let deadline =
-        Instant::now() + Duration::from_millis(crate::support::store::io_budget_ms(20000));
+    let deadline = observation_deadline();
     loop {
         let view = inspect(runtime, run).await;
         if view.header.status.is_terminal() {

@@ -540,14 +540,23 @@ fn native_dispatch_requires_authenticated_exact_action_approval_and_keeps_dispos
                     )
                     .await
                     .unwrap();
-                let deadline = Instant::now() + Duration::from_secs(20);
+                let deadline = observation_deadline();
                 let request = loop {
                     let view = inspect(&h.runtime, &run.run_id).await;
+                    assert!(
+                        !view.header.status.is_terminal(),
+                        "approval ended before review: {:?}",
+                        view.header
+                    );
                     if let Some(wait) = view.waits.into_iter().find(|w| w.request_digest.is_some())
                     {
                         break wait;
                     }
-                    assert!(Instant::now() < deadline, "approval stalled");
+                    assert!(
+                        Instant::now() < deadline,
+                        "approval stalled: {:?}",
+                        view.header
+                    );
                     actix::clock::sleep(Duration::from_millis(2)).await;
                 };
                 assert!(
@@ -675,7 +684,7 @@ fn cancellation_reaches_live_native_requests_and_retains_ambiguous_accounting() 
     actix::System::new().block_on(async {
         for transport in ["stdio","http","sse"]{
             let peer=Peer::new(transport,"hold");let h=Harness::new(Some(&peer),2).await;let graph=h.compiler.compile_source(TOOL,&catalogs(peer.transport)).unwrap();h.runtime.register_graph(&caller(),&graph.executable_bytes,&[]).await.unwrap();let run=h.runtime.start_run(&caller(),graph.fingerprint,&BTreeMap::new(),"cancel",None).await.unwrap();
-            let deadline=Instant::now()+Duration::from_secs(20);while peer.calls().is_empty(){assert!(Instant::now()<deadline,"native request never reached peer");actix::clock::sleep(Duration::from_millis(2)).await;}
+            let deadline=observation_deadline();while peer.calls().is_empty(){assert!(Instant::now()<deadline,"native request never reached peer");actix::clock::sleep(Duration::from_millis(2)).await;}
             let receipt=h.runtime.cancel_run(&caller(),&run.run_id,"host stop","stop").await.unwrap();assert_eq!(receipt.status,RunStatus::Cancelled);let view=terminal(&h.runtime,&run.run_id).await;assert_eq!(view.header.status,RunStatus::Cancelled);assert!(view.outputs.is_none());
             assert!(matches!(&view.usage,Value::Map(m)if m.get("calls_spent")==Some(&Value::Integer(1))&&m.get("concurrency_reserved")==Some(&Value::Integer(1))));
             let duplicate=h.runtime.cancel_run(&caller(),&run.run_id,"host stop","stop").await.unwrap();assert_eq!(duplicate,receipt);
