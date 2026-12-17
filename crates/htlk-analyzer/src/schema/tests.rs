@@ -1,5 +1,6 @@
 //! Conservative inference must not replace validation against the original resource.
 use super::*;
+mod locations;
 mod projections;
 mod samples;
 use htlk_executable::{
