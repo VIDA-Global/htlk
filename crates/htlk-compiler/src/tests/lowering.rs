@@ -64,6 +64,44 @@ fn authored_port_names_resolve_to_exact_native_types_and_text_is_an_alias() {
 }
 
 #[test]
+fn canonical_node_order_preserves_authored_descriptions_and_nested_expression_spans() {
+    let (compiler, _) = compiler();
+    let source = r#"ir_version="0.1" graph test.spans {
+        inputs={} outputs={a=boolean,z=boolean}
+        nodes {
+            z=eval(boolean,not false){description="π" when=true}
+            a=eval(boolean,1 == 2){description="first"}
+        }
+        edges {
+            edge z{from=z.outputs.value to=outputs.z}
+            edge a{from=a.outputs.value to=outputs.a}
+        }
+    }"#;
+    let compiled = compiler.compile_source(source, &catalogs()).unwrap();
+    let root = compiled.canonical_document.fields().root_scope;
+    let path = |suffix: &str| format!("/scopes/{root}/nodes/{suffix}");
+    let authored = |suffix: &str| {
+        let canonical = path(suffix);
+        let mut found = compiled
+            .source_map
+            .iter()
+            .filter(|entry| entry.canonical_path == canonical);
+        let span = &found.next().unwrap().span;
+        assert!(found.next().is_none());
+        &source[span.start_byte..span.end_byte]
+    };
+    assert_eq!(compiled.documentation[&path("0")], "first");
+    assert_eq!(compiled.documentation[&path("1")], "π");
+    assert!(authored("0").starts_with("a=eval"));
+    assert!(authored("1").starts_with("z=eval"));
+    assert_eq!(authored("0/operation/1"), "1 == 2");
+    assert_eq!(authored("0/operation/1/1"), "1");
+    assert_eq!(authored("0/operation/1/2"), "2");
+    assert_eq!(authored("1/operation/1/1"), "false");
+    assert_eq!(authored("1/guard"), "true");
+}
+
+#[test]
 fn inline_provenance_is_bounded_during_lowering_before_final_reporting() {
     let (mut compiler, _) = compiler();
     let source = MAIN.replace("inputs", r#"description="π雪" inputs"#);
