@@ -138,20 +138,19 @@ fn budgets(reader: &mut Inspection<'_>, binding: &McpBinding, original: &McpEvid
         ("raw_digest", Value::Text(hash_bytes(RAW).to_string())),
     ])
     .unwrap();
-    for extra in [0, size - 1, size, size + 5] {
+    for (extra, fits, left) in [
+        (0, false, 0),
+        (size - 1, false, size - 1),
+        (size, true, 0),
+        (size + 5, true, 5),
+    ] {
         let mut view = original.clone();
         reader.remaining = RAW.len() + extra;
         assert_eq!(reader.read(&mut view, &payload, None).unwrap(), Some(RAW));
         reader.recorded(&mut view, binding, &record).unwrap();
         assert_eq!(view.raw_response.as_deref(), Some(RAW));
-        assert_eq!(
-            view.recorded_normalization.as_ref(),
-            (extra >= size).then_some(saved)
-        );
-        assert_eq!(
-            reader.remaining,
-            if extra >= size { extra - size } else { extra }
-        );
+        assert_eq!(view.recorded_normalization.as_ref(), fits.then_some(saved));
+        assert_eq!(reader.remaining, left);
         assert!(view.effect_outcome_uncertain && view.failure_code.is_some());
     }
     let mut view = original.clone();
@@ -211,8 +210,16 @@ async fn selected_attempt_binds_the_invocation_and_shares_one_original_and_recor
         reader.selected(&node).unwrap_err().code(),
         FailureCode::Input
     );
+    let binding = tool(limits);
+    let view = delivery(&reader, &mut node, &binding);
+    reject_substitution(&mut reader, &binding, &view);
+    budgets(&mut reader, &binding, &view);
+    reconstruction(&mut reader, &binding, &view, node.origin_executable).await;
+}
+
+fn delivery(reader: &Inspection<'_>, node: &mut NodeView, binding: &McpBinding) -> McpEvidenceView {
     node.attempts.push(AttemptView {
-        attempt_id: attempt,
+        attempt_id: reader.attempt,
         number: 2,
         validation: None,
         dispatch_state: "response_recorded".into(),
@@ -225,18 +232,22 @@ async fn selected_attempt_binds_the_invocation_and_shares_one_original_and_recor
         replay_authorized: None,
     });
     assert_eq!(
-        reader.selected(&node).unwrap_err().code(),
+        reader.selected(node).unwrap_err().code(),
         FailureCode::Digest
     );
     node.attempts[0].number = 1;
-    let binding = tool(limits);
-    let view = reader.view(&node, reader.selected(&node).unwrap(), &binding);
+    let view = reader.view(node, reader.selected(node).unwrap(), binding);
     assert!(view.effect_outcome_uncertain && !view.response_received);
     node.attempts[0].delivery = Some(McpDelivery::ResponseReceived);
-    let view = reader.view(&node, reader.selected(&node).unwrap(), &binding);
-    reject_substitution(&mut reader, &binding, &view);
-    budgets(&mut reader, &binding, &view);
-    reconstruction(&mut reader, &binding, &view, node.origin_executable).await;
+    let view = reader.view(node, reader.selected(node).unwrap(), binding);
+    assert!(view.response_received && !view.effect_outcome_uncertain);
+    node.attempts[0].failure_code = Some(FailureCode::McpProtocol);
+    assert!(
+        reader
+            .view(node, reader.selected(node).unwrap(), binding)
+            .effect_outcome_uncertain
+    );
+    view
 }
 
 async fn reconstruction(
@@ -258,12 +269,31 @@ async fn reconstruction(
     };
     let mut view = original.clone();
     reader.remaining = size;
-    // Processing failures do not claim an envelope; successful reconstruction
-    // may be inspected without rewriting the historical failure.
+    view.raw_digest = Some(hash_bytes(RAW));
+    // A successful reconstruction cannot clear historical uncertainty.
     reader
-        .normalized(&mut view, normalize(RAW), Some(&record))
+        .reconstruct(&mut view, binding, origin, RAW, Some(&record))
+        .await
         .unwrap();
     assert!(view.normalized.is_some());
+    assert!(view.effect_outcome_uncertain && view.failure_code.is_some());
+    let mut clean = original.clone();
+    reader
+        .reconstruct(&mut clean, binding, origin, RAW, None)
+        .await
+        .unwrap();
+    assert!(clean.normalized.is_some() && !clean.effect_outcome_uncertain);
+    reader
+        .reconstruct(
+            &mut clean,
+            binding,
+            origin,
+            br#"{"content":[],"isError":true}"#,
+            None,
+        )
+        .await
+        .unwrap();
+    assert!(clean.effect_outcome_uncertain);
     record.payload = observation
         .record_value(
             Ok(&expected),
