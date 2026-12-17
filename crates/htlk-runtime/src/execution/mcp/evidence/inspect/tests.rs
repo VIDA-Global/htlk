@@ -4,6 +4,49 @@ use crate::execution::{control, step};
 
 const RAW: &[u8] = br#"{"content":[]}"#;
 
+#[actix::test]
+async fn evidence_checks_the_authored_path_and_identity_before_classifying_a_non_mcp_node() {
+    let (runtime, context, lease, _) = step::tests::waiting_run().await;
+    let record = control::all(&runtime, &lease, RecordFamily::Invocation)
+        .await
+        .unwrap()
+        .remove(0);
+    let mut view = runtime
+        .inspect_node(&context, lease.run_id(), record.key.id.parse().unwrap())
+        .await
+        .unwrap();
+    let (_, document) = runtime
+        .source_document(view.origin_executable)
+        .await
+        .unwrap();
+    let limits = &runtime.config.limits;
+    let classify = |view: &NodeView| {
+        binding_for_view(&document, view, limits)
+            .err()
+            .unwrap()
+            .code()
+    };
+    assert_eq!(classify(&view), FailureCode::Input);
+    let original = view.canonical_path.clone();
+    let path = original.to_string();
+    for malformed in [
+        format!("{path}/operation"),
+        path.replace("/scopes/", "/instances/"),
+        path.replace("/nodes/", "/edges/"),
+        format!("{}/999", path.rsplit_once('/').unwrap().0),
+    ] {
+        view.canonical_path = htlk_executable::JsonPointer::new(&malformed, limits).unwrap();
+        assert_eq!(classify(&view), FailureCode::Invariant);
+    }
+    view.canonical_path = original;
+    let digest = view.definition_digest;
+    view.definition_digest = hash_bytes(b"other");
+    assert_eq!(classify(&view), FailureCode::Digest);
+    view.definition_digest = digest;
+    view.local_id.push_str("_other");
+    assert_eq!(classify(&view), FailureCode::Digest);
+}
+
 fn evidence(reader: &Inspection<'_>, binding: &McpBinding) -> StoredRecord {
     let observation = Observation {
         identity: (reader.invocation, reader.attempt),
