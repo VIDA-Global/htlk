@@ -1,5 +1,7 @@
 //! Recheck the frozen action before negotiation and again before durable send.
 use super::*;
+#[cfg(all(test, feature = "sqlite"))]
+mod tests;
 use crate::failure::RuntimeFailure;
 use crate::mcp::{McpConnection, McpGraphAttempt};
 struct Dispatch<'a> {

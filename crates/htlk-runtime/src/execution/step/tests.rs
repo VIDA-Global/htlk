@@ -316,7 +316,10 @@ pub(in crate::execution) async fn accept_reply(
     .await
     .unwrap();
 }
-async fn root_state(runtime: &Arc<Runtime>, lease: &RunLease) -> ScopeState {
+pub(in crate::execution) async fn root_state(
+    runtime: &Arc<Runtime>,
+    lease: &RunLease,
+) -> ScopeState {
     let header = runtime.store.run_header(lease.run_id()).await.unwrap();
     let record = runtime
         .store
