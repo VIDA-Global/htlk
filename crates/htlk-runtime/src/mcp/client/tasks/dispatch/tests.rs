@@ -1,5 +1,6 @@
 use super::*;
 mod results;
+mod retention;
 use crate::{
     HostContext,
     mcp::{
@@ -16,7 +17,13 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
     const send=result=>console.log(JSON.stringify({jsonrpc:'2.0',id,result}));
     if(method==='initialize'){
         send({protocolVersion:'2025-11-25',serverInfo:{name:'worker',version:'1'},
-            capabilities:{tools:{},tasks:{cancel:{},requests:{tools:{call:{}}}}}});
+            capabilities:{tools:{},tasks:{list:{},cancel:{},requests:{tools:{call:{}}}}}});
+    }else if(method==='tasks/list'){
+        const cursor='private'.repeat(24);
+        if(params?.cursor===undefined)return send({tasks:[],nextCursor:cursor});
+        if(params.cursor===cursor)return send({tasks:[],nextCursor:'',_meta:{note:'opaque'}});
+        if(params.cursor==='')return send({tasks:[]});
+        process.exit(43);
     }else if(method==='tasks/result'){
         const key=params.taskId;
         const taskId=key==='unrelated'?'other':key;
@@ -124,6 +131,8 @@ async fn task_creation_requires_a_single_working_identity_and_never_returns_inli
         let prepared = session
             .prepare_tool_task_call(&descriptor, params, selected)
             .unwrap();
+        let summary = format!("{prepared:?}");
+        assert!(summary.contains("epoch") && !summary.contains("arguments"));
         let limits = McpTaskLimits::new(16384, 5000, 8, 8, 65536, 10).unwrap();
         let result = prepared
             .dispatch(limits, Arc::new(McpCancellation::new()))
