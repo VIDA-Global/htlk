@@ -208,18 +208,21 @@ async fn terminal_runs(
     first: &Run,
     second: &Run,
 ) {
-    let terminal = inspector
-        .list_runs(
-            caller,
-            InspectionRunFilter {
-                status: Some(RunStatus::Succeeded),
-                ..Default::default()
-            },
-            PageRequest::new(256),
-        )
-        .await
-        .unwrap();
-    assert_eq!(terminal.items.len(), 1);
+    for viewer in [host, caller] {
+        let terminal = inspector
+            .list_runs(
+                viewer,
+                InspectionRunFilter {
+                    status: Some(RunStatus::Succeeded),
+                    ..Default::default()
+                },
+                PageRequest::new(256),
+            )
+            .await
+            .unwrap();
+        assert_eq!(terminal.items.len(), 1);
+        assert_eq!(terminal.items[0].reference.run_id(), &first.id);
+    }
     // A different caller may inspect the same active or terminal run with grants.
     assert!(
         inspector

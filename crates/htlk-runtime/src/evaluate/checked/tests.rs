@@ -100,6 +100,96 @@ fn projection_joins_count_indices_and_utf8_field_storage_before_allocating() {
     );
 }
 
+fn selected_schema() -> (
+    NativeSchemas,
+    ExpressionTypeEnvironment,
+    ValueReference,
+    Expression,
+) {
+    use htlk_analyzer::{NativeSchemaOptions, SchemaCatalog, embedded_schema_base};
+    let limits = Limits::default();
+    let document = htlk_executable::JsonDocument::new(
+        br#"{"type":"object","properties":{"flag":{"type":"boolean"}}}"#,
+        &limits,
+    )
+    .unwrap();
+    let ty = T::new(K::Schema(document.digest()), TypeContext::Value, &limits).unwrap();
+    let base = embedded_schema_base(&document, &limits).unwrap();
+    let catalog = SchemaCatalog::new(vec![(base, document)], &limits).unwrap();
+    let schemas =
+        NativeSchemas::compile(&catalog, NativeSchemaOptions::default(), &limits).unwrap();
+    let mut env = ExpressionTypeEnvironment::default();
+    let source = ValueReference::Input("root".parse().unwrap());
+    env.references.insert(source.clone(), Port::new(ty, true));
+    let root = Expression::new(
+        E::Ref {
+            source: source.clone(),
+            path: vec![],
+        },
+        &limits,
+    )
+    .unwrap();
+    let record = Expression::new(
+        E::Record(vec![
+            (
+                "a".into(),
+                Expression::literal(ScalarLiteral::Boolean(false)),
+            ),
+            ("selected".into(), root),
+        ]),
+        &limits,
+    )
+    .unwrap();
+    (schemas, env, source, record)
+}
+
+#[test]
+fn record_projection_keeps_the_selected_schema_and_restores_the_expression_path() {
+    let limits = Limits::default();
+    let (schemas, env, source, record) = selected_schema();
+    let plan = CheckedExpression::with_schemas(
+        &record,
+        ExpressionContext::Eval,
+        &env,
+        None,
+        &schemas,
+        &limits,
+    )
+    .unwrap();
+    let mut frame = EvaluationFrame::default();
+    let empty = htlk_executable::JsonDocument::new(b"{}", &limits).unwrap();
+    frame
+        .bind(
+            source,
+            vec![],
+            Ok(V::Present(empty.value().clone())),
+            &limits,
+        )
+        .unwrap();
+    let context = CheckedContext {
+        plan: &plan,
+        inner: &frame,
+        schemas: Some(&schemas),
+        trace: Default::default(),
+    };
+    let mut meter = EvaluationMeter::new(&POLICY, &limits).unwrap();
+    let mut position = vec![];
+    for (field, expected) in [
+        ("flag", Ok(Some(V::Absent))),
+        ("unknown", Err(Error::InvalidProjection)),
+    ] {
+        let path = [
+            PathStep::Field("selected".into()),
+            PathStep::Field(field.into()),
+        ];
+        assert_eq!(
+            context.project_origin(&record, &mut position, &path, &mut meter),
+            expected
+        );
+        assert!(position.is_empty());
+    }
+}
+
 #[test]
 fn missing_structural_members_do_not_alias_an_existing_schema_origin() {
     let limits = Limits::default();
