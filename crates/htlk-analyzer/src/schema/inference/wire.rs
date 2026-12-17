@@ -11,6 +11,8 @@ use htlk_executable::{
     record_accounting::RecordAccounting,
 };
 use std::collections::{BTreeMap, BTreeSet};
+#[cfg(test)]
+mod tests;
 
 pub(super) fn object(fields: Vec<(&str, Value)>) -> Result<Value, E> {
     Ok(Value::Map(Map::try_from_entries(

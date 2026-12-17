@@ -145,6 +145,36 @@ fn callback(parameters: Vec<Port>, required: bool) -> Ty {
 }
 
 #[test]
+fn unresolved_generics_inside_callback_inputs_and_results_preclude_compatibility() {
+    let var = ty(Kind::Var("item".parse().unwrap()));
+    let collection = ty(Kind::List(Box::new(ty(Kind::Map(Box::new(var.clone()))))));
+    let field = ty(Kind::Record(vec![(
+        "data".into(),
+        Port::new(collection, false),
+    )]));
+    let concrete = callback(vec![], true);
+    for generic in [
+        callback(vec![Port::new(field, true)], true),
+        ty(Kind::Function {
+            parameters: vec![],
+            returns: Box::new(Port::new(var, true)),
+        }),
+    ] {
+        for (actual, expected) in [
+            (&generic, &concrete),
+            (&concrete, &generic),
+            (&generic, &generic),
+        ] {
+            assert_eq!(
+                callback_compatibility(actual, expected, &Limits::default(), u64::MAX)
+                    .into_result(),
+                Err(ExpressionTypeError::UnresolvedGeneric)
+            );
+        }
+    }
+}
+
+#[test]
 fn callback_parameters_widen_while_results_preserve_required_presence() {
     let required = Port::new(Ty::builtin(B::String), true);
     let optional = Port::new(Ty::builtin(B::String), false);
