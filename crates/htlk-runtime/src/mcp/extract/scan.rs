@@ -87,23 +87,20 @@ impl State<'_> {
         claimed: &[(usize, usize)],
     ) -> Result<(), ExtractionError> {
         let mut scanner = Scanner::default();
-        let mut region = 0;
-        let mut position = 0;
-        while position < text.len() {
-            if region < claimed.len() && position >= claimed[region].0 {
-                position = claimed[region].1;
-                region += 1;
-                scanner.reset();
-                continue;
+        let mut start = 0;
+        let tail = (text.len(), text.len());
+        for &(end, next) in claimed.iter().chain(std::iter::once(&tail)) {
+            for position in start..end {
+                if !self.reserve("work", 1) {
+                    return Ok(());
+                }
+                scanner.consume(self, text.as_bytes()[position], position)?;
+                if self.exhausted() {
+                    return Ok(());
+                }
             }
-            if !self.reserve("work", 1) {
-                return Ok(());
-            }
-            scanner.consume(self, text.as_bytes()[position], position)?;
-            if self.exhausted() {
-                return Ok(());
-            }
-            position += 1;
+            scanner.reset();
+            start = next;
         }
         self.parse_spans(text, block, scanner.spans)
     }

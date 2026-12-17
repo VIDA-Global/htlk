@@ -96,21 +96,14 @@ fn clock(input: &str) -> Result<i64, McpTaskError> {
     Ok(hour * 3600 + minute * 60 + second)
 }
 fn fraction(input: &str) -> Result<(String, usize), McpTaskError> {
-    let b = input.as_bytes();
-    let mut at = 19;
-    let mut fraction = String::new();
-    if b.get(at) == Some(&b'.') {
-        at += 1;
-        let start = at;
-        while b.get(at).is_some_and(u8::is_ascii_digit) {
-            at += 1;
-        }
-        if at == start {
-            return Err(McpTaskError::InvalidResponse);
-        }
-        fraction = input[start..at].trim_end_matches('0').to_owned();
+    let Some(tail) = input[19..].strip_prefix('.') else {
+        return Ok((String::new(), 19));
+    };
+    let digits = tail.bytes().take_while(u8::is_ascii_digit).count();
+    if digits == 0 {
+        return Err(McpTaskError::InvalidResponse);
     }
-    Ok((fraction, at))
+    Ok((tail[..digits].trim_end_matches('0').to_owned(), 20 + digits))
 }
 fn offset(zone: &[u8]) -> Result<i64, McpTaskError> {
     match zone {

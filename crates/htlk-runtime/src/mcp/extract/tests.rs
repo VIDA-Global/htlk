@@ -75,6 +75,25 @@ fn equal_documents_pay_for_two_parses_one_value_and_both_original_spans() {
 }
 
 #[test]
+fn a_claimed_fence_partitions_embedded_scans_without_changing_utf8_byte_offsets() {
+    use TextExtractionMethod::{Embedded, Fence};
+    let raw = r#"{"content":[{"type":"text","text":"π {}\n```json\n \t{} \r\n```\né {}"}]}"#;
+    let report = extract(raw, &ExtractionPolicy::default());
+    assert_eq!(report.status(), ExtractionStatus::Selected);
+    let source = |start, method| ExtractionSource::Text {
+        block: 0,
+        start,
+        end: start + 2,
+        method,
+    };
+    assert_eq!(report.candidates().len(), 1);
+    assert_eq!(
+        report.candidates()[0].sources(),
+        [source(16, Fence), source(3, Embedded), source(28, Embedded)]
+    );
+}
+
+#[test]
 fn embedded_span_storage_and_sorting_are_charged_before_reparsing() {
     let raw = r#"{"content":[{"type":"text","text":"x{}"}]}"#;
     let mut policy = ExtractionPolicy::default();

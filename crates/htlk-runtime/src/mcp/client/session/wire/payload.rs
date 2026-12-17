@@ -85,12 +85,13 @@ fn value_end(bytes: &[u8], start: usize) -> Result<usize, RuntimeFailure> {
 }
 fn container_end(bytes: &[u8], start: usize) -> Result<usize, RuntimeFailure> {
     let mut depth = 0usize;
-    let mut at = start;
-    while let Some(byte) = bytes.get(at) {
+    let mut remaining = &bytes[start..];
+    while let Some((&byte, rest)) = remaining.split_first() {
+        let at = bytes.len() - remaining.len();
+        remaining = rest;
         match byte {
             b'"' => {
-                at = string_end(bytes, at)?;
-                continue;
+                remaining = &bytes[string_end(bytes, at)?..];
             }
             b'{' | b'[' => depth += 1,
             b'}' | b']' => {
@@ -103,7 +104,6 @@ fn container_end(bytes: &[u8], start: usize) -> Result<usize, RuntimeFailure> {
             }
             _ => {}
         }
-        at += 1;
     }
     Err(fail(FailureCode::McpProtocol))
 }

@@ -195,12 +195,9 @@ impl State<'_> {
         Ok(true)
     }
 }
-fn trim_span(text: &str, mut start: usize, mut end: usize) -> (usize, usize) {
-    while start < end && matches!(text.as_bytes()[start], b' ' | b'\t' | b'\r' | b'\n') {
-        start += 1;
-    }
-    while end > start && matches!(text.as_bytes()[end - 1], b' ' | b'\t' | b'\r' | b'\n') {
-        end -= 1;
-    }
-    (start, end)
+fn trim_span(text: &str, start: usize, end: usize) -> (usize, usize) {
+    let whitespace = [' ', '\t', '\r', '\n'];
+    let left = text[start..end].trim_start_matches(whitespace);
+    let start = end - left.len();
+    (start, start + left.trim_end_matches(whitespace).len())
 }
