@@ -1,6 +1,29 @@
 use super::*;
 
 #[actix::test]
+async fn duplicate_checkpoint_rows_cannot_be_returned_as_distinct_cursor_positions() {
+    let store = SqliteStore::in_memory(StoreConfig::default())
+        .await
+        .unwrap();
+    let run = populate(&store, "duplicates").await;
+    // Simulate a corrupt checkpoint projection with two rows for the same head.
+    store
+        .connection
+        .call(|db| {
+            db.execute_batch(
+                "CREATE TEMP VIEW records AS SELECT * FROM main.records
+         UNION ALL SELECT * FROM main.records WHERE record_id='b'",
+            )
+        })
+        .await
+        .unwrap();
+    let page = |after, count| store.records(&run, RecordFamily::Invocation, after, count);
+    assert_eq!(page(None, 1).await.unwrap()[0].key.id, "a");
+    assert_eq!(page(Some("a"), 2).await, Err(StoreError::Corrupt));
+    assert_eq!(page(Some("b"), 1).await.unwrap()[0].key.id, "c");
+}
+
+#[actix::test]
 async fn run_pages_count_each_utf8_identifier_and_its_separator_before_returning_any_row() {
     let store = SqliteStore::in_memory(StoreConfig::default())
         .await

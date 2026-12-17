@@ -185,29 +185,27 @@ pub(super) fn record_page(
         after,
         page_size as i64
     ])?;
-    page(&mut rows, family, limits)
+    page(&mut rows, family, after, limits)
 }
 fn page(
     rows: &mut rusqlite::Rows<'_>,
     family: RecordFamily,
+    after: Option<&str>,
     limits: &Limits,
 ) -> Result<Vec<StoredRecord>, StoreError> {
-    let mut result = Vec::new();
+    let mut result: Vec<StoredRecord> = Vec::new();
     let mut bytes = 0usize;
     while let Some(row) = rows.next()? {
         let id = text_id(row)?;
+        check_cursor(&result, after, id)?;
         let raw = blob(row)?;
-        let size = raw.len().checked_add(id.len()).ok_or(StoreError::Invalid)?;
-        if bytes
-            .checked_add(size)
-            .is_none_or(|n| n > limits.max_document_bytes)
-        {
+        let Some(total) = page_bytes(bytes, id, raw, limits) else {
             if result.is_empty() {
                 return Err(StoreError::Invalid);
             }
             break;
-        }
-        bytes += size;
+        };
+        bytes = total;
         result.push(stored(
             row,
             RecordKey {
@@ -220,6 +218,19 @@ fn page(
     Ok(result)
 }
 
+fn page_bytes(bytes: usize, id: &str, raw: &[u8], limits: &Limits) -> Option<usize> {
+    bytes
+        .checked_add(id.len())?
+        .checked_add(raw.len())
+        .filter(|n| *n <= limits.max_document_bytes)
+}
+fn check_cursor(page: &[StoredRecord], after: Option<&str>, id: &str) -> Result<(), StoreError> {
+    let previous = page.last().map(|record| record.key.id.as_str()).or(after);
+    if previous.is_some_and(|cursor| id <= cursor) {
+        return Err(StoreError::Corrupt);
+    }
+    Ok(())
+}
 fn text_id<'a>(row: &'a rusqlite::Row<'_>) -> Result<&'a str, StoreError> {
     row.get_ref(0)?.as_str().map_err(StoreError::corrupt)
 }
