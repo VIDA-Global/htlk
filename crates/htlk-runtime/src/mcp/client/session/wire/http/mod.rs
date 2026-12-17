@@ -2,6 +2,8 @@
 use super::*;
 use reqwest::{Client, Response, StatusCode};
 mod receive;
+#[cfg(test)]
+mod tests;
 
 pub(super) struct Http {
     client: Client,
