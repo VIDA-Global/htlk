@@ -1,4 +1,5 @@
 use super::*;
+mod tools;
 
 fn document(raw: &str) -> JsonDocument {
     JsonDocument::new(raw.as_bytes(), &Limits::default()).unwrap()
