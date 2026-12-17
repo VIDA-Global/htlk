@@ -116,7 +116,7 @@ impl McpClientHandler for Model {
                         params: native_params.value().clone(),
                         response_limits: Limits::default(),
                         max_response_bytes: 8192,
-                        timeout_ms: 5000,
+                        timeout_ms: McpClientLimits::default().timeout_ms,
                         cancellation_grace_ms: 100,
                         cancellation: Arc::new(McpCancellation::new()),
                         idempotency_key: Some(receipt.claim_id().to_string()),
@@ -244,7 +244,8 @@ fn combined_multimodal_sampling_uses_one_native_work_claim_and_recovers_after_re
             });
             let config = McpClientConfig::new(
                 McpClientLimits {
-                    timeout_ms: 5000,
+                    // The outer request spans both model calls, a nested callback
+                    // and a lost acknowledgement. Use the normal client deadline.
                     retained_bytes: 32 * 1024 * 1024,
                     ..Default::default()
                 },
@@ -271,6 +272,8 @@ fn combined_multimodal_sampling_uses_one_native_work_claim_and_recovers_after_re
             .unwrap()
             .with_persistence(persistence.clone())
             .with_authorizer(Arc::new(Policy));
+            let watchdog = Duration::from_millis(McpClientLimits::default().timeout_ms)
+                + Duration::from_secs(5);
             let host = McpInteractionHost::new(config.clone()).unwrap();
             let mut peer = None;
             let endpoint = if mode == "stdio" {
@@ -342,7 +345,7 @@ fn combined_multimodal_sampling_uses_one_native_work_claim_and_recovers_after_re
                     .await
             });
             if campaign == "ambiguous" {
-                let reply = tokio::time::timeout(Duration::from_secs(10), call).await.unwrap().unwrap();
+                let reply = tokio::time::timeout(watchdog, call).await.unwrap().unwrap();
                 assert_ne!(reply.delivery, McpDelivery::ResponseReceived);
                 assert_eq!(model.calls.load(Ordering::SeqCst), 1, "ambiguous stdio nesting must not dispatch standalone work");
                 assert_eq!(session.ended(), Some(McpSessionEnd::CallbackFailure));
@@ -355,7 +358,7 @@ fn combined_multimodal_sampling_uses_one_native_work_claim_and_recovers_after_re
             let mut ids = Vec::new();
             for _ in 0..count {
                 ids.push(
-                    tokio::time::timeout(Duration::from_secs(10), receive.recv())
+                    tokio::time::timeout(watchdog, receive.recv())
                         .await
                         .expect(campaign)
                         .unwrap(),
