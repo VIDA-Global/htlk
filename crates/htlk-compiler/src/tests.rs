@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 mod support;
 use support::{bundle_with_sources, catalogs, compiler};
 mod composition;
+mod lowering;
 
 const MAIN: &str = r#"ir_version="0.1" graph test.empty{inputs={} outputs={} nodes{} edges{}}"#;
 
