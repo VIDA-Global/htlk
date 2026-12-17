@@ -1,6 +1,45 @@
 use super::*;
 
 #[actix::test]
+async fn a_not_sent_receipt_cannot_manufacture_the_acknowledged_state() {
+    let f = Fixture::new().await;
+    let subscribe = f.start(URI).await;
+    let change = async |prior: &'static str| {
+        f.store.connection.call(move |db| {
+            db.execute("UPDATE mcp_subscription_operations SET prior_state=?1 WHERE outcome='uncertain'",[prior])
+        }).await.unwrap()
+    };
+    let settle = async |operation: &McpSubscriptionOperation, outcome| {
+        f.store
+            .settle_mcp_subscription(&f.owner, operation, outcome, 10)
+            .await
+    };
+    let reject = async |operation: &McpSubscriptionOperation, prior| {
+        let revision = f.read().await.unwrap().revision();
+        assert_eq!(change(prior).await, 1);
+        assert!(matches!(
+            settle(operation, NotSent).await,
+            Err(StoreError::Corrupt)
+        ));
+        let unchanged = f.read().await.unwrap();
+        assert_eq!(unchanged.revision(), revision);
+        assert_eq!(unchanged.operation(), Some(operation.id()));
+        assert!(!unchanged.converged());
+    };
+    reject(&subscribe, "active").await;
+    change("inactive").await;
+    assert!(settle(&subscribe, Acknowledged).await.unwrap().converged());
+    let Dispatch { operation, .. } = f.set(URI, "first", false).await else {
+        panic!()
+    };
+    reject(&operation, "inactive").await;
+    change("active").await;
+    let retained = settle(&operation, NotSent).await.unwrap();
+    assert_eq!(retained.state(), McpSubscriptionState::Active);
+    assert!(!retained.converged());
+}
+
+#[actix::test]
 async fn changed_claim_fields_cannot_settle_either_of_two_uncertain_operations() {
     let f = Fixture::new().await;
     let a = f.start(URI).await;

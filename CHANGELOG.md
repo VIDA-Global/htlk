@@ -143,6 +143,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Fixed
 
+- Reject inconsistent subscription claims so an unsent operation cannot
+  establish an acknowledged subscription or cancellation.
 - Reject contradictory MCP success and failure evidence during recovery, while
   preserving the original failure behind an uncertain delivery.
 - Preserve the original MCP discovery failure when the coordinator renews its

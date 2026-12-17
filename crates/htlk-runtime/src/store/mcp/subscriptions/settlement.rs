@@ -44,14 +44,13 @@ impl Write<'_> {
         {
             return Err(StoreError::Conflict);
         }
-        self.apply(operation, outcome, &saved.prior)?;
+        self.apply(operation, outcome)?;
         load(self.tx, self.owner, record.id, self.limits)?.ok_or(StoreError::Corrupt)
     }
     fn apply(
         &self,
         operation: &McpSubscriptionOperation,
         outcome: McpSubscriptionOutcome,
-        prior: &str,
     ) -> Result<(), StoreError> {
         let Self {
             tx,
@@ -60,7 +59,7 @@ impl Write<'_> {
             limits,
         } = *self;
         let id = operation.subscription;
-        if let Some(state) = transition(operation.action, outcome, prior)? {
+        if let Some(state) = transition(operation.action, outcome) {
             tx.execute("UPDATE mcp_resource_subscriptions SET state=?2,operation_id=NULL,revision=revision+1 WHERE subscription_id=?1",params![id.to_string(),state.as_str()])?;
             tx.execute(
                 "UPDATE mcp_subscription_operations SET outcome=?2 WHERE operation_id=?1",
@@ -93,6 +92,7 @@ fn saved(tx: &Db, operation: &McpSubscriptionOperation) -> Result<Saved, StoreEr
         || session != operation.session.to_string()
         || generation != operation.generation
         || McpSubscriptionAction::parse(&action)? != operation.action
+        || saved.prior != prior_state(operation.action).as_str()
     {
         return Err(StoreError::Corrupt);
     }
@@ -110,24 +110,22 @@ fn read(r: &rusqlite::Row<'_>) -> Result<(String, String, i64, String, Saved), r
         },
     ))
 }
+fn prior_state(action: McpSubscriptionAction) -> McpSubscriptionState {
+    match action {
+        McpSubscriptionAction::Subscribe => McpSubscriptionState::Inactive,
+        McpSubscriptionAction::Unsubscribe => McpSubscriptionState::Active,
+    }
+}
 fn transition(
     action: McpSubscriptionAction,
     outcome: McpSubscriptionOutcome,
-    prior: &str,
-) -> Result<Option<McpSubscriptionState>, StoreError> {
-    let state = match outcome {
-        McpSubscriptionOutcome::Acknowledged => match action {
-            McpSubscriptionAction::Subscribe => McpSubscriptionState::Active,
-            McpSubscriptionAction::Unsubscribe => McpSubscriptionState::Inactive,
-        },
-        McpSubscriptionOutcome::NotSent => McpSubscriptionState::parse(prior)?,
-        McpSubscriptionOutcome::Uncertain => return Ok(None),
-    };
-    if !matches!(
-        state,
-        McpSubscriptionState::Active | McpSubscriptionState::Inactive
-    ) {
-        return Err(StoreError::Corrupt);
+) -> Option<McpSubscriptionState> {
+    use McpSubscriptionAction::{Subscribe, Unsubscribe};
+    use McpSubscriptionOutcome::{Acknowledged, NotSent, Uncertain};
+    match (action, outcome) {
+        (Subscribe, Acknowledged) => Some(McpSubscriptionState::Active),
+        (Unsubscribe, Acknowledged) => Some(McpSubscriptionState::Inactive),
+        (_, NotSent) => Some(prior_state(action)),
+        (_, Uncertain) => None,
     }
-    Ok(Some(state))
 }
