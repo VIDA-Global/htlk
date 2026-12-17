@@ -118,6 +118,13 @@ impl Run {
         Self::with_limits(Limits::default(), change).await
     }
     async fn with_limits(limits: Limits, change: impl FnOnce(&mut Vec<RecordWrite>)) -> Self {
+        Self::in_scope(limits, seed("callbacks").root_scope, change).await
+    }
+    async fn in_scope(
+        limits: Limits,
+        scope: ScopeInstanceId,
+        change: impl FnOnce(&mut Vec<RecordWrite>),
+    ) -> Self {
         let db = SqliteStore::in_memory(StoreConfig {
             limits: limits.clone(),
             max_page_size: 1,
@@ -131,8 +138,7 @@ impl Run {
             .acquire(&seed.run_id, "worker".into(), 1, 100)
             .await
             .unwrap();
-        let invocation_id =
-            InvocationId::new(seed.root_scope, &"tool".parse().unwrap(), &limits).unwrap();
+        let invocation_id = InvocationId::new(scope, &"tool".parse().unwrap(), &limits).unwrap();
         let origin = McpOperationOrigin {
             run_id: seed.run_id.clone(),
             invocation_id,

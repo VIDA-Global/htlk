@@ -142,6 +142,47 @@ async fn invalid_callback_envelopes_do_not_occupy_an_epoch_request_id() {
 }
 
 #[actix::test]
+async fn final_parent_cannot_lend_its_active_payload_to_a_nested_callback() {
+    let limits = &Limits::default();
+    let root = seed("callbacks").root_scope;
+    let parent = InvocationId::new(root, &"parent".parse().unwrap(), limits).unwrap();
+    let child = ScopeInstanceId::child(parent, limits).unwrap();
+    for closed in [false, true] {
+        let r = Run::in_scope(limits.clone(), child, |rows| {
+            let mut outer = rows[1].clone();
+            outer.key.id = parent.to_string();
+            outer.final_record = closed;
+            edit(&mut outer, "deadline_ms", Value::Integer(42));
+            let mut scope = rows[0].clone();
+            scope.key.id = child.to_string();
+            edit(
+                &mut scope,
+                "parent_invocation",
+                Value::Text(parent.to_string()),
+            );
+            edit(
+                &mut rows[1],
+                "scope_instance_id",
+                Value::Text(child.to_string()),
+            );
+            rows.extend([outer, scope]);
+        })
+        .await;
+        let result = r.sample().await;
+        if closed {
+            assert_eq!(result.unwrap_err(), StoreError::Corrupt);
+            let (ids, labels) =
+                r.db.run_client_metadata(&r.origin.run_id, None, None)
+                    .await
+                    .unwrap();
+            assert!(ids.is_empty() && labels.as_slice().is_empty());
+        } else {
+            assert_eq!(result.unwrap().deadline_ms, 42);
+        }
+    }
+}
+
+#[actix::test]
 async fn ancestry_cycles_cannot_commit_a_callback_or_its_labels() {
     for parent in [Value::Integer(1), Value::Null] {
         let r = Run::new(|rows| {
