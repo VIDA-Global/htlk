@@ -16,6 +16,58 @@ const POLICY: EvaluatorLimits = EvaluatorLimits {
 };
 
 #[test]
+fn callback_dispatch_requires_both_arities_and_charges_for_the_complete_lookup_table() {
+    let limits = Limits::default();
+    let library = Digest::from_bytes([7; 32]);
+    let port = Port::new(T::builtin(BuiltinType::Boolean), true);
+    let signature = |count| {
+        T::new(
+            K::Function {
+                parameters: vec![port.clone(); count],
+                returns: Box::new(port.clone()),
+            },
+            TypeContext::Signature,
+            &limits,
+        )
+        .unwrap()
+    };
+    let callback = |index| crate::ExpressionCallbackType {
+        expression_path: vec![index],
+        argument_index: index,
+        library,
+        name: "apply".parse().unwrap(),
+        signature: signature(1),
+    };
+    let mut call = crate::ExpressionCallType {
+        expression_path: vec![],
+        library,
+        name: "outer".parse().unwrap(),
+        parameters: vec![Port::new(signature(1), true); 4],
+        returns: port.clone(),
+        callbacks: (0..4).map(callback).collect(),
+    };
+    let invoke = |call: &crate::ExpressionCallType, index| {
+        let mut meter = EvaluationMeter::new(&POLICY, &limits).unwrap();
+        let result = call.invoke_callback(
+            index,
+            &[V::Present(Value::Bool(true))],
+            &EvaluationFrame::default(),
+            None,
+            &mut meter,
+        );
+        (result, meter.usage().steps)
+    };
+    // One entry charge and three levels of lookup, before inspecting any port.
+    assert_eq!(invoke(&call, 4), (Err(Error::UnknownFunction), 4));
+    assert_eq!(invoke(&call, 3).0, Err(Error::UnknownFunction));
+    call.callbacks[0].signature = signature(2);
+    call.parameters[1] = Port::new(signature(2), true);
+    for index in [0, 1] {
+        assert_eq!(invoke(&call, index).0, Err(Error::OperandType));
+    }
+}
+
+#[test]
 fn changed_library_name_or_arity_cannot_dispatch_through_an_admitted_call_site() {
     let limits = Limits::default();
     let library = Digest::from_bytes([9; 32]);

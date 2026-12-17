@@ -12,6 +12,30 @@ const POLICY: EvaluatorLimits = EvaluatorLimits {
 };
 
 #[test]
+fn ordinary_arguments_descend_one_level_before_evaluating_their_own_children() {
+    let limits = Limits::default();
+    let frame = EvaluationFrame::default();
+    let value = Expression::literal(L::Boolean(false));
+    let nested = Expression::new(E::Not(Box::new(value.clone())), &limits).unwrap();
+    let evaluate = |arg, depth| {
+        let mut meter = EvaluationMeter::new(&POLICY, &limits).unwrap();
+        arguments(&[arg], &frame, &mut meter, depth)
+    };
+    assert_eq!(
+        evaluate(value.clone(), 1).unwrap().unwrap(),
+        [EvaluationArgument::Value(EvaluationValue::Present(
+            Value::Bool(false)
+        ))]
+    );
+    for (arg, depth) in [(nested, 1), (value, 2)] {
+        assert_eq!(
+            evaluate(arg, depth),
+            Err(EvaluationError::Limit("expression depth"))
+        );
+    }
+}
+
+#[test]
 fn callback_identity_costs_an_argument_level_and_the_complete_name_before_dispatch() {
     let library = Digest::from_bytes([7; 32]);
     let name: Identifier = "check".parse().unwrap();
