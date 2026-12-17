@@ -1,6 +1,7 @@
 use super::*;
 #[cfg(feature = "sqlite")]
 mod callbacks;
+mod events;
 mod registrations;
 
 pub(super) fn pending(token: i64) -> (PendingRequest, oneshot::Receiver<McpClientReply>) {
