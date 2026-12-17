@@ -2,6 +2,63 @@ use super::*;
 use htlk_analyzer::{NativeSchemaOptions, SchemaCatalog, embedded_schema_base};
 
 #[test]
+fn rejected_outer_record_cannot_grant_a_deep_field_even_when_the_inner_value_matches() {
+    let limits = Limits::default();
+    let ty = |kind| T::new(kind, TypeContext::Value, &limits).unwrap();
+    let field = |name: &str, value| (name.to_owned(), Port::new(value, true));
+    let variant = |tag: &str, leaf| {
+        let child = ty(K::Record(vec![field(leaf, T::builtin(P::Integer))]));
+        let parent = ty(K::Record(vec![field("child", child)]));
+        ty(K::Record(vec![
+            field("tag", ty(K::Enum(vec![tag.into()]))),
+            field("parent", parent),
+        ]))
+    };
+    let union = ty(K::Union(vec![variant("a", "x"), variant("b", "y")]));
+    for (tag, visible, hidden) in [("a", "x", "y"), ("b", "y", "x")] {
+        let raw = format!(r#"{{"tag":"{tag}","parent":{{"child":{{"x":1,"y":2}}}}}}"#);
+        let doc = JsonDocument::new(raw.as_bytes(), &limits).unwrap();
+        let read = |key| {
+            let path = ["parent", "child", key].map(|s| PathStep::Field(s.into()));
+            project_typed_value(doc.value(), &union, &path, None, &limits, &POLICY).map(|r| r.value)
+        };
+        let expected = if tag == "a" { 1 } else { 2 };
+        assert_eq!(
+            read(visible),
+            Ok(ResultValue::Present(Value::Integer(expected)))
+        );
+        assert_eq!(read(hidden), Ok(ResultValue::Absent));
+        assert_eq!(read("undeclared"), Err(Error::InvalidProjection));
+    }
+}
+
+#[test]
+fn json_and_map_lookup_charge_utf8_key_bytes_at_each_search_level() {
+    let limits = Limits::default();
+    let json = T::builtin(P::Json);
+    let map = T::new(K::Map(Box::new(json.clone())), TypeContext::Value, &limits).unwrap();
+    let root = JsonDocument::new(
+        r#"{"a":[null],"π":[null],"b":[null],"c":[null]}"#.as_bytes(),
+        &limits,
+    )
+    .unwrap();
+    for ty in [&json, &map] {
+        let read = |name: &str, index| {
+            let path = [PathStep::Field(name.into()), PathStep::Index(index)];
+            project_typed_value(root.value(), ty, &path, None, &limits, &POLICY)
+        };
+        let ascii = read("a", 0).unwrap();
+        let multi = read("π", 0).unwrap();
+        assert_eq!(multi.value, ResultValue::Present(Value::Null));
+        assert_eq!(ascii.value, multi.value);
+        assert_eq!(multi.usage.steps, ascii.usage.steps + 3);
+        for (key, index) in [("missing", 0), ("π", 1)] {
+            assert!(matches!(read(key, index), Err(Error::InvalidProjection)));
+        }
+    }
+}
+
+#[test]
 fn mixed_container_alternatives_do_not_grant_each_other_path_steps() {
     let limits = Limits::default();
     let ty = |kind| T::new(kind, TypeContext::Value, &limits).unwrap();
