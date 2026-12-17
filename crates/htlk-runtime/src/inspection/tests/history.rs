@@ -1,6 +1,60 @@
 use super::*;
 
 #[actix::test]
+async fn pinned_headers_and_definitions_are_distinct_payloads_with_exact_encoded_limits() {
+    let store = Store::in_memory(StoreConfig::default()).await.unwrap();
+    let admitted = graph(&store, "payload.test").await;
+    let run = run(&store, &admitted, "payload").await;
+    let host = context("self", Some(run.id));
+    let inspector = Inspector::new(store, Policy::all());
+    let pin = inspector
+        .open_snapshot(&host, RunSelector::Caller, None)
+        .await
+        .unwrap();
+    let header = pin.reference();
+    let graph = pin.reference_for(EntityId::Graph(admitted.fingerprint()));
+    let read = async |reference: &Reference, kind, maximum| {
+        inspector
+            .read_content(&host, &pin, reference, kind, maximum)
+            .await
+    };
+    for (kind, maximum) in [
+        (ContentKind::Payload, 0),
+        (ContentKind::Payload, 1_048_577),
+        (ContentKind::ArtifactValue, 1024),
+    ] {
+        assert!(matches!(
+            read(&header, kind, maximum).await,
+            Err(InspectionError::InvalidRequest)
+        ));
+    }
+    let ContentResult::Available(content) = read(&header, ContentKind::Payload, 1_048_576)
+        .await
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert!(matches!(content.value,ContentValue::Run(ref value) if value==pin.stored.header()));
+    let ContentResult::Available(content) =
+        read(&graph, ContentKind::Payload, 1_048_576).await.unwrap()
+    else {
+        panic!()
+    };
+    let ContentValue::Definition(definition) = content.value else {
+        panic!()
+    };
+    let size = cbor::encode(&definition, &Limits::default()).unwrap().len();
+    assert!(matches!(
+        read(&graph, ContentKind::Payload, size - 1).await.unwrap(),
+        ContentResult::Unavailable(UnavailableReason::TooLarge)
+    ));
+    assert!(matches!(
+        read(&graph, ContentKind::Payload, size).await.unwrap(),
+        ContentResult::Available(_)
+    ));
+}
+
+#[actix::test]
 async fn denied_history_advances_by_scanned_events_and_cannot_be_rebound_to_a_graph() {
     let store = Store::in_memory(StoreConfig::default()).await.unwrap();
     let admitted = graph(&store, "history.test").await;

@@ -66,6 +66,7 @@ async fn cursors(
         .await
         .unwrap();
     let cursor = page.next.unwrap();
+    reject_rebound(inspector, host, a, &cursor).await;
     assert_eq!(
         Cursor::decode(&cursor.encode(l).unwrap(), l).unwrap(),
         cursor
@@ -112,6 +113,71 @@ async fn cursors(
             .unwrap_err(),
         InspectionError::InvalidCursor
     );
+}
+
+#[test]
+fn a_future_feed_version_is_not_a_valid_current_offset() {
+    let limits = &Limits::default();
+    let value = Value::Array(vec![
+        text("htlk.inspection.changes.2"),
+        text("local"),
+        Value::Integer(1),
+    ]);
+    let bytes = cbor::encode(&value, limits).unwrap();
+    assert_eq!(
+        ChangeCursor::decode(&bytes, limits),
+        Err(InspectionError::InvalidCursor)
+    );
+}
+
+async fn reject_rebound(
+    inspector: &Inspector,
+    host: &InspectionContext,
+    pin: &Snapshot,
+    cursor: &Cursor,
+) {
+    for forged in [
+        Cursor {
+            namespace: "foreign".into(),
+            ..cursor.clone()
+        },
+        Cursor {
+            position: cursor.position - 1,
+            ..cursor.clone()
+        },
+        Cursor {
+            after: -1,
+            ..cursor.clone()
+        },
+    ] {
+        let page = PageRequest {
+            limit: 1,
+            cursor: Some(forged),
+        };
+        let result = inspector
+            .list_entities(
+                host,
+                pin,
+                EntityKind::Records(RecordFamily::Observation),
+                page,
+            )
+            .await;
+        assert_eq!(result.unwrap_err(), InspectionError::InvalidCursor);
+    }
+    for forged in [
+        Reference {
+            namespace: "foreign".into(),
+            ..pin.reference()
+        },
+        Reference {
+            position: cursor.position - 1,
+            ..pin.reference()
+        },
+        pin.reference_for(EntityId::Event(0)),
+    ] {
+        let result = inspector.inspect_entity(host, pin, &forged).await;
+        assert_eq!(result.unwrap_err(), InspectionError::InvalidReference);
+    }
 }
 async fn foreign(
     store: &Store,
