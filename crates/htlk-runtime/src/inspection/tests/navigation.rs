@@ -1,6 +1,7 @@
 use super::*;
 mod identity;
 mod links;
+mod summaries;
 #[test]
 fn authored_edges_recorded_selection_loops_and_extension_origins_stay_distinct() {
     actix::System::new().block_on(async {
@@ -34,6 +35,7 @@ fn authored_edges_recorded_selection_loops_and_extension_origins_stay_distinct()
             .unwrap()
             .reference;
         let work = reference(&old, RecordFamily::Invocation, run.work);
+        summaries::check(&inspector, &host, &old, repeat).await;
         links::check(&inspector, &host, &old, &run, repeat, &graph_ref).await;
         authored(&inspector, &host, &old, &graph_ref, &definition, &work).await;
         selection(&inspector, &host, &old, &definition, &work, &policy).await;
@@ -107,6 +109,7 @@ fn initial_writes(
         ("definition_digest", text(repeat_node.digest(&l).unwrap())),
         ("origin_executable", text(admitted.fingerprint())),
         ("status", text("active")),
+        ("deadline_ms", Value::Integer(850)),
         ("failures", links::failures(run)),
         (
             "outputs",
@@ -120,7 +123,7 @@ fn initial_writes(
             )]),
         ),
     ]);
-    vec![
+    let mut writes = vec![
         write(RecordFamily::Invocation, repeat, None, repeat_payload),
         write(
             RecordFamily::Binding,
@@ -132,6 +135,12 @@ fn initial_writes(
                 ("influence_labels", labels().to_value(&l).unwrap()),
             ]),
         ),
+    ];
+    writes.extend(activity(run));
+    writes
+}
+fn activity(run: &Run) -> [RecordWrite; 2] {
+    [
         write(
             RecordFamily::Attempt,
             "attempt-one",
@@ -139,13 +148,19 @@ fn initial_writes(
             object([
                 ("invocation_id", text(run.work)),
                 ("dispatch_state", text("prepared")),
+                ("number", Value::Integer(2)),
             ]),
         ),
         write(
             RecordFamily::Wait,
             "wait-one",
             None,
-            object([("invocation_id", text(run.work)), ("state", text("open"))]),
+            object([
+                ("invocation_id", text(run.work)),
+                ("state", text("open")),
+                ("generation", Value::Integer(3)),
+                ("expires_at", Value::Integer(700)),
+            ]),
         ),
     ]
 }

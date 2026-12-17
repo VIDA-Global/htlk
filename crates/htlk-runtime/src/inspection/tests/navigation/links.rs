@@ -86,6 +86,28 @@ pub(super) async fn check(
     assert_eq!(causes.len(), 1);
     assert_eq!(causes[0].target.entity(), work.entity());
     let wait = reference(old, RecordFamily::Wait, "wait-one");
+    let attempt = reference(old, RecordFamily::Attempt, "attempt-one");
+    let iteration = ScopeInstanceId::iteration(repeat, 0, &Limits::default()).unwrap();
+    let child = reference(old, RecordFamily::Scope, iteration);
+    for (source, expected) in [
+        (&child, &loop_node),
+        (&loop_node, &root),
+        (&attempt, &work),
+        (&wait, &work),
+    ] {
+        let parents = follow(source, RelationKind::ExecutionParent).await;
+        assert_eq!(parents.len(), 1);
+        assert_eq!(parents[0].target.entity(), expected.entity());
+    }
+    let nodes = follow(&root, RelationKind::ExecutionChild).await;
+    assert_eq!(nodes.len(), 2);
+    for expected in [&work, &loop_node] {
+        assert!(
+            nodes
+                .iter()
+                .any(|link| link.target.entity() == expected.entity())
+        );
+    }
     for (source, relation) in [
         (graph, RelationKind::Bindings),
         (&wait, RelationKind::Bindings),
