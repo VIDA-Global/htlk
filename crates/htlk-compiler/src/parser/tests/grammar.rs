@@ -5,6 +5,89 @@ fn module(source: &str) -> Result<Module> {
 }
 
 #[test]
+fn qualified_heads_are_names_even_when_the_first_word_can_be_a_literal() {
+    for head in ["true", "false", "null", "not"] {
+        let expr = expression(&format!(r#"{head}.call("π", """雪""")"#), 2).unwrap();
+        let ExprKind::Call(path, args) = expr.value else {
+            panic!("{head}")
+        };
+        assert_eq!(path, [head, "call"]);
+        assert_eq!(args.len(), 2);
+        for (arg, text) in args.iter().zip(["π", "雪"]) {
+            assert!(matches!(&arg.value, ExprKind::Literal(ScalarLiteral::String(s)) if s == text));
+        }
+    }
+    let expr = expression("a or b and c and d", 5).unwrap();
+    let ExprKind::Binary(Op::Or, _, right) = expr.value else {
+        panic!()
+    };
+    let ExprKind::Binary(Op::And, first, _) = right.value else {
+        panic!()
+    };
+    assert!(matches!(first.value, ExprKind::Binary(Op::And, _, _)));
+}
+
+#[test]
+fn record_keys_decode_before_uniqueness_and_optional_marks_only_the_field() {
+    let source = r#"ir_version="0.1" type T = record {
+        "na\u006de"=optional(list(map(enum("a","b",)))),
+        other=union(string,integer,),
+    }"#;
+    let parsed = parse(source, SourceLocation::Inline, 128, 4, &Limits::default()).unwrap();
+    let DeclKind::Type(Ty::Record(fields)) = &parsed.declarations[0].kind else {
+        panic!()
+    };
+    let [(name, first), (other, second)] = fields.as_slice() else {
+        panic!()
+    };
+    assert_eq!(name, "name");
+    assert_eq!(other, "other");
+    assert!(!first.required && second.required);
+    let Ty::List(item) = &first.ty else { panic!() };
+    let Ty::Map(value) = item.as_ref() else {
+        panic!()
+    };
+    assert!(matches!(value.as_ref(), Ty::Enum(values) if values == &["a", "b"]));
+    assert!(matches!(&second.ty, Ty::Union(types) if types.len() == 2));
+    let duplicate = module(&source.replace("other", "name")).unwrap_err();
+    assert_eq!(duplicate.diagnostics[0].code, "C_DUPLICATE");
+    for invalid in [
+        source.replace("map(", "optional("),
+        source.replace("integer,", ",integer"),
+    ] {
+        assert_eq!(
+            module(&invalid).unwrap_err().diagnostics[0].code,
+            "C_SYNTAX"
+        );
+    }
+}
+
+#[test]
+fn predicate_library_selection_requires_both_unique_pins_and_no_extra_members() {
+    let source = |body| {
+        format!(
+            r#"ir_version="0.1" predicate_library p = predicates.library("org.test") {{ {body} }}"#
+        )
+    };
+    let parsed = module(&source(r#"digest="pin" version="v1""#)).unwrap();
+    assert!(
+        matches!(&parsed.declarations[0].kind, DeclKind::Library(id, version, digest)
+        if id == "org.test" && version == "v1" && digest == "pin")
+    );
+    for body in [
+        r#"version="v1""#,
+        r#"digest="pin""#,
+        r#"version="v1" digest="pin" version="v1""#,
+        r#"version="v1" digest="pin" source="local""#,
+    ] {
+        assert_eq!(
+            module(&source(body)).unwrap_err().diagnostics[0].code,
+            "C_SYNTAX"
+        );
+    }
+}
+
+#[test]
 fn prompt_parameters_and_authored_template_bytes_survive_adjacent_declarations() {
     let header = r#"ir_version = "0.1" import lib from "lib.htlk""#;
     let short = r#"export prompt greeting = "Hello {name}\n""#;
