@@ -1,5 +1,6 @@
 use super::*;
 use crate::mcp::client::McpTaskStatus;
+mod errors;
 
 fn state(status: &str) -> McpTaskState {
     let raw = format!(
