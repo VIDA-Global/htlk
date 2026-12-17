@@ -2,6 +2,28 @@ use super::*;
 mod url;
 
 #[test]
+fn subscription_keys_are_independently_bounded_in_utf8_bytes_and_preserved_exactly() {
+    let limits = Limits {
+        max_document_bytes: 128,
+        ..Default::default()
+    };
+    let uri = "file:///a%2Fb#01";
+    let subscriber = "é".repeat(8);
+    let consumer = McpSubscriptionConsumer::new(uri.into(), subscriber.clone(), &limits).unwrap();
+    assert_eq!(consumer.uri(), uri);
+    assert_eq!(consumer.subscriber(), subscriber);
+    for (resource, key) in [
+        ("", "user"),
+        (uri, ""),
+        ("file:///a%2Fb#012", "user"),
+        (uri, "ééééééééx"),
+    ] {
+        let invalid = McpSubscriptionConsumer::new(resource.into(), key.into(), &limits);
+        assert_eq!(invalid.err().unwrap().code(), FailureCode::Input);
+    }
+}
+
+#[test]
 fn client_capacity_is_admitted_before_channel_or_transport_allocation() {
     let exact = McpClientLimits {
         owner_identities: 65536,

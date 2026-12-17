@@ -1,6 +1,63 @@
 use super::*;
 use client::{McpGraphTaskPolicy as Policy, McpTaskError, McpToolTaskMode as Mode};
 
+#[actix::test]
+async fn invalid_or_cancelled_run_ownership_precedes_deployment_lookup() {
+    let limits = Limits::default();
+    let server = htlk_executable::ServerIdentity::new(
+        "missing".into(),
+        McpTransport::Stdio,
+        "peer".into(),
+        "1".into(),
+        &limits,
+    )
+    .unwrap();
+    let binding = McpBinding::new(
+        server,
+        htlk_executable::digest::hash_bytes(b"resource"),
+        McpBindingKind::Resource {
+            uri: "file:///sample".into(),
+        },
+        &limits,
+    )
+    .unwrap();
+    let sessions = NativeSessions::launch(BTreeMap::new(), 1000).unwrap();
+    let mut run = McpRunContext {
+        run_id: RunId::new("owned".into(), &limits).unwrap(),
+        host: crate::HostContext::new("host".into(), &limits).unwrap(),
+        fence: 1,
+        cancellation: Arc::new(McpCancellation::new()),
+    };
+    for (fence, expected) in [
+        (1, FailureCode::McpIdentity),
+        (0, FailureCode::Cancelled),
+        (-1, FailureCode::Cancelled),
+    ] {
+        run.fence = fence;
+        assert_eq!(
+            sessions
+                .open(&binding, &run, &limits)
+                .await
+                .err()
+                .unwrap()
+                .code(),
+            expected
+        );
+    }
+    run.fence = 1;
+    run.cancellation.cancel();
+    assert_eq!(
+        sessions
+            .open(&binding, &run, &limits)
+            .await
+            .err()
+            .unwrap()
+            .code(),
+        FailureCode::Cancelled
+    );
+    sessions.shutdown().await.unwrap();
+}
+
 #[test]
 fn exhausted_inventory_is_distinct_from_invalid_or_repeated_cursors() {
     let mut seen = Default::default();
