@@ -3,6 +3,27 @@ use super::*;
 mod callbacks;
 mod registrations;
 
+pub(super) fn pending(token: i64) -> (PendingRequest, oneshot::Receiver<McpClientReply>) {
+    let (reply, receiver) = oneshot::channel();
+    (
+        PendingRequest {
+            parent: None,
+            task_creation: true,
+            task_target: None,
+            progress: Some((McpProgressToken::integer(token), Default::default())),
+            subscription: None,
+            task_key: None,
+            reply,
+            limits: Limits::default(),
+            sent: Arc::new(AtomicBool::new(true)),
+            cancellation: Arc::new(McpCancellation::new()),
+            deadline: tokio::time::Instant::now() + Duration::from_secs(30),
+            context: None,
+        },
+        receiver,
+    )
+}
+
 pub(super) struct Fixture {
     pub(super) wire: Arc<Wire>,
     registry: Registry,

@@ -137,6 +137,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Fixed
 
+- Preserve the original MCP request's progress token when another creation
+  reply reuses its task ID and fails registration.
 - Preserve MCP bearer challenge parameters across repeated `WWW-Authenticate`
   fields. Reject orphaned parameters and duplicates across field boundaries.
 - Include Rust test modules under `src/` in patch coverage evidence and combine

@@ -9,7 +9,6 @@ struct Registration<'a> {
     key: Digest,
     reply: &'a McpClientReply,
     task_progress: Option<ProgressLease>,
-    progress_task: Option<String>,
 }
 impl Wire {
     pub(super) async fn register_task(
@@ -25,15 +24,12 @@ impl Wire {
             key,
             reply,
             task_progress,
-            progress_task: None,
         };
         let status = tokio::time::timeout_at(deadline, self.persist_task(&mut registration))
             .await
             .unwrap_or_else(|_| Err(fail(FailureCode::McpTimeout)));
-        if status.is_err()
-            && let Some(task) = registration.progress_task
-        {
-            self.finish_task_progress(&task);
+        if status.is_err() {
+            self.rollback_task_progress(id);
         }
         reply.task_registration = Some(status);
     }
@@ -58,7 +54,6 @@ impl Wire {
             // durable acceptance is being stored. Preserve the
             // actual request's token/cursor across that await;
             // this observation grants no task-adoption authority.
-            registration.progress_task = Some(state.task_id().to_owned());
             self.install_task_progress(registration.id, registration.task_progress.take(), &state);
             self.accept_task(session.id, key, state, reply, persistence)
                 .await?;

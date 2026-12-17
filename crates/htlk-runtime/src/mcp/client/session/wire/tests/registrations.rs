@@ -1,6 +1,28 @@
 use super::*;
 
 #[actix::test]
+async fn inline_results_and_rpc_errors_never_install_task_progress() {
+    let fixture = open().await;
+    let wire = &fixture.wire;
+    for (number, body) in [
+        (8, r#""result":{"content":[]}"#),
+        (9, r#""error":{"code":-32603,"message":"failed"}"#),
+    ] {
+        let id = McpRequestId::Integer(number);
+        let (request, receiver) = pending(number);
+        wire.pending.lock().unwrap().insert(id.clone(), request);
+        let raw = format!(r#"{{"jsonrpc":"2.0","id":{number},{body}}}"#);
+        wire.route(raw.as_bytes(), Some(&id), true).await.unwrap();
+        let reply = receiver.await.unwrap();
+        assert_eq!(reply.request_id, Some(id));
+        assert_eq!(reply.result.unwrap().is_ok(), number == 8);
+        assert!(reply.task_registration.is_none());
+        assert!(wire.task_progress.lock().unwrap().is_empty());
+    }
+    wire.close().await;
+}
+
+#[actix::test]
 async fn ambiguous_envelopes_are_rejected_and_ignored_notifications_still_consume_capacity() {
     let f = open().await;
     let wire = &f.wire;

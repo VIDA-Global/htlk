@@ -107,6 +107,12 @@ impl Wire {
         }
         Ok(())
     }
+    pub(in crate::mcp::client::session::wire) fn rollback_task_progress(&self, id: &McpRequestId) {
+        // Failed registration gives no authority over a prior use of the peer's task ID.
+        if let Ok(mut progress) = self.task_progress.lock() {
+            progress.retain(|_, p| &p.lease.request_id != id);
+        }
+    }
     pub(in crate::mcp::client::session::wire) fn finish_task_progress(&self, task: &str) {
         if let Ok(mut progress) = self.task_progress.lock() {
             progress.retain(|_, p| p.task_id != task);

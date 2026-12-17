@@ -1,4 +1,6 @@
 use super::super::tests::open;
+#[cfg(feature = "sqlite")]
+mod registration;
 use super::*;
 mod callbacks;
 
