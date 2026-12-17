@@ -70,13 +70,34 @@ async fn invalid_deadlines_limits_and_cancellation_consume_no_rpc_ids() {
     let fixture = open().await;
     let wire = &fixture.wire;
     let next = wire.next.load(Ordering::Relaxed);
+    let reject_deadline = async |request: McpRequest| {
+        assert_eq!(
+            response_limits(&request).unwrap_err().code(),
+            FailureCode::Profile
+        );
+        let reply = tokio::time::timeout(Duration::from_secs(2), wire.invoke(request))
+            .await
+            .expect("invalid deadline reached transport");
+        rejected(reply, FailureCode::Profile);
+    };
     for invalid in [0, i64::MAX as u64 + 1] {
         let mut request = ping(wire);
         request.timeout_ms = invalid;
-        rejected(wire.invoke(request).await, FailureCode::Profile);
+        reject_deadline(request).await;
         let mut request = ping(wire);
         request.cancellation_grace_ms = invalid;
-        rejected(wire.invoke(request).await, FailureCode::Profile);
+        reject_deadline(request).await;
+    }
+    let mut boundary = ping(wire);
+    boundary.timeout_ms = i64::MAX as u64;
+    boundary.max_response_bytes = 1024;
+    let representable = std::time::Instant::now()
+        .checked_add(Duration::from_millis(boundary.timeout_ms))
+        .is_some();
+    if representable {
+        assert_eq!(response_limits(&boundary).unwrap().max_document_bytes, 1024);
+    } else {
+        reject_deadline(boundary).await;
     }
     let mut request = ping(wire);
     request.response_limits.max_depth = usize::MAX;
