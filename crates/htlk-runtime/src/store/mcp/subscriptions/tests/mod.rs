@@ -76,6 +76,62 @@ fn subscription_keys_are_nonempty_and_independently_bounded_in_utf8_bytes() {
 }
 
 #[actix::test]
+async fn only_committed_consumer_changes_advance_revision_and_journal_identity() {
+    let mut f = Fixture::new().await;
+    f.store.config.limits.max_document_bytes = 65536;
+    let set = async |server, bytes| {
+        let intent = McpSubscriptionIntent::new(
+            f.session,
+            server,
+            URI.into(),
+            "first".into(),
+            true,
+            &Limits::default(),
+        )
+        .unwrap();
+        let limits = McpSubscriptionLimits::new(8, 16, 32, bytes, 4).unwrap();
+        f.store
+            .set_mcp_subscription_intent(&f.owner, intent, limits, 10)
+            .await
+    };
+    assert_eq!(set(SERVER, 65537).await.err(), Some(StoreError::Invalid));
+    assert_eq!(
+        set(Digest::from_bytes([8; 32]), 65536).await.err(),
+        Some(StoreError::Fenced)
+    );
+    let Dispatch { record, .. } = set(SERVER, 65536).await.unwrap() else {
+        panic!()
+    };
+    assert_eq!(record.gap_count(), 0);
+    let debug = format!("{record:?}");
+    assert!(debug.contains("revision") && !debug.contains(URI));
+    let Retained(same) = f.set(URI, "first", true).await else {
+        panic!()
+    };
+    assert_eq!(same.revision(), record.revision());
+    let Retained(next) = f.set(URI, "second", true).await else {
+        panic!()
+    };
+    assert_eq!(next.revision(), record.revision() + 1);
+    let events = f.store.mcp_journal(&f.owner, 0, 16).await.unwrap();
+    let changes: Vec<_> = events
+        .iter()
+        .filter(|e| e.kind.starts_with("subscription_"))
+        .collect();
+    assert_eq!(
+        changes.iter().map(|e| e.kind.as_str()).collect::<Vec<_>>(),
+        [
+            "subscription_desire_changed",
+            "subscription_intent",
+            "subscription_desire_changed"
+        ]
+    );
+    for event in changes {
+        assert_eq!(event.payload, Value::Text(record.id().to_string()));
+    }
+}
+
+#[actix::test]
 async fn only_the_last_release_can_dispatch_an_unsubscribe() {
     let f = Fixture::new().await;
     let subscribe = f.start(URI).await;
