@@ -1,6 +1,8 @@
 //! Persist provider responses before acceptance and retain late evidence.
 use super::*;
 use crate::records::SecurityLabels;
+#[cfg(test)]
+mod tests;
 pub(super) struct OutcomeWriter<'a> {
     pub runtime: &'a Runtime,
     pub lease: &'a RunLease,
@@ -80,13 +82,29 @@ impl OutcomeWriter<'_> {
 }
 pub(super) fn response_payload(
     runtime: &Runtime,
+    outcome: McpOutcome,
+    protocol_error: Option<crate::mcp::client::McpRpcError>,
+    replay_safe: bool,
+) -> Result<Value, RuntimeError> {
+    encode_response(
+        &runtime.config.limits,
+        response_limit(runtime),
+        outcome,
+        protocol_error,
+        replay_safe,
+    )
+}
+
+fn encode_response(
+    limits: &htlk_executable::cbor::Limits,
+    maximum: usize,
     mut outcome: McpOutcome,
     protocol_error: Option<crate::mcp::client::McpRpcError>,
     replay_safe: bool,
 ) -> Result<Value, RuntimeError> {
     let delivery = outcome.delivery;
     let protocol_error = protocol_error.filter(|error| {
-        let valid = valid_error(runtime, &outcome, error);
+        let valid = valid_error(limits, maximum, &outcome, error);
         if !valid {
             outcome.result = Err(crate::failure::RuntimeFailure::new(
                 FailureCode::McpProtocol,
@@ -94,7 +112,7 @@ pub(super) fn response_payload(
         }
         valid
     });
-    let response = encode_outcome(runtime, outcome, replay_safe)?;
+    let response = encode_outcome(maximum, outcome, replay_safe)?;
     let response = if let Some(error) = protocol_error {
         replace(
             &response,
@@ -115,38 +133,34 @@ pub(super) fn response_payload(
     )
 }
 fn encode_outcome(
-    runtime: &Runtime,
+    maximum: usize,
     outcome: McpOutcome,
     replay_safe: bool,
 ) -> Result<Value, RuntimeError> {
     let delivery = outcome.delivery;
     match outcome.result {
-        Ok(raw)
-            if delivery == McpDelivery::ResponseReceived
-                && raw.len() <= response_limit(runtime) =>
-        {
-            object([
-                (
-                    "raw_digest",
-                    Value::Text(htlk_executable::digest::hash_bytes(&raw).to_string()),
-                ),
-                ("raw", Value::Bytes(raw)),
-            ])
-        }
+        Ok(raw) if delivery == McpDelivery::ResponseReceived && raw.len() <= maximum => object([
+            (
+                "raw_digest",
+                Value::Text(htlk_executable::digest::hash_bytes(&raw).to_string()),
+            ),
+            ("raw", Value::Bytes(raw)),
+        ]),
         Ok(_) => failed(delivery, replay_safe, FailureCode::McpProtocol),
         Err(error) => failed(delivery, replay_safe, error.code()),
     }
 }
 
 fn valid_error(
-    runtime: &Runtime,
+    limits: &htlk_executable::cbor::Limits,
+    maximum: usize,
     outcome: &McpOutcome,
     error: &crate::mcp::client::McpRpcError,
 ) -> bool {
     outcome.delivery == McpDelivery::ResponseReceived
         && outcome.result.is_err()
-        && error.as_bytes().len() <= response_limit(runtime)
-        && JsonDocument::new(error.as_bytes(), &runtime.config.limits).is_ok()
+        && error.as_bytes().len() <= maximum
+        && JsonDocument::new(error.as_bytes(), limits).is_ok()
 }
 fn failed(
     delivery: McpDelivery,
