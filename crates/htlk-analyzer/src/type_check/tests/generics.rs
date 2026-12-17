@@ -4,6 +4,72 @@ fn variable(name: &str) -> T {
     ty(K::Var(name.parse().unwrap()))
 }
 
+fn callback(parameters: Vec<T>, result: T) -> T {
+    ty(K::Function {
+        parameters: parameters.into_iter().map(|t| Port::new(t, true)).collect(),
+        returns: Box::new(Port::new(result, true)),
+    })
+}
+
+#[test]
+fn callback_arity_precedes_binding_and_parameter_and_return_constraints_are_independent() {
+    let env = ExpressionTypeEnvironment::default();
+    let limits = Limits::default();
+    let mut checker = Checker::new(ExpressionContext::Eval, &env, Default::default(), &limits);
+    let formal = callback(vec![variable("a")], variable("b"));
+    let extra = callback(
+        vec![T::builtin(P::Integer), T::builtin(P::Float)],
+        T::builtin(P::Null),
+    );
+    assert_eq!(
+        checker.unify(&formal, &extra, 0),
+        Err(ExpressionTypeError::CallbackMismatch)
+    );
+    assert_eq!(checker.substitute(&formal, 0).unwrap(), formal);
+    let concrete = callback(vec![T::builtin(P::String)], T::builtin(P::Boolean));
+    checker.unify(&formal, &concrete, 0).unwrap();
+    assert_eq!(checker.substitute(&formal, 0).unwrap(), concrete);
+}
+
+#[test]
+fn nested_unification_reserves_depth_for_each_child_before_binding() {
+    let env = ExpressionTypeEnvironment::default();
+    let limits = Limits {
+        max_depth: 32,
+        ..Default::default()
+    };
+    let check = || Checker::new(ExpressionContext::Eval, &env, Default::default(), &limits);
+    let exceeded = ExpressionTypeError::LimitExceeded {
+        limit: LimitKind::Depth,
+        maximum: 32,
+    };
+    let record = |t| ty(K::Record(vec![("value".into(), Port::new(t, true))]));
+    let a = variable("a");
+    let text = T::builtin(P::String);
+    let flag = || T::builtin(P::Boolean);
+    for (formal, actual) in [
+        (record(a.clone()), record(text.clone())),
+        (
+            callback(vec![a.clone()], flag()),
+            callback(vec![text.clone()], flag()),
+        ),
+        (
+            callback(vec![flag()], a.clone()),
+            callback(vec![flag()], text.clone()),
+        ),
+    ] {
+        let mut checker = check();
+        assert_eq!(checker.unify(&formal, &actual, 31).unwrap_err(), exceeded);
+        assert_eq!(checker.substitute(&a, 0).unwrap(), a);
+        checker.unify(&formal, &actual, 30).unwrap();
+        assert_eq!(checker.substitute(&a, 0).unwrap(), text);
+    }
+    let nullable = ty(K::Union(vec![a, T::builtin(P::Null)]));
+    let null = T::builtin(P::Null);
+    check().unify(&nullable, &null, 31).unwrap();
+    assert_eq!(check().unify(&nullable, &null, 32).unwrap_err(), exceeded);
+}
+
 #[test]
 fn derived_container_depth_includes_the_enclosing_inference_path() {
     let env = ExpressionTypeEnvironment::default();
