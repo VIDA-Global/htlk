@@ -1,5 +1,7 @@
 //! Discover only selected work, page attached IDs and schedule the next poll.
 use super::*;
+#[cfg(all(test, feature = "sqlite"))]
+mod tests;
 struct Discovery {
     runs: Vec<RunId>,
     ready: Vec<(RunId, String, i64)>,
