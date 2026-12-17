@@ -9,7 +9,7 @@ pub(super) fn remote_record(
     key: Digest,
     limits: &Limits,
 ) -> Result<McpRemoteTaskRecord, StoreError> {
-    let mut statement=db.prepare("SELECT snapshot,origin_run,origin_invocation,origin_attempt,protection,deadline_ms,expires_ms,acceptance,final_kind,final_payload,snapshot_digest,acceptance_digest,final_digest,result_status,create_error,create_error_digest FROM mcp_remote_tasks WHERE intent_key=?1 AND owner_key=?2 AND session_id=?3 AND server_digest=?4 AND generation=?5")?;
+    let mut statement=db.prepare("SELECT snapshot,origin_run,origin_invocation,origin_attempt,protection,deadline_ms,expires_ms,acceptance,final_kind,final_payload,snapshot_digest,acceptance_digest,final_digest,result_status,create_error,create_error_digest,task_id FROM mcp_remote_tasks WHERE intent_key=?1 AND owner_key=?2 AND session_id=?3 AND server_digest=?4 AND generation=?5")?;
     let mut rows = statement.query(params![
         key.to_string(),
         owner.key().to_string(),
@@ -96,6 +96,11 @@ impl Evidence<'_, '_> {
                 .map_err(StoreError::corrupt)
             })
             .transpose()?;
+        if self.row.get::<_, Option<String>>(16)?.as_deref()
+            != task.as_ref().map(McpTaskState::task_id)
+        {
+            return Err(StoreError::Corrupt);
+        }
         Ok(task)
     }
     fn acceptance(&self, task: Option<&McpTaskState>) -> Result<Option<Vec<u8>>, StoreError> {
@@ -168,7 +173,7 @@ fn check_initial(
     acceptance: &[u8],
     limits: &Limits,
 ) -> Result<(), StoreError> {
-    let parsed = JsonDocument::new(acceptance, limits).map_err(StoreError::corrupt)?;
+    let parsed = outcomes::creation_document(acceptance, limits).map_err(StoreError::corrupt)?;
     let initial = map(parsed.value())?
         .get("task")
         .ok_or(StoreError::Corrupt)?;
@@ -177,6 +182,7 @@ fn check_initial(
         limits,
     )
     .map_err(StoreError::corrupt)?;
+    outcomes::check_creation(&initial, &parsed).map_err(StoreError::corrupt)?;
     initial
         .validate_successor(task)
         .map_err(StoreError::corrupt)?;

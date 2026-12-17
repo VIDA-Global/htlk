@@ -8,6 +8,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Security
 
+- Reject remote MCP task associations when the lookup ID disagrees with the
+  saved task or the original acceptance no longer passes creation checks.
+
 - Include reservation and commit time in the MCP dispatch timeout so that a
   response to cancellation cannot use a fresh attempt budget.
 

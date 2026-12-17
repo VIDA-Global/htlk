@@ -179,9 +179,12 @@ fn validate_acceptance(
     acceptance: &[u8],
     limits: &Limits,
 ) -> Result<(), StoreError> {
-    if task.status() != crate::mcp::client::McpTaskStatus::Working {
-        return Err(StoreError::Invalid);
-    }
+    check_creation(task, &creation_document(acceptance, limits)?)
+}
+pub(super) fn creation_document(
+    acceptance: &[u8],
+    limits: &Limits,
+) -> Result<JsonDocument, StoreError> {
     let parsed = JsonDocument::new(acceptance, limits).map_err(StoreError::invalid)?;
     htlk_analyzer::validate_mcp_message(
         htlk_analyzer::McpMessageKind::CreateTaskResult,
@@ -189,9 +192,12 @@ fn validate_acceptance(
         limits,
     )
     .map_err(StoreError::invalid)?;
-    check_creation(task, &parsed)
+    Ok(parsed)
 }
-fn check_creation(task: &McpTaskState, parsed: &JsonDocument) -> Result<(), StoreError> {
+pub(super) fn check_creation(task: &McpTaskState, parsed: &JsonDocument) -> Result<(), StoreError> {
+    if task.status() != crate::mcp::client::McpTaskStatus::Working {
+        return Err(StoreError::Invalid);
+    }
     let fields = map(parsed.value())?;
     if fields.get("content").is_some() || fields.get("isError").is_some() {
         return Err(StoreError::Invalid);
