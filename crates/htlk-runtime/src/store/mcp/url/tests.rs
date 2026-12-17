@@ -9,6 +9,7 @@ use crate::{
     },
 };
 use std::sync::Arc;
+mod integrity;
 
 struct Host;
 impl crate::clock::CoordinatorClock for Host {
@@ -92,13 +93,21 @@ impl Fixture {
         }
     }
     async fn require(&self, deadline_ms: i64) -> Result<Digest, StoreError> {
+        self.require_for(1, PARAMS, deadline_ms).await
+    }
+    async fn require_for(
+        &self,
+        rpc: i64,
+        params: &str,
+        deadline_ms: i64,
+    ) -> Result<Digest, StoreError> {
         let raw = format!(
-            r#"{{"code":-32042,"message":"required","data":{{"elicitations":[{PARAMS}]}}}}"#
+            r#"{{"code":-32042,"message":"required","data":{{"elicitations":[{params}]}}}}"#
         );
         let failure = McpUrlFailure {
             server: SERVER,
             session: self.session,
-            request_id: McpRequestId::Integer(1),
+            request_id: McpRequestId::Integer(rpc),
             error: McpRpcError::from_bytes(raw.as_bytes(), &Limits::default()).unwrap(),
             origin: None,
             labels: Default::default(),
