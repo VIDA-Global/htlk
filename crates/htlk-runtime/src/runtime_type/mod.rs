@@ -2,6 +2,8 @@
 mod builtin;
 mod projection;
 pub(crate) mod schema;
+#[cfg(test)]
+mod tests;
 use crate::Port;
 pub(crate) use projection::project;
 
