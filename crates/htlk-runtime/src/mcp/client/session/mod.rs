@@ -92,6 +92,31 @@ impl McpClientReply {
     }
 }
 
+// A queued reply still belongs to the I/O owner until the caller takes it.
+// Return it without copying the result bytes or releasing their capacity permit.
+struct Handoff {
+    reply: Option<McpClientReply>,
+    abandoned: Option<oneshot::Sender<McpClientReply>>,
+}
+impl Handoff {
+    fn local(reply: McpClientReply) -> Self {
+        Self {
+            reply: Some(reply),
+            abandoned: None,
+        }
+    }
+    fn take(mut self) -> McpClientReply {
+        self.reply.take().expect("unconsumed reply")
+    }
+}
+impl Drop for Handoff {
+    fn drop(&mut self) {
+        if let (Some(sender), Some(reply)) = (self.abandoned.take(), self.reply.take()) {
+            let _ = sender.send(reply);
+        }
+    }
+}
+
 type Slot = Arc<tokio::sync::OnceCell<Result<Arc<Wire>, RuntimeFailure>>>;
 type SessionKey = (Digest, i64, Digest);
 #[derive(Default)]
@@ -128,7 +153,7 @@ enum Command {
         wire: Arc<Wire>,
         request: McpRequest,
         context: Option<McpAttemptContext>,
-        reply: oneshot::Sender<McpClientReply>,
+        reply: oneshot::Sender<Handoff>,
         reservation: tokio::sync::OwnedSemaphorePermit,
     },
 }
@@ -426,7 +451,7 @@ impl McpClientSession {
             _ = cancellation.cancelled() => return McpClientReply::failed(McpDelivery::NotSent, FailureCode::Cancelled),
             sent = send => if sent.is_err() { return McpClientReply::failed(McpDelivery::NotSent, FailureCode::McpTransport); }
         }
-        receive.await.unwrap_or_else(|_| {
+        receive.await.map(Handoff::take).unwrap_or_else(|_| {
             McpClientReply::failed(McpDelivery::PossiblySent, FailureCode::McpTransport)
         })
     }
@@ -469,14 +494,14 @@ impl Supervisor {
                                         }
                                          Some(Command::Request { wire, mut request, context, task_key, reply, reservation, parent, queued_at }) => {
                                             if jobs.len() >= config.limits.pending_requests {
-                                                let _ = reply.send(McpClientReply::failed(McpDelivery::NotSent, FailureCode::McpTransport));
+                                                let _ = reply.send(Handoff::local(McpClientReply::failed(McpDelivery::NotSent, FailureCode::McpTransport)));
                                                 continue;
                                             }
                                              jobs.spawn(async move {
                                                  let elapsed = queued_at.elapsed().as_millis().min(u64::MAX as u128) as u64;
                                                  request.timeout_ms = request.timeout_ms.saturating_sub(elapsed);
                                                  if request.timeout_ms == 0 {
-                                                     let _ = reply.send(McpClientReply::failed(McpDelivery::NotSent, FailureCode::McpTimeout));
+                                                     let _ = reply.send(Handoff::local(McpClientReply::failed(McpDelivery::NotSent, FailureCode::McpTimeout)));
                                                      return;
                                                  }
                                                  let outcome = wire.invoke_parent(request, context.clone(), task_key, parent.clone()).await.reserved(reservation);
@@ -485,11 +510,7 @@ impl Supervisor {
                                                  {
                                                      wire.stop.cancel();
                                                  }
-                                                 if let Err(outcome) = reply.send(outcome) {
-                                                     // Persist observations even when the runtime's
-                                                     // bounded caller has already stopped awaiting us.
-                                                     wire.retain_abandoned_outcome(context.as_ref(), &outcome).await;
-                                                 }
+                                                 wire.hand_off(reply, context.as_ref(), outcome).await;
                                             });
                                         }
                                         None => break,

@@ -143,6 +143,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Fixed
 
+- Retain protected late MCP replies when a runtime caller times out after
+  the client queues the reply but before the caller consumes it.
 - Reject inconsistent subscription claims so an unsent operation cannot
   establish an acknowledged subscription or cancellation.
 - Reject contradictory MCP success and failure evidence during recovery, while

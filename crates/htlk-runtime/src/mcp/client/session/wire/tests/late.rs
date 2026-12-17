@@ -47,20 +47,42 @@ async fn abandoned_replies_keep_exact_protected_bytes_once_without_advancing_the
         graph_attempt: None,
     };
     let raw = br#"{ "content" : [] }"#;
-    let mut reply =
-        McpClientReply::failed(McpDelivery::ResponseReceived, FailureCode::McpTransport);
-    reply.result = Ok(Ok(JsonDocument::new(raw, limits).unwrap()));
-    reply.raw_result = Some(raw.to_vec());
-    for _ in 0..2 {
-        wire.retain_abandoned_outcome(Some(&ctx), &reply).await;
-        assert_eq!(wire.session().ended(), None);
-    }
+    exercise_handoff(wire, &ctx, raw).await;
+    assert_saved(&store, &ctx, raw, limits).await;
+    let reply = correlated(raw, limits);
+    wire.retain_abandoned_outcome(Some(&ctx), &reply).await;
+    assert_eq!(wire.session().ended(), None);
     assert_saved(&store, &ctx, raw, limits).await;
     assert_eq!(store.run_header(&run_id).await.unwrap(), before);
     ctx.origin.run_id = RunId::new("missing".into(), limits).unwrap();
-    wire.retain_abandoned_outcome(Some(&ctx), &reply).await;
+    let (sender, receiver) = oneshot::channel();
+    drop(receiver);
+    wire.hand_off(sender, Some(&ctx), reply).await;
     assert_eq!(wire.session().ended(), Some(McpSessionEnd::Transport));
     wire.close().await;
+}
+
+fn correlated(raw: &[u8], limits: &Limits) -> McpClientReply {
+    McpClientReply::correlated(
+        Ok(JsonDocument::new(raw, limits).unwrap()),
+        Some(raw.to_vec()),
+    )
+}
+
+async fn exercise_handoff(wire: &Wire, ctx: &McpAttemptContext, raw: &[u8]) {
+    let (sender, receiver) = oneshot::channel();
+    let ordinary = br#"{"ordinary":true}"#;
+    let (_, consumed) = tokio::join!(
+        wire.hand_off(sender, Some(ctx), correlated(ordinary, &wire.limits)),
+        async { receiver.await.unwrap().take() }
+    );
+    assert_eq!(consumed.raw_result.as_deref(), Some(ordinary.as_slice()));
+    let (sender, receiver) = oneshot::channel();
+    // A successful send does not prove the bounded caller consumed the reply.
+    tokio::join!(biased;
+        wire.hand_off(sender, Some(ctx), correlated(raw,&wire.limits)),
+        async { assert!(!receiver.is_empty()); drop(receiver); }
+    );
 }
 
 async fn assert_saved(store: &SqliteStore, ctx: &McpAttemptContext, raw: &[u8], limits: &Limits) {

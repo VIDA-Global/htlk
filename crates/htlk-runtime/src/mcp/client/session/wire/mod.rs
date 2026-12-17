@@ -151,6 +151,26 @@ pub(in crate::mcp::client) fn outcome_value(
 }
 
 impl Wire {
+    pub(super) async fn hand_off(
+        &self,
+        sender: oneshot::Sender<Handoff>,
+        context: Option<&McpAttemptContext>,
+        outcome: McpClientReply,
+    ) {
+        let mut queued = Handoff::local(outcome);
+        if context.is_none() || self.config.persistence.is_none() {
+            let _ = sender.send(queued);
+            return;
+        }
+        let (abandoned, returned) = oneshot::channel();
+        queued.abandoned = Some(abandoned);
+        // Both an already dropped receiver and a queued but unconsumed reply
+        // return the original to this tracked job. Taking it closes the channel.
+        drop(sender.send(queued));
+        if let Ok(outcome) = returned.await {
+            self.retain_abandoned_outcome(context, &outcome).await;
+        }
+    }
     pub fn session(self: &Arc<Self>) -> McpClientSession {
         McpClientSession {
             sender: self.dispatcher.clone(),
