@@ -1,6 +1,29 @@
 use super::super::schedule::Tick;
 use super::*;
 
+#[test]
+fn wake_hint_uses_only_live_run_scope_and_invocation_deadlines() {
+    use crate::execution::control::earliest;
+    use RecordFamily::{Invocation, Observation, Scope, Usage};
+    let deadline = |family, at, closed| {
+        let payload = object([("deadline_ms", Value::Integer(at))]).unwrap();
+        insert(family, format!("item-{at}"), payload, closed)
+    };
+    let mut writes = vec![
+        deadline(Observation, 1, false),
+        deadline(Invocation, 2, true),
+        deadline(Scope, 3, true),
+        deadline(Usage, 4, true),
+    ];
+    assert_eq!(earliest(&writes), None);
+    for (family, at) in [(Usage, 90), (Invocation, 70), (Scope, 50)] {
+        writes.push(deadline(family, at, false));
+        assert_eq!(earliest(&writes), Some(at));
+    }
+    writes.reverse();
+    assert_eq!(earliest(&writes), Some(50));
+}
+
 fn index(scope: &ScopeState, name: &str) -> usize {
     scope
         .definition
