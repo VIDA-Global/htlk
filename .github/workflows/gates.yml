@@ -162,7 +162,8 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: mutation-*
-          path: ${{ runner.temp }}/mutation
+          # A single artifact is unpacked directly into path, without its name.
+          path: ${{ runner.temp }}/mutation${{ needs.mutation-plan.outputs.matrix == '[]' && '/mutation-plan' || '' }}
       - run: node tools/quality/mutation.mjs merge "$RUNNER_TEMP/mutation"
 
   structure:
