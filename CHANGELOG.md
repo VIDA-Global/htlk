@@ -147,6 +147,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Fixed
 
+- Preserve quoted literals when translating PostgreSQL aggregate queries and
+  cast each complete sum without rescanning generated SQL.
 - Retain protected late MCP replies when a runtime caller times out after
   the client queues the reply but before the caller consumes it.
 - Reject inconsistent subscription claims so an unsent operation cannot

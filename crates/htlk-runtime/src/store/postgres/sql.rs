@@ -27,15 +27,7 @@ pub(super) fn dialect(sql: &str) -> store_db::Result<String> {
         .replace("r.record_id LIKE 'client:%'", "convert_from(r.record_id,'UTF8') LIKE 'client:%'")
         .replace("r.record_id='client:'||i.interaction_id", "r.record_id=convert_to('client:'||i.interaction_id,'UTF8')")
         .replace("SELECT lower(hex(randomblob(32)))", "SELECT encode(sha256(convert_to(gen_random_uuid()::text || gen_random_uuid()::text,'UTF8')),'hex')");
-    // PostgreSQL sum(bigint) is NUMERIC; retained counts must fit signed i64.
-    let mut search = 0;
-    while let Some(offset) = result[search..].find("sum(") {
-        let start = search + offset + 4;
-        let end = sum_end(&result, start)?;
-        result.insert_str(end, "::bigint");
-        search = end + 8;
-    }
-    Ok(indexed_predicates(&result))
+    Ok(indexed_predicates(&cast_sums(&result)?))
 }
 fn markers(sql: &str) -> store_db::Result<String> {
     let mut result = String::with_capacity(sql.len());
@@ -55,22 +47,36 @@ fn markers(sql: &str) -> store_db::Result<String> {
     }
     Ok(result)
 }
-fn sum_end(result: &str, start: usize) -> store_db::Result<usize> {
-    let mut depth = 1;
-    let mut end = None;
-    for (offset, ch) in result[start..].char_indices() {
-        match ch {
-            '(' => depth += 1,
-            ')' => depth -= 1,
-            _ => {}
+// PostgreSQL sum(bigint) is NUMERIC; retained counts must fit signed i64.
+// Consume only original input. A generated cast is never part of the scan.
+fn cast_sums(sql: &str) -> store_db::Result<String> {
+    let mut output = String::with_capacity(sql.len());
+    let mut input = sql.chars();
+    let mut quoted = false;
+    while let Some(ch) = input.next() {
+        output.push(ch);
+        if ch == '\'' {
+            quoted = !quoted;
         }
-        if depth == 0 {
-            end = Some(start + offset + 1);
-            break;
+        if !quoted && ch == '(' && output.ends_with("sum(") {
+            copy_sum(&mut input, &mut output)?;
+            output.push_str("::bigint");
         }
     }
-    let end = end.ok_or(Error::Invalid)?;
-    Ok(end)
+    Ok(output)
+}
+fn copy_sum(input: &mut std::str::Chars<'_>, output: &mut String) -> store_db::Result<()> {
+    let mut nesting = Nesting {
+        depth: 1,
+        quoted: false,
+    };
+    for ch in input {
+        output.push(ch);
+        if nesting.top_level(ch)? {
+            return Ok(());
+        }
+    }
+    Err(Error::Invalid)
 }
 fn indexed_predicates(sql: &str) -> String {
     let Some(where_at) = sql.find(" WHERE ") else {

@@ -1,6 +1,16 @@
 use super::*;
 
 #[test]
+fn aggregate_casts_stop_at_each_unquoted_closing_parenthesis() {
+    let input = "SELECT 'sum(?1)',sum(length('π'')')+coalesce(n,?1)),sum(m) FROM totals";
+    let expected =
+        "SELECT 'sum(?1)',sum(length('π'')')+coalesce(n,$1))::bigint,sum(m)::bigint FROM totals";
+    assert_eq!(dialect(input).unwrap(), expected);
+    assert_eq!(dialect("SELECT 'sum('").unwrap(), "SELECT 'sum('");
+    assert!(dialect("SELECT sum(x),sum(length(')') FROM totals").is_err());
+}
+
+#[test]
 fn projection_measures_encoded_bytes_without_rewriting_literals_or_nested_fields() {
     let config = settings();
     actix::System::new().block_on(async {
