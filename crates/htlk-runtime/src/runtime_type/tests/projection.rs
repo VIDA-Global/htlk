@@ -1,6 +1,41 @@
 use super::*;
 use htlk_analyzer::{NativeSchemaOptions, SchemaCatalog, embedded_schema_base};
 
+#[test]
+fn mixed_container_alternatives_do_not_grant_each_other_path_steps() {
+    let limits = Limits::default();
+    let ty = |kind| T::new(kind, TypeContext::Value, &limits).unwrap();
+    let int = T::builtin(P::Integer);
+    let record = ty(K::Record(vec![("0".into(), Port::new(int.clone(), false))]));
+    let list = ty(K::List(Box::new(int)));
+    let union = ty(K::Union(vec![record, list, T::builtin(P::String)]));
+    let project = |value: &Value, step| {
+        project_typed_value(value, &union, &[step], None, &limits, &POLICY).map(|r| r.value)
+    };
+    let field = || PathStep::Field("0".into());
+    let index = || PathStep::Index(0);
+    let object = Value::Map(Map::try_from_entries([("0".into(), Value::Integer(1))]).unwrap());
+    let array = Value::Array(vec![Value::Integer(2)]);
+    assert_eq!(
+        project(&object, field()),
+        Ok(ResultValue::Present(Value::Integer(1)))
+    );
+    assert_eq!(
+        project(&array, index()),
+        Ok(ResultValue::Present(Value::Integer(2)))
+    );
+    assert_eq!(
+        project(&Value::Map(Map::new()), field()),
+        Ok(ResultValue::Absent)
+    );
+    assert_eq!(project(&object, index()), Err(Error::InvalidProjection));
+    assert_eq!(project(&array, field()), Err(Error::InvalidProjection));
+    assert_eq!(
+        project(&Value::Text("0".into()), index()),
+        Err(Error::InvalidProjection)
+    );
+}
+
 fn schemas(raw: &str) -> (NativeSchemas, crate::digest::Digest) {
     let limits = Limits::default();
     let document = JsonDocument::new(raw.as_bytes(), &limits).unwrap();
