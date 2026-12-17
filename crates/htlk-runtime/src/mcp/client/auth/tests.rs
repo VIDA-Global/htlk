@@ -1,5 +1,6 @@
 //! Local admission must reject configuration and credential drift before network I/O.
 use super::*;
+mod metadata;
 
 fn url(value: &str) -> Url {
     Url::parse(value).unwrap()
