@@ -29,8 +29,14 @@ pub(super) fn member<'a>(
         }
         at = whitespace(bytes, at + 1);
         let end = value_end(bytes, at)?;
+        // Both the selected slice and the next member require a nonempty,
+        // forward span inside the admitted frame.
+        let span = bytes
+            .get(at..end)
+            .filter(|span| !span.is_empty())
+            .ok_or_else(invalid)?;
         if selected {
-            return Ok(&bytes[at..end]);
+            return Ok(span);
         }
         at = whitespace(bytes, end);
         if bytes.get(at) != Some(&b',') {
