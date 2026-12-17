@@ -12,6 +12,8 @@ use htlk_executable::{
 mod attachments;
 mod decode;
 mod encode;
+#[cfg(test)]
+mod tests;
 /// Authored source identity or an explicitly generated record.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SourceOrigin {
