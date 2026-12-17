@@ -1,5 +1,6 @@
 use super::super::tests::open;
 use super::*;
+mod callbacks;
 
 fn document(json: &str) -> JsonDocument {
     JsonDocument::new(json.as_bytes(), &Limits::default()).unwrap()
