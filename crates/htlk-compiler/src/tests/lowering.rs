@@ -40,6 +40,13 @@ fn authored_port_names_resolve_to_exact_native_types_and_text_is_an_alias() {
         compiler.compile_source(&source, &catalogs()).unwrap()
     };
     for (name, kind) in [
+        ("null", BuiltinType::Null),
+        ("integer", BuiltinType::Integer),
+        ("float", BuiltinType::Float),
+        ("boolean", BuiltinType::Boolean),
+        ("bytes", BuiltinType::Bytes),
+        ("regex", BuiltinType::Regex),
+        ("Error", BuiltinType::Error),
         ("json", BuiltinType::Json),
         ("text", BuiltinType::String),
         ("McpToolResult", BuiltinType::McpToolResult),
