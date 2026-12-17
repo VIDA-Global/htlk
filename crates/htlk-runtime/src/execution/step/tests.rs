@@ -1,5 +1,6 @@
 //! Ordered host-reply interleavings against actual fenced SQLite transitions.
 use super::*;
+mod batching;
 use crate::{
     Authorization, NativeRegistry, RuntimeConfig, RuntimePolicy,
     clock::CoordinatorClock,
@@ -177,7 +178,7 @@ fn review_scope(limits: &Limits) -> Scope {
     )
     .unwrap()
 }
-fn review_graph(limits: &Limits) -> (NativeRegistry, Vec<u8>) {
+fn test_graph(limits: &Limits, scope: Scope, max_value_bytes: u64) -> (NativeRegistry, Vec<u8>) {
     let policy = PolicyDocument::new(
         PolicyFields {
             cost_unit: "credits".into(),
@@ -190,12 +191,12 @@ fn review_graph(limits: &Limits) -> (NativeRegistry, Vec<u8>) {
                 .unwrap(),
             evaluator_limits: EvaluatorLimits {
                 max_expression_depth: 64,
-                max_value_bytes: 65536,
+                max_value_bytes,
                 max_collection_visits: 10000,
                 max_regex_bytes: 1024,
                 max_regex_compiled_bytes: 4096,
-                max_output_bytes: 65536,
-                max_steps: 100000,
+                max_output_bytes: max_value_bytes,
+                max_steps: 100000.max(max_value_bytes),
             },
             maximum_scope_depth: 32,
             maximum_expanded_nodes: 1000,
@@ -205,7 +206,6 @@ fn review_graph(limits: &Limits) -> (NativeRegistry, Vec<u8>) {
     .unwrap();
     let mut registry = NativeRegistry::new(limits).unwrap();
     let profile = registry.link_policy(&policy).unwrap();
-    let scope = review_scope(limits);
     let root = scope.digest(limits).unwrap();
     let mut fields = DocumentFields::new("test.reply_race".into(), profile, root);
     fields.scopes.insert(root, scope);
@@ -221,8 +221,12 @@ fn review_graph(limits: &Limits) -> (NativeRegistry, Vec<u8>) {
     (registry, bytes)
 }
 pub(in crate::execution) async fn waiting_run() -> (Arc<Runtime>, HostContext, RunLease, WaitId) {
+    let (runtime, context, lease) = start_scope(review_scope(&Limits::default()), 65536).await;
+    wait_for_review(runtime, context, lease).await
+}
+async fn start_scope(scope: Scope, max_value_bytes: u64) -> (Arc<Runtime>, HostContext, RunLease) {
     let limits = Limits::default();
-    let (registry, bytes) = review_graph(&limits);
+    let (registry, bytes) = test_graph(&limits, scope, max_value_bytes);
     // Single-record pages exercise the complete paginated observation boundary.
     let store = SqliteStore::in_memory(StoreConfig {
         max_page_size: 1,
@@ -258,6 +262,13 @@ pub(in crate::execution) async fn waiting_run() -> (Arc<Runtime>, HostContext, R
         .acquire(&run, "owner".into(), 1000, 10000)
         .await
         .unwrap();
+    (runtime, context, lease)
+}
+async fn wait_for_review(
+    runtime: Arc<Runtime>,
+    context: HostContext,
+    lease: RunLease,
+) -> (Arc<Runtime>, HostContext, RunLease, WaitId) {
     for _ in 0..32 {
         match tick(runtime.clone(), lease.clone(), 1).await.unwrap() {
             Progress::Changed => {}
