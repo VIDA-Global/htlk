@@ -2,6 +2,8 @@
 mod approval;
 mod cancel;
 mod reply;
+#[cfg(all(test, feature = "sqlite"))]
+mod tests;
 mod wake;
 use super::{Coordinator, Supervisor, control, model::*, step};
 use crate::store::StoredRecord;
