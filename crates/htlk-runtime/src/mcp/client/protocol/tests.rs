@@ -1,6 +1,7 @@
 use super::*;
 use McpClientService::*;
 use McpClientValidationError::*;
+mod history;
 
 struct NoDispatch;
 impl McpClientHandler for NoDispatch {
