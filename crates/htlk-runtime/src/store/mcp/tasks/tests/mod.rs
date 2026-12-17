@@ -1,6 +1,7 @@
 use super::*;
 mod cancellation;
 mod controls;
+mod limits;
 
 struct Fixture {
     store: SqliteStore,
