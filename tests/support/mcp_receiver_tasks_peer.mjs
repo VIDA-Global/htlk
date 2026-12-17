@@ -80,7 +80,16 @@ async function receive(r,send,disconnect){
     if(mode==='http-json' && scenario==='lost-ack' && r.id==='create-work' && acceptanceCount===0){
       taskId=r.result?.task?.taskId;assert(taskId,'lost ACK already observed acceptance');disconnect();return;
     }
-    response(r);return;
+    try {
+      response(r);
+    } catch (error) {
+      // The stdio transport discards stderr. Report the failed peer invariant
+      // on the outstanding synthetic call so the harness can identify it.
+      if (!original) throw error;
+      finish({jsonrpc:'2.0',id:original.id,result:{content:[],peerFailure:error.message}});
+      process.exitCode=1;
+    }
+    return;
   }
   if(r.method==='initialize'){
     const tasks=r.params.capabilities.tasks;

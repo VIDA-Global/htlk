@@ -126,13 +126,16 @@ fn quota(records: usize, active: usize) -> McpReceivedTaskLimits {
     .unwrap()
 }
 fn settings(records: usize, active: usize) -> McpTaskReceiverSettings {
+    receiver_settings(records, active, 500)
+}
+fn receiver_settings(records: usize, active: usize, wait_ms: u64) -> McpTaskReceiverSettings {
     McpTaskReceiverSettings::new(
         McpTaskReceiverMethods {
             sampling: true,
             elicitation: true,
         },
         quota(records, active),
-        McpTaskReceiverWait::new(500, 5, 2, 64 * 1024).unwrap(),
+        McpTaskReceiverWait::new(wait_ms, 5, 2, 64 * 1024).unwrap(),
     )
     .unwrap()
 }
@@ -1309,7 +1312,7 @@ fn live_receiver_tasks_progress_on_one_worker_over_stdio_http_json_and_post_sse(
                     .unwrap()
                     .with_persistence(persistence)
                     .with_authorizer(Arc::new(Policy))
-                    .with_task_receiver(settings(16, 1))
+                    .with_task_receiver(receiver_settings(16, 1, test_store::io_budget_ms(500)))
                     .unwrap();
                     let client = NativeMcpClient::new(config).unwrap();
                     let mut child = None;
@@ -1376,6 +1379,11 @@ fn live_receiver_tasks_progress_on_one_worker_over_stdio_http_json_and_post_sse(
                         .result
                         .unwrap_or_else(|error| panic!("{mode} {scenario} {method}: {error:?}"))
                         .unwrap_or_else(|error| panic!("{mode} {scenario} {method}: {error:?}"));
+                    if let Value::Map(fields) = result.value()
+                        && let Some(Value::Text(reason)) = fields.get("peerFailure")
+                    {
+                        panic!("{mode} {scenario} {method}: {reason}");
+                    }
                     assert_eq!(
                         field(&result, "resultSeen"),
                         &Value::Bool(true),
