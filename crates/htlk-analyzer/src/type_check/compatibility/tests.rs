@@ -163,7 +163,22 @@ fn directional_comparisons_respect_the_remaining_depth_of_the_enclosing_type() {
     let relaxed = callback(vec![Port::new(string.clone(), false)], true);
     let list = ty(Kind::List(Box::new(string.clone())));
     let restricted = ty(Kind::List(Box::new(choices(&["ok"]))));
+    let error = Ty::builtin(B::Error);
+    let fields = ty(Kind::Record(
+        ["code", "message"]
+            .map(|name| (name.into(), Port::new(string.clone(), true)))
+            .into(),
+    ));
+    // A disjoint input ends comparison before the return port can consume depth.
+    let boolean = callback(vec![Port::new(Ty::builtin(B::Boolean), true)], true);
+    assert!(matches!(
+        compare(&strict, &boolean, max - 1),
+        Ok(super::Match::Never)
+    ));
     for (a, b) in [
+        (&error, &fields),
+        (&fields, &error),
+        (&strict, &boolean),
         (&string, &either),
         (&either, &string),
         (&required, &optional),
