@@ -385,6 +385,7 @@ fn payload(result: ContentResult) -> Value {
 mod access;
 mod artifacts;
 mod bounds;
+mod history;
 mod navigation;
 mod tokens;
 use access::public_contract;
