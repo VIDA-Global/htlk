@@ -141,6 +141,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Fixed
 
+- Reject contradictory MCP success and failure evidence during recovery, while
+  preserving the original failure behind an uncertain delivery.
 - Preserve the original MCP discovery failure when the coordinator renews its
   lease during negotiation, avoiding a second lookup on a closed session.
 - Preserve the original MCP request's progress token when another creation

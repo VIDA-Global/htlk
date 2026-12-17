@@ -1,7 +1,10 @@
 //! Verify reconstructed requests, owner fences and durable response evidence.
 use super::*;
 use crate::execution::mcp;
+use crate::mcp::McpDelivery;
 use htlk_executable::McpBinding;
+#[cfg(test)]
+mod tests;
 impl Recovery<'_> {
     pub(super) async fn attempts(&self) -> Result<(), RuntimeError> {
         let runtime = self.runtime;
@@ -180,32 +183,47 @@ fn check_response(response: &StoredRecord, limits: &Limits) -> Result<(), Runtim
     }
     labels(&response.payload, limits)?;
     mcp::protocol_error(&response.payload, limits)?;
-    let delivery = crate::mcp::McpDelivery::parse(&string(&response.payload, "delivery")?)
-        .ok_or_else(corrupt)?;
+    let delivery =
+        McpDelivery::parse(&string(&response.payload, "delivery")?).ok_or_else(corrupt)?;
     evidence(response, delivery)
 }
-fn evidence(
-    response: &StoredRecord,
-    delivery: crate::mcp::McpDelivery,
-) -> Result<(), RuntimeError> {
-    if let Some(Value::Bytes(raw)) = map(&response.payload)?.get("raw") {
-        if delivery != crate::mcp::McpDelivery::ResponseReceived
+fn evidence(response: &StoredRecord, delivery: McpDelivery) -> Result<(), RuntimeError> {
+    let fields = map(&response.payload)?;
+    if let Some(raw) = fields.get("raw") {
+        let Value::Bytes(raw) = raw else {
+            return Err(corrupt());
+        };
+        if delivery != McpDelivery::ResponseReceived
             || digest(&response.payload, "raw_digest")? != htlk_executable::digest::hash_bytes(raw)
-            || map(&response.payload)?.get("failure_code").is_some()
+            || fields.get("failure_code").is_some()
+            || fields.get("observed_failure_code").is_some()
         {
             return Err(corrupt());
         }
     } else {
-        failures(response)?;
+        failures(response, delivery)?;
     }
     Ok(())
 }
-fn failures(response: &StoredRecord) -> Result<(), RuntimeError> {
-    string(&response.payload, "failure_code")?
+fn failures(response: &StoredRecord, delivery: McpDelivery) -> Result<(), RuntimeError> {
+    let fields = map(&response.payload)?;
+    if fields.get("raw_digest").is_some() {
+        return Err(corrupt());
+    }
+    let saved = string(&response.payload, "failure_code")?
         .parse::<FailureCode>()
         .map_err(RuntimeError::corrupt)?;
-    if let Some(Value::Text(code)) = map(&response.payload)?.get("observed_failure_code") {
-        code.parse::<FailureCode>().map_err(RuntimeError::corrupt)?;
+    if let Some(code) = fields.get("observed_failure_code") {
+        let Value::Text(code) = code else {
+            return Err(corrupt());
+        };
+        let observed = code.parse::<FailureCode>().map_err(RuntimeError::corrupt)?;
+        // Only an uncertain send can mask the observed failure for replay safety.
+        if saved != observed
+            && !(delivery == McpDelivery::PossiblySent && saved == FailureCode::EffectUncertain)
+        {
+            return Err(corrupt());
+        }
     }
     Ok(())
 }
