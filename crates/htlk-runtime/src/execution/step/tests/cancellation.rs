@@ -89,7 +89,17 @@ async fn stopping_one_subtree_leaves_a_sibling_wait_open_until_whole_run_cancell
     let closed = read(RecordFamily::Wait, wait.to_string()).await;
     assert!(closed.final_record);
     assert_eq!(string(&closed.payload, "state").unwrap(), "cancelled");
+    reject_late_reply(&runtime, wait).await;
     cancel(Target::Run).await;
     assert_eq!(header().await, terminal);
     assert_replay(&runtime, &lease).await;
+}
+
+async fn reject_late_reply(runtime: &Runtime, wait: WaitId) {
+    let actor = HostContext::new("alice".into(), &runtime.config.limits).unwrap();
+    let error = runtime
+        .submit_reply(&actor, wait, Value::Bool(true), "closed")
+        .await
+        .unwrap_err();
+    assert_eq!(error.code(), FailureCode::Cancelled);
 }
