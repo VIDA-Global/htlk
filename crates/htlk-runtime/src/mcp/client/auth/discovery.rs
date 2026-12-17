@@ -1,5 +1,7 @@
 //! Bind protected-resource metadata to the registered issuer before using endpoints.
 use super::*;
+#[cfg(test)]
+mod tests;
 impl OAuthClient {
     /// Discovers protected-resource metadata, then the pre-registered issuer's
     /// OAuth/OIDC metadata in specification priority order. Header-provided metadata
