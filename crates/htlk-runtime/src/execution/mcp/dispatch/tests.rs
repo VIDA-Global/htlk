@@ -1,4 +1,5 @@
 use super::*;
+mod negotiation;
 mod replay;
 mod reservations;
 use crate::store::StoreError;
@@ -47,10 +48,13 @@ async fn expired_or_fenced_negotiation_closes_any_returned_handle_without_invoca
     let scope = step::tests::root_state(&runtime, &lease).await;
     let binding = resource();
     let mut record = scope.nodes[&"review".parse::<crate::Identifier>().unwrap()].clone();
+    record.payload = replace(&record.payload, [("deadline_ms", Value::Integer(1037))]).unwrap();
+    let call = action(&runtime, &lease, &scope, &record, &binding);
+    let token = Arc::new(McpCancellation::new());
+    assert_eq!(prepared(&call).connect_timeout(&token).await.unwrap(), 37);
     record.payload = replace(&record.payload, [("deadline_ms", Value::Integer(1000))]).unwrap();
     let call = action(&runtime, &lease, &scope, &record, &binding);
     let send = prepared(&call);
-    let token = Arc::new(McpCancellation::new());
     assert_eq!(
         send.connect_timeout(&token).await.unwrap_err().code(),
         FailureCode::Timeout
