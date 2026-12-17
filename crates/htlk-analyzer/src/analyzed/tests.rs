@@ -3,6 +3,7 @@ mod context;
 mod linkage;
 mod locations;
 mod references;
+mod structure;
 mod waits;
 
 use super::{NativeSchemaOptions, analyze_document};
