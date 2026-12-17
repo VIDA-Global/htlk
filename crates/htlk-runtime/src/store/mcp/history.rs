@@ -24,14 +24,16 @@ impl SqliteStore {
         );
         self.connection.call(move |db| -> Result<_, StoreError> {
             let tx = db.transaction()?;
-let owner=run_owner(&tx,&run_id,&limits)?;
+            let owner = run_owner(&tx, &run_id, &limits)?;
             // Codec limits apply to each retained document, not lifetime history.
             // Validate one record at a time in bounded identity pages, under one
             // snapshot. No request/reply history or identity set accumulates here.
-            let mut after = String::new();
-            loop {
-let count=validate_page(&tx,&owner,&limits,&mut after,page_size)?;
-                if count < page_size { break; }
+            let mut after = None;
+            while let Some(next) = validate_page(&tx, &owner, &limits, after.as_deref(), page_size)? {
+                if after.as_ref().is_some_and(|last| last >= &next) {
+                    return Err(StoreError::Corrupt);
+                }
+                after = Some(next);
             }
             let orphan: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM records r WHERE r.run_id=?1 AND r.family='reservation' AND r.record_id LIKE 'client:%' AND NOT EXISTS(SELECT 1 FROM mcp_interactions i WHERE i.owner_key=?2 AND r.record_id='client:'||i.interaction_id))", params![run_id.as_str(), owner.key().to_string()], |row| row.get(0))?;
             if orphan { return Err(StoreError::Corrupt); }
@@ -64,24 +66,36 @@ fn validate_page(
     tx: &Db,
     owner: &McpOwner,
     limits: &Limits,
-    after: &mut String,
+    after: Option<&str>,
     page_size: usize,
-) -> Result<usize, StoreError> {
-    let mut statement = tx.prepare("SELECT interaction_id FROM mcp_interactions WHERE owner_key=?1 AND interaction_id>?2 ORDER BY interaction_id LIMIT ?3")?;
+) -> Result<Option<String>, StoreError> {
+    let mut statement = tx.prepare(page_query(after))?;
     let mut rows = statement.query(params![
         owner.key().to_string(),
-        after.as_str(),
+        after.unwrap_or_default(),
         page_size as i64
     ])?;
-    let mut count = 0;
+    let mut last = None;
     while let Some(row) = rows.next()? {
-        *after = row.get(0)?;
-        let id = after.parse().map_err(StoreError::corrupt)?;
+        let key: String = row.get(0)?;
+        let id = key.parse().map_err(StoreError::corrupt)?;
         let record = interaction(tx, owner, id, limits)?.ok_or(StoreError::Corrupt)?;
         run::validate(tx, owner, &record, limits)?;
-        count += 1;
+        last = Some(key);
     }
-    Ok(count)
+    Ok(last)
+}
+fn page_query(after: Option<&str>) -> &'static str {
+    // Keep the continuation an indexed range. The first page must also see
+    // malformed empty keys, which cannot serve as an exclusive lower bound.
+    match after {
+        Some(_) => {
+            "SELECT interaction_id FROM mcp_interactions WHERE owner_key=?1 AND interaction_id>?2 ORDER BY interaction_id LIMIT ?3"
+        }
+        None => {
+            "SELECT interaction_id FROM mcp_interactions WHERE owner_key=?1 AND interaction_id>=?2 ORDER BY interaction_id LIMIT ?3"
+        }
+    }
 }
 pub(in crate::store) fn run_metadata(
     db: &Db,

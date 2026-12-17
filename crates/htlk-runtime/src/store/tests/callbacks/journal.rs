@@ -1,6 +1,28 @@
 use super::*;
 
 #[actix::test]
+async fn an_empty_interaction_identity_cannot_hide_before_the_first_recovery_page() {
+    let r = Run::new(|_| {}).await;
+    let run = &r.origin.run_id;
+    r.db.validate_run_mcp_interactions(run).await.unwrap();
+    r.sample().await.unwrap();
+    r.db.validate_run_mcp_interactions(run).await.unwrap();
+    let changed =
+        r.db.connection
+            .call(|db| {
+                db.execute_batch("PRAGMA foreign_keys=OFF")?;
+                db.execute("UPDATE mcp_interactions SET interaction_id=''", [])
+            })
+            .await
+            .unwrap();
+    assert_eq!(changed, 1);
+    assert_eq!(
+        r.db.validate_run_mcp_interactions(run).await,
+        Err(StoreError::Corrupt)
+    );
+}
+
+#[actix::test]
 async fn byte_bounded_pages_resume_before_the_first_unselected_event() {
     let mut r = Run::new(|_| {}).await;
     r.sample().await.unwrap();
