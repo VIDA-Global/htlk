@@ -1,4 +1,6 @@
 //! Canonical execution-profile, library, and MCP identity metadata.
+#[cfg(test)]
+mod tests;
 
 use std::{collections::BTreeSet, fmt, fmt::Write as _};
 

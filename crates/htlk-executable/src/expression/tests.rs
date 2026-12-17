@@ -2,6 +2,40 @@ use super::*;
 use crate::cbor::LimitKind;
 
 #[test]
+fn expression_diagnostics_explain_reference_scope_and_preserve_conversion_causes() {
+    use ExpressionError as Error;
+    use std::error::Error as _;
+    for (error, detail) in [
+        (Error::UnknownFunction, "function"),
+        (Error::InvalidIndex, "9223372036854775807"),
+        (Error::TemplateParameterMismatch, "substitution"),
+        (Error::NonCanonical("regex flag order"), "i, m, s"),
+        (Error::NonCanonical("nested get"), "single projection"),
+        (Error::ForbiddenReference("input"), "Input"),
+        (Error::ForbiddenReference("output"), "Node output"),
+        (Error::ForbiddenReference("next"), "next-value"),
+        (Error::ForbiddenReference("node outcome"), "Node outcome"),
+    ] {
+        assert!(error.to_string().contains(detail));
+    }
+    for error in [
+        Error::ForbiddenReference("secret"),
+        Error::NonCanonical("secret"),
+    ] {
+        assert!(!error.to_string().contains("secret"));
+    }
+    let digest = "secret".parse::<Digest>().unwrap_err();
+    for error in [
+        Error::Digest(digest),
+        Error::Type(crate::TypeError::UnknownBuiltin),
+    ] {
+        let cause = error.source().unwrap();
+        assert!(error.to_string().contains(&cause.to_string()));
+        assert!(!error.to_string().contains("secret"));
+    }
+}
+
+#[test]
 fn record_and_render_preflight_match_the_depth_of_the_encoded_tree() {
     let limits = Limits::default();
     let leaf = Expression::literal(ScalarLiteral::Boolean(false));
