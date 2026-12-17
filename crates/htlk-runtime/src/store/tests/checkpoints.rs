@@ -1,6 +1,74 @@
 use super::*;
 
 #[actix::test]
+async fn bounded_projection_preserves_both_label_families_without_disclosing_other_fields() {
+    let store = SqliteStore::in_memory(Default::default()).await.unwrap();
+    let run = seed("protected");
+    store.create_run(run.clone()).await.unwrap();
+    let id = &run.run_id;
+    let lease = store.acquire(id, "writer".into(), 1, 100).await.unwrap();
+    let mut writes = vec![];
+    for (key, label) in [("influence_labels", "cause"), ("security_labels", "secret")] {
+        let mut record = write(key, None, true, 0);
+        record.payload = Value::Map(
+            cbor::Map::try_from_entries([
+                (key.into(), Value::Array(vec![Value::Text(label.into())])),
+                ("visible".into(), Value::Bool(true)),
+                ("private".into(), Value::Text("hidden".into())),
+            ])
+            .unwrap(),
+        );
+        writes.push(record);
+    }
+    store
+        .commit(&lease, transition("protected", writes, 2))
+        .await
+        .unwrap();
+    let family = RecordFamily::Observation;
+    let projected = store
+        .inspection_records(id, family, &["visible"; 32])
+        .await
+        .unwrap();
+    assert_eq!(projected.len(), 2);
+    for (item, label) in projected.iter().zip(["cause", "secret"]) {
+        let Value::Map(fields) = &item.payload else {
+            panic!()
+        };
+        assert_eq!(fields.get("visible"), Some(&Value::Bool(true)));
+        assert_eq!(fields.get("private"), None);
+        assert_eq!(
+            fields.get(&item.key.id),
+            Some(&Value::Array(vec![Value::Text(label.into())]))
+        );
+    }
+    assert_eq!(
+        store.record_protection(id).await.unwrap().as_slice(),
+        ["cause", "secret"]
+    );
+}
+
+#[actix::test]
+async fn checkpoint_pages_accept_the_last_encoded_byte_including_the_cursor() {
+    let mut store = SqliteStore::in_memory(Default::default()).await.unwrap();
+    let id = populate(&store, "exact").await;
+    // Each 300-byte byte string has a three-byte CBOR header and a one-byte ID.
+    for (maximum, count) in [(607, 1), (608, 2)] {
+        store.config.limits.max_document_bytes = maximum;
+        let page = store
+            .records(&id, RecordFamily::Invocation, None, 3)
+            .await
+            .unwrap();
+        assert_eq!(page.len(), count);
+    }
+    store.config.limits.max_document_bytes = 513;
+    let last = store
+        .records(&id, RecordFamily::Invocation, Some("b"), 1)
+        .await
+        .unwrap();
+    assert_eq!(last[0].payload, Value::Bytes(vec![1; 509]));
+}
+
+#[actix::test]
 async fn duplicate_checkpoint_rows_cannot_be_returned_as_distinct_cursor_positions() {
     let store = SqliteStore::in_memory(StoreConfig::default())
         .await
