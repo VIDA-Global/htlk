@@ -1,4 +1,5 @@
 use super::*;
+mod bundles;
 
 #[test]
 fn trusted_result_documents_require_exact_identity_and_one_cumulative_allowance() {
