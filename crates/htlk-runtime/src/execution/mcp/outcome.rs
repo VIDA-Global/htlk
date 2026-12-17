@@ -15,6 +15,7 @@ impl OutcomeWriter<'_> {
         protocol_error: Option<crate::mcp::client::McpRpcError>,
         policy: &McpPolicy,
         influence: SecurityLabels,
+        deadline: Option<i64>,
     ) -> Result<bool, RuntimeError> {
         let Self {
             runtime,
@@ -22,19 +23,27 @@ impl OutcomeWriter<'_> {
             attempt,
         } = *self;
         let attempt_id = &attempt.key.id;
-        let response = response_payload(runtime, outcome, protocol_error, policy.replay_safe)?;
-        let client_labels = runtime
-            .store
-            .run_client_metadata(
-                lease.run_id(),
+        // A ready reply can win the executor's race with its timeout, including
+        // a response sent by a peer during cancellation grace.
+        let late = outcome.delivery == McpDelivery::ResponseReceived
+            && matches!(deadline,Some(end) if runtime.clock.now_ms()? >= end);
+        let mut response = response_payload(runtime, outcome, protocol_error, policy.replay_safe)?;
+        let response_labels = self.response_labels(influence, policy).await?;
+        if late {
+            runtime
+                .store
+                .save_late_response(lease.run_id(), attempt_id, &response, &response_labels)
+                .await?;
+            response = response_payload(
+                runtime,
+                McpOutcome {
+                    delivery: McpDelivery::PossiblySent,
+                    result: Err(crate::failure::RuntimeFailure::new(FailureCode::McpTimeout)),
+                },
                 None,
-                Some(attempt_id.parse().map_err(RuntimeError::invariant)?),
-            )
-            .await?
-            .1;
-        let response_labels = influence
-            .union(&policy.result_labels, &runtime.config.limits)?
-            .union(&client_labels, &runtime.config.limits)?;
+                policy.replay_safe,
+            )?;
+        }
         let response = replace(
             &response,
             [(
@@ -43,6 +52,27 @@ impl OutcomeWriter<'_> {
             )],
         )?;
         self.persist(response, response_labels).await
+    }
+    async fn response_labels(
+        &self,
+        influence: SecurityLabels,
+        policy: &McpPolicy,
+    ) -> Result<SecurityLabels, RuntimeError> {
+        let id = self
+            .attempt
+            .key
+            .id
+            .parse()
+            .map_err(RuntimeError::invariant)?;
+        let (_, client_labels) = self
+            .runtime
+            .store
+            .run_client_metadata(self.lease.run_id(), None, Some(id))
+            .await?;
+        let limits = &self.runtime.config.limits;
+        Ok(influence
+            .union(&policy.result_labels, limits)?
+            .union(&client_labels, limits)?)
     }
     async fn persist(
         &self,

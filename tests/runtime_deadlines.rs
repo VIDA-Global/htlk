@@ -25,7 +25,7 @@ use std::{
 use support::store::TestStore as SqliteStore;
 struct Policy {
     calls: AtomicUsize,
-    validating: AtomicBool,
+    validating: tokio::sync::Notify,
     release: AtomicBool,
 }
 impl RuntimePolicy for Policy {
@@ -43,8 +43,8 @@ impl RuntimePolicy for Policy {
     }
     fn mcp_policy(&self, _: &HostContext, _: &McpBinding) -> Result<McpPolicy, RuntimeFailure> {
         if self.calls.fetch_add(1, Ordering::SeqCst) == 3 {
-            self.validating.store(true, Ordering::SeqCst);
-            let until = Instant::now() + Duration::from_secs(5);
+            self.validating.notify_one();
+            let until = Instant::now() + Duration::from_millis(support::store::io_budget_ms(5000));
             while !self.release.load(Ordering::SeqCst) && Instant::now() < until {
                 std::thread::sleep(Duration::from_millis(1));
             }
@@ -98,8 +98,19 @@ fn timed_out_task_stops_descendants_and_a_late_writer_does_not_abandon_the_live_
             graph test.deadline{inputs={}outputs={value=json}nodes{primary=use(child){limits{timeout_ms=50}} fallback=eval(json,{fallback=true}){when=status(@primary)=="failed"}}
                 edges{edge primary{from=primary.outputs.value to=outputs.value when=status(@primary)=="succeeded"}edge fallback{from=fallback.outputs.value to=outputs.value when=status(@fallback)=="succeeded"}}}
         "#,&support::catalogs()).unwrap();
-        let adapter=Arc::new(Adapter{descriptors:graph.canonical_document.fields().bindings.values().map(|b|(b.descriptor(),graph.canonical_document.fields().documents[&b.descriptor()].clone())).collect(),calls:AtomicUsize::new(0)});let policy=Arc::new(Policy{calls:AtomicUsize::new(0),validating:AtomicBool::new(false),release:AtomicBool::new(false)});let clock=Arc::new(Clock(AtomicI64::new(1000)));let store=SqliteStore::in_memory(StoreConfig::default()).await.unwrap();let runtime=Arc::new(Runtime::new(store.clone(),Arc::new(registry),policy.clone(),RuntimeConfig::default()).unwrap().with_clock(clock.clone()).with_mcp(adapter.clone()));let caller=HostContext::new("alice".into(),&Limits::default()).unwrap();runtime.register_graph(&caller,&graph.executable_bytes,&[]).await.unwrap();let engine=ExecutionEngine::launch(runtime.clone(),ExecutionConfig{poll_interval:Duration::from_millis(1),..Default::default()}).unwrap();let run=runtime.start_run(&caller,graph.fingerprint,&BTreeMap::new(),"start",None).await.unwrap();
-        for _ in 0..1000{if policy.validating.load(Ordering::SeqCst){break}actix::clock::sleep(Duration::from_millis(2)).await;}let validating=policy.validating.load(Ordering::SeqCst);if !validating{policy.release.store(true,Ordering::SeqCst)}assert!(validating);assert_eq!(adapter.calls.load(Ordering::SeqCst),1);let fence=store.run_header(&run.run_id).await.unwrap().fence;
+        let adapter=Arc::new(Adapter{descriptors:graph.canonical_document.fields().bindings.values().map(|b|(b.descriptor(),graph.canonical_document.fields().documents[&b.descriptor()].clone())).collect(),calls:AtomicUsize::new(0)});
+        let policy=Arc::new(Policy{calls:AtomicUsize::new(0),validating:tokio::sync::Notify::new(),release:AtomicBool::new(false)});
+        let clock=Arc::new(Clock(AtomicI64::new(1000)));
+        let store=SqliteStore::in_memory(StoreConfig::default()).await.unwrap();
+        let runtime=Arc::new(Runtime::new(store.clone(),Arc::new(registry),policy.clone(),RuntimeConfig::default()).unwrap().with_clock(clock.clone()).with_mcp(adapter.clone()));
+        let caller=HostContext::new("alice".into(),&Limits::default()).unwrap();
+        runtime.register_graph(&caller,&graph.executable_bytes,&[]).await.unwrap();
+        let engine=ExecutionEngine::launch(runtime.clone(),ExecutionConfig{poll_interval:Duration::from_millis(1),..Default::default()}).unwrap();
+        let run=runtime.start_run(&caller,graph.fingerprint,&BTreeMap::new(),"start",None).await.unwrap();
+        let budget=Duration::from_millis(support::store::io_budget_ms(5000));
+        tokio::time::timeout(budget,policy.validating.notified()).await.expect("worker did not reach validation");
+        assert_eq!(adapter.calls.load(Ordering::SeqCst),1);
+        let fence=store.run_header(&run.run_id).await.unwrap().fence;
         clock.0.store(1050,Ordering::SeqCst);let mut stopped=false;
         for _ in 0..1000{let nodes=store.records(&run.run_id,RecordFamily::Invocation,None,100).await.unwrap();let primary=nodes.iter().any(|n|matches!(&n.payload,Value::Map(m) if m.get("local_id")==Some(&Value::Text("primary".into()))&&m.get("status")==Some(&Value::Text("failed".into()))));let child=nodes.iter().any(|n|matches!(&n.payload,Value::Map(m) if m.get("local_id")==Some(&Value::Text("lookup".into()))&&m.get("status")==Some(&Value::Text("cancelled".into()))));if primary&&child{stopped=true;break}actix::clock::sleep(Duration::from_millis(2)).await;}
         policy.release.store(true,Ordering::SeqCst);assert!(stopped,"deadline must stop descendants while the worker is calculating");

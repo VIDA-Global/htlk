@@ -262,6 +262,7 @@ impl Dispatch<'_> {
                 None,
                 &self.settings.policy,
                 self.influence.clone(),
+                None,
             )
             .await
     }
@@ -345,7 +346,7 @@ impl Dispatch<'_> {
                 return Ok(None);
             }
         };
-        let (timeout, dispatch_deadline) = self.timeout(now)?;
+        let dispatch_deadline = self.dispatch_deadline(now)?;
         let graph_attempt = self.reference(dispatch_deadline)?;
         usage.push(self.intent(&policy, dispatch_deadline)?);
         step::commit(
@@ -360,6 +361,7 @@ impl Dispatch<'_> {
         // flight. Persist the response against its own authoritative attempt, not
         // the scheduling snapshot that preceded dispatch.
         crate::execution::working::with(|set| set.reset(0));
+        let timeout = remaining_timeout(runtime, now, dispatch_deadline).await?;
         Ok(Some(SendPlan {
             policy,
             protocol_key,
@@ -367,17 +369,12 @@ impl Dispatch<'_> {
             graph_attempt,
         }))
     }
-    fn timeout(&self, now: i64) -> Result<(u64, i64), RuntimeError> {
+    fn dispatch_deadline(&self, now: i64) -> Result<i64, RuntimeError> {
         let record = self.call.record;
         let effective = &self.settings.effective;
         let node_deadline = number(&record.payload, "deadline_ms")?;
-        let timeout = effective.attempt_timeout_ms().ok_or_else(err)?.min(
-            u64::try_from(node_deadline.saturating_sub(now))
-                .unwrap_or(1)
-                .max(1),
-        );
-        let dispatch_deadline = node_deadline.min(now.saturating_add(timeout as i64));
-        Ok((timeout, dispatch_deadline))
+        let timeout = effective.attempt_timeout_ms().ok_or_else(err)?;
+        Ok(node_deadline.min(now.saturating_add(i64::try_from(timeout).unwrap_or(i64::MAX))))
     }
     fn reference(&self, dispatch_deadline: i64) -> Result<McpGraphAttempt, RuntimeError> {
         let Call {
@@ -472,6 +469,11 @@ impl Dispatch<'_> {
             graph_attempt,
         } = plan;
         let dispatch_deadline = graph_attempt.deadline_ms;
+        if timeout == 0 {
+            return self
+                .not_sent(RuntimeFailure::new(FailureCode::McpTimeout))
+                .await;
+        }
         let Self {
             attempt, influence, ..
         } = self;
@@ -512,7 +514,25 @@ impl Dispatch<'_> {
         };
         let protocol_error = connection.take_protocol_error();
         self.writer()
-            .record(outcome, protocol_error, &policy, influence.clone())
+            .record(
+                outcome,
+                protocol_error,
+                &policy,
+                influence.clone(),
+                Some(dispatch_deadline),
+            )
             .await
     }
+}
+
+// Publishing the intent consumes attempt time. Include both the committed
+// watermark and elapsed time during its read, even across a clock rollback.
+async fn remaining_timeout(
+    runtime: &Runtime,
+    started: i64,
+    deadline: i64,
+) -> Result<u64, RuntimeError> {
+    let committed = runtime.store.coordinator_time(started).await?;
+    let observed = committed.max(runtime.clock.now_ms()?);
+    Ok(u64::try_from(deadline.saturating_sub(observed)).unwrap_or(0))
 }

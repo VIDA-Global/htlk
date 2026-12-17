@@ -8,6 +8,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Security
 
+- Include reservation and commit time in the MCP dispatch timeout so that a
+  response to cancellation cannot use a fresh attempt budget.
+
 - Verify outstanding MCP callback reservations against the run, invocation and
   scope budgets before recovery or release of concurrency.
 

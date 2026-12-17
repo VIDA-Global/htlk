@@ -8,6 +8,72 @@ fn rpc() -> McpRpcError {
     McpRpcError::from_bytes(ERROR, &Limits::default()).unwrap()
 }
 
+#[cfg(feature = "sqlite")]
+#[actix::test]
+async fn only_a_reply_observed_strictly_before_the_attempt_deadline_can_publish_bytes() {
+    let (runtime, _, lease, _) = step::tests::waiting_run().await;
+    let raw = br#"{"content":[]}"#;
+    for (deadline, accepted) in [(1001_i64, true), (1000, false), (999, false)] {
+        let id = hash_bytes(&deadline.to_be_bytes()).to_string();
+        let payload = object([
+            ("dispatch_state", Value::Text("possibly_sent".into())),
+            ("dispatch_deadline_ms", Value::Integer(deadline)),
+        ])
+        .unwrap();
+        let attempt = insert(RecordFamily::Attempt, &id, payload, false);
+        step::commit(
+            &runtime,
+            &lease,
+            format!("dispatch:{id}"),
+            vec![attempt],
+            None,
+        )
+        .await
+        .unwrap();
+        let read = async |family| {
+            runtime
+                .store
+                .record(lease.run_id(), &key(family, &id))
+                .await
+                .unwrap()
+        };
+        let attempt = read(RecordFamily::Attempt).await;
+        let writer = OutcomeWriter {
+            runtime: &runtime,
+            lease: &lease,
+            attempt: &attempt,
+        };
+        let outcome = McpOutcome {
+            delivery: ResponseReceived,
+            result: Ok(raw.to_vec()),
+        };
+        assert!(
+            writer
+                .record(
+                    outcome,
+                    None,
+                    &McpPolicy::default(),
+                    SecurityLabels::default(),
+                    Some(deadline)
+                )
+                .await
+                .unwrap()
+        );
+        let response = read(RecordFamily::Response).await;
+        assert!(response.final_record && read(RecordFamily::Attempt).await.final_record);
+        let fields = map(&response.payload).unwrap();
+        if accepted {
+            assert_eq!(fields.get("raw"), Some(&Value::Bytes(raw.to_vec())));
+        } else {
+            assert!(fields.get("raw").is_none());
+            assert_eq!(
+                string(&response.payload, "observed_failure_code").unwrap(),
+                FailureCode::McpTimeout.as_str()
+            );
+        }
+    }
+}
+
 #[test]
 fn raw_response_requires_received_delivery_and_inclusive_byte_budget() {
     let limits = Limits::default();
