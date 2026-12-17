@@ -338,7 +338,14 @@ fn standalone_and_modular_decision_briefs_execute_through_native_http_and_sse() 
                         )
                         .unwrap(),
                     );
-                    let h = Harness::with_adapter(Some(adapter), 4).await;
+                    // The peer counts calls across one uninterrupted decision brief.
+                    let h = Harness::launch(
+                        Some(adapter),
+                        4,
+                        Arc::new(Policy),
+                        htlk::runtime::execution::ExecutionConfig::default().lease_ms,
+                    )
+                    .await;
                     let standalone = h
                         .compiler
                         .compile_source(
@@ -379,6 +386,7 @@ fn standalone_and_modular_decision_briefs_execute_through_native_http_and_sse() 
                     };
                     let case =
                         format!("transport={transport}, accept_at={accept_at}, modular={modular}");
+                    assert_eq!(view.header.fence, 1, "{case}: unexpected ownership change");
                     let refine = h
                         .runtime
                         .inspect_node(
