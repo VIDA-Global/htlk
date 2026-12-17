@@ -1,4 +1,5 @@
 use super::*;
+mod publication;
 use crate::VerifiedExecutable;
 use crate::{
     artifact::{ArtifactInput, ArtifactProducer, PreparedArtifact},
@@ -73,7 +74,6 @@ async fn check_tombstone(store: &Store, artifact: &PreparedArtifact, expired: &I
     assert_eq!(expiry(original, id), Ok(20));
 }
 async fn initialize(store: &Store) -> (RunId, VerifiedExecutable<'static>) {
-    let limits = Limits::default();
     let (admitted, bytes) = registration::tests::executable();
     store
         .store_graph(&admitted, &bytes, &Value::Null)
@@ -81,6 +81,16 @@ async fn initialize(store: &Store) -> (RunId, VerifiedExecutable<'static>) {
         .unwrap();
     let before = store.inspection_position().await.unwrap();
     let run = store.reserve_run_id().await.unwrap();
+    let (prepared, request) = prepare(&admitted, run.clone());
+    store
+        .initialize_run(prepared, request, runs::AdmissionTime::Relative(0), 100)
+        .await
+        .unwrap();
+    check_initial(store, &run, before).await;
+    (run, admitted)
+}
+fn prepare(admitted: &VerifiedExecutable<'_>, run: RunId) -> (PreparedRun, runs::HostRequest) {
+    let limits = Limits::default();
     let prepared = PreparedRun {
         audit_retention_ms: 10,
         run_id: run.clone(),
@@ -108,12 +118,7 @@ async fn initialize(store: &Store) -> (RunId, VerifiedExecutable<'static>) {
         key: "start".into(),
         digest: Digest::from_bytes([3; 32]),
     };
-    store
-        .initialize_run(prepared, request, runs::AdmissionTime::Relative(0), 100)
-        .await
-        .unwrap();
-    check_initial(store, &run, before).await;
-    (run, admitted)
+    (prepared, request)
 }
 async fn check_initial(store: &Store, run: &RunId, before: StorePosition) {
     let initialized = store.open_inspection_snapshot(run, None).await.unwrap();
