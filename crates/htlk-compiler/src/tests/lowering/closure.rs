@@ -9,11 +9,25 @@ fn selected_tool_embeds_exact_descriptor_and_only_reachable_schema_documents() {
     let catalog = support::operation_catalogs(&tools, "[]", "[]", "[]", schemas);
     let source = r#"ir_version="0.1" graph test.tool{
         inputs={} outputs={result=json}
-        nodes{args=eval(json,{}) work=call(mcp.tool("service","lookup"))}
+        nodes{args=eval(json,{}) work=call(mcp.tool("service","lookup")){
+            retry{max_attempts=3 on=["MCP_TIMEOUT"] backoff_ms=[0,12]}
+        }}
         edges{edge args{from=args.outputs.value to=work.inputs.arguments}
               edge result{from=work.outputs.value to=outputs.result}}}"#;
     let output = compiler.compile_source(source, &catalog).unwrap();
     let fields = output.canonical_document.fields();
+    let work = &fields.scopes[&fields.root_scope].fields().nodes[1];
+    let Operation::Mcp { retry, .. } = &work.fields().operation else {
+        panic!()
+    };
+    let expected = RetryPolicy::new(
+        3,
+        vec!["MCP_TIMEOUT".into()],
+        vec![0, 12],
+        &Limits::default(),
+    )
+    .unwrap();
+    assert_eq!(retry, &expected);
     let doc = JsonDocument::new(descriptor.as_bytes(), &Limits::default()).unwrap();
     assert_eq!(fields.bindings.len(), 1);
     assert_eq!(
@@ -85,6 +99,13 @@ fn nested_task_retains_separate_callee_callback_and_render_dependencies() {
             edges{{edge result{{from=item.outputs.value to=outputs.value}}}}}}"#
     );
     let compiler = Compiler::new(config).unwrap();
+    for changed in [
+        source.replace("test.apply", "test.other"),
+        source.replacen("version=\"1\"", "version=\"2\"", 1),
+    ] {
+        let error = compiler.compile_source(&changed, &catalogs()).unwrap_err();
+        assert_eq!(error.diagnostics[0].code, "C_LIBRARY");
+    }
     let output = compiler.compile_source(&source, &catalogs()).unwrap();
     let fields = output.canonical_document.fields();
     assert_eq!(fields.scopes.len(), 2);

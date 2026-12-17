@@ -7,6 +7,8 @@ mod node;
 mod prompt;
 mod provenance;
 mod scope;
+#[cfg(test)]
+mod tests;
 mod types;
 use crate::executable::{
     cbor::{Limits, Map, Value},
