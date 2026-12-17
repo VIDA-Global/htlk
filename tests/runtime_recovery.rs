@@ -141,6 +141,21 @@ fn transaction(writes: Vec<RecordWrite>, time: i64) -> Transition {
         expected_fingerprint: None,
     }
 }
+async fn assert_failed_recovery(store: &SqliteStore, run: &RunId, case: &str) {
+    let budget = Duration::from_millis(support::store::io_budget_ms(5000));
+    let status = tokio::time::timeout(budget, async {
+        loop {
+            let status = store.run_header(run).await.unwrap().status;
+            if status.is_terminal() {
+                return status;
+            }
+            actix::clock::sleep(Duration::from_millis(2)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("recovery stalled for {case}"));
+    assert_eq!(status, RunStatus::Failed, "{case}");
+}
 async fn terminal(
     runtime: &Runtime,
     caller: &HostContext,
@@ -331,8 +346,7 @@ fn recovery_rejects_corrupt_scope_invocation_wait_and_accounting_facts_without_p
             let artifact_count=store.records(&run.run_id,RecordFamily::Artifact,None,100).await.unwrap().len();
             store.commit(&lease,transaction(vec![update(record,change(&record.payload,[(field,value)]),false)],1200)).await.unwrap();
             clock.0.store(1400,Ordering::SeqCst);let recovered=Arc::new(Runtime::new(store.clone(),registry.clone(),Arc::new(Policy),RuntimeConfig::default()).unwrap().with_clock(clock));let engine=ExecutionEngine::launch(recovered.clone(),config).unwrap();
-            let deadline=std::time::Instant::now()+Duration::from_secs(5);
-            loop{let header=store.run_header(&run.run_id).await.unwrap();if header.status.is_terminal(){assert_eq!(header.status,RunStatus::Failed,"{family:?}/{field}");break;}assert!(std::time::Instant::now()<deadline,"recovery stalled for {family:?}/{field}");actix::clock::sleep(Duration::from_millis(2)).await;}
+            assert_failed_recovery(&store,&run.run_id,&format!("{family:?}/{field}")).await;
             if let Ok(view)=recovered.inspect_run(&caller,&run.run_id).await{assert!(view.outputs.is_none(),"{family:?}/{field}");}
             assert_eq!(store.records(&run.run_id,RecordFamily::Artifact,None,100).await.unwrap().len(),artifact_count,"corrupt recovery published an artifact: {family:?}/{field}");
             engine.shutdown().await.unwrap();store.close().await.unwrap();
@@ -446,7 +460,7 @@ fn recorded_mcp_checkpoint_corruption_cannot_change_the_frozen_request_or_publis
                 assert!(runtime.inspect_mcp_evidence(&caller,&run.run_id,invocation,attempt.key.id.parse().unwrap(),65536).await.is_err(),"inspection admitted {field}");
             }
             let recovered=Arc::new(Runtime::new(store.clone(),registry.clone(),Arc::new(Policy),RuntimeConfig::default()).unwrap().with_clock(clock));let engine=ExecutionEngine::launch(recovered.clone(),config).unwrap();
-            let deadline=std::time::Instant::now()+Duration::from_secs(5);loop{let header=store.run_header(&run.run_id).await.unwrap();if header.status.is_terminal(){assert_eq!(header.status,RunStatus::Failed,"response={response_field}/{field}");break;}assert!(std::time::Instant::now()<deadline,"stalled response={response_field}/{field}");actix::clock::sleep(Duration::from_millis(2)).await;}
+            assert_failed_recovery(&store,&run.run_id,&format!("response={response_field}/{field}")).await;
             assert_eq!(adapter.sent.load(Ordering::SeqCst),1);assert_eq!(store.records(&run.run_id,RecordFamily::Artifact,None,100).await.unwrap().len(),1,"corrupt checkpoint published an output");engine.shutdown().await.unwrap();store.close().await.unwrap();
         }
     });
