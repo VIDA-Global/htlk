@@ -1,6 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aggregate, score, shards } from './mutation.mjs';
+import { aggregate, inventory, score, shards } from './mutation.mjs';
+
+test('test-only discovery requires a successful explicit empty inventory', () => {
+  const empty = { status: 0, stdout: '', stderr: ' INFO No mutants to filter\n' };
+  assert.deepEqual(inventory(empty), []);
+  assert.deepEqual(inventory({ ...empty, stdout: '[{"name":"candidate"}]' }), ['candidate']);
+  assert.throws(() => inventory({ ...empty, stderr: '' }));
+  assert.throws(() => inventory({ ...empty, stdout: '[' }));
+  assert.throws(() => inventory({ ...empty, status: 1 }));
+});
 
 function result(caught, missed, unviable = []) {
   const outcomes = [{ scenario: 'Baseline', summary: 'Success' }];

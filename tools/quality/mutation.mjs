@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { policy, report } from './policy.mjs';
@@ -17,8 +17,19 @@ const read = path => JSON.parse(readFileSync(path, 'utf8'));
 
 function discover(patch) {
   if (!readFileSync(patch).length) return [];
-  const candidates = JSON.parse(execFileSync('cargo', [...args(patch), '--list', '--json'], { maxBuffer: 64 * 1024 ** 2 }));
-  return candidates.map(candidate => candidate.name);
+  const result = spawnSync('cargo', [...args(patch), '--list', '--json'], {
+    encoding: 'utf8', maxBuffer: 64 * 1024 ** 2,
+  });
+  if (result.stderr) process.stderr.write(result.stderr);
+  return inventory(result);
+}
+
+export function inventory({ status, stdout, stderr, error }) {
+  if (error) throw error;
+  if (status !== 0) throw new Error(`Mutation discovery failed: ${status}`);
+  // cargo-mutants 27.1 emits only this diagnostic for test-only source diffs.
+  if (!stdout.trim() && /^[ \t]*INFO +No mutants to filter[ \t]*$/m.test(stderr)) return [];
+  return JSON.parse(stdout).map(candidate => candidate.name);
 }
 
 export function shards(count) {
