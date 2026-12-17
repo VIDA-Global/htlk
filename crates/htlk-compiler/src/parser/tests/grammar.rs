@@ -5,6 +5,27 @@ fn module(source: &str) -> Result<Module> {
 }
 
 #[test]
+fn unqualified_arguments_preserve_literal_types_and_regex_flags() {
+    let call = expression(r"check(true,false,null,/π\/x/im)", 2).unwrap();
+    let ExprKind::Call(_, args) = call.value else {
+        panic!()
+    };
+    let [yes, no, null, regex] = args.as_slice() else {
+        panic!()
+    };
+    assert!(matches!(
+        yes.value,
+        ExprKind::Literal(ScalarLiteral::Boolean(true))
+    ));
+    assert!(matches!(
+        no.value,
+        ExprKind::Literal(ScalarLiteral::Boolean(false))
+    ));
+    assert!(matches!(null.value, ExprKind::Literal(ScalarLiteral::Null)));
+    assert!(matches!(&regex.value, ExprKind::Regex(p,f) if p=="π/x" && f=="im"));
+}
+
+#[test]
 fn qualified_heads_are_names_even_when_the_first_word_can_be_a_literal() {
     for head in ["true", "false", "null", "not"] {
         let expr = expression(&format!(r#"{head}.call("π", """雪""")"#), 2).unwrap();
@@ -52,6 +73,7 @@ fn record_keys_decode_before_uniqueness_and_optional_marks_only_the_field() {
     let duplicate = module(&source.replace("other", "name")).unwrap_err();
     assert_eq!(duplicate.diagnostics[0].code, "C_DUPLICATE");
     for invalid in [
+        source.replace("map(enum(\"a\",\"b\",))", "optional"),
         source.replace("map(", "optional("),
         source.replace("integer,", ",integer"),
     ] {

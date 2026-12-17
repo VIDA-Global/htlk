@@ -8,9 +8,13 @@ const CHAIN: &str = r#"{
 }"#;
 
 fn operand(compiler: &Compiler, input: &str, output: &str) -> CanonicalDocument {
+    typed_operand(compiler, input, output, "string")
+}
+
+fn typed_operand(compiler: &Compiler, input: &str, output: &str, ty: &str) -> CanonicalDocument {
     let source = format!(
         r#"ir_version="0.1" graph test.{input} {{
-        inputs={{{input}=string}} outputs={{{output}=string}} nodes{{}}
+        inputs={{{input}={ty}}} outputs={{{output}={ty}}} nodes{{}}
         edges{{edge copy{{from=inputs.{input} to=outputs.{output}}}}}
     }}"#
     );
@@ -19,6 +23,66 @@ fn operand(compiler: &Compiler, input: &str, output: &str) -> CanonicalDocument 
         .unwrap()
         .into_artifact()
         .canonical_document
+}
+
+#[test]
+fn shared_inputs_require_equal_types_and_presence_if_either_operand_requires_it() {
+    let (compiler, _) = compiler();
+    let left = typed_operand(&compiler, "a", "b", "optional(string)");
+    let mut spec = JoinSpec::from_json(CHAIN.as_bytes(), &Limits::default()).unwrap();
+    let link = spec.edges.remove(0);
+    spec.inputs[0].to.push(link.to);
+    let mut output = spec.outputs[0].clone();
+    output.name = "copy".into();
+    output.from = link.from;
+    spec.outputs.push(output);
+    for (ty, required) in [("optional(string)", false), ("string", true)] {
+        let right = typed_operand(&compiler, "x", "y", ty);
+        let join = |s: &JoinSpec| {
+            compiler
+                .join_graphs(&left, &right, s, &catalogs())
+                .unwrap()
+                .into_artifact()
+                .canonical_document
+        };
+        let joined = join(&spec);
+        let fields = joined.fields();
+        let root = fields.scopes[&fields.root_scope].fields();
+        assert_eq!(root.inputs.get("data").unwrap().required(), required);
+        assert_eq!(root.edges.len(), 4);
+        spec.inputs[0].to.reverse();
+        assert_eq!(join(&spec), joined);
+    }
+    let right = typed_operand(&compiler, "x", "y", "integer");
+    let error = compiler
+        .join_graphs(&left, &right, &spec, &catalogs())
+        .unwrap_err();
+    assert_eq!(error.diagnostics[0].code, "C_JOIN");
+}
+
+#[test]
+fn ambiguous_and_incomplete_bindings_are_diagnosed_at_composition() {
+    let (compiler, _) = compiler();
+    let left = operand(&compiler, "a", "b");
+    let right = operand(&compiler, "x", "y");
+    let base = JoinSpec::from_json(CHAIN.as_bytes(), &Limits::default()).unwrap();
+    let reject = |spec: &JoinSpec, reason: &str| {
+        let failure = compiler
+            .join_graphs(&left, &right, spec, &catalogs())
+            .unwrap_err();
+        assert_eq!(failure.diagnostics[0].code, "C_JOIN");
+        assert!(failure.diagnostics[0].message.contains(reason));
+    };
+    let mut spec = base.clone();
+    let mut edge = spec.edges[0].clone();
+    edge.id = "second".into();
+    spec.edges.push(edge);
+    reject(&spec, "duplicate operand input");
+    let mut spec = base;
+    spec.inputs[0].to.clear();
+    reject(&spec, "empty composed input");
+    spec.inputs.clear();
+    reject(&spec, "required operand input");
 }
 
 #[test]
