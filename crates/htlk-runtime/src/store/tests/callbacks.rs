@@ -3,6 +3,7 @@ use super::*;
 mod accounting;
 mod claims;
 mod ingress;
+mod release;
 use crate::{
     HostContext,
     identity::{AttemptId, InvocationId},

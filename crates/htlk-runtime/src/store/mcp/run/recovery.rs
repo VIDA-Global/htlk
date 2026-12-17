@@ -98,7 +98,11 @@ fn check_reservation(
         &format!("client:{}", interaction.id),
         limits,
     )?;
-    if reservation.final_record == interaction.outstanding
+    if interaction.outstanding {
+        accounting::outstanding_keys(db, origin, &reservation, limits)?;
+        return Ok(());
+    }
+    if !reservation.final_record
         || number(&reservation.payload, "calls_spent")? != 1
         || text(&reservation.payload, "invocation_id")? != origin.invocation_id.to_string()
     {

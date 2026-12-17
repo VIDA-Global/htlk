@@ -111,22 +111,35 @@ fn charges(
     keys: &[Value],
     limits: &Limits,
 ) -> Result<Vec<RecordWrite>, StoreError> {
-    let mut writes = Vec::new();
-    let mut seen = BTreeSet::new();
+    checked_keys(tx, origin, keys, limits)?
+        .into_iter()
+        .map(|key| {
+            let usage = record(tx, &origin.run_id, RecordFamily::Usage, key, limits)?;
+            charge(&usage, limits)
+        })
+        .collect()
+}
+fn checked_keys<'a>(
+    tx: &Db,
+    origin: &McpOperationOrigin,
+    keys: &'a [Value],
+    limits: &Limits,
+) -> Result<Vec<&'a str>, StoreError> {
+    let mut remaining = usage_keys(tx, origin, limits)?;
+    let mut ordered = Vec::new();
     for key in keys {
         let Value::Text(key) = key else {
             return Err(StoreError::Corrupt);
         };
-        if !seen.insert(key.clone()) {
+        if !remaining.remove(key) {
             return Err(StoreError::Corrupt);
         }
-        let usage = record(tx, &origin.run_id, RecordFamily::Usage, key, limits)?;
-        writes.push(charge(&usage, limits)?);
+        ordered.push(key.as_str());
     }
-    if seen != usage_keys(tx, origin, limits)? {
+    if !remaining.is_empty() {
         return Err(StoreError::Corrupt);
     }
-    Ok(writes)
+    Ok(ordered)
 }
 fn available(usage: &StoredRecord, limits: &Limits) -> Result<(i64, i64), StoreError> {
     let bounds = ExecutionLimits::from_value(field(map(&usage.payload)?, "limits")?, limits)
@@ -188,10 +201,12 @@ pub(in crate::store::mcp) fn release(
         &format!("client:{}", interaction.id),
         limits,
     )?;
-    if reservation.final_record {
-        return Ok(());
+    let keys = outstanding_keys(tx, origin, &reservation, limits)?;
+    let mut writes = Vec::new();
+    for key in keys {
+        let usage = record(tx, &origin.run_id, RecordFamily::Usage, key, limits)?;
+        writes.push(release_one(&usage)?);
     }
-    let mut writes = releases(tx, origin, &reservation, limits)?;
     writes.push(write(
         &reservation,
         replace(
@@ -207,28 +222,23 @@ pub(in crate::store::mcp) fn release(
     }
     .commit(tx, owner, now, limits)
 }
-fn releases(
+pub(super) fn outstanding_keys<'a>(
     tx: &Db,
     origin: &McpOperationOrigin,
-    reservation: &StoredRecord,
+    reservation: &'a StoredRecord,
     limits: &Limits,
-) -> Result<Vec<RecordWrite>, StoreError> {
+) -> Result<Vec<&'a str>, StoreError> {
+    if reservation.final_record
+        || text(&reservation.payload, "state")? != "outstanding"
+        || text(&reservation.payload, "invocation_id")? != origin.invocation_id.to_string()
+        || number(&reservation.payload, "calls_spent")? != 1
+    {
+        return Err(StoreError::Corrupt);
+    }
     let Value::Array(keys) = field(map(&reservation.payload)?, "usage_keys")? else {
         return Err(StoreError::Corrupt);
     };
-    let mut writes = Vec::new();
-    let mut seen = BTreeSet::new();
-    for key in keys {
-        let Value::Text(key) = key else {
-            return Err(StoreError::Corrupt);
-        };
-        if !seen.insert(key) {
-            return Err(StoreError::Corrupt);
-        }
-        let usage = record(tx, &origin.run_id, RecordFamily::Usage, key, limits)?;
-        writes.push(release_one(&usage)?);
-    }
-    Ok(writes)
+    checked_keys(tx, origin, keys, limits)
 }
 fn release_one(usage: &StoredRecord) -> Result<RecordWrite, StoreError> {
     let concurrent = number(&usage.payload, "concurrency_reserved")?;

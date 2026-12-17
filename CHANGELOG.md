@@ -8,6 +8,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Security
 
+- Verify outstanding MCP callback reservations against the run, invocation and
+  scope budgets before recovery or release of concurrency.
+
 - Recheck saved MCP host claims against the admitted interaction and request
   before native dispatch and work inspection.
 
