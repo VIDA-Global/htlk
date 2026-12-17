@@ -2,6 +2,7 @@ use super::*;
 use crate::{EvaluationFrame, Expression, ExpressionContext, ExpressionKind, ScalarLiteral};
 use htlk_cbor::{FiniteFloat, Map};
 mod projection;
+mod protocol;
 
 const POLICY: EvaluatorLimits = EvaluatorLimits {
     max_expression_depth: 64,
