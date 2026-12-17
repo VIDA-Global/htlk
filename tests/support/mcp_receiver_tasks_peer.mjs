@@ -10,8 +10,11 @@ let getSeen=false, listSeen=false, getAfterSeen=false, released=false;
 const cancelling=scenario==='cancel' || scenario==='saturated';
 const assert=(yes,message)=>{if(!yes)throw new Error(message);};
 function releaseWork(){
-  if(cancelling || released || !getSeen || !listSeen || (scenario==='wait-cancel' && !getAfterSeen))return;
+  if(released || !getSeen || !listSeen || (scenario==='wait-cancel' && !getAfterSeen))return;
   released=true;
+  // A cancellation can legitimately overtake get/list on independent workers.
+  // Observe the working state before asking the receiver to make it terminal.
+  if(scenario==='cancel'){control('cancel','tasks/cancel',{taskId});return;}
   emit({jsonrpc:'2.0',method:'notifications/message',params:{level:'info',data:'receiver-controls-observed'}});
 }
 function begin(){
@@ -43,7 +46,7 @@ function response(r){
       }
       control('result','tasks/result',{taskId});
       if(scenario==='saturated')control('result2','tasks/result',{taskId});
-      if(cancelling)setTimeout(()=>control('cancel','tasks/cancel',{taskId}),20);
+      if(scenario==='saturated')setTimeout(()=>control('cancel','tasks/cancel',{taskId}),20);
       if(scenario==='wait-cancel')setTimeout(()=>emit({jsonrpc:'2.0',method:'notifications/cancelled',params:{requestId:'result'}}),20);
     }
   }else if(r.id==='get' || r.id==='get-after'){
@@ -67,9 +70,9 @@ function response(r){
   }else if(r.id==='cancel'){
     assert(r.result?.status==='cancelled','cancel is terminal before its response');
     if(!replayed){replayed=true;control('cancel','tasks/cancel',{taskId});}
-    else {cancelSeen=true;control('cancel-again','tasks/cancel',{taskId});}
+    else control('cancel-again','tasks/cancel',{taskId});
   }else if(r.id==='cancel-again'){
-    assert(r.error?.code===-32602,'new cancellation of terminal task is invalid');done();
+    assert(r.error?.code===-32602,'new cancellation of terminal task is invalid');cancelSeen=true;done();
   }else throw new Error(`unexpected response ${JSON.stringify(r)}`);
 }
 async function receive(r,send,disconnect){
