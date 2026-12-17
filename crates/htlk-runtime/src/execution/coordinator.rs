@@ -1,5 +1,7 @@
 //! Coordinate lease renewal, worker progress and sequence-fenced parking.
 use super::*;
+#[cfg(all(test, feature = "sqlite"))]
+mod tests;
 impl Coordinator {
     fn wake_deadline(&mut self, ctx: &mut Context<Self>, delay: Duration) {
         let delay = delay.min(self.config.poll_interval.max(Duration::from_millis(250)));
