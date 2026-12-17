@@ -4,6 +4,7 @@ mod callbacks;
 mod events;
 #[cfg(feature = "sqlite")]
 mod late;
+mod queue;
 mod registrations;
 mod streams;
 
