@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 #[path = "../tests/support/mod.rs"]
 mod support;
 use support::{bundle_with_sources, catalogs, compiler};
+mod composition;
 
 const MAIN: &str = r#"ir_version="0.1" graph test.empty{inputs={} outputs={} nodes{} edges{}}"#;
 
