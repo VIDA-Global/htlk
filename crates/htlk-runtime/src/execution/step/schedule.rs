@@ -1,6 +1,8 @@
 //! One sequence-scoped observation of runnable work and external blockers.
 use super::*;
 use crate::execution::control;
+#[cfg(all(test, feature = "sqlite"))]
+mod deadlines;
 pub(super) struct Tick<'a> {
     pub runtime: &'a Arc<Runtime>,
     pub lease: &'a RunLease,
@@ -299,13 +301,13 @@ impl Tick<'_> {
     }
     async fn retries(&self, wake_at: &mut i64) -> Result<bool, RuntimeError> {
         let mut external = false;
-        let now = self.now;
         for invocation in control::all(self.runtime, self.lease, RecordFamily::Invocation).await? {
             if !invocation.final_record
-                && matches!(map(&invocation.payload)?.get("retry_at"),Some(Value::Integer(due))if *due>now)
+                && let Some(Value::Integer(due)) = map(&invocation.payload)?.get("retry_at")
+                && *due > self.now
             {
                 external = true;
-                *wake_at = (*wake_at).min(number(&invocation.payload, "retry_at")?);
+                *wake_at = (*wake_at).min(*due);
             }
         }
         Ok(external)
