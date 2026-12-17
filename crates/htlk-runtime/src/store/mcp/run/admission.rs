@@ -117,16 +117,20 @@ impl Ancestry<'_> {
         let Self {
             db, run, limits, ..
         } = *self;
-        let mut next = Some(node);
+        let mut node = node;
         let mut seen = BTreeSet::new();
-        while let Some(node) = next {
+        // Bound record reads independently of the visited identity set.
+        for _ in 0..1024 {
             visit(&node, &mut seen)?;
             inherit(&node, &mut labels, &mut deadline, limits)?;
             let scope = self.scope(&node)?;
             inherit(&scope, &mut labels, &mut deadline, limits)?;
-            next = parent(db, run, &scope, limits)?;
+            let Some(next) = parent(db, run, &scope, limits)? else {
+                return Ok((labels, deadline));
+            };
+            node = next;
         }
-        Ok((labels, deadline))
+        Err(StoreError::Corrupt)
     }
     fn scope(&self, node: &StoredRecord) -> Result<StoredRecord, StoreError> {
         let Self {
@@ -152,7 +156,7 @@ impl Ancestry<'_> {
     }
 }
 fn visit(node: &StoredRecord, seen: &mut BTreeSet<String>) -> Result<(), StoreError> {
-    if seen.len() >= 1024 || !seen.insert(node.key.id.clone()) || node.final_record {
+    if !seen.insert(node.key.id.clone()) || node.final_record {
         return Err(StoreError::Corrupt);
     }
     if text(&node.payload, "status")? != "active" {
