@@ -5,6 +5,7 @@ mod events;
 #[cfg(feature = "sqlite")]
 mod late;
 mod registrations;
+mod streams;
 
 pub(super) fn pending(token: i64) -> (PendingRequest, oneshot::Receiver<McpClientReply>) {
     let (reply, receiver) = oneshot::channel();
