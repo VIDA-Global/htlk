@@ -1,0 +1,112 @@
+use super::*;
+use crate::mcp::McpEndpoint;
+use htlk_executable::McpTransport;
+
+const PEER: &str = r#"
+require('node:readline').createInterface({input:process.stdin}).on('line', line => {
+    const {id, method, params} = JSON.parse(line);
+    const send = result => console.log(JSON.stringify({jsonrpc:'2.0', id, result}));
+    if (method === 'initialize') {
+        send({protocolVersion:'2025-11-25', capabilities:{completions:{}}, serverInfo:{name:'docs',version:'1'}});
+    } else if (method === 'completion/complete') {
+        const values = Array.from({length:100}, (_,i) => `π${99-i}`);
+        const choices = {
+            unknown: {values:[]},
+            exact: {values,total:100,hasMore:false},
+            partial: {values:['b','a'],total:9,hasMore:true},
+            excess: {values:[...values,'extra']},
+            short: {values,total:99},
+            wrong: {values:['ok',false]},
+            malformed: {values:[],hasMore:0},
+        };
+        send({completion:choices[params.argument.value]});
+    }
+});
+"#;
+
+async fn peer() -> (NativeMcpClient, McpClientSession) {
+    let limits = Limits::default();
+    let bounds = McpClientLimits {
+        timeout_ms: 2000,
+        ..Default::default()
+    };
+    let config = McpClientConfig::new(bounds, BTreeMap::new(), None).unwrap();
+    let client = NativeMcpClient::new(config).unwrap();
+    let owner = McpOwner::new(
+        HostContext::new("host".into(), &limits).unwrap(),
+        McpOwnerScope::Host("completion".into()),
+        1,
+        &limits,
+    )
+    .unwrap();
+    let server = ServerIdentity::new(
+        "docs".into(),
+        McpTransport::Stdio,
+        "docs".into(),
+        "1".into(),
+        &limits,
+    )
+    .unwrap();
+    let endpoint = McpEndpoint::Stdio {
+        program: "node".into(),
+        arguments: vec!["-e".into(), PEER.into()],
+        environment: BTreeMap::new(),
+    };
+    let session = client
+        .open(
+            owner,
+            server,
+            endpoint,
+            limits,
+            Arc::new(McpCancellation::new()),
+        )
+        .await
+        .unwrap();
+    (client, session)
+}
+
+async fn complete(
+    session: &McpClientSession,
+    prefix: &str,
+) -> Result<McpCompletion, McpServiceError> {
+    let request = McpCompletionRequest::new(
+        McpCompletionReference::Prompt("lookup".into()),
+        "name".into(),
+        prefix.into(),
+        None,
+        &Limits::default(),
+    )?;
+    session
+        .complete(
+            &request,
+            McpServiceLimits::new(16384, 2000)?,
+            Arc::new(McpCancellation::new()),
+        )
+        .await
+}
+
+#[actix::test]
+async fn completions_preserve_server_order_and_unknown_hints_without_truncating_invalid_pages() {
+    let (client, session) = peer().await;
+    let empty = complete(&session, "unknown").await.unwrap();
+    assert!(empty.values().is_empty());
+    assert_eq!((empty.total(), empty.has_more()), (None, None));
+    let exact = complete(&session, "exact").await.unwrap();
+    let expected: Vec<_> = (0..100).rev().map(|i| format!("π{i}")).collect();
+    assert_eq!(exact.values(), expected);
+    assert_eq!((exact.total(), exact.has_more()), (Some(100), Some(false)));
+    let partial = complete(&session, "partial").await.unwrap();
+    assert_eq!(partial.values(), ["b", "a"]);
+    assert_eq!((partial.total(), partial.has_more()), (Some(9), Some(true)));
+    for case in ["short", "excess", "wrong", "malformed"] {
+        assert!(
+            matches!(
+                complete(&session, case).await,
+                Err(McpServiceError::InvalidResponse)
+            ),
+            "{case}"
+        );
+    }
+    session.close().await.unwrap();
+    client.shutdown().await.unwrap();
+}

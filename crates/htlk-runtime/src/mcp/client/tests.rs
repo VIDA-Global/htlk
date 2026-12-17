@@ -1,4 +1,5 @@
 use super::*;
+mod completion;
 mod tasks;
 mod url;
 
