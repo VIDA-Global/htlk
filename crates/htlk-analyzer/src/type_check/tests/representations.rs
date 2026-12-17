@@ -36,6 +36,22 @@ fn compare(operator: B, a: T, b: T) -> Result<Vec<RuntimeTypeCheckKind>, Express
 }
 
 #[test]
+fn disjoint_enums_in_a_union_still_share_the_text_representation() {
+    let choices = ["north", "south"].map(|label| ty(K::Enum(vec![label.into()])));
+    let direction = ty(K::Union(choices.to_vec()));
+    for op in [B::Eq, B::Lt] {
+        assert_eq!(
+            compare(op, direction.clone(), T::builtin(P::String)),
+            Ok(vec![])
+        );
+        assert_eq!(
+            compare(op, direction.clone(), T::builtin(P::Json)),
+            Ok(vec![Comparison(op)])
+        );
+    }
+}
+
+#[test]
 fn scalar_operators_never_coerce_disjoint_representations() {
     let types = [
         P::Integer,

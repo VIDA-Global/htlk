@@ -3,6 +3,7 @@ mod accounting;
 mod callbacks;
 mod diagnostics;
 mod generics;
+mod inference;
 mod projections;
 mod representations;
 use ExpressionTypeError::{AmbiguousGeneric, InferenceLimit};
