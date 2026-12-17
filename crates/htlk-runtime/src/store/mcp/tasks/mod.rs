@@ -4,6 +4,8 @@ mod cancellation;
 mod control;
 mod lifecycle;
 mod records;
+#[cfg(all(test, feature = "sqlite"))]
+mod tests;
 use super::*;
 use htlk_executable::cbor::Map;
 use lifecycle::{Completion, cancel_interaction, current_task, finish_task};
