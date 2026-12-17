@@ -15,26 +15,37 @@ pub(super) async fn open() -> Fixture {
 }
 
 pub(super) async fn with_request_limit(requests_per_session: usize) -> Fixture {
-    let limits = Limits::default();
     let bounds = McpClientLimits {
         pending_requests: 2,
         requests_per_session,
         callbacks: 2,
         ..Default::default()
     };
-    let config = Arc::new(McpClientConfig::new(bounds, BTreeMap::new(), None).unwrap());
+    configured(McpClientConfig::new(bounds, BTreeMap::new(), None).unwrap()).await
+}
+
+pub(super) async fn configured(config: McpClientConfig) -> Fixture {
+    let limits = Limits::default();
+    let config = Arc::new(config);
     let stop = Arc::new(McpCancellation::new());
     let lifetime = Arc::new(McpCancellation::new());
     let registry = Registry::default();
     let executors = workers::Executors::launch(&config, stop.clone()).unwrap();
     let (dispatcher, _commands) = mpsc::channel(1);
-    let owner = McpOwner::new(
-        HostContext::new("host".into(), &limits).unwrap(),
-        McpOwnerScope::Host("shutdown-test".into()),
-        1,
-        &limits,
-    )
-    .unwrap();
+    let host = HostContext::new("host".into(), &limits).unwrap();
+    let owner = match &config.persistence {
+        Some(p) => p
+            .acquire_owner(&host, "shutdown-test", 120_000)
+            .await
+            .unwrap(),
+        None => McpOwner::new(
+            host,
+            McpOwnerScope::Host("shutdown-test".into()),
+            1,
+            &limits,
+        )
+        .unwrap(),
+    };
     let server = ServerIdentity::new(
         "test".into(),
         McpTransport::Stdio,

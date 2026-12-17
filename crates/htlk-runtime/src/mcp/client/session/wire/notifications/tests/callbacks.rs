@@ -1,5 +1,8 @@
 use super::*;
 
+#[cfg(feature = "sqlite")]
+mod durable;
+
 fn context(wire: &Wire, id: i64) -> McpInteractionContext {
     McpInteractionContext {
         work: None,
