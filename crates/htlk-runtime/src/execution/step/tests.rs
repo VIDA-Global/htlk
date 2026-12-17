@@ -7,6 +7,7 @@ pub(in crate::execution) use composite::nested_wait;
 mod coordination;
 mod frames;
 mod guards;
+mod initialization;
 mod inspection;
 mod outputs;
 mod reservations;
