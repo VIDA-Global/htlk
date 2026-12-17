@@ -2,6 +2,54 @@ use super::*;
 use htlk_analyzer::{NativeSchemaOptions, SchemaCatalog, embedded_schema_base};
 
 #[test]
+fn schema_path_limits_cover_utf8_fields_signed_indices_and_each_step() {
+    let (schemas, id) = schemas("{}");
+    let admit = |path: &[PathStep], bytes| {
+        let limits = Limits {
+            max_depth: 2,
+            max_document_bytes: bytes,
+        };
+        schema::SchemaProjection::new(&schemas, id, path, &limits).map(|projection| {
+            assert_eq!(projection.schema(), id);
+            assert_eq!(projection.path(), path);
+        })
+    };
+    let overflow = Err(Error::Limit("schema projection path"));
+    let path = [
+        PathStep::Field("π".into()),
+        PathStep::Index(i64::MAX as u64),
+    ];
+    assert_eq!(admit(&path, 28), Ok(()));
+    assert_eq!(admit(&path, 27), overflow);
+    assert_eq!(admit(&[], 0), Ok(()));
+    assert_eq!(admit(&vec![PathStep::Index(0); 3], 100), overflow);
+    assert_eq!(
+        admit(&[PathStep::Index(1 << 63)], 100),
+        Err(Error::InvalidProjection)
+    );
+}
+
+#[test]
+fn a_present_field_wins_over_an_alternative_that_does_not_declare_it() {
+    let limits = Limits::default();
+    let ty = |kind| T::new(kind, TypeContext::Value, &limits).unwrap();
+    let variant = |name: &str| {
+        ty(K::Record(vec![(
+            name.into(),
+            Port::new(T::builtin(P::Integer), true),
+        )]))
+    };
+    let union = ty(K::Union(vec![variant("left"), variant("right")]));
+    let value = JsonDocument::new(br#"{"left":1,"right":2}"#, &limits).unwrap();
+    for (key, expected) in [("left", 1), ("right", 2)] {
+        let path = [PathStep::Field(key.into())];
+        let result =
+            project_typed_value(value.value(), &union, &path, None, &limits, &POLICY).unwrap();
+        assert_eq!(result.value, ResultValue::Present(Value::Integer(expected)));
+    }
+}
+
+#[test]
 fn rejected_outer_record_cannot_grant_a_deep_field_even_when_the_inner_value_matches() {
     let limits = Limits::default();
     let ty = |kind| T::new(kind, TypeContext::Value, &limits).unwrap();
