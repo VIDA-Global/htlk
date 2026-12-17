@@ -41,6 +41,16 @@ fn binding_kinds_preserve_exact_resource_uris_and_independent_schema_identities(
     .unwrap();
     let descriptor = Digest::from_bytes([3; 32]);
     for kind in [
+        McpBindingKind::Template {
+            uri_template: "test://site/{name}".into(),
+        },
+        McpBindingKind::Prompt { name: "ask".into() },
+        McpBindingKind::Tool {
+            name: "write".into(),
+            input_schema: Digest::from_bytes([1; 32]),
+            output_schema: None,
+            result_policy: Box::default(),
+        },
         McpBindingKind::Resource {
             uri: "test://a%2Fb".into(),
         },
@@ -60,4 +70,44 @@ fn binding_kinds_preserve_exact_resource_uris_and_independent_schema_identities(
     assert_eq!(error, MetadataError::UnknownBindingKind);
     assert!(error.to_string().contains("binding kind"));
     assert!(!error.to_string().contains("secret"));
+}
+
+#[test]
+fn profile_admission_checks_core_and_protocol_versions_independently() {
+    let limits = &Limits::default();
+    let id = Digest::from_bytes([4; 32]);
+    let engine = EngineIdentity::new("test".into(), "1".into(), "data".into(), id, limits).unwrap();
+    let profile =
+        ExecutionProfile::new(id, engine.clone(), engine.clone(), engine, id, limits).unwrap();
+    let Value::Map(original) = profile.to_value(limits).unwrap() else {
+        panic!()
+    };
+    for (field, expected, detail) in [
+        (
+            "core_version",
+            MetadataError::UnsupportedCoreVersion,
+            "core",
+        ),
+        (
+            "mcp_protocol_version",
+            MetadataError::UnsupportedMcpVersion,
+            "MCP",
+        ),
+    ] {
+        let changed = Map::try_from_entries(original.iter().map(|(key, value)| {
+            let changed = if key == field {
+                Value::Text("private".into())
+            } else {
+                value.clone()
+            };
+            (key.to_owned(), changed)
+        }))
+        .unwrap();
+        let error = ExecutionProfile::from_value(&Value::Map(changed), limits).unwrap_err();
+        assert_eq!(error, expected);
+        assert!(error.to_string().contains(detail) && !error.to_string().contains("private"));
+    }
+    let error = McpTransport::parse("private").unwrap_err();
+    assert_eq!(error, MetadataError::UnsupportedTransport);
+    assert!(error.to_string().contains("transport") && !error.to_string().contains("private"));
 }

@@ -6,13 +6,22 @@ fn expression_diagnostics_explain_reference_scope_and_preserve_conversion_causes
     use ExpressionError as Error;
     use std::error::Error as _;
     for (error, detail) in [
+        (Error::UnknownConstructor, "constructor"),
+        (Error::InvalidRegexFlags, "at most once"),
+        (Error::DuplicateField, "unique names"),
+        (Error::InvalidTemplateParameter, "boolean"),
         (Error::UnknownFunction, "function"),
         (Error::InvalidIndex, "9223372036854775807"),
         (Error::TemplateParameterMismatch, "substitution"),
         (Error::NonCanonical("regex flag order"), "i, m, s"),
         (Error::NonCanonical("nested get"), "single projection"),
+        (Error::NonCanonical("get on reference"), "reference's path"),
+        (Error::NonCanonical("record field UTF-8 order"), "UTF-8"),
+        (Error::NonCanonical("template literal segments"), "adjacent"),
         (Error::ForbiddenReference("input"), "Input"),
         (Error::ForbiddenReference("output"), "Node output"),
+        (Error::ForbiddenReference("scope_output"), "Proposed output"),
+        (Error::ForbiddenReference("carried"), "Loop-carried"),
         (Error::ForbiddenReference("next"), "next-value"),
         (Error::ForbiddenReference("node outcome"), "Node outcome"),
     ] {
