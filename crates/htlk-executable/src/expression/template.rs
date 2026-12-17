@@ -211,3 +211,25 @@ fn append_text(
         wire::push(parts, TemplatePart::Text(wire::owned(s)?))
     }
 }
+#[test]
+fn malformed_template_diagnostics_identify_the_invalid_component() {
+    let limits = Limits::default();
+    for (source, expected) in [
+        (
+            r#"{"parameters":{},"parts":false}"#,
+            "Template parts must be an array.",
+        ),
+        (
+            r#"{"parameters":[],"parts":[]}"#,
+            "Template parameters must be a map of names to port declarations.",
+        ),
+        (
+            r#"{"parts":[]}"#,
+            "A template record must contain exactly the parameters and parts fields.",
+        ),
+    ] {
+        let document = crate::JsonDocument::new(source.as_bytes(), &limits).unwrap();
+        let error = PromptTemplate::from_value(document.value(), &limits).unwrap_err();
+        assert_eq!(error.to_string(), expected);
+    }
+}

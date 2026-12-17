@@ -300,3 +300,40 @@ fn index_value(value: &Value) -> Result<usize, McpResultError> {
 fn shape<T>(site: &'static str) -> Result<T, McpResultError> {
     Err(McpResultError::Shape(site))
 }
+
+#[test]
+fn absent_tool_data_distinguishes_no_candidate_from_extraction_exhaustion() {
+    let limits = Limits::default();
+    let admit = |extraction: &str| {
+        let raw = format!(
+            r#"{{
+            "protocol_result":{{"content":[]}},
+            "extraction":{{"candidates":[],{extraction}}},
+            "validation":{{
+                "declared_schema":{{"status":"not_configured"}},
+                "inferred_schema":{{"status":"not_configured"}},
+                "application_schema":{{"status":"not_configured"}}
+            }}
+        }}"#
+        );
+        let document = JsonDocument::new(raw.as_bytes(), &limits).unwrap();
+        McpToolResult::from_value(document.value(), &limits)
+    };
+    for fields in [
+        r#""status":"none""#,
+        r#""status":"exhausted","exhausted_limit":"work""#,
+    ] {
+        let result = admit(fields).unwrap();
+        let bytes = result.encode(&limits).unwrap();
+        assert_eq!(McpToolResult::decode(&bytes, &limits).unwrap(), result);
+    }
+    for fields in [
+        r#""status":"none","exhausted_limit":"work""#,
+        r#""status":"exhausted""#,
+        r#""status":"exhausted","exhausted_limit":"unknown""#,
+        r#""status":"ambiguous""#,
+        r#""status":"selected""#,
+    ] {
+        assert!(admit(fields).is_err(), "{fields}");
+    }
+}

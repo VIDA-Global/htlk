@@ -138,9 +138,10 @@ impl<'a> Builder<'a> {
         names: &[&Identifier],
         d: usize,
     ) -> Result<Value, GraphRecordError> {
-        let mut values = self.tag(tag, names.len() + 1, d)?;
-        for name in names {
-            push(&mut values, self.text(name.as_str(), d + 1)?)?;
+        self.accounting.collection(names.len() + 1, d)?;
+        let mut values = Vec::new();
+        for part in std::iter::once(tag).chain(names.iter().map(|name| name.as_str())) {
+            push(&mut values, self.text(part, d + 1)?)?;
         }
         Ok(Value::Array(values))
     }
