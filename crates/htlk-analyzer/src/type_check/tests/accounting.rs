@@ -1,14 +1,82 @@
 use super::*;
 
-fn literal() -> ExpressionAnalysis {
+fn analyze(
+    env: &ExpressionTypeEnvironment,
+    limits: &Limits,
+) -> Result<ExpressionAnalysis, ExpressionTypeError> {
     check_expression(
         &Expression::literal(L::Boolean(true)),
         ExpressionContext::Eval,
-        &Default::default(),
+        env,
         None,
-        &Limits::default(),
+        limits,
     )
-    .unwrap()
+}
+
+#[test]
+fn declaration_keys_must_match_even_when_the_expression_reads_no_values() {
+    let limits = &Limits::default();
+    let mut env = ExpressionTypeEnvironment::default();
+    let key = Digest::from_bytes([3; 32]);
+    let wrong = Digest::from_bytes([4; 32]);
+    let port = Port::new(T::builtin(P::Boolean), true);
+    let signature = FunctionSignature::new(vec![], vec![], port, limits).unwrap();
+    let library = Library::new(
+        "fixture".into(),
+        "1".into(),
+        key,
+        vec![("flag".parse().unwrap(), signature)],
+        limits,
+    )
+    .unwrap();
+    env.libraries.insert(wrong, library.clone());
+    assert_eq!(
+        analyze(&env, limits),
+        Err(ExpressionTypeError::IdentityMismatch)
+    );
+    env.libraries.clear();
+    env.libraries.insert(key, library);
+    let template = PromptTemplate::new(vec![], vec![], limits).unwrap();
+    env.templates.insert(wrong, template.clone());
+    assert_eq!(
+        analyze(&env, limits),
+        Err(ExpressionTypeError::IdentityMismatch)
+    );
+    env.templates.clear();
+    env.templates
+        .insert(template.digest(limits).unwrap(), template);
+    assert_eq!(analyze(&env, limits).unwrap(), literal());
+}
+
+#[test]
+fn reference_inventory_has_a_shared_byte_limit_independent_of_the_result() {
+    let limits = Limits {
+        max_document_bytes: 2048,
+        ..Default::default()
+    };
+    let mut env = ExpressionTypeEnvironment::default();
+    let expected = literal();
+    assert_eq!(analyze(&env, &limits).unwrap(), expected);
+    for i in 0..128 {
+        let node = format!("source_number_{i}").parse().unwrap();
+        let port = "output".parse().unwrap();
+        env.references.insert(
+            ValueReference::Output { node, port },
+            expected.result.clone(),
+        );
+    }
+    assert_eq!(
+        analyze(&env, &limits),
+        Err(ExpressionTypeError::LimitExceeded {
+            limit: LimitKind::DocumentBytes,
+            maximum: limits.max_document_bytes,
+        })
+    );
+    assert_eq!(analyze(&env, &Limits::default()).unwrap(), expected);
+}
+
+fn literal() -> ExpressionAnalysis {
+    analyze(&Default::default(), &Limits::default()).unwrap()
 }
 
 fn size(plan: &ExpressionAnalysis) -> usize {
