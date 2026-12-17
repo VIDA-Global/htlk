@@ -29,6 +29,13 @@ fn ambiguous_tool_output_requires_distinct_candidates_real_spans_and_typed_asses
     }"#.replace("HASH", &schema.to_string());
     let limits = &Limits::default();
     validate(&raw, limits).unwrap();
+    let malformed = raw.replace(r#""content":"#, r#""isError":1,"content":"#);
+    // The original text and its spans still justify both extracted candidates.
+    htlk_executable::McpToolResult::from_value(document(&malformed).value(), limits).unwrap();
+    assert_eq!(
+        validate(&malformed, limits).unwrap_err(),
+        Error::OperandType
+    );
     for (original, forged) in [
         (r#""extraction":"#, r#""data":null,"extraction":"#),
         (

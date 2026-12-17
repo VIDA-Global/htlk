@@ -6,6 +6,36 @@ fn document(raw: &str) -> JsonDocument {
 }
 
 #[test]
+fn published_errors_require_both_text_fields_and_room_for_the_expanded_record() {
+    let limits = Limits::default();
+    let ty = T::builtin(P::Error);
+    let valid = document(r#"{"code":"E_SAMPLE","message":"redacted"}"#);
+    validate_typed_value(valid.value(), &ty, None, &limits, &POLICY).unwrap();
+    for raw in [
+        r#"{"code":"E_SAMPLE"}"#,
+        r#"{"message":"redacted"}"#,
+        r#"{"code":1,"message":"redacted"}"#,
+    ] {
+        assert_eq!(
+            validate_typed_value(document(raw).value(), &ty, None, &limits, &POLICY).unwrap_err(),
+            Error::OperandType
+        );
+    }
+    let nested = |remaining| {
+        let mut meter = EvaluationMeter::new(&POLICY, &limits).unwrap();
+        matches_type(
+            valid.value(),
+            &ty,
+            None,
+            &mut meter,
+            limits.max_depth - remaining,
+        )
+    };
+    assert_eq!(nested(2), Ok(true));
+    assert_eq!(nested(1), Err(Error::Limit("value validation depth")));
+}
+
+#[test]
 fn resource_projection_requires_a_native_snapshot_and_preserves_the_requested_uri() {
     let limits = &Limits::default();
     let server = crate::digest::hash_bytes(b"server");
@@ -62,6 +92,11 @@ fn prompt_messages_require_valid_roles_and_blocks_but_invalid_prompts_can_still_
         r#"{"messages":[{"role":"user","content":{"type":"image","mimeType":"image/png","data":"!"}}]}"#,
     ] {
         let value = document(raw);
+        let mut meter = EvaluationMeter::new(&POLICY, limits).unwrap();
+        assert_eq!(
+            matches_type(value.value(), &prompt, None, &mut meter, 1),
+            Ok(false)
+        );
         assert_eq!(
             validate_typed_value(value.value(), &prompt, None, limits, &POLICY).unwrap_err(),
             Error::OperandType
