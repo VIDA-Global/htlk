@@ -71,11 +71,11 @@ impl Remote<'_> {
             return Err(StoreError::Expired);
         }
         let previous = old.task.ok_or(StoreError::Missing)?;
-        if let Some(task) = task {
+        if let Some(task) = &task {
             let tx = self.tx;
             let key = self.address.key;
             previous
-                .validate_successor(&task)
+                .validate_successor(task)
                 .map_err(|_| StoreError::Terminal)?;
             if old
                 .result_status
@@ -93,13 +93,14 @@ impl Remote<'_> {
             )?;
         }
         if let Some((error, bytes)) = final_payload {
-            self.save_payload(&previous, error, bytes)?;
+            self.save_payload(&previous, task.as_ref(), error, bytes)?;
         }
         self.log("remote_task_observed")
     }
     fn save_payload(
         &self,
         previous: &McpTaskState,
+        successor: Option<&McpTaskState>,
         error: bool,
         bytes: Vec<u8>,
     ) -> Result<(), StoreError> {
@@ -108,10 +109,12 @@ impl Remote<'_> {
             return Err(StoreError::Invalid);
         }
         let document = JsonDocument::new(&bytes, limits).map_err(StoreError::invalid)?;
+        // An RPC error needs an already observed terminal state. A tool
+        // result must agree with the snapshot this transaction will publish.
         if error {
             validate_execution_error(&bytes, previous, limits)?;
         } else {
-            self.result(previous, &document)?;
+            self.result(successor.unwrap_or(previous), &document)?;
         }
         persist(self.tx, self.address.key, error, bytes)
     }

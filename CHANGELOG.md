@@ -8,6 +8,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Security
 
+- Reject remote MCP task updates that would save a terminal status and a
+  contradictory tool result in the same transaction.
 - Recheck the original work generation when restoring an MCP receiver task
   from a saved callback reply.
 - Verify checkpoint digests before artifact expiry and garbage collection so

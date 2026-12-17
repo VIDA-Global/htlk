@@ -1,4 +1,5 @@
 use super::*;
+mod outcomes;
 use crate::{HostContext, mcp::client::McpTaskState};
 use htlk_executable::{JsonDocument, digest::hash_bytes};
 
