@@ -54,8 +54,11 @@ pub(super) async fn configured(config: McpClientConfig) -> Fixture {
     advertised(config, "{}").await
 }
 
-pub(super) async fn advertised(config: McpClientConfig, capabilities: &str) -> Fixture {
+pub(super) async fn advertised(mut config: McpClientConfig, capabilities: &str) -> Fixture {
     let limits = Limits::default();
+    // The local peer answers initialize immediately. A dropped response must
+    // fail fixture setup within the test budget, even with several peers.
+    config.limits.timeout_ms = config.limits.timeout_ms.min(2_000);
     let config = Arc::new(config);
     let stop = Arc::new(McpCancellation::new());
     let lifetime = Arc::new(McpCancellation::new());
