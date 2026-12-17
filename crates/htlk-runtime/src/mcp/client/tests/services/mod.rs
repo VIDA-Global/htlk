@@ -1,13 +1,21 @@
 use super::*;
 use crate::mcp::McpEndpoint;
 use htlk_executable::McpTransport;
+#[cfg(feature = "sqlite")]
+mod subscriptions;
 
 const PEER: &str = r#"
+let active = false;
 require('node:readline').createInterface({input:process.stdin}).on('line', line => {
     const {id, method, params} = JSON.parse(line);
     const send = result => console.log(JSON.stringify({jsonrpc:'2.0', id, result}));
     if (method === 'initialize') {
-        send({protocolVersion:'2025-11-25', capabilities:{completions:{}}, serverInfo:{name:'docs',version:'1'}});
+        send({protocolVersion:'2025-11-25', capabilities:{completions:{},resources:{subscribe:true}}, serverInfo:{name:'docs',version:'1'}});
+    } else if (method === 'resources/subscribe' || method === 'resources/unsubscribe') {
+        const desired = method === 'resources/subscribe';
+        if (params.uri !== 'file:///a%2Fb' || active === desired) process.exit(41);
+        active = desired;
+        send({});
     } else if (method === 'completion/complete') {
         const values = Array.from({length:100}, (_,i) => `π${99-i}`);
         const choices = {
@@ -24,21 +32,22 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
 });
 "#;
 
-async fn peer() -> (NativeMcpClient, McpClientSession) {
+async fn peer(persistence: Option<McpClientPersistence>) -> (NativeMcpClient, McpClientSession) {
     let limits = Limits::default();
     let bounds = McpClientLimits {
         timeout_ms: 2000,
         ..Default::default()
     };
-    let config = McpClientConfig::new(bounds, BTreeMap::new(), None).unwrap();
+    let mut config = McpClientConfig::new(bounds, BTreeMap::new(), None).unwrap();
+    let host = HostContext::new("host".into(), &limits).unwrap();
+    let owner = if let Some(store) = persistence {
+        let owner = store.acquire_owner(&host, "monitor", 30_000).await.unwrap();
+        config = config.with_persistence(store);
+        owner
+    } else {
+        McpOwner::new(host, McpOwnerScope::Host("completion".into()), 1, &limits).unwrap()
+    };
     let client = NativeMcpClient::new(config).unwrap();
-    let owner = McpOwner::new(
-        HostContext::new("host".into(), &limits).unwrap(),
-        McpOwnerScope::Host("completion".into()),
-        1,
-        &limits,
-    )
-    .unwrap();
     let server = ServerIdentity::new(
         "docs".into(),
         McpTransport::Stdio,
@@ -87,7 +96,7 @@ async fn complete(
 
 #[actix::test]
 async fn completions_preserve_server_order_and_unknown_hints_without_truncating_invalid_pages() {
-    let (client, session) = peer().await;
+    let (client, session) = peer(None).await;
     let empty = complete(&session, "unknown").await.unwrap();
     assert!(empty.values().is_empty());
     assert_eq!((empty.total(), empty.has_more()), (None, None));
