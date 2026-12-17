@@ -1,6 +1,37 @@
 use super::*;
 
 #[actix::test]
+async fn url_inspection_checks_both_request_identities_and_requires_complete_consent_evidence() {
+    for change in [
+        "UPDATE mcp_url_interactions SET params_digest=server_digest",
+        "UPDATE mcp_url_interactions SET url_id=server_digest",
+        "UPDATE mcp_url_interactions SET result_digest=params_digest",
+        "UPDATE mcp_url_interactions SET consent='accept'",
+    ] {
+        let f = Fixture::new().await;
+        let original = f.require(50).await.unwrap();
+        assert_eq!(f.inspect(original).await.consent, McpUrlConsent::Pending);
+        let id: String = f
+            .store
+            .connection
+            .call(move |db| {
+                db.execute_batch("PRAGMA ignore_check_constraints=ON; PRAGMA foreign_keys=OFF")?;
+                db.execute(change, [])?;
+                db.query_row("SELECT url_id FROM mcp_url_interactions", [], |row| {
+                    row.get(0)
+                })
+            })
+            .await
+            .unwrap();
+        let result = f
+            .store
+            .mcp_url_interaction(&f.owner, SERVER, f.session, id.parse().unwrap())
+            .await;
+        assert!(matches!(result, Err(StoreError::Corrupt)), "{change}");
+    }
+}
+
+#[actix::test]
 async fn reusing_an_elicitation_id_cannot_retarget_the_url_or_extend_its_deadline() {
     let f = Fixture::new().await;
     let id = f.require(50).await.unwrap();
