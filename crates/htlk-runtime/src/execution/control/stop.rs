@@ -1,6 +1,8 @@
 //! Compute the cancellation closure before committing all affected records.
 use super::*;
 use crate::store::{RecordWrite, RunHeader};
+#[cfg(test)]
+mod tests;
 pub(in crate::execution) enum Target {
     Run,
     Scope(String),
