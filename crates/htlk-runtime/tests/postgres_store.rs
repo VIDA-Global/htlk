@@ -454,8 +454,13 @@ fn statement_and_total_operation_deadlines_cannot_publish_a_delayed_transition()
                 .unwrap();
             let run = seed();
             observer.create_run(run.clone()).await.unwrap();
-            // The same deadline covers opening and validating the schema.
-            let deadline = Duration::from_millis(250);
+            // The operation deadline also covers the entire schema validation
+            // transaction, while the statement deadline covers one round trip.
+            let deadline = if operation_deadline {
+                Duration::from_secs(1)
+            } else {
+                Duration::from_millis(250)
+            };
             if operation_deadline {
                 settings.operation_timeout = deadline;
             } else {
@@ -472,7 +477,7 @@ fn statement_and_total_operation_deadlines_cannot_publish_a_delayed_transition()
                  CREATE FUNCTION delay_authority() RETURNS trigger LANGUAGE plpgsql AS $$
                  BEGIN
                     PERFORM nextval('entered_update');
-                    PERFORM pg_sleep(1);
+                    PERFORM pg_sleep(4);
                     RETURN NEW;
                  END $$;
                  CREATE TRIGGER delay_authority BEFORE UPDATE ON runs
@@ -485,7 +490,11 @@ fn statement_and_total_operation_deadlines_cannot_publish_a_delayed_transition()
                 store.acquire(&run.run_id, "delayed".into(), 2, 100).await,
                 Err(StoreError::Database)
             );
-            assert!(at.elapsed() < Duration::from_millis(750));
+            let elapsed = at.elapsed();
+            assert!(
+                elapsed >= deadline && elapsed < deadline + Duration::from_millis(500),
+                "operation_deadline={operation_deadline}: {elapsed:?}"
+            );
             assert!(admin(&settings, |db, _| db
                 .query_one("SELECT is_called FROM entered_update", &[])
                 .unwrap()
