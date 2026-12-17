@@ -1,6 +1,41 @@
 use super::*;
 
 #[actix::test]
+async fn mcp_renewal_is_monotonic_and_reacquisition_fences_the_previous_generation() {
+    let store = SqliteStore::in_memory(Default::default()).await.unwrap();
+    let host = crate::HostContext::new("host".into(), &Limits::default()).unwrap();
+    let acquire = async |now| store.acquire_mcp_owner(&host, "worker", now, 300).await;
+    let owner = store
+        .acquire_mcp_owner(&host, "worker", 10, 100)
+        .await
+        .unwrap();
+    assert_eq!(owner.generation(), 1);
+    store.renew_mcp_owner(&owner, 40, 100).await.unwrap();
+    assert_eq!(
+        store.renew_mcp_owner(&owner, 41, 99).await,
+        Err(StoreError::Invalid)
+    );
+    store.renew_mcp_owner(&owner, 20, 200).await.unwrap();
+    let facts = store.mcp_journal(&owner, 0, 10).await.unwrap();
+    assert_eq!(facts.len(), 3);
+    for (event, expiry) in facts[1..].iter().zip([100, 200]) {
+        assert_eq!(event.kind, "owner_renewed");
+        assert_eq!(event.payload, Value::Integer(expiry));
+        assert_eq!(event.timestamp_ms, 40);
+        assert_eq!(event.generation, 1);
+    }
+    assert_eq!(acquire(199).await.err(), Some(StoreError::Fenced));
+    let next = acquire(200).await.unwrap();
+    assert_eq!(next.generation(), 2);
+    assert_eq!(next.key(), owner.key());
+    assert_eq!(
+        store.renew_mcp_owner(&owner, 201, 400).await,
+        Err(StoreError::Fenced)
+    );
+    store.renew_mcp_owner(&next, 201, 400).await.unwrap();
+}
+
+#[actix::test]
 async fn invalid_time_and_oversized_owner_are_rejected_before_run_lookup() {
     let mut config = StoreConfig::default();
     config.limits.max_document_bytes = 512;

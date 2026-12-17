@@ -43,6 +43,58 @@ fn reject(prefix: &[JournalEntry], entry: &JournalEntry) {
 }
 
 #[actix::test]
+async fn parking_releases_authority_only_for_the_exact_owner_and_a_nonpast_wake() {
+    let store = SqliteStore::in_memory(Default::default()).await.unwrap();
+    let run = seed("parked");
+    store.create_run(run.clone()).await.unwrap();
+    let id = &run.run_id;
+    let lease = store.acquire(id, "worker".into(), 10, 100).await.unwrap();
+    store
+        .park_run(&lease, 20, 2, 30, false)
+        .await
+        .unwrap()
+        .unwrap();
+    let events = store.journal(id, 0, 8).await.unwrap();
+    let [created, claim, park] = events.as_slice() else {
+        panic!("missing park receipt")
+    };
+    assert_eq!(park.event, JournalEvent::OwnershipParked);
+    let limits = &Limits::default();
+    let replay = reconstruct(&events, limits).unwrap();
+    assert_eq!(replay.header(), &store.run_header(id).await.unwrap());
+    assert!(replay.header().owner.is_none());
+    for event in [claim, park] {
+        let prefix = if event == claim {
+            std::slice::from_ref(created)
+        } else {
+            &events[..2]
+        };
+        let mut changed = event.clone();
+        changed.actor = "other".into();
+        reject(prefix, &changed);
+        let mut changed = event.clone();
+        changed.command_id = Some("unrelated".into());
+        reject(prefix, &changed);
+    }
+    let mut changed = park.clone();
+    changed.causation = "command".into();
+    reject(&events[..2], &changed);
+    let mut immediate = park.clone();
+    let Value::Array(fields) = &mut immediate.payload else {
+        panic!()
+    };
+    fields[2] = Value::Integer(19);
+    reject(&events[..2], &immediate);
+    let Value::Array(fields) = &mut immediate.payload else {
+        panic!()
+    };
+    fields[2] = Value::Integer(20);
+    let mut state = reconstruct(&events[..2], limits).unwrap();
+    state.apply(&immediate, limits).unwrap();
+    assert_eq!(state.header(), replay.header());
+}
+
+#[actix::test]
 async fn a_terminal_run_cannot_be_parked_renewed_or_changed_even_under_its_last_lease() {
     let events = history().await;
     for kind in [
