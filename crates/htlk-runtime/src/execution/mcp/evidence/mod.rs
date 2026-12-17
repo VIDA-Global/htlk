@@ -1,5 +1,7 @@
 //! Protected immutable normalization decisions and explicit bounded evidence reads.
 
+#[cfg(all(test, feature = "sqlite"))]
+pub(super) mod fixtures;
 mod inspect;
 mod record;
 use crate::execution::{AttemptView, NodeView, model::*};

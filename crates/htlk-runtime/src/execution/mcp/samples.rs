@@ -1,4 +1,6 @@
 //! Explicit authorized sample selection from genuine recorded MCP invocations.
+#[cfg(all(test, feature = "sqlite"))]
+mod tests;
 
 use crate::execution::{mcp::evidence::tool_binding_for_view as binding_for_view, model::*};
 use crate::{
@@ -99,16 +101,30 @@ impl Runtime {
         for selection in selections {
             batch.observe(selection).await?;
         }
+        batch.finish(selections)
+    }
+}
+impl Batch<'_> {
+    fn finish(
+        self,
+        selections: &[McpInferenceSelection],
+    ) -> Result<ProtectedInferenceRevision, RuntimeError> {
         let Batch {
             expected,
             samples,
             protection,
             uncertain_effect,
+            runtime,
+            policy,
             ..
-        } = batch;
+        } = self;
         let selected_context = expected.ok_or(htlk_analyzer::InferenceError::NoSamples)?;
-        let revision =
-            htlk_analyzer::infer_schema(&samples, selected_context, policy, &self.config.limits)?;
+        let revision = htlk_analyzer::infer_schema(
+            &samples,
+            selected_context,
+            policy,
+            &runtime.config.limits,
+        )?;
         Ok(ProtectedInferenceRevision {
             revision,
             labels: protection,
