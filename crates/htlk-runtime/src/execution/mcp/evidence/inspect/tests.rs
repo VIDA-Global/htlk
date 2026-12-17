@@ -1,6 +1,7 @@
 use super::super::fixtures::tool;
 use super::*;
 use crate::execution::{control, step};
+mod diagnostics;
 
 const RAW: &[u8] = br#"{"content":[]}"#;
 

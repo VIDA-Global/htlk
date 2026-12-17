@@ -2,6 +2,13 @@ use super::*;
 use htlk_executable::{McpTransport, ServerIdentity};
 
 pub(in crate::execution) fn tool(limits: &Limits) -> McpBinding {
+    with_policy(limits, Default::default())
+}
+
+pub(super) fn with_policy(
+    limits: &Limits,
+    policy: htlk_executable::ToolResultPolicy,
+) -> McpBinding {
     let server = ServerIdentity::new(
         "test".into(),
         McpTransport::Stdio,
@@ -17,7 +24,7 @@ pub(in crate::execution) fn tool(limits: &Limits) -> McpBinding {
             name: "tool".into(),
             input_schema: hash_bytes(br#"{"type":"object"}"#),
             output_schema: None,
-            result_policy: Default::default(),
+            result_policy: Box::new(policy),
         },
         limits,
     )
