@@ -30,6 +30,43 @@ fn reply(actor: &str, answer: bool) -> RecordWrite {
 }
 
 #[actix::test]
+async fn terminal_journal_cannot_reassign_a_receipt_to_another_caller_method_or_command() {
+    let (store, lease) = active().await;
+    let run = lease.run_id();
+    let mut finish = transition("finish", vec![], 5);
+    finish.next_status = Some(RunStatus::Succeeded);
+    store.commit(&lease, finish).await.unwrap();
+    let receipt = reply("host", false);
+    store
+        .terminal_receipt(run, receipt.clone(), 7)
+        .await
+        .unwrap();
+    let events = store.journal(run, 0, 8).await.unwrap();
+    let (last, prefix) = events.split_last().unwrap();
+    let limits = &Limits::default();
+    let replay = |event: &JournalEntry| {
+        let mut state = ReplayState::begin(&prefix[0], limits)?;
+        for item in &prefix[1..] {
+            state.apply(item, limits)?;
+        }
+        state.apply(event, limits)?;
+        Ok::<_, StoreError>(state)
+    };
+    let state = replay(last).unwrap();
+    assert_eq!(state.header(), &store.run_header(run).await.unwrap());
+    assert_eq!(state.record(&receipt.key).unwrap().payload, receipt.payload);
+    let mut changed = vec![last.clone(); 5];
+    changed[0].actor = "other".into();
+    changed[1].causation = "other".into();
+    changed[2].command_id = Some("other".into());
+    changed[3].event = JournalEvent::ArtifactExpired;
+    changed[4].command_id = None;
+    for event in changed {
+        assert!(matches!(replay(&event), Err(StoreError::Corrupt)));
+    }
+}
+
+#[actix::test]
 async fn terminal_receipts_publish_once_without_reopening_or_changing_the_outcome() {
     let (store, lease) = active().await;
     let run = lease.run_id();
