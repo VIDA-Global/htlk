@@ -2,6 +2,8 @@
 mod parse;
 mod scan;
 mod selection;
+#[cfg(test)]
+mod tests;
 
 use std::{collections::BTreeMap, fmt};
 
