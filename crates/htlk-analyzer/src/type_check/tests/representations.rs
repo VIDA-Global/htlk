@@ -1,0 +1,125 @@
+use super::*;
+use RuntimeTypeCheckKind::{Comparison, Length};
+
+fn input(env: &mut ExpressionTypeEnvironment, name: &str, value: T) -> Expression {
+    let source = ValueReference::Input(name.parse().unwrap());
+    env.references
+        .insert(source.clone(), Port::new(value, true));
+    Expression::new(
+        E::Ref {
+            source,
+            path: vec![],
+        },
+        &Limits::default(),
+    )
+    .unwrap()
+}
+
+fn compare(operator: B, a: T, b: T) -> Result<Vec<RuntimeTypeCheckKind>, ExpressionTypeError> {
+    let mut env = ExpressionTypeEnvironment::default();
+    let limits = &Limits::default();
+    let expression = Expression::new(
+        E::Binary {
+            operator,
+            left: Box::new(input(&mut env, "a", a)),
+            right: Box::new(input(&mut env, "b", b)),
+        },
+        limits,
+    )
+    .unwrap();
+    let plan = check_condition(&expression, ExpressionContext::Eval, &env, limits)?;
+    Ok(plan
+        .checks_at(&[])
+        .iter()
+        .map(|check| check.kind.clone())
+        .collect())
+}
+
+#[test]
+fn scalar_operators_never_coerce_disjoint_representations() {
+    let types = [
+        P::Integer,
+        P::Float,
+        P::String,
+        P::Null,
+        P::Boolean,
+        P::Bytes,
+        P::Regex,
+    ];
+    for op in [B::Eq, B::Ne, B::Lt, B::Le, B::Gt, B::Ge] {
+        let permitted: &[P] = match op {
+            B::Eq | B::Ne => &[P::Integer, P::Float, P::String, P::Null, P::Boolean],
+            _ => &[P::Integer, P::Float, P::String],
+        };
+        for a in types {
+            for b in types {
+                let expected = if permitted.contains(&a) && a == b {
+                    Ok(vec![])
+                } else {
+                    Err(ExpressionTypeError::OperandType)
+                };
+                assert_eq!(
+                    compare(op, T::builtin(a), T::builtin(b)),
+                    expected,
+                    "{a:?} {op:?} {b:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_null_test_needs_no_content_check_but_two_nullable_inputs_do() {
+    let null = T::builtin(P::Null);
+    let nullable = ty(K::Union(vec![null.clone(), T::builtin(P::String)]));
+    for value in [nullable, T::builtin(P::Json)] {
+        for op in [B::Eq, B::Ne] {
+            assert_eq!(compare(op, value.clone(), null.clone()), Ok(vec![]));
+            assert_eq!(compare(op, null.clone(), value.clone()), Ok(vec![]));
+            assert_eq!(
+                compare(op, value.clone(), value.clone()),
+                Ok(vec![Comparison(op)])
+            );
+        }
+        assert_eq!(
+            compare(B::Lt, value.clone(), null.clone()),
+            Err(ExpressionTypeError::OperandType)
+        );
+        assert_eq!(
+            compare(B::Ge, value, T::builtin(P::String)),
+            Ok(vec![Comparison(B::Ge)])
+        );
+    }
+}
+
+#[test]
+fn length_requires_a_check_only_when_some_variants_are_unsized() {
+    let limits = &Limits::default();
+    for (variants, expected) in [
+        (vec![P::String, P::Bytes, P::Regex], Ok(vec![])),
+        (
+            vec![P::Boolean, P::Integer, P::Float],
+            Err(ExpressionTypeError::OperandType),
+        ),
+        (vec![P::Integer, P::String, P::Null], Ok(vec![Length])),
+    ] {
+        let mut env = ExpressionTypeEnvironment::default();
+        let value = ty(K::Union(variants.into_iter().map(T::builtin).collect()));
+        let call = Expression::new(
+            E::Call {
+                function: FunctionId::Core(C::Length),
+                arguments: vec![input(&mut env, "value", value)],
+            },
+            limits,
+        )
+        .unwrap();
+        let result =
+            check_expression(&call, ExpressionContext::Eval, &env, None, limits).map(|plan| {
+                plan.runtime_checks()
+                    .iter()
+                    .map(|c| c.kind.clone())
+                    .collect::<Vec<_>>()
+            });
+        assert_eq!(result, expected);
+    }
+}
