@@ -1,4 +1,5 @@
 use super::*;
+mod identity;
 mod links;
 #[test]
 fn authored_edges_recorded_selection_loops_and_extension_origins_stay_distinct() {
