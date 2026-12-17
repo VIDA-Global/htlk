@@ -5,6 +5,62 @@ fn module(source: &str) -> Result<Module> {
 }
 
 #[test]
+fn sibling_blocks_restore_depth_and_keep_selectors_and_postconditions_distinct() {
+    let source = r#"ir_version="0.1" graph test.ops {
+        inputs={} outputs={} nodes{
+            a=read(mcp.resource("s","file:///a")){}
+            b=fetch(mcp.prompt("s","ask")){}
+        } edges{} postconditions=false
+    }"#;
+    let parsed = parse(source, SourceLocation::Inline, 128, 2, &Limits::default()).unwrap();
+    let DeclKind::Graph(block) = &parsed.declarations[0].kind else {
+        panic!()
+    };
+    assert!(block.until.is_none());
+    assert!(matches!(
+        block.postconditions.as_ref().unwrap().value,
+        ExprKind::Literal(ScalarLiteral::Boolean(false))
+    ));
+    let nodes = block.nodes.as_ref().unwrap();
+    assert!(matches!(
+        nodes[0].value.operation,
+        AstOperation::Mcp(CatalogKind::Resource, ..)
+    ));
+    assert!(matches!(
+        nodes[1].value.operation,
+        AstOperation::Mcp(CatalogKind::Prompt, ..)
+    ));
+    let nested = source.replace("postconditions=false", "postconditions=not false");
+    assert_eq!(
+        parse(&nested, SourceLocation::Inline, 128, 2, &Limits::default())
+            .unwrap_err()
+            .diagnostics[0]
+            .code,
+        "C_SOURCE_LIMIT"
+    );
+}
+
+#[test]
+fn missing_scope_and_loop_members_are_syntax_errors_before_resolution() {
+    let source = r#"ir_version="0.1" graph test.repeat {
+        inputs={} outputs={} nodes{n=loop{
+            inputs={} outputs={} carried={} body{nodes{} edges{}} until=true max_iterations=1
+        }} edges{}
+    }"#;
+    module(source).unwrap();
+    for member in [
+        "inputs={}",
+        "outputs={}",
+        "carried={}",
+        "until=true",
+        "max_iterations=1",
+    ] {
+        let error = module(&source.replacen(member, "", 1)).unwrap_err();
+        assert_eq!(error.diagnostics[0].code, "C_SYNTAX", "{member}");
+    }
+}
+
+#[test]
 fn unqualified_arguments_preserve_literal_types_and_regex_flags() {
     let call = expression(r"check(true,false,null,/π\/x/im)", 2).unwrap();
     let ExprKind::Call(_, args) = call.value else {

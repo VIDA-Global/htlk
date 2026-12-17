@@ -24,6 +24,28 @@ const SOURCE: &str = r#"ir_version="0.1" graph test.feedback {
 }"#;
 
 #[test]
+fn guards_resolve_sibling_outputs_but_do_not_invent_core_predicates() {
+    let (compiler, _) = compiler();
+    let source = SOURCE
+        .replace(
+            "repeat=loop {",
+            "check=eval(boolean,true){when=present(repeat.outputs.copy)} repeat=loop {",
+        )
+        .replace(
+            "graph test.feedback {",
+            r#"graph test.feedback { postconditions=status(@check)=="succeeded""#,
+        );
+    compiler.compile_source(&source, &catalogs()).unwrap();
+    for invalid in [
+        source.replace("repeat.outputs.copy)", "repeat.inputs.copy)"),
+        source.replace("present(", "exists("),
+    ] {
+        let error = compiler.compile_source(&invalid, &catalogs()).unwrap_err();
+        assert_eq!(error.diagnostics[0].code, "C_NAME");
+    }
+}
+
+#[test]
 fn feedback_initializers_and_proposed_values_survive_canonical_readmission() {
     let (compiler, _) = compiler();
     let output = compiler.compile_source(SOURCE, &catalogs()).unwrap();
