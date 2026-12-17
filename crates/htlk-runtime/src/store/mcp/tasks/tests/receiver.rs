@@ -1,4 +1,5 @@
 use super::*;
+mod controls;
 use crate::{
     clock::CoordinatorClock,
     failure::{FailureCode, RuntimeFailure},
