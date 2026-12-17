@@ -1,6 +1,7 @@
 use super::*;
 use crate::mcp::McpEndpoint;
 use htlk_executable::McpTransport;
+mod catalog;
 #[cfg(feature = "sqlite")]
 mod subscriptions;
 mod tasks;
@@ -13,6 +14,16 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     const send = result => console.log(JSON.stringify({jsonrpc:'2.0', id, result}));
     if (method === 'initialize') {
         send({protocolVersion:'2025-11-25', capabilities:{completions:{},resources:{subscribe:true},tools:{},tasks:{list:{},requests:{tools:{call:{}}}}}, serverInfo:{name:'docs',version:'1'}});
+    } else if (method === 'tools/list') {
+        const tool = {name:'read',inputSchema:{type:'object'}};
+        switch (params.cursor) {
+            case undefined: send({tools:[tool],nextCursor:''}); break;
+            case '': send({tools:[],nextCursor:'π%2F'}); break;
+            case 'π%2F': send({tools:[tool],nextCursor:''}); break;
+            case 'end': send({tools:[tool,tool]}); break;
+            case 'overflow': send({tools:[tool,tool,tool]}); break;
+            default: process.exit(43);
+        }
     } else if (method === 'tasks/list') {
         const cursors = [undefined, '', 'π%2F'];
         const index = cursors.indexOf(params.cursor);
@@ -51,11 +62,15 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
 "#;
 
 async fn peer(persistence: Option<McpClientPersistence>) -> (NativeMcpClient, McpClientSession) {
+    bounded_peer(persistence, McpClientLimits::default()).await
+}
+
+async fn bounded_peer(
+    persistence: Option<McpClientPersistence>,
+    mut bounds: McpClientLimits,
+) -> (NativeMcpClient, McpClientSession) {
     let limits = Limits::default();
-    let bounds = McpClientLimits {
-        timeout_ms: 2000,
-        ..Default::default()
-    };
+    bounds.timeout_ms = 2000;
     let mut config = McpClientConfig::new(bounds, BTreeMap::new(), None).unwrap();
     let host = HostContext::new("host".into(), &limits).unwrap();
     let owner = if let Some(store) = persistence {
