@@ -7,6 +7,26 @@ fn field(name: &str) -> PathStep {
 }
 
 #[test]
+fn projection_depth_exhaustion_proves_neither_presence_nor_scalar_family() {
+    let (catalog, _) = catalog(
+        r##"{"$id":"https://example.org/items","type":"array","items":{
+            "type":"object","required":["ok"],"properties":{"ok":{"$ref":"#/$defs/b"}}
+        },"$defs":{"b":{"type":"boolean"}}}"##,
+    );
+    let path = [PathStep::Index(0), field("ok")];
+    for (max_depth, expected, required) in [(3, Json, false), (4, Boolean, true)] {
+        let limits = Limits {
+            max_depth,
+            ..Default::default()
+        };
+        let (port, _) =
+            hints::projection_hint(&catalog, "https://example.org/items", &path, &limits).unwrap();
+        assert_eq!(*port.value_type(), ValueType::builtin(expected));
+        assert_eq!(port.required(), required);
+    }
+}
+
+#[test]
 fn nested_presence_requires_every_field_and_preserves_array_item_shapes() {
     let (schemas, id) = compile(
         r#"{
