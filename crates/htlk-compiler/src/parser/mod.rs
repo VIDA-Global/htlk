@@ -147,23 +147,21 @@ impl Parser {
     }
     fn name(&mut self) -> Result<String> {
         let mut s = self.word()?;
-        while let Some(part) = self.dotted_part(Self::word)? {
+        while self.eat(".") {
+            let part = self.dotted_part(Self::word)?;
             s.push('.');
             s.push_str(&part);
         }
         Ok(s)
     }
-    fn dotted_part(&mut self, read: fn(&mut Self) -> Result<String>) -> Result<Option<String>> {
-        if !self.eat(".") {
-            return Ok(None);
-        }
+    fn dotted_part(&mut self, read: fn(&mut Self) -> Result<String>) -> Result<String> {
         let start = self.pos;
         let part = read(self)?;
         // Never append a component unless its token was consumed.
         if self.pos <= start {
             return Err(self.error("expected name after dot"));
         }
-        Ok(Some(part))
+        Ok(part)
     }
     fn string(&mut self) -> Result<String> {
         if let Some(Located {
