@@ -1,4 +1,5 @@
 use super::*;
+mod audit;
 use crate::retention::RetentionDisposition;
 
 async fn published() -> (SqliteStore, PreparedArtifact, RunLease) {
