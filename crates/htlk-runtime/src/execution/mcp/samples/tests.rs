@@ -7,6 +7,62 @@ use crate::{
 };
 use htlk_executable::{ValueType, digest::hash_bytes};
 
+#[actix::test]
+async fn selection_limits_precede_source_access_and_exact_fit_still_checks_the_producer() {
+    let (runtime, context, lease, _) = step::tests::waiting_run().await;
+    let (selection, _) = source(&runtime, &context, &lease).await;
+    let exact = selection.run_id.as_str().len() + selection.invocation_id.to_string().len();
+    let mut policy = InferencePolicy::default();
+    policy.limits.samples = 1;
+    let infer = async |sources: &[McpInferenceSelection], policy: &InferencePolicy| {
+        runtime
+            .infer_mcp_results(&context, sources, policy)
+            .await
+            .unwrap_err()
+    };
+    let two = [selection.clone(), selection.clone()];
+    assert_eq!(infer(&two, &policy).await.code(), FailureCode::Budget);
+    let one = std::slice::from_ref(&selection);
+    policy.limits.sample_bytes = exact - 1;
+    assert_eq!(infer(one, &policy).await.code(), FailureCode::Budget);
+    policy.limits.sample_bytes = exact;
+    let error = infer(one, &policy).await;
+    assert!(matches!(error, RuntimeError::Failure(_)), "{error:?}");
+    assert_eq!(error.code(), FailureCode::Input);
+}
+
+#[test]
+fn selected_null_is_a_sample_but_unselected_or_exhausted_extraction_is_not() {
+    let envelope = |status: &str| {
+        object([
+            (
+                "extraction",
+                object([("status", Value::Text(status.into()))]).unwrap(),
+            ),
+            ("data", Value::Null),
+        ])
+        .unwrap()
+    };
+    for (status, code) in [
+        ("exhausted", FailureCode::Budget),
+        ("ambiguous", FailureCode::OutputMissing),
+    ] {
+        assert_eq!(selected_data(&envelope(status)).unwrap_err().code(), code);
+    }
+    let selected = envelope("selected");
+    let data = selected_data(&selected).unwrap();
+    assert_eq!(data, &Value::Null);
+    let mut policy = InferencePolicy::default();
+    policy.limits.sample_bytes = 12;
+    let mut used = 0;
+    for index in 0..2 {
+        let sample =
+            bounded_sample(data, "π", &mut used, &policy, &Limits::default(), index).unwrap();
+        assert_eq!(sample.as_bytes(), b"null");
+    }
+    assert_eq!(used, 12);
+}
+
 async fn source(
     runtime: &std::sync::Arc<Runtime>,
     context: &HostContext,
@@ -180,6 +236,12 @@ async fn complete_samples_preserve_uncertainty_from_prior_attempts_and_source_pr
         assert_eq!(protected.effect_outcome_uncertain(), expected);
         assert_eq!(protected.sources(), sources);
         assert_eq!(protected.labels(), &labels);
-        assert!(!format!("{protected:?}").contains("private"));
+        check_summary(&protected);
     }
+}
+
+fn check_summary(protected: &ProtectedInferenceRevision) {
+    let summary = format!("{protected:?}");
+    assert!(summary.contains("source_count: 1") && !summary.contains("private"));
+    assert!(summary.contains(&protected.revision().evidence().digest().to_string()));
 }
