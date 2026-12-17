@@ -1,5 +1,78 @@
 use super::*;
 
+#[actix::test]
+async fn receiver_reserves_space_for_association_before_admitting_work() {
+    let f = Fixture::new().await;
+    let id = f.receive(1, "elicitation/create").await;
+    let timing = McpReceivedTaskTiming {
+        default_ttl_ms: 1,
+        maximum_ttl_ms: 2,
+        poll_interval_ms: 1,
+    };
+    let bytes = f.store.config.limits.max_document_bytes;
+    let create = |size, now| {
+        let budget = McpReceivedTaskLimits::new(1, 1, timing, size, size + 1024).unwrap();
+        f.store
+            .create_mcp_received_task(&f.owner, f.source, id, now, budget)
+    };
+    for size in [bytes / 8 + 255, bytes / 4 + 1] {
+        assert!(matches!(create(size, 10).await, Err(StoreError::Invalid)));
+    }
+    let task = create(bytes / 4, 10).await.unwrap();
+    assert_eq!(task.result_capacity, bytes / 4);
+    let same = create(bytes / 8 + 256, 10).await.unwrap();
+    assert_eq!(same.task_id(), task.task_id());
+    assert_eq!(same.result_capacity, task.result_capacity);
+    let second = f.receive(2, "elicitation/create").await;
+    let budget = McpReceivedTaskLimits::new(2, 2, timing, bytes / 4, bytes).unwrap();
+    assert!(matches!(
+        f.store
+            .create_mcp_received_task(&f.owner, f.source, second, 900, budget)
+            .await,
+        Err(StoreError::Terminal)
+    ));
+}
+
+#[actix::test]
+async fn checkpoint_reads_validate_receiver_clock_and_capacity_even_if_sql_constraints_were_bypassed()
+ {
+    let f = Fixture::new().await;
+    let task = f.task(1).await;
+    let read = || {
+        f.store.mcp_received_task(
+            &f.owner,
+            f.source.session,
+            f.source.server,
+            task.task_id(),
+            20,
+        )
+    };
+    let change = async |created: i64, updated: i64, ttl: i64, poll: i64, capacity: i64| {
+        f.store.connection.call(move |db| {
+            db.execute_batch("PRAGMA ignore_check_constraints=ON")?;
+            db.execute("UPDATE mcp_received_tasks SET created_ms=?1,updated_ms=?2,expires_ms=?1+?3,ttl_ms=?3,poll_interval_ms=?4,result_capacity=?5",
+                params![created,updated,ttl,poll,capacity])
+        }).await.unwrap();
+    };
+    let last = 253_402_300_799_999;
+    let ceiling = (f.store.config.limits.max_document_bytes / 4) as i64;
+    for (created, updated, ttl, poll, capacity) in [
+        (-1, 10, 100, 1, ceiling),
+        (10, 9, 100, 1, ceiling),
+        (10, last + 1, 100, 1, ceiling),
+        (10, 10, last - 9, 1, ceiling),
+        (10, 10, 100, 0, ceiling),
+        (10, 10, 100, 1, ceiling + 1),
+    ] {
+        change(created, updated, ttl, poll, capacity).await;
+        assert!(matches!(read().await, Err(StoreError::Corrupt)));
+    }
+    change(0, last, last, 1, ceiling).await;
+    let restored = read().await.unwrap();
+    assert_eq!(restored.expires_ms(), last);
+    assert_eq!(restored.task_id(), task.task_id());
+}
+
 #[test]
 fn receiver_budgets_require_one_full_row_and_bound_active_slots_by_record_count() {
     let timing = McpReceivedTaskTiming {

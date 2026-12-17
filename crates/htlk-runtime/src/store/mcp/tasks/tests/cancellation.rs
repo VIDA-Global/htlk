@@ -81,10 +81,24 @@ async fn exact_cancellation_replays_after_expiry_without_reviving_or_retargeting
     let second = f.task(2).await;
     let rpc = request("3", first.task_id(), "");
     assert!(f.lookup(&rpc, 19).await.unwrap().is_none());
+    let work = || f.store.mcp_interaction(&f.owner, first.interaction_id());
+    let initial = work().await.unwrap();
+    assert_eq!(initial.state, McpWorkState::Pending);
     for _ in 0..2 {
         assert_eq!(
             f.cancel(&rpc).await.unwrap().status(),
             McpReceivedTaskStatus::Cancelled
+        );
+        let cancelled = work().await.unwrap();
+        assert_eq!(cancelled.state, McpWorkState::Cancelled);
+        assert_eq!(cancelled.revision, initial.revision + 1);
+        assert_eq!(
+            f.store
+                .mcp_interaction(&f.owner, second.interaction_id())
+                .await
+                .unwrap()
+                .state,
+            McpWorkState::Pending
         );
     }
     for changed in [
