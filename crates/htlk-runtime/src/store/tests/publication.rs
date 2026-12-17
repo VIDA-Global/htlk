@@ -1,4 +1,5 @@
 use super::*;
+mod admission;
 
 async fn active() -> (SqliteStore, RunLease) {
     let store = SqliteStore::in_memory(StoreConfig::default())
