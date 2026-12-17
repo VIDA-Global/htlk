@@ -1,6 +1,7 @@
 use super::*;
 use EvaluationError as Error;
 use EvaluationValue::{Absent, Pending, Present};
+mod budgets;
 mod projection;
 
 const POLICY: EvaluatorLimits = EvaluatorLimits {
