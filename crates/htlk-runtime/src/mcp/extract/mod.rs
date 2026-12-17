@@ -267,7 +267,7 @@ pub fn extract_mcp_json(
     schemas: Option<&NativeSchemas>,
     limits: &Limits,
 ) -> Result<ExtractionReport, ExtractionError> {
-    admit(document, policy, schemas, limits)?;
+    let protocol = admit(document, policy, schemas, limits)?;
     let mut state = State {
         policy,
         codec: limits,
@@ -285,37 +285,35 @@ pub fn extract_mcp_json(
     if !state.reserve("output_bytes", 512) {
         return Ok(state.report);
     }
-    let Value::Map(protocol) = document.value() else {
-        unreachable!("admitted protocol")
-    };
-    if let Some(value) = protocol.get("structuredContent") {
+    if let Some(value) = protocol.root.get("structuredContent") {
         if !state.reserve_original(value, 0) {
             return Ok(state.report);
         }
         let value = JsonDocument::from_value(value, limits).map_err(ExtractionError::Json)?;
         state.retain(value, ExtractionSource::StructuredContent)?;
     }
-    state.blocks(protocol)?;
+    state.blocks(protocol.items)?;
     if !state.exhausted() {
         state.select(schemas)?;
     }
     Ok(state.report)
 }
-fn admit(
-    document: &JsonDocument,
+fn admit<'a>(
+    document: &'a JsonDocument,
     policy: &ExtractionPolicy,
     schemas: Option<&NativeSchemas>,
     limits: &Limits,
-) -> Result<(), ExtractionError> {
+) -> Result<super::protocol::ResultBlocks<'a>, ExtractionError> {
     policy.to_value(limits).map_err(ExtractionError::Policy)?;
-    crate::validate_mcp_tool_result(document, limits).map_err(ExtractionError::Protocol)?;
+    let protocol =
+        super::protocol::tool_blocks(document, limits).map_err(ExtractionError::Protocol)?;
     if let CandidateSelection::Schema(schema) = &policy.selection {
         let schemas = schemas.ok_or(ExtractionError::SchemaUnavailable)?;
         if !schemas.has_schema_type(schema) {
             return Err(ExtractionError::Schema(NativeSchemaError::UnknownRoot));
         }
     }
-    Ok(())
+    Ok(protocol)
 }
 struct State<'a> {
     policy: &'a ExtractionPolicy,
@@ -324,10 +322,7 @@ struct State<'a> {
     report: ExtractionReport,
 }
 impl State<'_> {
-    fn blocks(&mut self, protocol: &Map) -> Result<(), ExtractionError> {
-        let Some(Value::Array(blocks)) = protocol.get("content") else {
-            unreachable!("admitted protocol")
-        };
+    fn blocks(&mut self, blocks: &[Value]) -> Result<(), ExtractionError> {
         for (index, block) in blocks.iter().enumerate() {
             if self.exhausted() {
                 break;

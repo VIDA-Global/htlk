@@ -17,26 +17,19 @@ pub fn validate_mcp_tool_result(
     document: &JsonDocument,
     limits: &Limits,
 ) -> Result<(), McpValidationError> {
-    if !mcp_schema_validators()?.validate(
-        &format!("{MCP_SCHEMA_URI}:CallToolResult"),
-        document,
-        limits,
-    )? {
-        return Err(McpValidationError::ToolResult);
-    }
-    let Value::Map(root) = document.value() else {
-        return Err(McpValidationError::ToolResult);
-    };
-    let Some(Value::Array(content)) = root.get("content") else {
-        return Err(McpValidationError::ToolResult);
-    };
-    for block in content {
-        let Value::Map(block) = block else {
-            return Err(McpValidationError::ToolResult);
-        };
-        content_binary(block, limits)?;
-    }
-    Ok(())
+    tool_blocks(document, limits).map(|_| ())
+}
+
+pub(super) struct ResultBlocks<'a> {
+    pub root: &'a Map,
+    pub items: &'a [Value],
+}
+
+pub(super) fn tool_blocks<'a>(
+    document: &'a JsonDocument,
+    limits: &Limits,
+) -> Result<ResultBlocks<'a>, McpValidationError> {
+    validate_blocks(document, limits, ResultKind::Tool)
 }
 
 /// Validates protocol prompt results, including base64 content under value limits.
@@ -47,29 +40,52 @@ pub fn validate_mcp_prompt_result(
     document: &JsonDocument,
     limits: &Limits,
 ) -> Result<(), McpValidationError> {
+    validate_blocks(document, limits, ResultKind::Prompt).map(|_| ())
+}
+
+#[derive(Clone, Copy)]
+enum ResultKind {
+    Tool,
+    Prompt,
+}
+
+fn validate_blocks<'a>(
+    document: &'a JsonDocument,
+    limits: &Limits,
+    kind: ResultKind,
+) -> Result<ResultBlocks<'a>, McpValidationError> {
+    let (schema, collection, malformed) = match kind {
+        ResultKind::Tool => ("CallToolResult", "content", McpValidationError::ToolResult),
+        ResultKind::Prompt => (
+            "GetPromptResult",
+            "messages",
+            McpValidationError::PromptResult,
+        ),
+    };
     if !mcp_schema_validators()?.validate(
-        &format!("{MCP_SCHEMA_URI}:GetPromptResult"),
+        &format!("{MCP_SCHEMA_URI}:{schema}"),
         document,
         limits,
     )? {
-        return Err(McpValidationError::PromptResult);
+        return Err(malformed);
     }
-    let Value::Map(root) = document.value() else {
-        return Err(McpValidationError::PromptResult);
+    let root = super::as_map(document.value()).map_err(|_| malformed.clone())?;
+    let Some(Value::Array(items)) = root.get(collection) else {
+        return Err(malformed);
     };
-    let Some(Value::Array(messages)) = root.get("messages") else {
-        return Err(McpValidationError::PromptResult);
-    };
-    for message in messages {
-        let Value::Map(message) = message else {
-            return Err(McpValidationError::PromptResult);
-        };
-        let Some(Value::Map(content)) = message.get("content") else {
-            return Err(McpValidationError::PromptResult);
-        };
+    for item in items {
+        let content = block_content(item, kind).map_err(|_| malformed.clone())?;
         content_binary(content, limits)?;
     }
-    Ok(())
+    Ok(ResultBlocks { root, items })
+}
+
+fn block_content(item: &Value, kind: ResultKind) -> Result<&Map, super::RuntimeFailure> {
+    let entry = super::as_map(item)?;
+    match kind {
+        ResultKind::Prompt => super::get(entry, "content").and_then(super::as_map),
+        ResultKind::Tool => Ok(entry),
+    }
 }
 pub(crate) fn content_binary(content: &Map, limits: &Limits) -> Result<(), McpValidationError> {
     match content.get("type") {

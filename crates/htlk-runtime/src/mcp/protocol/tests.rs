@@ -3,6 +3,42 @@ use base64::Engine;
 use htlk_executable::{McpTransport, ServerIdentity};
 
 #[test]
+fn result_schemas_precede_binary_checks_and_every_block_is_checked() {
+    let limits = Limits::default();
+    let doc = |s: &str| JsonDocument::new(s.as_bytes(), &limits).unwrap();
+    let text = r#"{"type":"text","text":"ok"}"#;
+    for (block, expected) in [
+        (
+            r#"{"type":"audio","mimeType":"audio/wav","data":"TQ=="}"#,
+            Ok(()),
+        ),
+        (
+            r#"{"type":"image","mimeType":"image/png","data":"TR=="}"#,
+            Err(McpValidationError::BinaryEncoding),
+        ),
+        (
+            r#"{"type":"resource","resource":{"uri":"file:///a","blob":"!"}}"#,
+            Err(McpValidationError::BinaryEncoding),
+        ),
+    ] {
+        let tool = doc(&format!(r#"{{"content":[{text},{block}],"isError":true}}"#));
+        let prompt = doc(&format!(
+            r#"{{"messages":[{{"role":"user","content":{text}}},{{"role":"assistant","content":{block}}}]}}"#
+        ));
+        assert_eq!(validate_mcp_tool_result(&tool, &limits), expected);
+        assert_eq!(validate_mcp_prompt_result(&prompt, &limits), expected);
+        assert_eq!(
+            validate_mcp_tool_result(&prompt, &limits),
+            Err(McpValidationError::ToolResult)
+        );
+        assert_eq!(
+            validate_mcp_prompt_result(&tool, &limits),
+            Err(McpValidationError::PromptResult)
+        );
+    }
+}
+
+#[test]
 fn binary_content_limits_count_decoded_bytes_across_buffer_boundaries() {
     let limits = Limits {
         max_document_bytes: 2049,
