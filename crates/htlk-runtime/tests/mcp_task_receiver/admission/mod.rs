@@ -1,5 +1,6 @@
 //! Receiver limits must cover a complete reply before any work is admitted.
 use super::*;
+mod services;
 
 #[test]
 fn polling_and_page_bounds_are_inclusive() {
