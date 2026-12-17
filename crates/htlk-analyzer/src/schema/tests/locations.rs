@@ -2,6 +2,35 @@ use super::*;
 use htlk_executable::cbor::LimitKind;
 
 #[test]
+fn opaque_child_resources_resolve_local_dynamic_anchors_without_inheriting_the_parent_base() {
+    let limits = Limits::default();
+    let doc = JsonDocument::new(
+        br#"{"$anchor":"item","$defs":{"child":{"$id":"urn:child","$anchor":"item","$dynamicAnchor":"item"}}}"#,
+        &limits,
+    ).unwrap();
+    let parent = "https://example.org/root";
+    let resources = SchemaResources::new(&doc, parent, &limits).unwrap();
+    let root = htlk_executable::JsonPointer::new("", &limits).unwrap();
+    let child = resources.resolve(&root, "urn:child#item", &limits).unwrap();
+    assert_eq!(child.to_string(), "/$defs/child");
+    assert!(resources.is_dynamic_anchor("urn:child", "item"));
+    assert!(!resources.is_dynamic_anchor(parent, "item"));
+    assert_eq!(resources.resolve(child, "#item", &limits).unwrap(), child);
+    assert_eq!(
+        resources
+            .resolve(child, "https://example.org/root#item", &limits)
+            .unwrap(),
+        &root
+    );
+    for relative in ["next", "../next", "?revision=2"] {
+        assert_eq!(
+            resources.resolve(child, relative, &limits),
+            Err(SchemaResourceError::NonHierarchicalBase)
+        );
+    }
+}
+
+#[test]
 fn retained_index_counts_each_escaped_ancestor_and_empty_token_in_utf8_bytes() {
     let mut limits = Limits::default();
     let document = JsonDocument::new(
