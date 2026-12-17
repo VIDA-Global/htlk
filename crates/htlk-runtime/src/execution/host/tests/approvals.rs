@@ -82,6 +82,57 @@ impl Pending {
 }
 
 #[actix::test]
+async fn queued_decisions_cannot_cross_purpose_or_outlive_their_current_invocation() {
+    for change in ["final", "superseded", "expired"] {
+        let p = Pending::new().await;
+        let node = p.invocation().await;
+        let wait = p
+            .runtime
+            .store
+            .record(p.lease.run_id(), &key(RecordFamily::Wait, p.id))
+            .await
+            .unwrap();
+        let (write, expected) = match change {
+            "final" => (
+                update(&node, node.payload.clone(), true),
+                FailureCode::Policy,
+            ),
+            "superseded" => {
+                let payload = replace(
+                    &node.payload,
+                    [("approval_wait", Value::Text("replacement".into()))],
+                )
+                .unwrap();
+                (update(&node, payload, false), FailureCode::Policy)
+            }
+            _ => {
+                let payload =
+                    replace(&wait.payload, [("state", Value::Text("expired".into()))]).unwrap();
+                (update(&wait, payload, true), FailureCode::ApprovalDenied)
+            }
+        };
+        step::commit(&p.runtime, &p.lease, change.into(), vec![write], None)
+            .await
+            .unwrap();
+        let before = p.runtime.store.run_header(p.lease.run_id()).await.unwrap();
+        let command = reply(&p.runtime, &p.lease, &p.actor, p.id, true, "input");
+        let result = apply(p.runtime.clone(), p.lease.clone(), command).await;
+        assert_eq!(result.unwrap_err().code(), FailureCode::Policy);
+        assert_eq!(
+            p.submit(p.request, true, "approve")
+                .await
+                .unwrap_err()
+                .code(),
+            expected
+        );
+        assert_eq!(
+            p.runtime.store.run_header(p.lease.run_id()).await.unwrap(),
+            before
+        );
+    }
+}
+
+#[actix::test]
 async fn approval_expiration_closes_only_its_invocation_and_distinguishes_other_waits() {
     let p = Pending::new().await;
     let node = p.invocation().await;

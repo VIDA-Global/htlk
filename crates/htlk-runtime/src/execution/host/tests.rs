@@ -69,6 +69,47 @@ impl CoordinatorClock for Deadline {
 }
 
 #[actix::test]
+async fn queued_input_checks_terminal_run_wait_and_invocation_before_publishing() {
+    for target in ["run", "invocation", "expired", "cancelled"] {
+        let (runtime, actor, lease, wait) = step::tests::waiting_run().await;
+        let command = reply(&runtime, &lease, &actor, wait, true, "queued");
+        let record = runtime
+            .store
+            .record(lease.run_id(), &key(RecordFamily::Wait, wait))
+            .await
+            .unwrap();
+        let (writes, status) = match target {
+            "run" => (vec![], Some(RunStatus::Cancelled)),
+            "invocation" => {
+                let owner = wait_invocation(&runtime, &lease, &record).await.unwrap();
+                (vec![update(&owner, owner.payload.clone(), true)], None)
+            }
+            state => {
+                let payload =
+                    replace(&record.payload, [("state", Value::Text(state.into()))]).unwrap();
+                (vec![update(&record, payload, true)], None)
+            }
+        };
+        step::commit(&runtime, &lease, target.into(), writes, status)
+            .await
+            .unwrap();
+        let before = runtime.store.run_header(lease.run_id()).await.unwrap();
+        let result = reply_writes(&runtime, &lease, &command, wait, &Value::Bool(true)).await;
+        let expected = if target == "expired" {
+            FailureCode::WaitExpired
+        } else {
+            FailureCode::Cancelled
+        };
+        assert_eq!(result.unwrap_err().code(), expected);
+        assert_eq!(
+            runtime.store.run_header(lease.run_id()).await.unwrap(),
+            before
+        );
+        assert!(recorded(&runtime, &command).await.unwrap().is_none());
+    }
+}
+
+#[actix::test]
 async fn input_wait_rejects_approval_and_expired_commands_without_receipts() {
     let (runtime, actor, lease, wait) = step::tests::waiting_run().await;
     let run = lease.run_id();
