@@ -7,11 +7,13 @@ fn spans_count_authored_utf8_bytes_including_escapes_and_excluding_trivia() {
     let prefix = "-- café\r\n--[[雪]]\t";
     let literals = [
         (r#""é\u0061""#, Token::String("éa".into())),
+        (r#""雪\"π""#, Token::String("雪\"π".into())),
         (
             "\"\"\"a\r\n\"b\"\"\"",
             Token::TripleString("a\r\n\"b".into()),
         ),
         (r"/[\/]\d/ims", Token::Regex(r"[/]\d".into(), "ims".into())),
+        (r"/雪\/π/i", Token::Regex("雪/π".into(), "i".into())),
         ("-0.75E+01", Token::Number("-0.75E+01".into())),
         ("a_12", Token::Word("a_12".into())),
         ("!=", Token::Symbol("!=".into())),

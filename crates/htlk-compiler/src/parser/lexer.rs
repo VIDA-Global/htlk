@@ -54,9 +54,11 @@ fn lex_inner(
     while scanner.pos < source.len() {
         scanner.start = scanner.pos;
         if scanner.skip_trivia()? {
+            scanner.require_progress(scanner.start)?;
             continue;
         }
         let token = scanner.token()?;
+        scanner.require_progress(scanner.start)?;
         if result.len() == max_tokens {
             let mut e = scanner.error("token limit exceeded");
             e.diagnostics[0].code = "C_SOURCE_LIMIT".into();
@@ -85,6 +87,12 @@ struct Scanner<'a> {
     start: usize,
 }
 impl<'a> Scanner<'a> {
+    fn require_progress(&self, previous: usize) -> Result<()> {
+        if self.pos <= previous || !self.source.is_char_boundary(self.pos) {
+            return Err(self.error("invalid source cursor"));
+        }
+        Ok(())
+    }
     fn error(&self, message: &str) -> crate::CompilationFailure {
         at(message, self.location.clone(), self.start, self.pos)
     }
@@ -100,9 +108,8 @@ impl<'a> Scanner<'a> {
         Some(ch)
     }
     fn consume(&mut self, test: impl Fn(&u8) -> bool) {
-        while self.source.as_bytes().get(self.pos).is_some_and(&test) {
-            self.pos += 1;
-        }
+        let count = self.rest().bytes().take_while(test).count();
+        self.pos += count;
     }
     fn skip_trivia(&mut self) -> Result<bool> {
         let rest = self.rest();
@@ -147,7 +154,9 @@ impl<'a> Scanner<'a> {
         self.pos += delimiter.len();
         let mut encoded = String::from("\"");
         while !self.rest().starts_with(delimiter) {
+            let previous = self.pos;
             self.string_char(&mut encoded, triple)?;
+            self.require_progress(previous)?;
         }
         self.pos += delimiter.len();
         encoded.push('"');
@@ -186,6 +195,7 @@ impl<'a> Scanner<'a> {
         self.pos += 1;
         let mut pattern = String::new();
         loop {
+            let previous = self.pos;
             match self.regex_char()? {
                 '/' => break,
                 '\\' => {
@@ -197,6 +207,7 @@ impl<'a> Scanner<'a> {
                 }
                 ch => pattern.push(ch),
             }
+            self.require_progress(previous)?;
         }
         let start = self.pos;
         self.consume(u8::is_ascii_alphabetic);
