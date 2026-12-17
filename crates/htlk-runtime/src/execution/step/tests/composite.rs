@@ -39,8 +39,12 @@ fn body(enabled: bool, limits: &Limits) -> Scope {
 }
 
 fn wrapper(name: &str, operation: Operation, limits: &Limits) -> Scope {
+    with_request(name, operation, BuiltinType::Boolean, limits)
+}
+
+fn with_request(name: &str, operation: Operation, request: BuiltinType, limits: &Limits) -> Scope {
     let mut node = NodeFields::new(id(name), operation);
-    node.inputs = ports("request", BuiltinType::Boolean);
+    node.inputs = ports("request", request);
     node.outputs = ports("result", BuiltinType::Boolean);
     Scope::new(
         ScopeFields {
@@ -70,6 +74,24 @@ fn wrapper(name: &str, operation: Operation, limits: &Limits) -> Scope {
         limits,
     )
     .unwrap()
+}
+
+pub(in crate::execution) async fn nested_wait() -> (Arc<Runtime>, RunLease, ScopeState) {
+    let limits = &Limits::default();
+    let review = review_scope(limits);
+    let root = with_request(
+        "parent",
+        Operation::Scope(review.digest(limits).unwrap()),
+        BuiltinType::Json,
+        limits,
+    );
+    let (runtime, context, lease) = start_graph(root, vec![review], Value::Null, 65536).await;
+    let (runtime, _, lease, _) = wait_for_review(runtime, context, lease).await;
+    let root = root_state(&runtime, &lease).await;
+    let parent = InvocationId::new(root.id, &id("parent"), limits).unwrap();
+    let child = ScopeInstanceId::child(parent, limits).unwrap();
+    let scope = scope_state(&runtime, &lease, Some(child)).await;
+    (runtime, lease, scope)
 }
 
 async fn nested(

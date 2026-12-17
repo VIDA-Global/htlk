@@ -3,6 +3,7 @@ use super::*;
 mod batching;
 mod cancellation;
 mod composite;
+pub(in crate::execution) use composite::nested_wait;
 mod coordination;
 mod frames;
 mod guards;
@@ -355,10 +356,20 @@ pub(in crate::execution) async fn root_state(
     runtime: &Arc<Runtime>,
     lease: &RunLease,
 ) -> ScopeState {
+    scope_state(runtime, lease, None).await
+}
+
+async fn scope_state(
+    runtime: &Arc<Runtime>,
+    lease: &RunLease,
+    scope: Option<ScopeInstanceId>,
+) -> ScopeState {
     let header = runtime.store.run_header(lease.run_id()).await.unwrap();
+    let id = scope.unwrap_or(header.root_scope);
+    let scope_id = id.to_string();
     let record = runtime
         .store
-        .record(lease.run_id(), &key(RecordFamily::Scope, header.root_scope))
+        .record(lease.run_id(), &key(RecordFamily::Scope, id))
         .await
         .unwrap();
     let executable = runtime.admitted(header.fingerprint).await.unwrap();
@@ -369,6 +380,7 @@ pub(in crate::execution) async fn root_state(
         .await
         .unwrap()
         .into_iter()
+        .filter(|node| string(&node.payload, "scope_instance_id").unwrap() == scope_id)
         .map(|record| {
             (
                 string(&record.payload, "local_id")
@@ -389,7 +401,7 @@ pub(in crate::execution) async fn root_state(
         record,
         executable,
         definition,
-        id: header.root_scope,
+        id,
         nodes,
     }
 }

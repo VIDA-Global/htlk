@@ -1,5 +1,6 @@
 use super::*;
 mod replay;
+mod reservations;
 use crate::store::StoreError;
 use htlk_executable::{McpTransport, ServerIdentity, cbor::Limits, digest::hash_bytes};
 
