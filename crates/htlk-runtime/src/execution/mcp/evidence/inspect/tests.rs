@@ -1,0 +1,217 @@
+use super::*;
+use crate::execution::{control, step};
+use htlk_executable::{McpTransport, ServerIdentity};
+
+const RAW: &[u8] = br#"{"content":[]}"#;
+fn tool(limits: &Limits) -> McpBinding {
+    let server = ServerIdentity::new(
+        "test".into(),
+        McpTransport::Stdio,
+        "peer".into(),
+        "1".into(),
+        limits,
+    )
+    .unwrap();
+    McpBinding::new(
+        server,
+        hash_bytes(br#"{"name":"tool","inputSchema":{"type":"object"}}"#),
+        McpBindingKind::Tool {
+            name: "tool".into(),
+            input_schema: hash_bytes(br#"{"type":"object"}"#),
+            output_schema: None,
+            result_policy: Default::default(),
+        },
+        limits,
+    )
+    .unwrap()
+}
+
+fn evidence(reader: &Inspection<'_>, binding: &McpBinding) -> StoredRecord {
+    let observation = Observation {
+        identity: (reader.invocation, reader.attempt),
+        binding,
+        raw_digest: hash_bytes(RAW),
+        delivery: McpDelivery::ResponseReceived,
+    };
+    let failure = ToolNormalizationError::Evaluation(crate::EvaluationError::Limit("test"));
+    let payload = observation
+        .record_value(
+            Err(&failure),
+            &SecurityLabels::default(),
+            &reader.runtime.config.limits,
+        )
+        .unwrap();
+    StoredRecord {
+        key: key(
+            RecordFamily::Observation,
+            record_id(&reader.attempt.to_string()),
+        ),
+        revision: 1,
+        final_record: true,
+        payload,
+    }
+}
+
+fn reject_substitution(
+    reader: &mut Inspection<'_>,
+    binding: &McpBinding,
+    original: &McpEvidenceView,
+) {
+    let mut view = original.clone();
+    view.raw_digest = Some(hash_bytes(RAW));
+    reader.remaining = 4096;
+    let mut record = evidence(reader, binding);
+    let payload = record.payload.clone();
+    for field in [
+        "category",
+        "invocation_id",
+        "attempt_id",
+        "canonical_path",
+        "failure_code",
+        "normalization_digest",
+    ] {
+        record.payload = replace(
+            &payload,
+            [(field, Value::Text(hash_bytes(b"other").to_string()))],
+        )
+        .unwrap();
+        assert_eq!(
+            reader
+                .recorded(&mut view, binding, &record)
+                .unwrap_err()
+                .code(),
+            FailureCode::Digest
+        );
+    }
+    record.payload = payload;
+    record.final_record = false;
+    assert_eq!(
+        reader
+            .recorded(&mut view, binding, &record)
+            .unwrap_err()
+            .code(),
+        FailureCode::Digest
+    );
+    record.final_record = true;
+    record.key.id.push('0');
+    assert_eq!(
+        reader
+            .recorded(&mut view, binding, &record)
+            .unwrap_err()
+            .code(),
+        FailureCode::Digest
+    );
+    assert!(view.recorded_normalization.is_none() && view.failure_code.is_none());
+    assert_eq!(reader.remaining, 4096);
+}
+
+fn budgets(reader: &mut Inspection<'_>, binding: &McpBinding, original: &McpEvidenceView) {
+    let record = evidence(reader, binding);
+    let saved = field(&record.payload, "normalization").unwrap();
+    let size = cbor::encode(saved, &reader.runtime.config.limits)
+        .unwrap()
+        .len();
+    let payload = object([
+        ("raw", Value::Bytes(RAW.to_vec())),
+        ("raw_digest", Value::Text(hash_bytes(RAW).to_string())),
+    ])
+    .unwrap();
+    for extra in [0, size - 1, size, size + 5] {
+        let mut view = original.clone();
+        reader.remaining = RAW.len() + extra;
+        assert_eq!(reader.read(&mut view, &payload, None).unwrap(), Some(RAW));
+        reader.recorded(&mut view, binding, &record).unwrap();
+        assert_eq!(view.raw_response.as_deref(), Some(RAW));
+        assert_eq!(
+            view.recorded_normalization.as_ref(),
+            (extra >= size).then_some(saved)
+        );
+        assert_eq!(
+            reader.remaining,
+            if extra >= size { extra - size } else { extra }
+        );
+        assert!(view.effect_outcome_uncertain && view.failure_code.is_some());
+    }
+    let mut view = original.clone();
+    reader.remaining = 1;
+    let damaged = replace(&payload, [("raw", Value::Bytes(vec![RAW[0]]))]).unwrap();
+    assert_eq!(
+        reader.read(&mut view, &damaged, None).unwrap_err().code(),
+        FailureCode::Digest
+    );
+    assert!(view.raw_response.is_none());
+    assert_eq!(
+        reader
+            .read(&mut view, &Value::Map(cbor::Map::default()), None)
+            .unwrap(),
+        None
+    );
+    reader.read(&mut view, &payload, None).unwrap();
+    assert_eq!(view.raw_response.as_deref(), Some(&RAW[..1]));
+    assert!(view.raw_truncated);
+    assert_eq!(view.raw_digest, Some(hash_bytes(RAW)));
+}
+
+#[actix::test]
+async fn selected_attempt_binds_the_invocation_and_shares_one_original_and_recorded_byte_budget() {
+    let (runtime, context, lease, _) = step::tests::waiting_run().await;
+    let limits = &runtime.config.limits;
+    let node = control::all(&runtime, &lease, RecordFamily::Invocation)
+        .await
+        .unwrap()
+        .remove(0);
+    let invocation = node.key.id.parse().unwrap();
+    let attempt = AttemptId::new(invocation, 1, limits).unwrap();
+    let run = lease.run_id();
+    for maximum in [0, limits.max_document_bytes + 1] {
+        assert_eq!(
+            runtime
+                .inspect_mcp_evidence(&context, run, invocation, attempt, maximum)
+                .await
+                .unwrap_err()
+                .code(),
+            FailureCode::Input
+        );
+    }
+    let mut reader = Inspection {
+        runtime: &runtime,
+        context: &context,
+        run,
+        invocation,
+        attempt,
+        remaining: 0,
+    };
+    let mut node = runtime
+        .inspect_node(&context, run, invocation)
+        .await
+        .unwrap();
+    assert_eq!(
+        reader.selected(&node).unwrap_err().code(),
+        FailureCode::Input
+    );
+    node.attempts.push(AttemptView {
+        attempt_id: attempt,
+        number: 2,
+        validation: None,
+        dispatch_state: "response_recorded".into(),
+        delivery: Some(McpDelivery::PossiblySent),
+        failure_code: None,
+        method: "tools/call".into(),
+        owner_fence: 1,
+        timeout_ms: 500,
+        policy_version: None,
+        replay_authorized: None,
+    });
+    assert_eq!(
+        reader.selected(&node).unwrap_err().code(),
+        FailureCode::Digest
+    );
+    node.attempts[0].number = 1;
+    let binding = tool(limits);
+    let view = reader.view(&node, reader.selected(&node).unwrap(), &binding);
+    assert!(view.effect_outcome_uncertain && !view.response_received);
+    node.attempts[0].delivery = Some(McpDelivery::ResponseReceived);
+    let view = reader.view(&node, reader.selected(&node).unwrap(), &binding);
+    reject_substitution(&mut reader, &binding, &view);
+    budgets(&mut reader, &binding, &view);
+}

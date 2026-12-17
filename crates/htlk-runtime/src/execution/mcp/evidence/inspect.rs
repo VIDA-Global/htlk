@@ -1,5 +1,7 @@
 //! Authorize each selected record before returning bounded evidence.
 use super::*;
+#[cfg(all(test, feature = "sqlite"))]
+mod tests;
 struct Inspection<'a> {
     runtime: &'a Runtime,
     context: &'a HostContext,
