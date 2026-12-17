@@ -51,6 +51,10 @@ pub(super) async fn with_request_limit(requests_per_session: usize) -> Fixture {
 }
 
 pub(super) async fn configured(config: McpClientConfig) -> Fixture {
+    advertised(config, "{}").await
+}
+
+pub(super) async fn advertised(config: McpClientConfig, capabilities: &str) -> Fixture {
     let limits = Limits::default();
     let config = Arc::new(config);
     let stop = Arc::new(McpCancellation::new());
@@ -84,8 +88,8 @@ pub(super) async fn configured(config: McpClientConfig) -> Fixture {
         program: "node".into(),
         arguments: vec!["-e".into(), r#"require('node:readline').createInterface({input:process.stdin}).on('line', line => {
             const {id, method} = JSON.parse(line);
-            if (method === 'initialize') console.log(JSON.stringify({jsonrpc:'2.0', id, result:{protocolVersion:'2025-11-25',capabilities:{},serverInfo:{name:'fixture',version:'1'}}}));
-        });"#.into()],
+            if (method === 'initialize') console.log(JSON.stringify({jsonrpc:'2.0', id, result:{protocolVersion:'2025-11-25',capabilities:JSON.parse(process.argv[1]),serverInfo:{name:'fixture',version:'1'}}}));
+        });"#.into(), capabilities.into()],
         environment: BTreeMap::new(),
     }, limits, lifetime:lifetime.clone()}).await.unwrap();
 

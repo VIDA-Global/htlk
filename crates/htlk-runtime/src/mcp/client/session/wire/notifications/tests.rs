@@ -3,6 +3,7 @@ use super::super::tests::open;
 mod registration;
 use super::*;
 mod callbacks;
+mod incoming;
 
 #[actix::test]
 async fn pending_progress_needs_dispatch_and_live_authority_before_advancing() {
