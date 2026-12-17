@@ -68,6 +68,7 @@ async fn dispatch_requires_exact_protocol_and_recovery_requires_explicit_consent
     recovery.check_dispatch().unwrap();
     check_protection(&recovery, &context).await;
     assert!(recovery.eligible().await.is_err(), "missing reservation");
+    check_reservation(&recovery, &lease).await;
     let mut changed = records(&runtime, &lease).await;
     changed.attempt = saved.attempt.clone();
     for change in [
@@ -85,6 +86,98 @@ async fn dispatch_requires_exact_protocol_and_recovery_requires_explicit_consent
             denied.check_dispatch().unwrap_err().code(),
             StoreError::Conflict.code()
         );
+    }
+}
+
+async fn check_reservation(recovery: &Recovery<'_>, lease: &RunLease) {
+    let origin = &recovery.claimed.origin;
+    let runtime = recovery.runtime;
+    let id = origin.attempt_id;
+    let own = origin.invocation_id.to_string();
+    for (index, (state, invocation, closed)) in [
+        ("outstanding", "other", false),
+        ("released", own.as_str(), false),
+        ("outstanding", own.as_str(), false),
+        ("outstanding", own.as_str(), true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let payload = object([
+            ("state", Value::Text(state.into())),
+            ("invocation_id", Value::Text(invocation.into())),
+        ])
+        .unwrap();
+        let mut write = insert(RecordFamily::Reservation, id, payload, closed);
+        if index != 0 {
+            write.expected_revision = Some(
+                runtime
+                    .store
+                    .record(lease.run_id(), &write.key)
+                    .await
+                    .unwrap()
+                    .revision,
+            );
+        }
+        step::commit(
+            runtime,
+            lease,
+            format!("reserve-{index}"),
+            vec![write],
+            None,
+        )
+        .await
+        .unwrap();
+        let result = recovery.eligible().await;
+        if index == 2 {
+            assert_eq!(result.unwrap(), 1100);
+        } else {
+            assert_eq!(result.unwrap_err().code(), StoreError::Conflict.code());
+        }
+    }
+}
+
+#[actix::test]
+async fn resource_recovery_requires_matching_method_parameters_and_original_uri() {
+    let (runtime, _, lease, _) = step::tests::waiting_run().await;
+    let mut saved = records(&runtime, &lease).await;
+    let root = step::tests::root_state(&runtime, &lease).await;
+    let executable = runtime.admitted(saved.header.fingerprint).await.unwrap();
+    let binding = resource(&runtime.config.limits);
+    let claimed = claim(&runtime, &lease, &saved, &binding).await;
+    saved.invocation.payload =
+        replace(&saved.invocation.payload, [("inputs", object([]).unwrap())]).unwrap();
+    let uri = "file:///doc";
+    let read = "resources/read";
+    for (method, parameter, requested) in [
+        (read, uri, uri),
+        ("tools/call", uri, uri),
+        (read, "file:///other", uri),
+        (read, uri, "file:///other"),
+    ] {
+        saved.attempt.payload = object([
+            ("method", Value::Text(method.into())),
+            ("requested_uri", Value::Text(requested.into())),
+        ])
+        .unwrap();
+        let params = object([("uri", Value::Text(parameter.into()))]).unwrap();
+        let recovery = Recovery {
+            runtime: &runtime,
+            records: &saved,
+            claimed: &claimed,
+            executable: &executable,
+            binding: &binding,
+            scope_definition: &root.definition,
+            scope_id: root.id,
+            execution_context: root.context.clone(),
+            params: &params,
+        };
+        let result = recovery.check_request(&root).await;
+        if (method, parameter, requested) == (read, uri, uri) {
+            result.unwrap();
+        } else {
+            assert_eq!(result.unwrap_err().code(), FailureCode::Digest);
+        }
     }
 }
 
