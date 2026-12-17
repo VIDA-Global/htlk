@@ -262,6 +262,37 @@ fn challenge(status: StatusCode, value: &str) -> Result<Option<OAuthChallenge>, 
 }
 
 #[test]
+fn challenge_limit_counts_all_fields_and_empty_quoted_realms_do_not_hide_scope() {
+    let mut headers = HeaderMap::new();
+    let fields = [r#"Basic realm="a,b""#, r#"Bearer realm="""#, "scope=read"];
+    for field in fields {
+        headers.append("www-authenticate", HeaderValue::from_str(field).unwrap());
+    }
+    let size: usize = fields.iter().map(|s| s.len()).sum();
+    let parse = |bytes| {
+        let limits = OAuthLimits {
+            bytes,
+            ..Default::default()
+        };
+        OAuthChallenge::from_headers(StatusCode::UNAUTHORIZED, &headers, &limits)
+    };
+    assert!(matches!(parse(size - 1), Err(OAuthError::Limit)));
+    for bytes in [size, size + 1] {
+        let parsed = parse(bytes).unwrap().unwrap();
+        assert_eq!(parsed.scopes().unwrap(), ["read"]);
+    }
+    for invalid in [
+        r#"Basic realm="open, Bearer scope=read"#,
+        r#"Bearer realm="ok"suffix"#,
+    ] {
+        assert!(matches!(
+            challenge(StatusCode::UNAUTHORIZED, invalid),
+            Err(OAuthError::Challenge)
+        ));
+    }
+}
+
+#[test]
 fn splitting_a_challenge_across_fields_keeps_metadata_and_duplicate_detection() {
     let mut headers = HeaderMap::new();
     for field in [
