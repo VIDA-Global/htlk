@@ -1,5 +1,6 @@
 use super::*;
 mod cancellation;
+mod controls;
 
 struct Fixture {
     store: SqliteStore,
@@ -44,13 +45,21 @@ impl Fixture {
     }
 
     async fn create(&self, id: Digest) -> Result<McpReceivedTask, StoreError> {
+        self.create_with_capacity(id, 2).await
+    }
+    async fn create_with_capacity(
+        &self,
+        id: Digest,
+        count: usize,
+    ) -> Result<McpReceivedTask, StoreError> {
         let timing = McpReceivedTaskTiming {
             default_ttl_ms: 100,
             maximum_ttl_ms: 500,
             poll_interval_ms: 10,
         };
-        let bytes = Limits::default().max_document_bytes / 8 + 256;
-        let budget = McpReceivedTaskLimits::new(2, 2, timing, bytes, 2 * (bytes + 1024))?;
+        let bytes = self.store.config.limits.max_document_bytes / 8 + 256;
+        let budget =
+            McpReceivedTaskLimits::new(count, count, timing, bytes, count * (bytes + 1024))?;
         self.store
             .create_mcp_received_task(&self.owner, self.source, id, 10, budget)
             .await
