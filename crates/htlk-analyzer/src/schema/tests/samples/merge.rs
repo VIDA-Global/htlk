@@ -57,6 +57,27 @@ fn pooled_array_items_widen_numbers_without_losing_individual_observation_counts
 }
 
 #[test]
+fn revision_comparison_counts_every_schema_member_even_in_unchanged_subtrees() {
+    let before = revision(&[r#"{"x":1}"#]);
+    let after = revision(&[r#"{"x":false}"#]);
+    let limits = Limits::default();
+    for other in [&before, &after] {
+        let mut policy = InferencePolicy::default();
+        // /properties/x/type is three members below the schema root.
+        policy.limits.depth = 3;
+        before.difference(other, &policy, &limits).unwrap();
+        policy.limits.depth = 2;
+        assert!(matches!(
+            before.difference(other, &policy, &limits),
+            Err(InferenceError::Limit {
+                resource: "depth",
+                ..
+            })
+        ));
+    }
+}
+
+#[test]
 fn required_fields_use_object_presence_and_revision_differences_escape_keys_once() {
     let before = revision(&[r#"{"a~/":1,"x":null}"#, r#"{"a~/":2}"#]);
     let expected = json(
