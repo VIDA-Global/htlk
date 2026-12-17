@@ -176,7 +176,8 @@ impl<'a> Scanner<'a> {
             }
             '\n' if triple => encoded.push_str("\\n"),
             '\r' if triple => encoded.push_str("\\r"),
-            '"' if triple => encoded.push_str("\\\""),
+            // A plain string stops at its first unescaped quote.
+            '"' => encoded.push_str("\\\""),
             _ => encoded.push(ch),
         }
         Ok(())

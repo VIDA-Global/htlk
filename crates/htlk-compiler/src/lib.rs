@@ -14,6 +14,8 @@ pub use join::{JoinEdge, JoinEndpoint, JoinInput, JoinOperand, JoinOutput, JoinS
 mod lower;
 mod modules;
 mod parser;
+#[cfg(test)]
+mod tests;
 
 pub use input::bundle::{ModuleRef, SourceBundle, SourcePackage, SourcePackageManifest};
 pub use modules::{ExportIndexEntry, ExportKind, ExportSummary, ModuleInspectionSuccess};
