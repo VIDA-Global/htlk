@@ -2,6 +2,8 @@ use super::super::tests::open;
 use super::*;
 #[cfg(feature = "sqlite")]
 mod attribution;
+#[cfg(feature = "sqlite")]
+mod cancellation;
 
 #[actix::test]
 async fn redelivery_cannot_replace_an_active_token_or_exhaust_callback_capacity() {
