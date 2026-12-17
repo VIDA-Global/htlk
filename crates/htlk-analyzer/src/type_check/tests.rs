@@ -1,4 +1,5 @@
 use super::*;
+mod diagnostics;
 mod projections;
 mod representations;
 use ExpressionTypeError::{AmbiguousGeneric, InferenceLimit};
