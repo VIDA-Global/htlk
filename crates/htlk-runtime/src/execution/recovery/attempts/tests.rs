@@ -1,4 +1,5 @@
 use super::*;
+mod dispatch;
 use htlk_executable::digest::hash_bytes;
 
 fn response(delivery: McpDelivery) -> StoredRecord {
@@ -60,6 +61,22 @@ fn a_success_digest_cannot_authorize_an_observed_failure() {
     )
     .unwrap();
     check_response(&saved, &limits).unwrap();
+    for change in [
+        ("raw", Value::Bytes(b"{}".to_vec())),
+        ("raw_digest", Value::Text(hash_bytes(b"other").to_string())),
+        (
+            "failure_code",
+            Value::Text(FailureCode::McpTimeout.to_string()),
+        ),
+        (
+            "delivery",
+            Value::Text(McpDelivery::PossiblySent.as_str().into()),
+        ),
+    ] {
+        let mut changed = saved.clone();
+        changed.payload = replace(&saved.payload, [change]).unwrap();
+        assert!(check_response(&changed, &limits).is_err());
+    }
     saved.payload = replace(
         &saved.payload,
         [(
