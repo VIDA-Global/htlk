@@ -1,5 +1,7 @@
 //! Static admission connected to actual-value expression enforcement.
 mod callback;
+#[cfg(test)]
+mod tests;
 use crate::{
     EvaluationArgument, EvaluationContext, EvaluationError as Error, EvaluationMeter,
     EvaluationOutcome, EvaluationResult, EvaluationValue as V, EvaluatorLimits, Expression,
