@@ -1,6 +1,38 @@
 use super::*;
 
 #[test]
+fn unicode_preflight_round_trips_utf16_at_scalar_boundaries_without_consuming_the_delimiter() {
+    let limits = Limits::default();
+    for scalar in [
+        '\0',
+        '\u{7ff}',
+        '\u{800}',
+        '\u{d7ff}',
+        '\u{e000}',
+        '\u{ffff}',
+        '\u{10000}',
+        '😀',
+        '\u{10ffff}',
+    ] {
+        let mut units = [0; 2];
+        let spelling = scalar
+            .encode_utf16(&mut units)
+            .iter()
+            .map(|unit| format!("{unit:04X}"))
+            .collect::<Vec<_>>()
+            .join("\\u");
+        let input = format!("{spelling}\"");
+        let mut parser = Parser {
+            bytes: input.as_bytes(),
+            pos: 0,
+            budget: Accounting::new(&limits),
+        };
+        assert_eq!(parser.unicode_escape(), Ok(scalar));
+        assert_eq!(parser.pos, spelling.len());
+    }
+}
+
+#[test]
 fn escaped_keys_and_values_share_scalar_identity_and_preserve_the_next_token() {
     let limits = Limits::default();
     let input = br#"{"\uD83D\uDE00":["\\\"\/\b\f\n\r\t","\u0000\u03c0\uD83d\ude00",true]}"#;
@@ -16,6 +48,8 @@ fn malformed_escape_offsets_stop_at_the_first_invalid_byte_or_incomplete_pair() 
     for (input, offset) in [
         (r#""\"#, 2),
         (r#""\z""#, 2),
+        ("\"π\n\"", 3),
+        ("\"π\u{1f}\"", 3),
         (r#""\u1g00""#, 4),
         (r#""\ud800""#, 7),
         (r#""\udfff""#, 7),
