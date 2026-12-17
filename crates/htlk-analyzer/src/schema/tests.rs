@@ -1,5 +1,6 @@
 //! Conservative inference must not replace validation against the original resource.
 use super::*;
+mod projections;
 use htlk_executable::{
     BuiltinType, JsonDocument, PathStep, ValueType, ValueTypeKind, cbor::Limits, digest::Digest,
 };
