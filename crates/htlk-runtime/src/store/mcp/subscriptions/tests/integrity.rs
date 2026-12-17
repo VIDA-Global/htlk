@@ -1,6 +1,60 @@
 use super::*;
 
 #[actix::test]
+async fn historical_acknowledgements_must_match_their_epoch_and_cannot_settle_a_new_claim() {
+    let f = Fixture::new().await;
+    let first = f.start(URI).await;
+    let settle = async |operation: &McpSubscriptionOperation| {
+        f.store
+            .settle_mcp_subscription(&f.owner, operation, Acknowledged, 10)
+            .await
+    };
+    assert!(settle(&first).await.unwrap().converged());
+    let Dispatch { operation, record } = f.set(URI, "first", false).await else {
+        panic!()
+    };
+    assert_eq!(
+        settle(&first).await.unwrap().operation(),
+        Some(operation.id())
+    );
+    let other = f.store.open_mcp_epoch(&f.owner, SERVER, 10).await.unwrap();
+    for (session, generation, outcome, expected) in [
+        (
+            other.id,
+            first.generation,
+            "acknowledged",
+            StoreError::Corrupt,
+        ),
+        (
+            first.session,
+            first.generation + 1,
+            "acknowledged",
+            StoreError::Corrupt,
+        ),
+        (
+            first.session,
+            first.generation,
+            "uncertain",
+            StoreError::Conflict,
+        ),
+    ] {
+        let id = first.id().to_string();
+        let updated = f.store.connection.call(move |db| db.execute(
+            "UPDATE mcp_subscription_operations SET session_id=?1,generation=?2,outcome=?3 WHERE operation_id=?4",
+            params![session.to_string(),generation,outcome,id],
+        )).await.unwrap();
+        assert_eq!(updated, 1);
+        assert_eq!(settle(&first).await.err(), Some(expected));
+        let current = f.read().await.unwrap();
+        assert_eq!(current.revision(), record.revision());
+        assert_eq!(current.operation(), Some(operation.id()));
+    }
+    let inactive = settle(&operation).await.unwrap();
+    assert_eq!(inactive.state(), McpSubscriptionState::Inactive);
+    assert!(inactive.converged());
+}
+
+#[actix::test]
 async fn a_not_sent_receipt_cannot_manufacture_the_acknowledged_state() {
     let f = Fixture::new().await;
     let subscribe = f.start(URI).await;
