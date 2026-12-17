@@ -576,7 +576,7 @@ fn host_reply_during_external_work_scans_invalidates_the_entire_progress_observa
         }
     });
 }
-async fn assert_completed_reply(
+pub(in crate::execution) async fn assert_completed_reply(
     runtime: Arc<Runtime>,
     context: HostContext,
     lease: RunLease,

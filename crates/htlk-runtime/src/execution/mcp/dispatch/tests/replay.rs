@@ -40,7 +40,7 @@ impl McpAdapter for Adapter {
 
 #[actix::test]
 async fn retries_advance_positive_attempt_numbers_but_reuse_the_invocation_effect_key() {
-    let (mut runtime, _, lease, _) = step::tests::waiting_run().await;
+    let (mut runtime, context, lease, wait) = step::tests::waiting_run().await;
     Arc::get_mut(&mut runtime).unwrap().mcp = Some(Arc::new(Adapter));
     let scope = step::tests::root_state(&runtime, &lease).await;
     let binding = resource();
@@ -89,6 +89,37 @@ async fn retries_advance_positive_attempt_numbers_but_reuse_the_invocation_effec
             id.to_string()
         );
     }
+    check_inspection(runtime, context, lease, wait, invocation).await;
+}
+
+async fn check_inspection(
+    runtime: Arc<Runtime>,
+    context: crate::HostContext,
+    lease: RunLease,
+    wait: crate::identity::WaitId,
+    invocation: InvocationId,
+) {
+    let inspect = || runtime.inspect_node(&context, lease.run_id(), invocation);
+    let prepared = inspect().await.unwrap();
+    let [first, second] = prepared.attempts.as_slice() else {
+        panic!("missing retries")
+    };
+    assert_eq!((first.number, second.number), (1, 2));
+    for attempt in [first, second] {
+        assert_eq!(attempt.method, "resources/read");
+        assert_eq!(attempt.validation, None);
+        assert_eq!(attempt.delivery, None);
+        assert_eq!(attempt.replay_authorized, None);
+    }
+    step::tests::accept_reply(&runtime, &context, &lease, wait).await;
+    step::tests::assert_completed_reply(runtime.clone(), context.clone(), lease.clone(), wait)
+        .await;
+    let completed = inspect().await.unwrap();
+    assert_eq!(completed.attempts[0].validation, None);
+    assert_eq!(
+        completed.attempts[1].validation.as_deref(),
+        Some("accepted")
+    );
 }
 
 #[actix::test]
