@@ -48,7 +48,9 @@ impl Target {
         if let Self::Scope(scope) = self {
             affected.insert(scope.clone());
         }
-        loop {
+        // Every productive pass adds at least one of the stored scopes.
+        // Reverse parent order can require one pass per descendant.
+        for _ in scopes {
             let before = affected.len();
             for scope in scopes {
                 if !affected.contains(&scope.key.id)
@@ -59,9 +61,10 @@ impl Target {
                 }
             }
             if before == affected.len() {
-                return Ok(affected);
+                break;
             }
         }
+        Ok(affected)
     }
 }
 pub(in crate::execution) async fn stop(

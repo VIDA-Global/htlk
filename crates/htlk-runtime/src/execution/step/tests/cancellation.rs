@@ -48,6 +48,11 @@ async fn stopping_one_subtree_leaves_a_sibling_wait_open_until_whole_run_cancell
             .await
             .unwrap()
     };
+    let nested = read(RecordFamily::Invocation, child.to_string()).await;
+    let (leaf, grandchild, deeper) = descendant(&root, &nested);
+    commit(&runtime, &lease, "grandchild".into(), deeper, None)
+        .await
+        .unwrap();
     let open = read(RecordFamily::Wait, wait.to_string()).await;
     let cancel = async |target| {
         stop(
@@ -63,7 +68,11 @@ async fn stopping_one_subtree_leaves_a_sibling_wait_open_until_whole_run_cancell
     };
     cancel(Target::Invocation(target.key.id.clone())).await;
     assert_eq!(read(RecordFamily::Wait, wait.to_string()).await, open);
-    for (scope, invocation, closed) in [(affected, child, true), (sibling, other, false)] {
+    for (scope, invocation, closed) in [
+        (affected, child, true),
+        (leaf, grandchild, true),
+        (sibling, other, false),
+    ] {
         let child = read(RecordFamily::Scope, scope.to_string()).await;
         let node = read(RecordFamily::Invocation, invocation.to_string()).await;
         assert_eq!(child.final_record, closed);
