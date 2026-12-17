@@ -1,5 +1,7 @@
 //! Scope-local expression admission, binding coverage, and full wait dependencies.
 mod bindings;
+#[cfg(test)]
+mod tests;
 mod waits;
 use crate::{
     BuiltinType, EdgeDestination, EdgeSource, Expression, ExpressionAnalysis,

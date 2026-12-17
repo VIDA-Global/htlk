@@ -3,15 +3,13 @@ mod context;
 mod linkage;
 mod locations;
 mod references;
-#[path = "../../tests/support/analysis.rs"]
-mod support;
 mod waits;
 
 use super::{NativeSchemaOptions, analyze_document};
+use crate::support::{conditional_scope, document, ports};
 use crate::{DiagnosticSeverity, ScopeUse};
 use htlk_executable::{cbor::Limits, *};
 use std::error::Error;
-use support::{conditional_scope, document, ports};
 
 #[test]
 fn focused_linkage_and_independent_verification_agree_on_the_exact_root() {

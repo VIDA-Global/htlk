@@ -16,6 +16,9 @@ mod mcp_protocol;
 mod regex;
 mod schema;
 mod structure;
+#[cfg(test)]
+#[path = "../tests/support/analysis.rs"]
+mod support;
 mod type_check;
 
 pub use analyzed::{AnalyzedDocument, DocumentAnalysisError, analyze_document};
