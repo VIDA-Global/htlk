@@ -3,6 +3,8 @@
 mod intent;
 mod records;
 mod settlement;
+#[cfg(all(test, feature = "sqlite"))]
+mod tests;
 use super::*;
 use records::load;
 
