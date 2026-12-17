@@ -86,6 +86,7 @@ async fn a_success_manifest_cannot_pass_off_another_producers_bytes_as_its_own()
     )
     .await;
     let second = invocation(&lease, "second");
+    let artifact = output.metadata().artifact_id();
     let before = store.run_header(lease.run_id()).await.unwrap();
     for payload in [
         Value::Map(
@@ -95,8 +96,12 @@ async fn a_success_manifest_cannot_pass_off_another_producers_bytes_as_its_own()
         success_payload(&output),
         manifest("null"),
         manifest(r#"{"state":"value"}"#),
-        manifest(r#"{"state":"absent","artifact_id":"other"}"#),
-        manifest(r#"{"state":"value","artifact_id":"other","extra":true}"#),
+        manifest(&format!(
+            r#"{{"state":"absent","artifact_id":"{artifact}"}}"#
+        )),
+        manifest(&format!(
+            r#"{{"state":"value","artifact_id":"{artifact}","extra":true}}"#
+        )),
     ] {
         let invalid = transition("second", vec![node(second, payload)]);
         assert_eq!(
@@ -118,6 +123,40 @@ async fn a_success_manifest_cannot_pass_off_another_producers_bytes_as_its_own()
             .payload,
         absent.payload
     );
+}
+
+#[actix::test]
+async fn matching_output_bytes_do_not_authorize_provisional_or_rekeyed_metadata() {
+    let (store, input, lease) = setup().await;
+    store.stage_artifact(&input).await.unwrap();
+    store
+        .commit(&lease, transition("input", vec![write(&input)]))
+        .await
+        .unwrap();
+    let owner = invocation(&lease, "work");
+    let output = node_output(&input, owner, "value");
+    store.stage_artifact(&output).await.unwrap();
+    let success = node(owner, success_payload(&output));
+    publish(&store, &lease, &success, &output).await;
+    let run = lease.run_id().clone();
+    let original = output.metadata().artifact_id().to_string();
+    let other = Digest::from_bytes([17; 32]).to_string();
+    let forged = node(
+        owner,
+        manifest(&format!(r#"{{"state":"value","artifact_id":"{other}"}}"#)),
+    );
+    store.connection.call(move |db| -> Result<_,StoreError> {
+        for (key,final_record,proposal) in [(&original,false,&success),(&other,true,&forged)] {
+            let tx = db.transaction()?;
+            assert_eq!(tx.execute(
+                "UPDATE record_heads SET record_id=?1,final=?2 WHERE family='artifact' AND record_id=?3",
+                params![key,final_record,original],
+            )?,1);
+            assert_eq!(check_output_publication(&tx,&run,std::slice::from_ref(proposal),&Limits::default()),Err(StoreError::Corrupt));
+        }
+        let tx = db.transaction()?;
+        check_output_publication(&tx,&run,&[success],&Limits::default())
+    }).await.unwrap();
 }
 
 fn altered(input: &PreparedArtifact, field: &str, replacement: Value) -> RecordWrite {
