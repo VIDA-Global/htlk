@@ -71,6 +71,34 @@ fn nested_unification_reserves_depth_for_each_child_before_binding() {
 }
 
 #[test]
+fn residual_union_binding_checks_the_uncovered_arm_before_committing_it() {
+    let env = ExpressionTypeEnvironment::default();
+    let limits = Limits {
+        max_depth: 32,
+        ..Default::default()
+    };
+    let mut checker = Checker::new(ExpressionContext::Eval, &env, Default::default(), &limits);
+    let nullable = |t| ty(K::Union(vec![T::builtin(P::Null), t]));
+    let item = variable("item");
+    let formal = nullable(item.clone());
+    let actual = nullable(T::builtin(P::Integer));
+    // The union arm and the recursive-binding check each descend one level.
+    assert_eq!(
+        checker.unify(&formal, &actual, 31),
+        Err(ExpressionTypeError::LimitExceeded {
+            limit: LimitKind::Depth,
+            maximum: 32,
+        })
+    );
+    assert_eq!(checker.substitute(&item, 0).unwrap(), item);
+    checker.unify(&formal, &actual, 30).unwrap();
+    assert_eq!(
+        checker.substitute(&item, 0).unwrap(),
+        T::builtin(P::Integer)
+    );
+}
+
+#[test]
 fn derived_container_depth_includes_the_enclosing_inference_path() {
     let env = ExpressionTypeEnvironment::default();
     let limits = Limits {
