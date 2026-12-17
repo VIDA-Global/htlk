@@ -14,6 +14,8 @@ use failure::FailedAttempt;
 pub(super) use outcome::protocol_error;
 use outcome::{OutcomeWriter, response_payload, response_writes};
 mod evidence;
+#[cfg(all(test, feature = "sqlite"))]
+pub(super) use evidence::fixtures::tool as test_tool;
 mod recovery;
 mod samples;
 use super::{

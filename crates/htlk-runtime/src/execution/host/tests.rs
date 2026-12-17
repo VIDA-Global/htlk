@@ -1,4 +1,5 @@
 use super::*;
+mod approvals;
 use crate::clock::CoordinatorClock;
 
 fn reply(

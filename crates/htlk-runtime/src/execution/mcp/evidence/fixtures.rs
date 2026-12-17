@@ -1,7 +1,7 @@
 use super::*;
 use htlk_executable::{McpTransport, ServerIdentity};
 
-pub(in crate::execution::mcp) fn tool(limits: &Limits) -> McpBinding {
+pub(in crate::execution) fn tool(limits: &Limits) -> McpBinding {
     let server = ServerIdentity::new(
         "test".into(),
         McpTransport::Stdio,
