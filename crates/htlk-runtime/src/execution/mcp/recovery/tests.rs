@@ -49,7 +49,7 @@ async fn recovery_binds_the_local_node_and_attempt_to_the_live_store_owner() {
     claim.namespace.pop();
     let next = runtime
         .store
-        .acquire(lease.run_id(), "replacement".into(), 10000, 12000)
+        .acquire(lease.run_id(), lease.owner().into(), 10000, 12000)
         .await
         .unwrap();
     assert_eq!(
@@ -60,6 +60,70 @@ async fn recovery_binds_the_local_node_and_attempt_to_the_live_store_owner() {
         owner(&runtime, &next, &claim).await.unwrap().fence,
         next.fence()
     );
+}
+
+#[actix::test]
+async fn saved_dispatch_cannot_be_retargeted_even_when_the_params_are_identical() {
+    let (runtime, _, lease, _) = step::tests::waiting_run().await;
+    let mut saved = records(&runtime, &lease).await;
+    let limits = &runtime.config.limits;
+    let invocation_id = saved.invocation.key.id.parse().unwrap();
+    let origin = McpOperationOrigin {
+        run_id: lease.run_id().clone(),
+        invocation_id,
+        attempt_id: AttemptId::new(invocation_id, 1, limits).unwrap(),
+    };
+    let executable = saved.header.fingerprint;
+    let binding = hash_bytes(b"binding");
+    let payload = object([
+        ("method", Value::Text("tools/call".into())),
+        ("encoded_request", Value::Bytes(b"{}".to_vec())),
+        ("protocol_key", Value::Text("first".into())),
+        ("owner_fence", Value::Integer(lease.fence())),
+        ("dispatch_deadline_ms", Value::Integer(1400)),
+    ])
+    .unwrap();
+    saved.attempt.payload = payload.clone();
+    let claim = attempt_reference(
+        origin,
+        executable,
+        binding,
+        saved.dispatch().unwrap(),
+        &payload,
+        limits,
+    )
+    .unwrap();
+    assert_eq!(claim.dispatch_fence, lease.fence());
+    assert_eq!(claim.deadline_ms, 1400);
+    let verify = |saved: &Records, executable, binding| {
+        saved.verify_dispatch(
+            &claim,
+            executable,
+            binding,
+            saved.dispatch().unwrap(),
+            limits,
+        )
+    };
+    verify(&saved, executable, binding).unwrap();
+    for (graph, tool) in [(binding, binding), (executable, executable)] {
+        assert_eq!(
+            verify(&saved, graph, tool).unwrap_err().code(),
+            FailureCode::Digest
+        );
+    }
+    for change in [
+        ("method", Value::Text("resources/read".into())),
+        ("encoded_request", Value::Bytes(b"{ }".to_vec())),
+        ("protocol_key", Value::Text("second".into())),
+        ("owner_fence", Value::Integer(lease.fence() + 1)),
+        ("dispatch_deadline_ms", Value::Integer(1401)),
+    ] {
+        saved.attempt.payload = replace(&payload, [change]).unwrap();
+        assert_eq!(
+            verify(&saved, executable, binding).unwrap_err().code(),
+            FailureCode::Digest
+        );
+    }
 }
 
 #[actix::test]
@@ -187,6 +251,12 @@ async fn recovery_deadlines_include_every_live_ancestor_and_require_a_root() {
         ..
     } = records(&runtime, &lease).await;
     let mut seen = BTreeSet::new();
+    assert_eq!(
+        active_deadline(&runtime, &header, invocation.clone(), scope.clone())
+            .await
+            .unwrap(),
+        1400
+    );
     let deadline = |inv: &StoredRecord, s: &StoredRecord, seen: &mut BTreeSet<_>, bound| {
         ancestry_deadline(inv, s, seen, bound)
     };
