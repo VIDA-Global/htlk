@@ -4,6 +4,70 @@ use McpDelivery::{NotSent, PossiblySent, ResponseReceived};
 use htlk_executable::{cbor::Limits, digest::hash_bytes};
 
 const ERROR: &[u8] = br#"{"code":-32000,"message":"protected","data":[42]}"#;
+
+#[cfg(feature = "sqlite")]
+#[actix::test]
+async fn renewal_during_discovery_preserves_the_original_unsent_protocol_failure() {
+    use crate::execution::working::{WORKING, WorkingSet};
+    let (runtime, _, lease, _) = step::tests::waiting_run().await;
+    let id = hash_bytes(b"catalog").to_string();
+    let payload = object([("dispatch_state", Value::Text("prepared".into()))]).unwrap();
+    let write = insert(RecordFamily::Attempt, &id, payload, false);
+    step::commit(&runtime, &lease, format!("prepare:{id}"), vec![write], None)
+        .await
+        .unwrap();
+    let read = async |family| {
+        runtime
+            .store
+            .record(lease.run_id(), &key(family, &id))
+            .await
+            .unwrap()
+    };
+    let attempt = read(RecordFamily::Attempt).await;
+    let header = runtime.store.run_header(lease.run_id()).await.unwrap();
+    let mut snapshot = WorkingSet::default();
+    snapshot.reset(header.sequence);
+    runtime.store.renew(&lease, 1001, 12000).await.unwrap();
+    let writer = OutcomeWriter {
+        runtime: &runtime,
+        lease: &lease,
+        attempt: &attempt,
+    };
+    let failure = || McpOutcome {
+        delivery: NotSent,
+        result: Err(RuntimeFailure::new(FailureCode::McpProtocol)),
+    };
+    let record = async |snapshot: WorkingSet| {
+        WORKING
+            .scope(Some(snapshot).into(), async {
+                writer
+                    .record(
+                        failure(),
+                        None,
+                        &McpPolicy::default(),
+                        Default::default(),
+                        None,
+                    )
+                    .await
+            })
+            .await
+    };
+    let mut stale = WorkingSet::default();
+    stale.reset(snapshot.sequence);
+    record(snapshot).await.unwrap();
+    let response = read(RecordFamily::Response).await;
+    assert_eq!(
+        string(&response.payload, "observed_failure_code").unwrap(),
+        "MCP_PROTOCOL"
+    );
+    assert_eq!(string(&response.payload, "delivery").unwrap(), "not_sent");
+    assert!(response.final_record && read(RecordFamily::Attempt).await.final_record);
+    assert!(matches!(
+        record(stale).await,
+        Err(RuntimeError::Storage(crate::store::StoreError::Conflict))
+    ));
+    assert_eq!(read(RecordFamily::Response).await, response);
+}
 fn rpc() -> McpRpcError {
     McpRpcError::from_bytes(ERROR, &Limits::default()).unwrap()
 }

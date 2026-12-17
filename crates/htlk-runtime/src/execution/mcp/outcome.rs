@@ -87,6 +87,13 @@ impl OutcomeWriter<'_> {
         let attempt_id = &attempt.key.id;
         let current = runtime.store.record(lease.run_id(), &attempt.key).await?;
         let writes = response_writes(&current, response.clone(), false)?;
+        // Discovery may have closed the session before a lease renewal advanced
+        // the scheduler sequence. Preserve its failure rather than reconnecting
+        // to a closed session. The transaction still fences the lease and CASes
+        // the unchanged attempt; dispatch already invalidates its own snapshot.
+        if current == *attempt {
+            crate::execution::working::with(|set| set.reset(0));
+        }
         match step::commit(
             runtime,
             lease,

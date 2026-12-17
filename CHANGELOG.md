@@ -141,6 +141,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Fixed
 
+- Preserve the original MCP discovery failure when the coordinator renews its
+  lease during negotiation, avoiding a second lookup on a closed session.
 - Preserve the original MCP request's progress token when another creation
   reply reuses its task ID and fails registration.
 - Preserve MCP bearer challenge parameters across repeated `WWW-Authenticate`
