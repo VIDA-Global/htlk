@@ -233,7 +233,14 @@ fn edit(row: &mut RecordWrite, key: &str, value: Value) {
 
 #[actix::test]
 async fn stale_or_terminal_ancestors_fail_before_callback_publication() {
+    let foreign = InvocationId::new(
+        seed("callbacks").root_scope,
+        &"other".parse().unwrap(),
+        &Limits::default(),
+    )
+    .unwrap();
     for (index, key, value) in [
+        (2, "invocation_id", Value::Text(foreign.to_string())),
         (0, "status", Value::Text("failed".into())),
         (1, "status", Value::Text("failed".into())),
         (2, "owner_fence", Value::Integer(2)),
@@ -253,6 +260,18 @@ async fn stale_or_terminal_ancestors_fail_before_callback_publication() {
     for index in 0..3 {
         let r = Run::new(|rows| rows[index].final_record = true).await;
         assert_eq!(r.sample().await.unwrap_err(), StoreError::Fenced);
+    }
+    for (index, key, value) in [
+        (
+            2,
+            "server_digest",
+            Value::Text(hash_bytes(b"another").to_string()),
+        ),
+        (1, "deadline_ms", Value::Null),
+        (1, "status", Value::Integer(1)),
+    ] {
+        let r = Run::new(|rows| edit(&mut rows[index], key, value)).await;
+        assert_eq!(r.sample().await.unwrap_err(), StoreError::Corrupt);
     }
 }
 
