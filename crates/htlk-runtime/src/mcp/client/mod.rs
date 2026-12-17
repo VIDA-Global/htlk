@@ -50,6 +50,8 @@ pub use receiver::*;
 pub use tasks::*;
 mod services;
 mod subscriptions;
+#[cfg(test)]
+mod tests;
 mod work;
 mod workers;
 pub use interactions::url::{
