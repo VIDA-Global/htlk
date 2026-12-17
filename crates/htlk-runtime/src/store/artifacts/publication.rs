@@ -54,9 +54,8 @@ fn check_producer(
         ArtifactProducer::RunInput { run_id, .. } if run_id != run => {
             return Err(StoreError::Corrupt);
         }
-        ArtifactProducer::RunInput { .. } if !metadata.input_artifact_ids().is_empty() => {
-            return Err(StoreError::Corrupt);
-        }
+        // ArtifactMetadata::from_value has already rejected run-input lineage.
+        ArtifactProducer::RunInput { .. } => {}
         ArtifactProducer::NodeOutput {
             invocation_id,
             port,
@@ -64,7 +63,6 @@ fn check_producer(
             let invocation = load_invocation(tx, run, invocation_id, limits)?;
             verify_output(&invocation, port.as_str(), metadata)?;
         }
-        _ => {}
     }
     Ok(())
 }

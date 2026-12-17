@@ -88,6 +88,9 @@ async fn a_success_manifest_cannot_pass_off_another_producers_bytes_as_its_own()
     let second = invocation(&lease, "second");
     let before = store.run_header(lease.run_id()).await.unwrap();
     for payload in [
+        Value::Map(
+            Map::try_from_entries([("status".into(), Value::Text("succeeded".into()))]).unwrap(),
+        ),
         success_payload(&input),
         success_payload(&output),
         manifest("null"),
@@ -114,6 +117,82 @@ async fn a_success_manifest_cannot_pass_off_another_producers_bytes_as_its_own()
             .unwrap()
             .payload,
         absent.payload
+    );
+}
+
+fn altered(input: &PreparedArtifact, field: &str, replacement: Value) -> RecordWrite {
+    let mut record = write(input);
+    let Value::Map(fields) = &record.payload else {
+        panic!()
+    };
+    let entries = fields.iter().map(|(key, value)| {
+        let chosen = if key == field { &replacement } else { value };
+        (key.to_owned(), chosen.clone())
+    });
+    record.payload = Value::Map(Map::try_from_entries(entries).unwrap());
+    record
+}
+
+#[actix::test]
+async fn staged_bytes_cannot_authorize_an_unknown_profile_foreign_run_or_invented_input_lineage() {
+    let (store, input, lease) = setup().await;
+    store.stage_artifact(&input).await.unwrap();
+    let limits = Limits::default();
+    let foreign = PreparedArtifact::new(
+        &registration::tests::executable().0,
+        ArtifactInput {
+            producer: ArtifactProducer::RunInput {
+                run_id: RunId::new("another-run".into(), &limits).unwrap(),
+                extension_number: 0,
+                port: "seed".parse().unwrap(),
+            },
+            value_type: input.metadata().value_type(),
+            value: &Value::Text("protected".into()),
+            input_artifact_ids: vec![],
+            security_labels: input.metadata().security_labels().clone(),
+            accepted_at: 1,
+        },
+        &limits,
+    )
+    .unwrap();
+    assert_eq!(foreign.bytes(), input.bytes());
+    let lineage = Value::Array(vec![Value::Text(
+        foreign.metadata().artifact_id().to_string(),
+    )]);
+    let unknown = Value::Text(Digest::from_bytes([0; 32]).to_string());
+    let before = store.run_header(lease.run_id()).await.unwrap();
+    for (bad, error) in [
+        (write(&foreign), StoreError::Corrupt),
+        (
+            altered(&input, "input_artifact_ids", lineage),
+            StoreError::Corrupt,
+        ),
+        (
+            altered(&input, "validation_profile", unknown),
+            StoreError::Missing,
+        ),
+    ] {
+        let key = bad.key.clone();
+        assert_eq!(
+            store.commit(&lease, transition("input", vec![bad])).await,
+            Err(error)
+        );
+        assert_eq!(store.run_header(lease.run_id()).await.unwrap(), before);
+        assert_eq!(
+            store.record(lease.run_id(), &key).await,
+            Err(StoreError::Missing)
+        );
+    }
+    store
+        .commit(&lease, transition("input", vec![write(&input)]))
+        .await
+        .unwrap();
+    assert_eq!(
+        &store
+            .artifact_metadata(input.metadata().artifact_id())
+            .await
+            .unwrap(),
+        input.metadata()
     );
 }
 
