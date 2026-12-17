@@ -59,6 +59,34 @@ fn json_and_map_lookup_charge_utf8_key_bytes_at_each_search_level() {
 }
 
 #[test]
+fn record_lookup_charges_the_declared_width_even_for_sparse_values() {
+    let limits = Limits::default();
+    let root = JsonDocument::new(r#"{"a":1,"π":1}"#.as_bytes(), &limits).unwrap();
+    let fields =
+        ["a", "b", "c", "π"].map(|name| (name.into(), Port::new(T::builtin(P::Integer), false)));
+    let record = T::new(K::Record(fields.into()), TypeContext::Value, &limits).unwrap();
+    let read = |name: &str| {
+        project_typed_value(
+            root.value(),
+            &record,
+            &[PathStep::Field(name.into())],
+            None,
+            &limits,
+            &POLICY,
+        )
+        .unwrap()
+    };
+    let ascii = read("a");
+    let unicode = read("π");
+    assert_eq!(unicode.value, ResultValue::Present(Value::Integer(1)));
+    assert_eq!(ascii.value, unicode.value);
+    // Declaration scan adds three visits and four key bytes (b, c, π).
+    // Selection compares one additional UTF-8 byte at each of three levels.
+    assert_eq!(unicode.usage.steps, ascii.usage.steps + 7 + 3);
+    assert_eq!(read("c").value, ResultValue::Absent);
+}
+
+#[test]
 fn mixed_container_alternatives_do_not_grant_each_other_path_steps() {
     let limits = Limits::default();
     let ty = |kind| T::new(kind, TypeContext::Value, &limits).unwrap();
