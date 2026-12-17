@@ -11,7 +11,14 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     const {id, method, params} = JSON.parse(line);
     const send = result => console.log(JSON.stringify({jsonrpc:'2.0', id, result}));
     if (method === 'initialize') {
-        send({protocolVersion:'2025-11-25', capabilities:{completions:{},resources:{subscribe:true}}, serverInfo:{name:'docs',version:'1'}});
+        send({protocolVersion:'2025-11-25', capabilities:{completions:{},resources:{subscribe:true},tasks:{list:{}}}, serverInfo:{name:'docs',version:'1'}});
+    } else if (method === 'tasks/list') {
+        const cursors = [undefined, '', 'π%2F'];
+        const index = cursors.indexOf(params.cursor);
+        if (index < 0) process.exit(42);
+        const date = '2026-01-01T00:00:00Z';
+        const task = {taskId:`remote-${index}`,status:'working',createdAt:date,lastUpdatedAt:date,ttl:null};
+        send({tasks:[task],nextCursor:index === 1 ? 'π%2F' : ''});
     } else if (method === 'resources/subscribe' || method === 'resources/unsubscribe') {
         const desired = method === 'resources/subscribe';
         if (!['file:///a%2Fb','file:///held'].includes(params.uri) || active === desired) process.exit(41);
@@ -82,6 +89,34 @@ async fn peer(persistence: Option<McpClientPersistence>) -> (NativeMcpClient, Mc
         .await
         .unwrap();
     (client, session)
+}
+
+#[actix::test]
+async fn inventory_follows_empty_and_unicode_cursors_but_stops_on_a_cycle() {
+    let (client, session) = peer(None).await;
+    for (items, count, stop) in [
+        (2, 2, McpTaskError::Limit),
+        (3, 3, McpTaskError::InvalidResponse),
+    ] {
+        let limits = McpTaskLimits::new(4096, 2000, 4, items, 16384, 10).unwrap();
+        let inventory = session
+            .list_remote_tasks(limits, Arc::new(McpCancellation::new()))
+            .await
+            .unwrap();
+        assert!(!inventory.complete);
+        assert_eq!(inventory.stop, Some(stop));
+        let ids = inventory
+            .tasks
+            .iter()
+            .map(|task| task.task_id())
+            .collect::<Vec<_>>();
+        assert_eq!(ids, ["remote-0", "remote-1", "remote-2"][..count]);
+        let last = inventory.last_reply.unwrap().value.unwrap().unwrap();
+        assert_eq!(last.next_cursor.as_deref(), Some(""));
+        assert_eq!(last.tasks[0].task_id(), "remote-2");
+    }
+    session.close().await.unwrap();
+    client.shutdown().await.unwrap();
 }
 
 async fn complete(
