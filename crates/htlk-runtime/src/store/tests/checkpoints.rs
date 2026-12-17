@@ -1,5 +1,30 @@
 use super::*;
 
+#[actix::test]
+async fn run_pages_count_each_utf8_identifier_and_its_separator_before_returning_any_row() {
+    let store = SqliteStore::in_memory(StoreConfig::default())
+        .await
+        .unwrap();
+    let first = populate(&store, "alpha").await;
+    let second = populate(&store, "café").await;
+    let mut reader = store.clone();
+    reader.config.limits.max_document_bytes = 12;
+    assert_eq!(
+        reader.running_runs(None, 2).await.unwrap(),
+        [first.clone(), second.clone()]
+    );
+    reader.config.limits.max_document_bytes = 11;
+    assert_eq!(reader.running_runs(None, 2).await, Err(StoreError::Invalid));
+    assert_eq!(
+        reader.running_runs(None, 1).await.unwrap(),
+        std::slice::from_ref(&first)
+    );
+    assert_eq!(
+        reader.running_runs(Some(&first), 2).await.unwrap(),
+        [second]
+    );
+}
+
 async fn populate(store: &SqliteStore, name: &str) -> RunId {
     let run = seed(name);
     store.create_run(run.clone()).await.unwrap();
