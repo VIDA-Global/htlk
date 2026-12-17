@@ -24,12 +24,16 @@ pub fn variables<'a>(
     let mut pos = 0;
     while pos < template.len() {
         let c = template[pos..].chars().next().expect("remaining character");
-        pos = match c {
+        let next = match c {
             '{' => expression(template, pos, &mut names)?,
             '%' if percent(template.as_bytes(), pos) => pos + 3,
             _ if literal(c) => pos + c.len_utf8(),
             _ => return Err(invalid(pos)),
         };
+        if template.get(pos..next).is_none_or(str::is_empty) {
+            return Err(invalid(pos));
+        }
+        pos = next;
     }
     Ok(names)
 }
@@ -75,18 +79,12 @@ fn valid_name(name: &str) -> bool {
         if part.is_empty() {
             return false;
         }
-        let b = part.as_bytes();
-        let mut pos = 0;
-        while pos < b.len() {
-            if b[pos].is_ascii_alphanumeric() || b[pos] == b'_' {
-                pos += 1;
-            } else if b[pos] == b'%' && percent(b, pos) {
-                pos += 3;
-            } else {
-                return false;
-            }
-        }
-        true
+        // The two digits of each valid percent triplet are themselves alphanumeric.
+        part.bytes().enumerate().all(|(pos, byte)| {
+            byte.is_ascii_alphanumeric()
+                || byte == b'_'
+                || byte == b'%' && percent(part.as_bytes(), pos)
+        })
     })
 }
 fn literal(c: char) -> bool {
@@ -101,6 +99,26 @@ fn literal(c: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn adjacent_expressions_keep_encoded_names_and_exact_utf8_fault_offsets() {
+        let limits = Limits::default();
+        let prefix = "雪%20{a}{?b,%2F._0}";
+        assert_eq!(
+            variables(prefix, &limits).unwrap(),
+            BTreeSet::from(["a", "b", "%2F._0"])
+        );
+        for bad in ["a%", "%f", "%GG", "%fg", "%gF", "x.%2", "a..b"] {
+            let start = format!("{prefix}{{+first,x:3,");
+            let template = format!("{start}{bad}}}");
+            assert!(
+                matches!(
+                    variables(&template, &limits),
+                    Err(DocumentError::InvalidUriTemplate { offset }) if offset == start.len()
+                ),
+                "{template}"
+            );
+        }
+    }
     #[test]
     fn rfc_operators_modifiers_and_exact_names() {
         for op in ["", "+", "#", ".", "/", ";", "?", "&"] {
