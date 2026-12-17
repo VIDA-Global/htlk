@@ -1,6 +1,7 @@
 use super::*;
 mod integrity;
 mod publication;
+mod retention;
 use crate::{
     Authorization, HostContext, NativeRegistry, Runtime, RuntimeConfig, RuntimePolicy,
     artifact::ArtifactInput, failure::RuntimeFailure, identity::InvocationId,
