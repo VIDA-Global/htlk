@@ -1,6 +1,32 @@
 use super::*;
 
 #[test]
+fn projection_counts_the_projected_expression_once_at_any_parent_depth() {
+    let mut expression = expr(E::Get {
+        value: Box::new(expr(E::List(vec![Expression::literal(L::Boolean(true))]))),
+        path: vec![PathStep::Index(0)],
+    });
+    for depth in 3..=5 {
+        let check = |max_expression_depth| {
+            evaluate(
+                &expression,
+                ExpressionContext::Eval,
+                &EvaluationFrame::default(),
+                &Limits::default(),
+                &EvaluatorLimits {
+                    max_expression_depth,
+                    ..POLICY
+                },
+            )
+            .map(|result| result.value)
+        };
+        assert_eq!(check(depth), Ok(Present(Value::Bool(depth != 4))));
+        assert_eq!(check(depth - 1), Err(Error::Limit("expression depth")));
+        expression = expr(E::Not(Box::new(expression)));
+    }
+}
+
+#[test]
 fn declared_absence_is_distinct_from_unknown_members_and_invalid_indices() {
     let source = ValueReference::Input("input".parse().unwrap());
     let mut frame = EvaluationFrame::default();
