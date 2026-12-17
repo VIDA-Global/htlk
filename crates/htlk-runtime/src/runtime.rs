@@ -1,4 +1,6 @@
 //! Authenticated host-facing registration over immutable native admission.
+#[cfg(test)]
+mod tests;
 
 use crate::{
     ExecutableVerificationError, NativeRegistry, VerifiedExecutable,
