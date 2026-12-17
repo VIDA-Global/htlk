@@ -916,34 +916,34 @@ fn loopback(url: &Url) -> bool {
     })
 }
 fn resource_locations(resource: &Url) -> Vec<Url> {
-    inserted_locations(resource, "oauth-protected-resource", false)
-}
-fn issuer_locations(issuer: &Url) -> Vec<Url> {
-    let mut locations = inserted_locations(issuer, "oauth-authorization-server", false);
-    locations.truncate(1);
-    locations.extend(inserted_locations(issuer, "openid-configuration", true));
-    locations
-}
-fn inserted_locations(base: &Url, name: &str, append: bool) -> Vec<Url> {
-    let path = base.path().trim_end_matches('/');
-    let root = format!("/.well-known/{name}");
-    let mut first = base.clone();
-    first.set_query(None);
-    first.set_path(&format!("{root}{path}"));
-    let mut locations = vec![first];
+    let path = resource.path().trim_end_matches('/');
+    let root = "/.well-known/oauth-protected-resource";
+    let mut locations = vec![metadata_url(resource, &format!("{root}{path}"))];
     if !path.is_empty() {
-        let mut second = base.clone();
-        second.set_query(None);
-        second.set_path(&if append {
-            format!("{path}{root}")
-        } else {
-            root
-        });
-        if !append || name == "openid-configuration" {
-            locations.push(second);
-        }
+        locations.push(metadata_url(resource, root));
     }
     locations
+}
+fn issuer_locations(issuer: &Url) -> Vec<Url> {
+    let path = issuer.path().trim_end_matches('/');
+    let openid = "/.well-known/openid-configuration";
+    let mut locations = vec![
+        metadata_url(
+            issuer,
+            &format!("/.well-known/oauth-authorization-server{path}"),
+        ),
+        metadata_url(issuer, &format!("{openid}{path}")),
+    ];
+    if !path.is_empty() {
+        locations.push(metadata_url(issuer, &format!("{path}{openid}")));
+    }
+    locations
+}
+fn metadata_url(base: &Url, path: &str) -> Url {
+    let mut location = base.clone();
+    location.set_query(None);
+    location.set_path(path);
+    location
 }
 fn reserved_authorization(key: &str) -> bool {
     matches!(

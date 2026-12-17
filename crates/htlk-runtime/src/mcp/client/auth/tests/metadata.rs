@@ -4,6 +4,50 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 struct ResourceOnly(Url);
 
 #[test]
+fn optional_issuer_does_not_make_a_mismatched_issuer_or_empty_code_acceptable() {
+    let client = client(512);
+    let pending = client.begin_authorization(discovery(), entropy()).unwrap();
+    let callback = |query: &str| {
+        client.callback(
+            &pending,
+            &url(&format!("{REDIRECT}?state={}&{query}", pending.state)),
+        )
+    };
+    assert_eq!(callback("code=abc").unwrap(), "abc");
+    for invalid in [
+        "code=",
+        "code=abc&iss=https://wrong.invalid",
+        "code=a&code=b",
+        "code=a&error=denied",
+    ] {
+        assert_eq!(callback(invalid), Err(OAuthError::Callback));
+    }
+    assert_eq!(callback("error=denied"), Err(OAuthError::Denied));
+}
+
+#[test]
+fn malformed_bearer_parameters_do_not_supply_partial_authorization_scopes() {
+    let parse = |field| challenge(StatusCode::UNAUTHORIZED, field);
+    for field in [
+        r#"Bearer =abc, scope=read"#,
+        r#"Bearer invalid name=x, scope=read"#,
+        r#"Bearer realm="closed"suffix, scope=read"#,
+        r#"Bearer scope=read, realm="unfinished"#,
+        r#"Bearer scope=read, realm="trailing\"#,
+        r#"Bearer realm=a\b, scope=read"#,
+    ] {
+        assert!(
+            matches!(parse(field), Err(OAuthError::Challenge)),
+            "{field}"
+        );
+    }
+    let valid = parse(r#"Bearer realm="x\", scope=write", scope=read"#)
+        .unwrap()
+        .unwrap();
+    assert_eq!(valid.scopes().unwrap(), ["read"]);
+}
+
+#[test]
 fn issuer_advertisement_requires_an_exact_callback_issuer_and_clean_code() {
     let client = client(512);
     let discovery = OAuthDiscovery {
@@ -44,6 +88,12 @@ fn discovery_preserves_issuer_paths_and_never_forwards_resource_queries() {
             })
             .collect::<Vec<_>>()
     };
+    assert_eq!(
+        paths(resource_locations(&url(
+            "https://service.invalid/?tenant=one"
+        ))),
+        ["/.well-known/oauth-protected-resource"]
+    );
     assert_eq!(
         paths(issuer_locations(&url(ISSUER))),
         [
