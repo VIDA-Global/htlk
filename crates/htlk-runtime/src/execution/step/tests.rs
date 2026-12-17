@@ -1,6 +1,7 @@
 //! Ordered host-reply interleavings against actual fenced SQLite transitions.
 use super::*;
 mod batching;
+mod outputs;
 use crate::{
     Authorization, NativeRegistry, RuntimeConfig, RuntimePolicy,
     clock::CoordinatorClock,
