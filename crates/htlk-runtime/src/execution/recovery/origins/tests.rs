@@ -1,6 +1,33 @@
 use super::*;
 
 #[actix::test]
+async fn a_scope_cannot_claim_an_unknown_use_or_a_non_mounting_node() {
+    let (runtime, _, lease, _) = step::tests::waiting_run().await;
+    let mut scope_record = step::tests::root_state(&runtime, &lease).await.record;
+    let root = field(&scope_record.payload, "definition_digest")
+        .unwrap()
+        .clone();
+    let tag = |name: &str| Value::Text(name.into());
+    for parts in [
+        vec![tag("node")],
+        vec![tag("root"), root.clone(), tag("review")],
+        vec![tag("node"), root.clone(), tag("review")],
+        vec![tag("node"), root, tag("missing")],
+        vec![
+            tag("node"),
+            tag(&Digest::from_bytes([1; 32]).to_string()),
+            tag("review"),
+        ],
+    ] {
+        scope_record.payload =
+            replace(&scope_record.payload, [("scope_use", Value::Array(parts))]).unwrap();
+        let mut roots = BTreeSet::new();
+        assert!(scope(&runtime, &scope_record, &mut roots).await.is_err());
+        assert!(roots.is_empty());
+    }
+}
+
+#[actix::test]
 async fn scope_status_and_admission_must_agree_with_the_checkpoint_and_finality() {
     let (runtime, _, lease, _) = step::tests::waiting_run().await;
     let original = control::all(&runtime, &lease, RecordFamily::Scope)
