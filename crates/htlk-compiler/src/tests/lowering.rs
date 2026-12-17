@@ -1,5 +1,6 @@
 use super::*;
 mod closure;
+mod loops;
 
 #[test]
 fn unused_declarations_still_obey_namespace_and_type_spelling_rules() {
