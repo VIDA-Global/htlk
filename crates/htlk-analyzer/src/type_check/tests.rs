@@ -1,4 +1,5 @@
 use super::*;
+mod projections;
 use ExpressionTypeError::{AmbiguousGeneric, InferenceLimit};
 
 fn ty(kind: K) -> T {
