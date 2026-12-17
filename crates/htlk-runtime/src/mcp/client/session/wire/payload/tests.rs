@@ -5,6 +5,7 @@ fn selected_member_retains_lexical_evidence_across_escaped_keys_and_nested_decoy
     let limits = Limits::default();
     for value in [
         r#"[ {"k":"} ] \""} , 0 ]"#,
+        r#"{"π":"[{}]","empty":"","nested":[["雪\\",{"}":"]"}]]}"#,
         r#""a\\b\"c""#,
         "1.00e+2",
         "false",
@@ -37,6 +38,7 @@ fn absent_or_incomplete_spans_do_not_produce_partial_evidence() {
         r#"{"result":}"#,
         r#"{"result":"unfinished"#,
         r#"{"result":[{"partial":true}"#,
+        r#"{"result":{"key":"}]"#,
         r#"{"result":"#,
         r#"{"\q":1}"#,
     ] {

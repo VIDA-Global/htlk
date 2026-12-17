@@ -85,15 +85,16 @@ fn value_end(bytes: &[u8], start: usize) -> Result<usize, RuntimeFailure> {
 }
 fn container_end(bytes: &[u8], start: usize) -> Result<usize, RuntimeFailure> {
     let mut depth = 0usize;
-    let mut remaining = &bytes[start..];
-    while let Some((&byte, rest)) = remaining.split_first() {
-        let at = bytes.len() - remaining.len();
-        remaining = rest;
+    let scan = |offset| bytes.iter().enumerate().skip(offset);
+    let mut cursor = scan(start);
+    while let Some((at, &byte)) = cursor.next() {
         match byte {
-            b'"' => {
-                remaining = &bytes[string_end(bytes, at)?..];
+            b'"' => cursor = scan(string_end(bytes, at)?),
+            b'{' | b'[' => {
+                depth = depth
+                    .checked_add(1)
+                    .ok_or_else(FailureCode::McpProtocol.on_missing())?;
             }
-            b'{' | b'[' => depth += 1,
             b'}' | b']' => {
                 depth = depth
                     .checked_sub(1)
