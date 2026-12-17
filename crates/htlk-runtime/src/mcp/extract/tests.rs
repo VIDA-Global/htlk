@@ -1,4 +1,5 @@
 use super::*;
+mod fragments;
 
 fn extract(raw: &str, policy: &ExtractionPolicy) -> ExtractionReport {
     let limits = Limits::default();
