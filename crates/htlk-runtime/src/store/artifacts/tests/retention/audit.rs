@@ -1,6 +1,59 @@
 use super::*;
 
 #[actix::test]
+async fn nested_references_protect_artifacts_until_the_consumers_own_audit_window_ends() {
+    let (store, artifact, producer) = published().await;
+    let fingerprint = store
+        .run_header(producer.run_id())
+        .await
+        .unwrap()
+        .fingerprint;
+    let limits = &Limits::default();
+    let run = RunId::new("consumer".into(), limits).unwrap();
+    store
+        .create_run(RunSeed {
+            root_scope: ScopeInstanceId::root(&run, limits).unwrap(),
+            run_id: run.clone(),
+            fingerprint,
+            actor: "host".into(),
+            causation: "consume".into(),
+            timestamp_ms: 1,
+        })
+        .await
+        .unwrap();
+    let consumer = store.acquire(&run, "reader".into(), 1, 100).await.unwrap();
+    let reference = Value::Text(artifact.metadata().artifact_id().to_string());
+    let inputs = Value::Array(vec![Value::Null, reference]);
+    let evidence = RecordWrite {
+        key: RecordKey {
+            family: RecordFamily::Observation,
+            id: "inputs".into(),
+        },
+        expected_revision: None,
+        final_record: true,
+        payload: Value::Map(Map::try_from_entries([("sources".into(), inputs)]).unwrap()),
+    };
+    store
+        .commit(&consumer, transition("link", vec![evidence]))
+        .await
+        .unwrap();
+    finish(&store, &producer).await;
+    let expire = |now| store.expire_artifact(artifact.metadata(), "owner", now, 5);
+    assert_eq!(expire(6).await.unwrap(), RetentionDisposition::Protected);
+    let mut end = transition("done", vec![]);
+    end.context.timestamp_ms = 7;
+    end.next_status = Some(RunStatus::Succeeded);
+    store.commit(&consumer, end).await.unwrap();
+    assert_eq!(expire(11).await.unwrap(), RetentionDisposition::Protected);
+    assert_eq!(store.collect_garbage(None, 2).await.unwrap().removed, 0);
+    assert_eq!(
+        expire(12).await.unwrap(),
+        RetentionDisposition::Expired { at_ms: 12 }
+    );
+    assert_eq!(store.collect_garbage(None, 2).await.unwrap().removed, 1);
+}
+
+#[actix::test]
 async fn expiry_requires_a_decodable_terminal_journal_boundary() {
     let (store, artifact, lease) = published().await;
     finish(&store, &lease).await;
