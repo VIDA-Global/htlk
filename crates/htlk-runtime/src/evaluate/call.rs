@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(test)]
+mod tests;
 #[inline(never)]
 pub(super) fn call(
     origin: &Expression,
