@@ -208,6 +208,47 @@ async fn byte_limited_pages_resume_after_whole_subscriptions_only() {
 }
 
 #[actix::test]
+async fn another_live_session_cannot_restore_or_unsubscribe_the_original_session() {
+    let mut f = Fixture::new().await;
+    let operation = f.start(URI).await;
+    let active = f
+        .store
+        .settle_mcp_subscription(&f.owner, &operation, Acknowledged, 10)
+        .await
+        .unwrap();
+    let original = f.session;
+    f.session = f
+        .store
+        .open_mcp_epoch(&f.owner, SERVER, 10)
+        .await
+        .unwrap()
+        .id;
+    let restore = McpSubscriptionRestore {
+        id: active.id(),
+        previous_session: original,
+        session: f.session,
+    };
+    assert!(matches!(
+        f.store
+            .restore_mcp_subscription(&f.owner, restore, budget(), 10)
+            .await,
+        Err(StoreError::Conflict)
+    ));
+    assert_eq!(f.read().await.unwrap().revision(), active.revision());
+    let Retained(record) = f.set(URI, "first", false).await else {
+        panic!("a different epoch dispatched an unsubscribe")
+    };
+    assert_eq!(record.state(), McpSubscriptionState::Active);
+    assert_eq!(record.desired_consumers(), 0);
+    f.session = original;
+    let Dispatch { operation, .. } = f.set(URI, "first", false).await else {
+        panic!()
+    };
+    assert_eq!(operation.action(), McpSubscriptionAction::Unsubscribe);
+    assert_eq!(operation.session(), original);
+}
+
+#[actix::test]
 async fn reopening_preserves_desire_but_only_explicit_restoration_can_dispatch() {
     let mut f = Fixture::new().await;
     let old = f.start(URI).await;
@@ -228,6 +269,18 @@ async fn reopening_preserves_desire_but_only_explicit_restoration_can_dispatch()
     assert_eq!(gap.state(), McpSubscriptionState::Gap);
     assert_eq!(gap.desired_consumers(), 2);
     assert_eq!(gap.operation(), Some(old.id()));
+    let wrong = McpSubscriptionRestore {
+        id: gap.id(),
+        previous_session: Digest::from_bytes([77; 32]),
+        session: f.session,
+    };
+    assert!(matches!(
+        f.store
+            .restore_mcp_subscription(&f.owner, wrong, budget(), 10)
+            .await,
+        Err(StoreError::Conflict)
+    ));
+    assert_eq!(f.read().await.unwrap().revision(), gap.revision());
     let restore = McpSubscriptionRestore {
         id: gap.id(),
         previous_session,
