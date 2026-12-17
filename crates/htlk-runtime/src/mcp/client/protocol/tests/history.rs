@@ -47,6 +47,16 @@ fn parallel_sampling_results_may_reorder_but_must_close_the_exact_preceding_set(
         );
     }
     for history in [
+        format!(r#"{{"role":"user","content":{RESULT}}}"#),
+        format!(
+            r#"{},{{"role":"user","content":{RESULT}}}"#,
+            pair(USE, TEXT)
+        ),
+        format!(
+            r#"{},{{"role":"user","content":{}}}"#,
+            pair(&uses, RESULT),
+            second(RESULT)
+        ),
         pair(&uses, RESULT),
         pair(&uses, &format!("{RESULT},{RESULT}")),
         pair(&uses, &format!("{replies},{TEXT}")),
