@@ -1,5 +1,21 @@
 use super::*;
 
+pub(super) fn operation_catalogs(
+    tools: &str,
+    resources: &str,
+    templates: &str,
+    prompts: &str,
+    schemas: &str,
+) -> MCPCatalogInputs {
+    let header = format!(
+        r#""catalog_version":"0.1","mcp_protocol_version":"2025-11-25","servers":{{"service":{{"deployment_id":"fixture","transport":"stdio","implementation_name":"fixture","implementation_version":"1"}}}},"schema_documents":{schemas}"#
+    );
+    let json = format!(
+        r#"{{"tools":{{{header},"tools":{tools}}},"resources":{{{header},"resources":{resources},"templates":{templates}}},"prompts":{{{header},"prompts":{prompts}}}}}"#
+    );
+    MCPCatalogInputs::from_json(json.as_bytes(), &Limits::default()).unwrap()
+}
+
 pub(super) fn compiler() -> (Compiler, CanonicalDocument) {
     let l = Limits::default();
     let policy = PolicyDocument::new(

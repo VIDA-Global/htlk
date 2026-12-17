@@ -3,7 +3,7 @@ use htlk_compiler::executable::{cbor::Limits, digest::Digest};
 use htlk_compiler::{analyzer::NativeSchemaOptions, executable::*, *};
 use std::collections::BTreeMap;
 mod support;
-use support::{bundle_with_sources, catalogs, compiler};
+use support::{bundle_with_sources, catalogs, compiler, operation_catalogs};
 
 #[test]
 fn canonical_success_is_exact_enveloped_and_source_free() {
@@ -566,22 +566,6 @@ fn join_fanout_requiredness_is_combined_and_request_json_is_closed() {
         &output.canonical_document.fields().scopes[&output.canonical_document.fields().root_scope];
     assert!(root.fields().inputs.get("value").unwrap().required());
     assert!(JoinSpec::from_json(br#"{"id":"test.join","left_alias":"left","right_alias":"right","edges":[],"inputs":[],"outputs":[],"guard":true}"#,&Limits::default()).is_err());
-}
-
-fn operation_catalogs(
-    tools: &str,
-    resources: &str,
-    templates: &str,
-    prompts: &str,
-    schemas: &str,
-) -> MCPCatalogInputs {
-    let header = format!(
-        r#""catalog_version":"0.1","mcp_protocol_version":"2025-11-25","servers":{{"service":{{"deployment_id":"fixture","transport":"stdio","implementation_name":"fixture","implementation_version":"1"}}}},"schema_documents":{schemas}"#
-    );
-    let json = format!(
-        r#"{{"tools":{{{header},"tools":{tools}}},"resources":{{{header},"resources":{resources},"templates":{templates}}},"prompts":{{{header},"prompts":{prompts}}}}}"#
-    );
-    MCPCatalogInputs::from_json(json.as_bytes(), &Limits::default()).unwrap()
 }
 
 #[test]
