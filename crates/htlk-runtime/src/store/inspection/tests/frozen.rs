@@ -178,6 +178,8 @@ async fn check_feed(
         if page.is_empty() {
             break;
         }
+        assert_eq!(page.len(), 1);
+        assert!(page[0].cursor > after);
         after = page[0].cursor;
         consumer_a.extend(page);
     }

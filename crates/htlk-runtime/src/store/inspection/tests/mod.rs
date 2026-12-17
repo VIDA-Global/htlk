@@ -175,7 +175,7 @@ fn sqlite_byte_bounded_pages_make_progress_without_losing_rows() {
             if page.is_empty() {
                 break;
             }
-            after = page.last().unwrap().cursor;
+            after = advance(after, page.iter().map(|change| change.cursor));
             changes.extend(page);
         }
         assert_eq!(changes.len(), 8);
@@ -203,9 +203,16 @@ fn sqlite_byte_bounded_pages_make_progress_without_losing_rows() {
                 break;
             }
             assert!(page.len() < 5);
-            after = page.last().unwrap().cursor;
+            after = advance(after, page.iter().map(|record| record.cursor));
             records.extend(page);
         }
         assert_eq!(records.len(), 5);
     });
+}
+
+fn advance(after: i64, cursors: impl Iterator<Item = i64>) -> i64 {
+    cursors.fold(after, |previous, next| {
+        assert!(next > previous);
+        next
+    })
 }
