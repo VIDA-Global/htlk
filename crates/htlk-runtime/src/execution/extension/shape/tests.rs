@@ -1,5 +1,7 @@
 use super::*;
 #[cfg(feature = "sqlite")]
+mod checkpoints;
+#[cfg(feature = "sqlite")]
 mod inputs;
 use htlk_executable::{
     BuiltinType, DocumentFields, Edge, EngineIdentity, ExecutionProfile, NodeFields, Port,
