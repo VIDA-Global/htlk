@@ -1,0 +1,80 @@
+use super::*;
+
+#[actix::test]
+async fn due_pages_observe_byte_and_selection_bounds_without_losing_the_next_run() {
+    let mut store = SqliteStore::in_memory(Default::default()).await.unwrap();
+    let mut ids = Vec::new();
+    for prefix in ["a", "b", "c"] {
+        let run = seed(&prefix.repeat(100));
+        ids.push(run.run_id.clone());
+        store.create_run(run).await.unwrap();
+    }
+    assert!(matches!(
+        store.due_runs(0, 2, Some(ids.clone()), vec![]).await,
+        Err(StoreError::Invalid)
+    ));
+    store.config.limits.max_document_bytes = 202;
+    let page = store
+        .due_runs(0, 3, Some(ids.clone()), vec![])
+        .await
+        .unwrap();
+    assert_eq!(page.runs, ids[..2]);
+    let rest = store.due_runs(0, 3, None, page.runs).await.unwrap();
+    assert_eq!(rest.runs, ids[2..]);
+    store.config.limits.max_document_bytes -= 1;
+    assert_eq!(
+        store.due_runs(0, 3, None, vec![]).await.unwrap().runs,
+        ids[..1]
+    );
+    assert!(
+        store
+            .due_runs(0, 3, Some(vec![]), vec![])
+            .await
+            .unwrap()
+            .runs
+            .is_empty()
+    );
+}
+
+#[actix::test]
+async fn stale_parking_and_cached_deadlines_cannot_hide_a_new_checkpoint() {
+    let store = SqliteStore::in_memory(Default::default()).await.unwrap();
+    let run = seed("sequence");
+    let id = &run.run_id;
+    store.create_run(run.clone()).await.unwrap();
+    let lease = store.acquire(id, "worker".into(), 0, 100).await.unwrap();
+    let (initial, _) = store.deadlines(id, 1, None).await.unwrap();
+    assert!(initial.next.is_none());
+    let mut checkpoint = write("run", None, false, 0);
+    checkpoint.key.family = RecordFamily::Usage;
+    checkpoint.payload = Value::Map(
+        cbor::Map::try_from_entries([("deadline_ms".into(), Value::Integer(8))]).unwrap(),
+    );
+    let published = store
+        .commit(&lease, transition("deadline", vec![checkpoint], 2))
+        .await
+        .unwrap();
+    let before = counts(&store).await;
+    assert_eq!(
+        store.park_run(&lease, 3, initial.sequence, 20, false).await,
+        Err(StoreError::Conflict)
+    );
+    assert_eq!(counts(&store).await, before);
+    let (fresh, target) = store.deadlines(id, 7, Some(initial)).await.unwrap();
+    assert_eq!((fresh.sequence, fresh.next), (published.sequence, Some(8)));
+    assert!(target.is_none());
+    assert!(matches!(
+        store.deadlines(id, 8, Some(fresh)).await.unwrap().1,
+        Some(DeadlineTarget::Run)
+    ));
+    let mut corrupt = write("run", Some(1), false, 0);
+    corrupt.key.family = RecordFamily::Usage;
+    store
+        .commit(&lease, transition("corrupt", vec![corrupt], 4))
+        .await
+        .unwrap();
+    assert!(matches!(
+        store.deadlines(id, 7, Some(fresh)).await,
+        Err(StoreError::Corrupt)
+    ));
+}

@@ -6,6 +6,7 @@ mod ownership;
 mod provenance;
 mod publication;
 mod remote;
+mod scheduling;
 use std::{
     path::PathBuf,
     sync::atomic::{AtomicU64, Ordering},
