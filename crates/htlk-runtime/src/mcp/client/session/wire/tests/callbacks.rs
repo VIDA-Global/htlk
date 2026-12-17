@@ -11,6 +11,12 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line 
         send({id:r.id,result:{protocolVersion:"2025-11-25",serverInfo:{name:"peer",version:"1"},capabilities:{tools:{}}}});
     } else if (r.method === "tools/call") {
         parent=r.id;
+        send({id:"ping",method:"ping"});
+    } else if (r.id === "ping" && JSON.stringify(r.result) === "{}" && !r.error) {
+        send({id:"bad",method:"ping",params:[]});
+    } else if (r.id === "bad" && r.error?.code === -32602 && !r.result) {
+        send({id:"unsupported",method:"tasks/list",params:{}});
+    } else if (r.id === "unsupported" && r.error?.code === -32601 && !r.result) {
         ask(7);
     } else if (r.id === 7 && r.result?.roots?.length === 0) {
         ask("7");
