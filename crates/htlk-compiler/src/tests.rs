@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 #[path = "../tests/support/mod.rs"]
 mod support;
 use support::{bundle_with_sources, catalogs, compiler};
+mod admission;
 mod composition;
 mod inspection;
 mod lowering;
