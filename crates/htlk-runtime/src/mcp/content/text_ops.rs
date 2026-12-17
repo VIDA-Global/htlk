@@ -1,5 +1,7 @@
 //! Meter text work and check encoded lengths before allocation.
 use super::*;
+#[cfg(test)]
+mod tests;
 pub(super) fn join_text(
     arguments: &[A],
     _: &NativeCallContext<'_>,
