@@ -1,5 +1,53 @@
 use super::*;
 
+#[actix::test]
+async fn a_cancelled_reply_remains_bound_to_its_work_generation_after_synchronization() {
+    let f = Fixture::new().await;
+    let task = f.task(1).await;
+    let id = task.interaction_id();
+    f.store.cancel_mcp_work(&f.owner, id, 20).await.unwrap();
+    let reply = br#"{"jsonrpc":"2.0","id":1,"error":{"code":-32800,"message":"cancelled"}}"#;
+    let work = f
+        .store
+        .record_mcp_cancelled_reply(&f.owner, id, reply.to_vec(), 21)
+        .await
+        .unwrap();
+    let read = async || {
+        f.store
+            .mcp_received_task(
+                &f.owner,
+                f.source.session,
+                f.source.server,
+                task.task_id(),
+                22,
+            )
+            .await
+    };
+    let change = async |generation: i64| {
+        f.store
+            .connection
+            .call(move |db| {
+                db.execute(
+                    "UPDATE mcp_interactions SET generation=?1 WHERE interaction_id=?2",
+                    params![generation, id.to_string()],
+                )
+            })
+            .await
+            .unwrap();
+    };
+    for stage in ["before synchronization", "after synchronization"] {
+        change(work.generation + 1).await;
+        assert!(matches!(read().await, Err(StoreError::Corrupt)), "{stage}");
+        change(work.generation).await;
+        let restored = read().await.unwrap();
+        assert_eq!(restored.status(), McpReceivedTaskStatus::Cancelled);
+        let result = restored.result().unwrap();
+        assert!(result.is_error());
+        assert_eq!(result.source_reply_digest(), work.reply_digest);
+        assert_eq!(restored.revision, task.revision + 1);
+    }
+}
+
 fn request(id: &str, task: &str, extra: &str) -> JsonDocument {
     let raw = format!(
         r#"{{"jsonrpc":"2.0","id":{id},"method":"tasks/cancel","params":{{"taskId":"{task}"{extra}}}}}"#

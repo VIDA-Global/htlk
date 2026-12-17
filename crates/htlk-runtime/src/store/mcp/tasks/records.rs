@@ -197,6 +197,7 @@ fn source_work(
             || (work.state == McpWorkState::Cancelled
                 && task.status == McpReceivedTaskStatus::Cancelled))
         || work.session != task.session
+        || work.generation != task.generation
     {
         return Err(StoreError::Corrupt);
     }

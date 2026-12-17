@@ -8,6 +8,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Security
 
+- Recheck the original work generation when restoring an MCP receiver task
+  from a saved callback reply.
 - Verify checkpoint digests before artifact expiry and garbage collection so
   corrupted records cannot shorten the saved audit window or authorize deletion.
 - Keep related MCP callbacks within the task's recorded deadline and protection
