@@ -65,6 +65,87 @@ async fn claimed() -> (
 }
 
 #[actix::test]
+async fn remote_acceptance_requires_an_exclusive_matching_task_and_room_for_original_bytes() {
+    let (mut db, owner, address) = claimed().await;
+    let raw = r#"{"taskId":"work","status":"working","createdAt":"1970-01-01T00:00:00.020Z","lastUpdatedAt":"1970-01-01T00:00:00.020Z","ttl":100}"#;
+    let task = McpTaskState::from_document(doc(raw), &Limits::default()).unwrap();
+    let receipt = format!(
+        r#"{{"task":{raw},"_meta":{{"io.modelcontextprotocol/related-task":{{"taskId":"work"}}}}}}"#
+    );
+    let accept = async |db: &SqliteStore, bytes: Vec<u8>| {
+        db.accept_mcp_remote_task(&owner, address, task.clone(), bytes, 20)
+            .await
+    };
+    for invalid in [
+        receipt.replace(r#""taskId":"work"}}}"#, r#""taskId":"other"}}}"#),
+        format!(r#"{{"task":{raw},"content":[]}}"#),
+        format!(r#"{{"task":{raw},"isError":false}}"#),
+    ] {
+        assert_eq!(
+            accept(&db, invalid.into_bytes()).await,
+            Err(StoreError::Invalid)
+        );
+    }
+    let read = async |db: &SqliteStore| {
+        db.inspect_mcp_remote_task_intent(&owner, address.server, address.key)
+            .await
+            .unwrap()
+    };
+    assert!(read(&db).await.task.is_none());
+    // Keep the per-receipt ceiling separate from the cumulative owner budget.
+    let receipt = format!(r#"{{"task":{raw}}}"#);
+    let budget = 1024
+        + intent().descriptor.as_bytes().len()
+        + intent().params.as_bytes().len()
+        + task.document().as_bytes().len()
+        + receipt.len();
+    db.config.limits.max_document_bytes = budget - 1;
+    assert_eq!(
+        accept(&db, receipt.as_bytes().to_vec()).await,
+        Err(StoreError::Budget)
+    );
+    assert!(read(&db).await.acceptance.is_none());
+    db.config.limits.max_document_bytes = budget;
+    accept(&db, receipt.as_bytes().to_vec()).await.unwrap();
+    assert_eq!(read(&db).await.acceptance.unwrap(), receipt.as_bytes());
+    assert_eq!(
+        db.resolve_mcp_remote_task(&owner, address.session, hash_bytes(b"another"), "work", 21)
+            .await
+            .unwrap_err(),
+        StoreError::Fenced
+    );
+}
+
+#[actix::test]
+async fn acceptance_cannot_coexist_with_creation_failure_or_disappear_from_a_saved_task() {
+    let (db, owner, address) = claimed().await;
+    let raw = r#"{"taskId":"work","status":"working","createdAt":"1970-01-01T00:00:00.020Z","lastUpdatedAt":"1970-01-01T00:00:00.020Z","ttl":100}"#;
+    let task = McpTaskState::from_document(doc(raw), &Limits::default()).unwrap();
+    let bytes = format!(
+        r#"{{"task":{raw},"_meta":{{"io.modelcontextprotocol/related-task":{{"taskId":"work"}}}}}}"#
+    )
+    .into_bytes();
+    db.accept_mcp_remote_task(&owner, address, task, bytes, 20)
+        .await
+        .unwrap();
+    let read = || db.inspect_mcp_remote_task_intent(&owner, address.server, address.key);
+    let error = br#"{"code":-32603,"message":"failed"}"#;
+    db.connection
+        .call(|tx| {
+            tx.execute_batch("PRAGMA ignore_check_constraints=ON")?;
+            tx.execute(
+                "UPDATE mcp_remote_tasks SET create_error=?1,create_error_digest=?2",
+                params![error.as_slice(), hash_bytes(error).to_string()],
+            )
+        })
+        .await
+        .unwrap();
+    assert_eq!(read().await.unwrap_err(), StoreError::Corrupt);
+    db.connection.call(|tx| tx.execute("UPDATE mcp_remote_tasks SET create_error=NULL,create_error_digest=NULL,acceptance=NULL,acceptance_digest=NULL",[])).await.unwrap();
+    assert_eq!(read().await.unwrap_err(), StoreError::Corrupt);
+}
+
+#[actix::test]
 async fn only_an_intact_acceptance_can_authorize_callbacks() {
     let (db, owner, address) = claimed().await;
     let McpRemoteTaskAddress {
