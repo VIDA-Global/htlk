@@ -2,6 +2,7 @@ use super::*;
 use McpSubscriptionClaim::{Dispatch, Retained};
 use McpSubscriptionOutcome::{Acknowledged, NotSent};
 mod integrity;
+mod quotas;
 
 const SERVER: Digest = Digest::from_bytes([9; 32]);
 const URI: &str = "test://a";
