@@ -1,7 +1,11 @@
 use super::*;
 
-#[actix::test]
-async fn blocked_observation_expires_at_wake_or_on_a_new_journal_sequence() {
+#[test]
+fn blocked_observation_expires_at_wake_or_on_a_new_journal_sequence() {
+    actix::System::new().block_on(check_blocked_observation());
+}
+
+async fn check_blocked_observation() {
     let (runtime, context, lease, wait) = waiting_run().await;
     let run = lease.run_id();
     let header = runtime.store.run_header(run).await.unwrap();
@@ -32,8 +36,12 @@ async fn blocked_observation_expires_at_wake_or_on_a_new_journal_sequence() {
     assert!(advanced.outputs.is_none());
 }
 
-#[actix::test]
-async fn completed_review_retains_node_history_but_only_publishes_committed_root_outputs() {
+#[test]
+fn completed_review_retains_node_history_but_only_publishes_committed_root_outputs() {
+    actix::System::new().block_on(check_completed_review());
+}
+
+async fn check_completed_review() {
     let (runtime, context, lease, wait) = waiting_run().await;
     let run = lease.run_id();
     let before = runtime.inspect_run(&context, run).await.unwrap();
