@@ -1,4 +1,5 @@
 use super::*;
+mod results;
 use crate::{
     HostContext,
     mcp::{
@@ -15,7 +16,22 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
     const send=result=>console.log(JSON.stringify({jsonrpc:'2.0',id,result}));
     if(method==='initialize'){
         send({protocolVersion:'2025-11-25',serverInfo:{name:'worker',version:'1'},
-            capabilities:{tools:{},tasks:{requests:{tools:{call:{}}}}}});
+            capabilities:{tools:{},tasks:{cancel:{},requests:{tools:{call:{}}}}}});
+    }else if(method==='tasks/result'){
+        const key=params.taskId;
+        const taskId=key==='unrelated'?'other':key;
+        const _meta={'io.modelcontextprotocol/related-task':{taskId}};
+        if(key.startsWith('rpc')||key==='unrelated'){
+            const message=sent.has(key)?'changed':'original';
+            sent.add(key);
+            return console.log(JSON.stringify({jsonrpc:'2.0',id,error:{code:-32603,message,data:null,_meta}}));
+        }
+        send({content:[],isError:key==='failure',_meta});
+    }else if(method==='tasks/cancel'||method==='tasks/get'){
+        const taskId=params.taskId;
+        if(taskId==='missing')return console.log(JSON.stringify({jsonrpc:'2.0',id,error:{code:-32602,message:'unknown'}}));
+        const at='2026-01-01T00:00:00Z';
+        send({taskId,createdAt:at,lastUpdatedAt:at,ttl:null,status:method==='tasks/cancel'?'cancelled':'working'});
     }else if(method==='tools/call'){
         const mode=params.arguments.mode;
         if(sent.has(mode))process.exit(41);
