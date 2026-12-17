@@ -1,0 +1,106 @@
+use super::*;
+
+#[actix::test]
+async fn opening_a_store_enforces_page_and_busy_limits_at_the_inclusive_boundary() {
+    let maximum = StoreConfig {
+        max_page_size: 4096,
+        busy_timeout: Duration::from_secs(60),
+        ..Default::default()
+    };
+    for config in [
+        StoreConfig {
+            max_page_size: 0,
+            ..maximum.clone()
+        },
+        StoreConfig {
+            max_page_size: 4097,
+            ..maximum.clone()
+        },
+        StoreConfig {
+            busy_timeout: maximum.busy_timeout + Duration::from_millis(1),
+            ..maximum.clone()
+        },
+    ] {
+        assert!(matches!(
+            SqliteStore::in_memory(config).await,
+            Err(StoreError::Invalid)
+        ));
+    }
+    let store = SqliteStore::in_memory(maximum).await.unwrap();
+    assert!(store.pending_outbox(4096).await.unwrap().is_empty());
+    assert_eq!(store.pending_outbox(4097).await, Err(StoreError::Invalid));
+}
+
+#[actix::test]
+async fn corrupt_allocator_state_does_not_publish_a_block_or_wrap_the_counter() {
+    let db = TempDb::new();
+    let store = SqliteStore::open(db.path(), StoreConfig::default())
+        .await
+        .unwrap();
+    let connection = ::rusqlite::Connection::open(db.path()).unwrap();
+    connection
+        .pragma_update(None, "ignore_check_constraints", true)
+        .unwrap();
+    let namespace = "0123456789abcdef0123456789abcdef";
+    let set = |name: &str, next: i64| {
+        connection
+            .execute(
+                "UPDATE runtime_identity SET namespace=?1,next_run=?2 WHERE singleton=1",
+                (name, next),
+            )
+            .unwrap();
+    };
+    for (name, next) in [
+        ("abc", 0),
+        ("0123456789ABCDEF0123456789ABCDEF", 0),
+        (namespace, -1),
+    ] {
+        set(name, next);
+        assert_eq!(store.reserve_run_id().await, Err(StoreError::Corrupt));
+        let saved: i64 = connection
+            .query_row("SELECT next_run FROM runtime_identity", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(saved, next);
+    }
+    set(namespace, i64::MAX - 2);
+    for index in [i64::MAX - 1, i64::MAX] {
+        let id = store.reserve_run_id().await.unwrap();
+        assert_eq!(id.as_str(), format!("run:{namespace}:{index}"));
+    }
+    assert_eq!(store.reserve_run_id().await, Err(StoreError::Invalid));
+}
+
+#[actix::test]
+async fn possession_of_a_current_fence_does_not_authorize_a_different_owner() {
+    let store = SqliteStore::in_memory(Default::default()).await.unwrap();
+    let run = seed("identity");
+    store.create_run(run.clone()).await.unwrap();
+    let lease = store
+        .acquire(&run.run_id, "original".into(), 0, 50)
+        .await
+        .unwrap();
+    let other = RunLease {
+        owner: "other".into(),
+        ..lease.clone()
+    };
+    let command = transition("publish", vec![write("result", None, true, 42)], 1);
+    assert_eq!(
+        store.commit(&other, command.clone()).await,
+        Err(StoreError::Fenced)
+    );
+    assert_eq!(counts(&store).await, (1, 2, 2));
+    assert_eq!(store.commit(&lease, command).await.unwrap().sequence, 3);
+    let mut request = runs::HostRequest {
+        principal: "original".into(),
+        method: "start_run".into(),
+        target: "graph".into(),
+        key: String::new(),
+        digest: run.fingerprint,
+    };
+    assert_eq!(
+        store.host_receipt(&request, 2).await,
+        Err(StoreError::Invalid)
+    );
+    request.key = "unused".into();
+    assert_eq!(store.host_receipt(&request, 2).await.unwrap(), None);
+}

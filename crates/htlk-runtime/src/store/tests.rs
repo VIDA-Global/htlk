@@ -2,6 +2,7 @@ use super::*;
 mod callbacks;
 mod checkpoints;
 mod delivery;
+mod ownership;
 mod publication;
 mod remote;
 use std::{
