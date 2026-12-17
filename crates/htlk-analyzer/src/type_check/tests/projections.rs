@@ -84,6 +84,47 @@ fn schema_projection_keeps_only_the_computed_origin_and_checks_the_exact_child_p
 }
 
 #[test]
+fn schema_derived_members_do_not_open_their_enclosing_record_to_unknown_fields() {
+    let (schemas, id) = schema();
+    let mut env = ExpressionTypeEnvironment::default();
+    let source = ValueReference::Input("data".parse().unwrap());
+    env.references
+        .insert(source.clone(), Port::new(ty(K::Schema(id)), true));
+    let child = expr(E::Ref {
+        source,
+        path: vec![PathStep::Field("child".into())],
+    });
+    let record = expr(E::Record(vec![("copy".into(), child)]));
+    let list = expr(E::List(vec![record]));
+    let select = |name: &str| {
+        let get = expr(E::Get {
+            value: Box::new(list.clone()),
+            path: vec![
+                PathStep::Index(0),
+                PathStep::Field(name.into()),
+                PathStep::Field("flag".into()),
+            ],
+        });
+        check_expression_with_schemas(
+            &get,
+            ExpressionContext::Eval,
+            &env,
+            None,
+            &schemas,
+            &Limits::default(),
+        )
+    };
+    assert_eq!(
+        select("copy").unwrap().result().value_type(),
+        &T::builtin(P::Boolean)
+    );
+    assert_eq!(
+        select("missing"),
+        Err(ExpressionTypeError::InvalidProjection)
+    );
+}
+
+#[test]
 fn diagnostics_retain_the_first_invalid_child_and_its_typed_source() {
     use std::error::Error;
     let unknown = expr(E::Ref {
