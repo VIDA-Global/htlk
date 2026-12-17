@@ -504,9 +504,20 @@ fn engine_failure_cancellation_and_shutdown_clean_up_owned_sessions() {
                 )
                 .await
                 .unwrap();
-            let deadline = Instant::now() + Duration::from_secs(5);
+            // Registration and durable intent publication precede the first
+            // observed tool call. Allow the same backend overhead as the run.
+            let deadline =
+                Instant::now() + Duration::from_millis(support::store::io_budget_ms(5000));
             while peer.calls().is_empty() {
-                assert!(Instant::now() < deadline);
+                if Instant::now() >= deadline {
+                    let header = harness.store.run_header(&run.run_id).await.unwrap();
+                    panic!(
+                        "{stop}: dispatch stalled at {:?}, sequence {}, initializations {}",
+                        header.status,
+                        header.sequence,
+                        methods(&peer, "initialize").len()
+                    );
+                }
                 actix::clock::sleep(Duration::from_millis(2)).await;
             }
             if stop == "cancel" {
