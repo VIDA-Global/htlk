@@ -1,6 +1,74 @@
 use super::*;
 
 #[actix::test]
+async fn only_a_true_guard_requires_exact_ports_and_ordered_nonempty_edge_failures() {
+    let (runtime, _, lease, _) = waiting_run().await;
+    let scope = root_state(&runtime, &lease).await;
+    let limits = &runtime.config.limits;
+    let invocation = InvocationId::new(scope.id, &"review".parse().unwrap(), limits).unwrap();
+    let inputs = ports("answer", BuiltinType::Boolean);
+    let guard = SecurityLabels::new(vec!["guard".into()], limits).unwrap();
+    let selected = SecurityLabels::new(vec!["selected".into()], limits).unwrap();
+    let cause = crate::failure::FailureCause {
+        invocation,
+        code: FailureCode::Policy,
+        location: None,
+    };
+    let reduce = |active, port: &str, edges: &[&str]| {
+        let failures = edges
+            .iter()
+            .map(|edge| binding::BindingFailure {
+                edge: edge.parse().unwrap(),
+                error: RuntimeFailure::new(FailureCode::Dependency),
+                source_error: Some(RuntimeFailure::new(FailureCode::Policy)),
+                causes: vec![cause.clone()],
+            })
+            .collect();
+        let decision = BindingDecision::Failed {
+            failures,
+            influence: selected.clone(),
+        };
+        binding::reduce_admission(
+            GuardEvaluation {
+                state: GuardState::Value(active),
+                influence: guard.clone(),
+                causes: vec![],
+            },
+            &inputs,
+            &BTreeMap::from([(port.parse().unwrap(), decision)]),
+            limits,
+        )
+    };
+    for (port, edges) in [
+        ("other", vec!["a"]),
+        ("answer", vec![]),
+        ("answer", vec!["a", "a"]),
+        ("answer", vec!["b", "a"]),
+    ] {
+        assert_eq!(
+            reduce(false, port, &edges).unwrap(),
+            AdmissionDecision::GuardSkipped(guard.clone())
+        );
+        assert!(matches!(
+            reduce(true, port, &edges),
+            Err(binding::ReducerError::InvalidPlan)
+        ));
+    }
+    let AdmissionDecision::InputsFailed {
+        failures,
+        influence,
+    } = reduce(true, "answer", &["a", "b"]).unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(influence.as_slice(), ["guard", "selected"]);
+    assert_eq!(failures.len(), 1);
+    assert_eq!(failures[0].port.as_str(), "answer");
+    assert_eq!(failures[0].failures.len(), 2);
+    assert_eq!(failures[0].failures[1].causes, [cause]);
+}
+
+#[actix::test]
 async fn stored_guard_causes_distinguish_legacy_omission_from_unreadable_locations() {
     let (runtime, _, lease, _) = waiting_run().await;
     let scope = root_state(&runtime, &lease).await;
