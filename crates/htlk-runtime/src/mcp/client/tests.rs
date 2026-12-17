@@ -1,4 +1,5 @@
 use super::*;
+mod url;
 
 #[test]
 fn client_capacity_is_admitted_before_channel_or_transport_allocation() {
