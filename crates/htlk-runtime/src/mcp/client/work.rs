@@ -460,6 +460,7 @@ fn cost(value: &Value) -> Result<Option<McpCost>, RuntimeFailure> {
 }
 #[cfg(all(test, feature = "sqlite"))]
 mod audit_tests {
+    mod authority;
     use super::*;
     use crate::clock::CoordinatorClock;
     use crate::store::McpLateEvidence;
@@ -499,12 +500,12 @@ mod audit_tests {
                 arguments: vec!["--input-type=module".into(), "-e".into(), r#"import{createInterface}from'node:readline';for await(const line of createInterface({input:process.stdin})){const r=JSON.parse(line);if(r.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:r.id,result:{protocolVersion:'2025-11-25',serverInfo:{name:'peer',version:'1'},capabilities:{}}}));}"#.into()], environment: BTreeMap::new() }, Limits::default(), Arc::new(McpCancellation::new())).await.unwrap();
             let record = store.receive_mcp_interaction(&owner,crate::store::McpInteractionIngress{session: session.durable_identity().unwrap(),request: br#"{"jsonrpc":"2.0","id":1,"method":"sampling/createMessage","params":{"messages":[],"maxTokens":10}}"#.to_vec(),labels: Default::default(),deadline_ms: 900,now_ms: 3,maximum_records: 8}).await.unwrap();
             store.begin_mcp_work(&owner, record.id, 4, 8, 1).await.unwrap();
-            store.claim_mcp_host_operation(&owner, record.id, Default::default(), doc("{}"), 5).await.unwrap();
-            store.cancel_mcp_work(&owner, record.id, 6).await.unwrap();
+            let work = McpHostWork::new(McpInteractionHost::new(config).unwrap(), owner.clone(), record.clone(), Arc::new(McpCancellation::new()), session);
+            authority::check(&work).await;
+            authority::cancelled(&work).await;
             let late = br#"{"jsonrpc":"2.0","id":1,"result":{"role":"assistant","model":"known","content":{"type":"text","text":"actual result"}}}"#.to_vec();
             let evidence = store.retain_mcp_late_reply(&owner,record.id,McpLateEvidence{reply: late,labels: Default::default(),work_delivery: McpWorkDelivery::Completed,usage: None},4).await.unwrap();
-            store.settle_mcp_work(&owner, record.id, evidence, 7).await.unwrap();
-            let work = McpHostWork::new(McpInteractionHost::new(config).unwrap(), owner.clone(), record.clone(), Arc::new(McpCancellation::new()), session);
+            store.settle_mcp_work(&owner, record.id, evidence, 12).await.unwrap();
             let recovered = work.run(doc("{}"), |_| async { panic!("cached settlement must not construct another model operation") }).await.unwrap();
             assert_eq!(get(as_map(recovered.result.unwrap().value()).unwrap(), "model").unwrap(), &Value::Text("known".into()));
             assert_eq!(store.mcp_owner_usage(&owner).await.unwrap().calls_spent, 1);
