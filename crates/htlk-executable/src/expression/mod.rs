@@ -2,6 +2,8 @@
 
 mod error;
 mod template;
+#[cfg(test)]
+mod tests;
 mod wire;
 
 use crate::cbor as htlk_cbor;

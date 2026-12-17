@@ -1,0 +1,73 @@
+use super::*;
+use crate::cbor::LimitKind;
+
+#[test]
+fn record_and_render_preflight_match_the_depth_of_the_encoded_tree() {
+    let limits = Limits::default();
+    let leaf = Expression::literal(ScalarLiteral::Boolean(false));
+    let record =
+        Expression::new(ExpressionKind::Record(vec![("π".into(), leaf)]), &limits).unwrap();
+    let render = Expression::new(
+        ExpressionKind::Render {
+            template: Digest::from_bytes([7; 32]),
+            arguments: vec![("input".parse().unwrap(), record.clone())],
+        },
+        &limits,
+    )
+    .unwrap();
+    let nested = Expression::new(ExpressionKind::List(vec![render.clone()]), &limits).unwrap();
+    for (expression, depth) in [(record, 4), (render, 6), (nested, 8)] {
+        let exact = Limits {
+            max_depth: depth,
+            ..Limits::default()
+        };
+        let short = Limits {
+            max_depth: depth - 1,
+            ..Limits::default()
+        };
+        let value = expression.to_value(&exact).unwrap();
+        assert!(htlk_cbor::encode(&value, &short).is_err());
+        assert!(matches!(
+            expression.to_value(&short),
+            Err(ExpressionError::LimitExceeded {
+                limit: LimitKind::Depth,
+                ..
+            })
+        ));
+        let bytes = htlk_cbor::encode(&value, &exact).unwrap();
+        assert_eq!(Expression::decode(&bytes, &exact).unwrap(), expression);
+    }
+}
+
+#[test]
+fn carried_presence_has_a_distinct_wire_identity_and_unknown_operators_are_rejected() {
+    let text = |s: &str| Value::Text(s.into());
+    let reference = Value::Array(vec![
+        text("ref"),
+        Value::Array(vec![text("carried"), text("item")]),
+        Value::Array(vec![]),
+    ]);
+    let call = Value::Array(vec![
+        text("call"),
+        Value::Array(vec![text("core"), text("present")]),
+        Value::Array(vec![reference.clone()]),
+    ]);
+    let limits = Limits::default();
+    let expression = Expression::from_value(&call, &limits).unwrap();
+    let ExpressionKind::Call {
+        function: FunctionId::Core(CoreFunction::Present),
+        arguments,
+    } = expression.kind()
+    else {
+        panic!()
+    };
+    assert!(
+        matches!(arguments[0].kind(),ExpressionKind::Ref{source:ValueReference::Carried(name),path} if name.as_str()=="item" && path.is_empty())
+    );
+    assert_eq!(expression.to_value(&limits).unwrap(), call);
+    let unknown = Value::Array(vec![text("unknown"), reference.clone(), reference]);
+    assert!(matches!(
+        Expression::from_value(&unknown, &limits),
+        Err(ExpressionError::UnknownConstructor)
+    ));
+}
