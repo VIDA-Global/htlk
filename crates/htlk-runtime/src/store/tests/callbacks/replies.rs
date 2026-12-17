@@ -4,6 +4,81 @@ use crate::mcp::client::McpWorkDelivery::{self, Completed, Uncertain};
 const ERROR: &[u8] = br#"{"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"service"}}"#;
 const OK: &[u8] = br#"{"jsonrpc":"2.0","id":1,"result":{}}"#;
 
+#[actix::test]
+async fn reconciliation_requires_terminal_uncertainty_and_the_recorded_delivery() {
+    let r = Run::new(|_| {}).await;
+    let id = r.started().await;
+    let settle = |digest| r.db.settle_mcp_work(&r.owner, id, digest, 8);
+    assert_eq!(
+        settle(hash_bytes(OK)).await.unwrap_err(),
+        StoreError::Invalid
+    );
+    r.db.cancel_mcp_work(&r.owner, id, 7).await.unwrap();
+    let evidence = McpLateEvidence {
+        reply: OK.to_vec(),
+        labels: Default::default(),
+        work_delivery: Completed,
+        usage: None,
+    };
+    let digest =
+        r.db.retain_mcp_late_reply(&r.owner, id, evidence, 1)
+            .await
+            .unwrap();
+    let closed = settle(digest).await.unwrap();
+    assert_eq!(closed.work_delivery, Completed);
+    r.alter("UPDATE mcp_interactions SET work_delivery='not_started'")
+        .await;
+    assert!(matches!(
+        r.db.mcp_work_outcome(&r.owner, id).await,
+        Err(StoreError::Corrupt)
+    ));
+    r.alter("UPDATE mcp_interactions SET work_delivery='completed'")
+        .await;
+    assert_eq!(settle(digest).await.unwrap().revision, closed.revision);
+    r.check_charges(1).await;
+
+    let r = Run::new(|_| {}).await;
+    let id = r.started().await;
+    r.reply(id, "known", OK, Completed, None).await.unwrap();
+    assert_eq!(
+        r.db.settle_mcp_work(&r.owner, id, digest, 8)
+            .await
+            .unwrap_err(),
+        StoreError::Invalid
+    );
+    r.check_charges(1).await;
+}
+
+#[actix::test]
+async fn matching_digests_cannot_override_current_request_and_reply_byte_limits() {
+    for request_size in [1024, 1025] {
+        let mut r = Run::new(|_| {}).await;
+        let mut request = r.request(1, "sampling/createMessage");
+        request.request.resize(request_size, b' ');
+        let saved =
+            r.db.receive_run_mcp_interaction(&r.owner, Some(r.origin.clone()), request)
+                .await
+                .unwrap();
+        r.db.begin_mcp_work(&r.owner, saved.id, 5, 8, 8)
+            .await
+            .unwrap();
+        let mut reply = OK.to_vec();
+        reply.resize(2049 - request_size, b' ');
+        r.reply(saved.id, "known", &reply, Completed, None)
+            .await
+            .unwrap();
+        r.db.config.limits.max_document_bytes = 8192;
+        assert_eq!(
+            r.db.mcp_interaction(&r.owner, saved.id).await.unwrap_err(),
+            StoreError::Corrupt
+        );
+        r.db.config.limits.max_document_bytes = 8200;
+        let verified = r.db.mcp_interaction(&r.owner, saved.id).await.unwrap();
+        assert_eq!(verified.reply, Some(reply));
+        assert_eq!(verified.request, saved.request);
+    }
+}
+
 impl Run {
     async fn started(&self) -> Digest {
         let id = self.sample().await.unwrap().id;

@@ -3,6 +3,7 @@ use super::*;
 mod accounting;
 mod claims;
 mod ingress;
+mod journal;
 mod leases;
 mod release;
 mod replies;
