@@ -1,6 +1,8 @@
 //! Canonical graph definition records and local structural checks.
 
 mod error;
+#[cfg(test)]
+mod tests;
 mod wire;
 
 use crate::cbor as htlk_cbor;
