@@ -35,6 +35,63 @@ fn malformed(checkpoint: &Value, limits: &Limits) -> Vec<Value> {
 }
 
 #[actix::test]
+async fn only_a_live_matching_root_with_a_valid_generation_can_be_preserved() {
+    let (runtime, actor, lease, _) = waiting_run().await;
+    let scope = root_state(&runtime, &lease).await;
+    let header = runtime.store.run_header(lease.run_id()).await.unwrap();
+    let request = ExtensionRequest {
+        expected_fingerprint: header.fingerprint,
+        composed_fingerprint: header.fingerprint,
+        inputs: BTreeMap::new(),
+        close_wait: None,
+    };
+    let command = runtime
+        .extension_command(&actor, lease.run_id(), &request, "extend")
+        .unwrap();
+    let original = &scope.record.payload;
+    let foreign = Value::Text(Digest::from_bytes([3; 32]).to_string());
+    for (key, payload, code) in [
+        (
+            "different",
+            replace(original, [("definition_digest", foreign)]).unwrap(),
+            FailureCode::Extension,
+        ),
+        (
+            "invalid",
+            replace(original, [("extension_number", Value::Null)]).unwrap(),
+            FailureCode::Invariant,
+        ),
+        ("final", original.clone(), FailureCode::Extension),
+    ] {
+        let current = runtime
+            .store
+            .record(lease.run_id(), &scope.record.key)
+            .await
+            .unwrap();
+        let write = update(&current, payload, key == "final");
+        commit(&runtime, &lease, key.into(), vec![write], None)
+            .await
+            .unwrap();
+        let header = runtime.store.run_header(lease.run_id()).await.unwrap();
+        let attempt = Attempt {
+            runtime: &runtime,
+            lease: &lease,
+            command: &command,
+            request: &request,
+            header: &header,
+            new: &scope.executable,
+            root: &scope.definition,
+        };
+        let result = attempt.previous(scope.executable.document()).await;
+        assert_eq!(result.err().unwrap().code(), code);
+        assert_eq!(
+            runtime.store.run_header(lease.run_id()).await.unwrap(),
+            header
+        );
+    }
+}
+
+#[actix::test]
 async fn extension_rejects_noncanonical_inventory_even_with_the_original_input_hash() {
     let (runtime, actor, lease, _) = waiting_run().await;
     let scope = root_state(&runtime, &lease).await;
