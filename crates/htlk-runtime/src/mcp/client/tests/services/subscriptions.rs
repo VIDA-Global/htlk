@@ -38,6 +38,7 @@ async fn check_dispatch() {
         matches!(failure,McpServiceError::Local {failure,..} if failure.code()==FailureCode::Cancelled)
     );
     assert_eq!(first.record().desired_consumers(), 1);
+    assert_eq!(first.record().generation(), session.owner().generation());
     assert!(!first.record().converged());
     let id = first.record().id();
     let resumed = host.reconcile(&session, id, rpc, token()).await.unwrap();
@@ -63,6 +64,61 @@ async fn check_dispatch() {
         assert!(release.record().converged());
         assert!(release.failure().is_none());
     }
+    session.close().await.unwrap();
+    client.shutdown().await.unwrap();
+}
+
+async fn barrier(session: &McpClientSession, release: bool) {
+    let raw: &[u8] = if release {
+        br#"{"release":true}"#
+    } else {
+        b"{}"
+    };
+    let params = JsonDocument::new(raw, &Limits::default()).unwrap();
+    session
+        .request("ping", params, token())
+        .await
+        .result
+        .unwrap()
+        .unwrap();
+}
+
+#[actix::test]
+async fn one_transition_stops_after_an_ack_even_when_the_last_consumer_left_in_flight() {
+    let store = SqliteStore::in_memory(Default::default()).await.unwrap();
+    let persistence = McpClientPersistence::new(store, Arc::new(SystemClock));
+    let (client, session) = peer(Some(persistence.clone())).await;
+    let quota = McpSubscriptionLimits::new(10, 20, 100, 65536, 1).unwrap();
+    let host = McpSubscriptionHost::new(persistence, quota);
+    let rpc = McpServiceLimits::new(4096, 2000).unwrap();
+    let consumer =
+        McpSubscriptionConsumer::new("file:///held".into(), "ui".into(), &Limits::default())
+            .unwrap();
+    let pending = host.subscribe(&session, &consumer, rpc, token());
+    let remove = async {
+        barrier(&session, false).await;
+        let removed = host
+            .unsubscribe(&session, &consumer, rpc, token())
+            .await
+            .unwrap();
+        assert_eq!(removed.attempted_rpcs(), 0);
+        assert_eq!(removed.record().desired_consumers(), 0);
+        assert!(removed.record().operation().is_some());
+        barrier(&session, true).await;
+    };
+    let (result, ()) = tokio::join!(pending, remove);
+    let acknowledged = result.unwrap();
+    assert_eq!(acknowledged.attempted_rpcs(), 1);
+    assert!(acknowledged.failure().is_none());
+    assert_eq!(acknowledged.record().state(), McpSubscriptionState::Active);
+    assert!(!acknowledged.record().converged());
+    let settled = host
+        .reconcile(&session, acknowledged.record().id(), rpc, token())
+        .await
+        .unwrap();
+    assert_eq!(settled.attempted_rpcs(), 1);
+    assert_eq!(settled.record().state(), McpSubscriptionState::Inactive);
+    assert!(settled.record().converged());
     session.close().await.unwrap();
     client.shutdown().await.unwrap();
 }

@@ -6,6 +6,7 @@ mod subscriptions;
 
 const PEER: &str = r#"
 let active = false;
+let acknowledge, observed;
 require('node:readline').createInterface({input:process.stdin}).on('line', line => {
     const {id, method, params} = JSON.parse(line);
     const send = result => console.log(JSON.stringify({jsonrpc:'2.0', id, result}));
@@ -13,9 +14,18 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         send({protocolVersion:'2025-11-25', capabilities:{completions:{},resources:{subscribe:true}}, serverInfo:{name:'docs',version:'1'}});
     } else if (method === 'resources/subscribe' || method === 'resources/unsubscribe') {
         const desired = method === 'resources/subscribe';
-        if (params.uri !== 'file:///a%2Fb' || active === desired) process.exit(41);
+        if (!['file:///a%2Fb','file:///held'].includes(params.uri) || active === desired) process.exit(41);
         active = desired;
-        send({});
+        if (params.uri === 'file:///held' && desired) {
+            acknowledge = send;
+            if (observed) observed({});
+        } else send({});
+    } else if (method === 'ping') {
+        if (params.release) {
+            acknowledge({});
+            send({});
+        } else if (acknowledge) send({});
+        else observed = send;
     } else if (method === 'completion/complete') {
         const values = Array.from({length:100}, (_,i) => `π${99-i}`);
         const choices = {
