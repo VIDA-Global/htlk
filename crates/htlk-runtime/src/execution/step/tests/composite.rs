@@ -1,0 +1,169 @@
+use super::*;
+use htlk_executable::{EdgeDestination as D, EdgeSource as S, ScalarLiteral};
+
+fn id(name: &str) -> Identifier {
+    name.parse().unwrap()
+}
+
+fn body(enabled: bool, limits: &Limits) -> Scope {
+    let boolean = |b| Expression::literal(ScalarLiteral::Boolean(b));
+    let mut node = NodeFields::new(id("set"), Operation::Eval(boolean(true)));
+    node.outputs = ports("value", BuiltinType::Boolean);
+    let next = Edge::new(
+        id("advance"),
+        S::Output {
+            node: id("set"),
+            port: id("value"),
+        },
+        D::Next(id("state")),
+    );
+    Scope::new(
+        ScopeFields {
+            inputs: ports("request", BuiltinType::Boolean),
+            carried: ports("state", BuiltinType::Boolean),
+            outputs: ports("result", BuiltinType::Boolean),
+            nodes: vec![Node::new(node, limits).unwrap()],
+            edges: vec![
+                next.with_guard(boolean(enabled)),
+                Edge::new(
+                    id("result"),
+                    S::Carried(id("state")),
+                    D::Output(id("result")),
+                ),
+            ],
+            ..Default::default()
+        },
+        limits,
+    )
+    .unwrap()
+}
+
+fn wrapper(name: &str, operation: Operation, limits: &Limits) -> Scope {
+    let mut node = NodeFields::new(id(name), operation);
+    node.inputs = ports("request", BuiltinType::Boolean);
+    node.outputs = ports("result", BuiltinType::Boolean);
+    Scope::new(
+        ScopeFields {
+            inputs: node.inputs.clone(),
+            outputs: node.outputs.clone(),
+            nodes: vec![Node::new(node, limits).unwrap()],
+            edges: vec![
+                Edge::new(
+                    id("start"),
+                    S::Input(id("request")),
+                    D::Input {
+                        node: id(name),
+                        port: id("request"),
+                    },
+                ),
+                Edge::new(
+                    id("end"),
+                    S::Output {
+                        node: id(name),
+                        port: id("result"),
+                    },
+                    D::Output(id("result")),
+                ),
+            ],
+            ..Default::default()
+        },
+        limits,
+    )
+    .unwrap()
+}
+
+async fn nested(
+    seed: bool,
+    enabled: bool,
+    max_iterations: u64,
+) -> (Arc<Runtime>, HostContext, RunLease) {
+    let limits = &Limits::default();
+    let body = body(enabled, limits);
+    let until = Expression::new(
+        ExpressionKind::Ref {
+            source: ValueReference::Carried(id("state")),
+            path: vec![],
+        },
+        limits,
+    )
+    .unwrap();
+    let repeat = wrapper(
+        "repeat",
+        Operation::Loop {
+            body: body.digest(limits).unwrap(),
+            initializers: vec![(id("state"), id("request"))],
+            until,
+            max_iterations,
+        },
+        limits,
+    );
+    let root = wrapper(
+        "child",
+        Operation::Scope(repeat.digest(limits).unwrap()),
+        limits,
+    );
+    let (runtime, context, lease) =
+        start_graph(root, vec![repeat, body], Value::Bool(seed), 65536).await;
+    for _ in 0..80 {
+        match tick(runtime.clone(), lease.clone(), 1).await.unwrap() {
+            Progress::Changed => (),
+            Progress::Terminal => {
+                assert_replay(&runtime, &lease).await;
+                return (runtime, context, lease);
+            }
+            _ => panic!("pure nested scope stalled"),
+        }
+    }
+    panic!("bounded loop did not terminate")
+}
+
+#[actix::test]
+async fn loop_opens_distinct_iterations_and_publishes_only_the_last_carried_value() {
+    for (seed, count) in [(true, 1), (false, 2)] {
+        let (runtime, context, lease) = nested(seed, true, 2).await;
+        let view = runtime.inspect_run(&context, lease.run_id()).await.unwrap();
+        assert_eq!(view.header.status, RunStatus::Succeeded);
+        assert_eq!(view.scopes.len(), count + 2);
+        let mut iterations = vec![];
+        for scope in &view.scopes {
+            assert_eq!(scope.deadline_ms, Some(2000));
+            if let Some(index) = scope.iteration {
+                iterations.push(index);
+            }
+        }
+        iterations.sort();
+        assert_eq!(iterations, (0..count as u64).collect::<Vec<_>>());
+        let result = entry(field(view.outputs.as_ref().unwrap(), "result").unwrap())
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            runtime.read_artifact(&context, result).await.unwrap().value,
+            Value::Bool(true)
+        );
+    }
+}
+
+#[actix::test]
+async fn exhausted_and_missing_next_loops_never_publish_proposed_outputs() {
+    for (seed, enabled) in [(false, true), (true, false)] {
+        let (runtime, context, lease) = nested(seed, enabled, 1).await;
+        let view = runtime.inspect_run(&context, lease.run_id()).await.unwrap();
+        assert_eq!(view.header.status, RunStatus::Failed);
+        assert_eq!(view.scopes.len(), 3);
+        assert!(view.outputs.is_none());
+        let body = view.scopes.iter().find(|s| s.iteration == Some(0)).unwrap();
+        if enabled {
+            assert!(body.failure.is_none());
+            let repeat = runtime
+                .inspect_node(&context, lease.run_id(), body.parent_invocation.unwrap())
+                .await
+                .unwrap();
+            assert_eq!(repeat.failure.unwrap().code(), FailureCode::LoopLimit);
+        } else {
+            assert_eq!(
+                body.failure.as_ref().unwrap().code(),
+                FailureCode::OutputMissing
+            );
+        }
+    }
+}

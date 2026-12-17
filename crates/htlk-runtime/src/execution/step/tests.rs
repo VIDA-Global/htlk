@@ -2,6 +2,7 @@
 use super::*;
 mod batching;
 mod cancellation;
+mod composite;
 mod coordination;
 mod frames;
 mod guards;
@@ -185,7 +186,12 @@ fn review_scope(limits: &Limits) -> Scope {
     )
     .unwrap()
 }
-fn test_graph(limits: &Limits, scope: Scope, max_value_bytes: u64) -> (NativeRegistry, Vec<u8>) {
+fn test_graph(
+    limits: &Limits,
+    scope: Scope,
+    children: Vec<Scope>,
+    max_value_bytes: u64,
+) -> (NativeRegistry, Vec<u8>) {
     let policy = PolicyDocument::new(
         PolicyFields {
             cost_unit: "credits".into(),
@@ -216,6 +222,9 @@ fn test_graph(limits: &Limits, scope: Scope, max_value_bytes: u64) -> (NativeReg
     let root = scope.digest(limits).unwrap();
     let mut fields = DocumentFields::new("test.reply_race".into(), profile, root);
     fields.scopes.insert(root, scope);
+    for child in children {
+        fields.scopes.insert(child.digest(limits).unwrap(), child);
+    }
     fields
         .documents
         .insert(policy.digest(), policy.document().clone());
@@ -232,8 +241,16 @@ pub(in crate::execution) async fn waiting_run() -> (Arc<Runtime>, HostContext, R
     wait_for_review(runtime, context, lease).await
 }
 async fn start_scope(scope: Scope, max_value_bytes: u64) -> (Arc<Runtime>, HostContext, RunLease) {
+    start_graph(scope, vec![], Value::Null, max_value_bytes).await
+}
+async fn start_graph(
+    scope: Scope,
+    children: Vec<Scope>,
+    input: Value,
+    max_value_bytes: u64,
+) -> (Arc<Runtime>, HostContext, RunLease) {
     let limits = Limits::default();
-    let (registry, bytes) = test_graph(&limits, scope, max_value_bytes);
+    let (registry, bytes) = test_graph(&limits, scope, children, max_value_bytes);
     // Single-record pages exercise the complete paginated observation boundary.
     let store = SqliteStore::in_memory(StoreConfig {
         max_page_size: 1,
@@ -257,7 +274,7 @@ async fn start_scope(scope: Scope, max_value_bytes: u64) -> (Arc<Runtime>, HostC
         .start_run(
             &context,
             graph.fingerprint,
-            &BTreeMap::from([("request".parse().unwrap(), InputValue::Inline(Value::Null))]),
+            &BTreeMap::from([("request".parse().unwrap(), InputValue::Inline(input))]),
             "start",
             None,
         )
