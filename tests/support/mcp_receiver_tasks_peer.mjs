@@ -63,8 +63,11 @@ function response(r){
       control('result2','tasks/result',{taskId});return;
     }
     if(cancelling)assert(r.error?.code===-32800,'cancelled task result is terminal error');
-    else if(method==='sampling/createMessage')assert(r.result?.model==='live-model','saved sampling result');
-    else assert(r.result?.action==='decline','saved elicitation result');
+    else {
+      assert(!r.error,`unexpected task result error ${r.error?.code}: ${r.error?.message}`);
+      if(method==='sampling/createMessage')assert(r.result?.model==='live-model','saved sampling result');
+      else assert(r.result?.action==='decline','saved elicitation result');
+    }
     assert((r.result??r.error)?._meta?.[related]?.taskId===taskId,'result association');
     resultReplies++;resultSeen=resultReplies>=(scenario==='saturated'?2:1);done();
   }else if(r.id==='cancel'){

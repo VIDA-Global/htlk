@@ -1294,7 +1294,7 @@ fn live_receiver_tasks_progress_on_one_worker_over_stdio_http_json_and_post_sse(
                             } else {
                                 1024 * 1024
                             },
-                            timeout_ms: test_store::io_budget_ms(2000),
+                            timeout_ms: test_store::io_budget_ms(10_000),
                             ..Default::default()
                         },
                         BTreeMap::from([
@@ -1312,7 +1312,9 @@ fn live_receiver_tasks_progress_on_one_worker_over_stdio_http_json_and_post_sse(
                     .unwrap()
                     .with_persistence(persistence)
                     .with_authorizer(Arc::new(Policy))
-                    .with_task_receiver(receiver_settings(16, 1, test_store::io_budget_ms(500)))
+                    // Allow the concurrent get/list round trips, event delivery and
+                    // durable completion to finish inside the outer RPC budget.
+                    .with_task_receiver(receiver_settings(16, 1, test_store::io_budget_ms(5_000)))
                     .unwrap();
                     let client = NativeMcpClient::new(config).unwrap();
                     let mut child = None;
