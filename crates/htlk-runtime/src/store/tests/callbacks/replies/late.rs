@@ -1,0 +1,79 @@
+use super::*;
+use std::collections::BTreeMap;
+
+fn evidence(usage: i64) -> McpLateEvidence {
+    McpLateEvidence {
+        reply: OK.to_vec(),
+        labels: Default::default(),
+        work_delivery: Completed,
+        usage: Some(Value::Integer(usage)),
+    }
+}
+
+#[actix::test]
+async fn late_pages_resume_at_the_last_returned_digest_without_releasing_work() {
+    let mut r = Run::new(|_| {}).await;
+    r.db.config.max_page_size = 16;
+    let id = r.started().await;
+    r.db.cancel_mcp_work(&r.owner, id, 7).await.unwrap();
+    let mut expected = BTreeMap::new();
+    for usage in 0..16 {
+        let digest =
+            r.db.retain_mcp_late_reply(&r.owner, id, evidence(usage), 16)
+                .await
+                .unwrap();
+        assert!(expected.insert(digest, Value::Integer(usage)).is_none());
+    }
+    r.db.config.limits.max_document_bytes = 8192;
+    let page = |after| r.db.mcp_late_replies(&r.owner, id, after, 16);
+    let first = page(None).await.unwrap();
+    assert!(!first.is_empty() && first.len() < 16);
+    let second = page(Some(first.last().unwrap().digest)).await.unwrap();
+    let mut observed = Vec::new();
+    for entry in first.into_iter().chain(second) {
+        assert_eq!(entry.reply, OK);
+        assert_eq!(entry.raw_digest, hash_bytes(OK));
+        observed.push((entry.digest, entry.usage.unwrap()));
+    }
+    assert_eq!(observed, expected.into_iter().collect::<Vec<_>>());
+    assert!(
+        page(Some(observed.last().unwrap().0))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    r.check_charges(2).await;
+}
+
+#[actix::test]
+async fn late_evidence_rejects_independent_changes_to_original_bytes_delivery_and_usage() {
+    for change in [
+        "UPDATE mcp_late_results SET raw_digest=digest",
+        "UPDATE mcp_late_results SET work_delivery='uncertain'",
+        "UPDATE mcp_late_results SET usage=x'02'",
+    ] {
+        let r = Run::new(|_| {}).await;
+        let id = r.started().await;
+        r.db.cancel_mcp_work(&r.owner, id, 7).await.unwrap();
+        let digest =
+            r.db.retain_mcp_late_reply(&r.owner, id, evidence(1), 1)
+                .await
+                .unwrap();
+        r.alter(change).await;
+        assert!(matches!(
+            r.db.mcp_late_replies(&r.owner, id, None, 1).await,
+            Err(StoreError::Corrupt)
+        ));
+        assert!(matches!(
+            r.db.settle_mcp_work(&r.owner, id, digest, 8).await,
+            Err(StoreError::Corrupt)
+        ));
+        assert!(
+            r.db.mcp_interaction(&r.owner, id)
+                .await
+                .unwrap()
+                .outstanding
+        );
+        r.check_charges(2).await;
+    }
+}
