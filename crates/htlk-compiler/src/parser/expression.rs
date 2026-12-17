@@ -24,10 +24,10 @@ impl Parser {
             }
             self.pos += 1;
             let right = self.expr(precedence + 1)?;
-            left = Located {
-                value: ExprKind::Binary(operator, Box::new(left), Box::new(right)),
-                span: self.finish(start.clone()),
-            };
+            left = Located::new(
+                ExprKind::Binary(operator, Box::new(left), Box::new(right)),
+                self.finish(start.clone()),
+            );
         }
         self.depth -= 1;
         Ok(left)
@@ -35,10 +35,10 @@ impl Parser {
     fn prefix(&mut self, start: &SourceSpan) -> Result<Expr> {
         Ok(if self.is("not") && !self.qualified_head() {
             self.pos += 1;
-            Located {
-                value: ExprKind::Not(Box::new(self.expr(3)?)),
-                span: self.finish(start.clone()),
-            }
+            Located::new(
+                ExprKind::Not(Box::new(self.expr(3)?)),
+                self.finish(start.clone()),
+            )
         } else {
             self.primary()?
         })
@@ -79,20 +79,14 @@ impl Parser {
     fn primary(&mut self) -> Result<Expr> {
         let start = self.span();
         let value = self.atom()?;
-        let mut e = Located {
-            value,
-            span: self.finish(start.clone()),
-        };
+        let mut e = Located::new(value, self.finish(start.clone()));
         let mut suffixes = 0;
         while let Some(step) = self.step()? {
             suffixes += 1;
             if suffixes + self.depth > self.max_depth {
                 return Err(fail("C_SOURCE_LIMIT", "projection chain nesting exceeded"));
             }
-            e = Located {
-                value: ExprKind::Get(Box::new(e), step),
-                span: self.finish(start.clone()),
-            };
+            e = Located::new(ExprKind::Get(Box::new(e), step), self.finish(start.clone()));
         }
         Ok(e)
     }

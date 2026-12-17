@@ -311,19 +311,16 @@ impl Parser {
                     } else {
                         ScalarLiteral::Integer(p.integer()?)
                     };
-                    Ok(Located {
-                        value: ExprKind::Literal(literal),
-                        span: p.finish(item_start),
-                    })
+                    Ok(Located::new(
+                        ExprKind::Literal(literal),
+                        p.finish(item_start),
+                    ))
                 })?;
                 ExprKind::List(values)
             }
             _ => return Err(self.error("unknown retry member")),
         };
-        Ok(Located {
-            value,
-            span: self.finish(start),
-        })
+        Ok(Located::new(value, self.finish(start)))
     }
 }
 #[derive(Default)]

@@ -11,6 +11,11 @@ pub(crate) struct Located<T> {
     pub value: T,
     pub span: SourceSpan,
 }
+impl<T> Located<T> {
+    pub(super) fn new(value: T, span: SourceSpan) -> Self {
+        Self { value, span }
+    }
+}
 pub(crate) type Expr = Located<ExprKind>;
 #[derive(Clone, Debug)]
 pub(crate) enum ExprKind {
