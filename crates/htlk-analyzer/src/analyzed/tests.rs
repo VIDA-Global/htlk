@@ -1,5 +1,6 @@
 //! Compiler-facing reports must identify authored causes in the admitted document.
 mod context;
+mod locations;
 #[path = "../../tests/support/analysis.rs"]
 mod support;
 
