@@ -3,6 +3,7 @@ use crate::mcp::McpEndpoint;
 use htlk_executable::McpTransport;
 #[cfg(feature = "sqlite")]
 mod subscriptions;
+mod tasks;
 
 const PEER: &str = r#"
 let active = false;
@@ -11,7 +12,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     const {id, method, params} = JSON.parse(line);
     const send = result => console.log(JSON.stringify({jsonrpc:'2.0', id, result}));
     if (method === 'initialize') {
-        send({protocolVersion:'2025-11-25', capabilities:{completions:{},resources:{subscribe:true},tasks:{list:{}}}, serverInfo:{name:'docs',version:'1'}});
+        send({protocolVersion:'2025-11-25', capabilities:{completions:{},resources:{subscribe:true},tools:{},tasks:{list:{},requests:{tools:{call:{}}}}}, serverInfo:{name:'docs',version:'1'}});
     } else if (method === 'tasks/list') {
         const cursors = [undefined, '', 'π%2F'];
         const index = cursors.indexOf(params.cursor);
