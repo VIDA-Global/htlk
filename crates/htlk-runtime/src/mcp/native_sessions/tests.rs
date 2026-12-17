@@ -1,4 +1,5 @@
 use super::*;
+mod catalog;
 use client::{McpGraphTaskPolicy as Policy, McpTaskError, McpToolTaskMode as Mode};
 
 #[actix::test]
