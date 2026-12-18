@@ -2,6 +2,8 @@ name: CI
 
 on:
   pull_request:
+  merge_group:
+  workflow_dispatch:
   push:
     branches:
       - main
@@ -10,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -22,13 +24,14 @@ jobs:
     if: always()
     needs: [coverage, postgres, workflows, quality, dependencies, library]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Require every validation to succeed
         env:
           RESULTS: ${{ toJSON(needs) }}
         run: |
           jq -er 'to_entries[] | "\(.key): \(.value.result)"' <<< "$RESULTS" >> "$GITHUB_STEP_SUMMARY"
-          jq -e 'length == 6 and all(.[]; .result == "success")' <<< "$RESULTS"
+          jq -e 'keys == ["coverage","dependencies","library","postgres","quality","workflows"] and all(.[]; .result == "success")' <<< "$RESULTS"
 
   coverage:
     name: Coverage and deep tests
@@ -41,6 +44,7 @@ jobs:
   workflows:
     name: Workflow syntax
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -66,6 +70,7 @@ jobs:
   quality:
     name: Quality
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     env:
       # Keep source-line diagnostics while bounding the full suite's binary size.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
@@ -143,6 +148,7 @@ jobs:
   dependencies:
     name: Dependency policy
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

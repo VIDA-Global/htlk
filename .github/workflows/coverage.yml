@@ -98,8 +98,10 @@ jobs:
         run: node tools/coverage.mjs target/coverage/coverage.json --check ${{ matrix.thresholds }}
 
       - name: Check changed executable lines
-        if: matrix.mode == 'line' && github.event_name == 'pull_request'
-        run: node tools/quality/patch.mjs "${{ github.event.pull_request.base.sha }}" target/coverage/lcov.info
+        if: matrix.mode == 'line' && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: node tools/quality/patch.mjs "$BASE" target/coverage/lcov.info
 
       - name: Write per-crate summary
         if: always()

@@ -16,7 +16,10 @@ All-feature validation also requires the disposable PostgreSQL service and
 `HTLK_TEST_POSTGRES_URL` described there. Docker runs the isolated PostgreSQL
 server-crash campaign. CI qualifies both PostgreSQL 16 and 18.
 
-Before opening a pull request, run:
+Start with `bash tools/quality.sh quick "$base"` after the
+[quality environment setup](docs/quality-gates.md#reproduce-a-candidate).
+Pass the actual PR base, including for stacked branches. Before opening a pull
+request, run the following checks alongside the quality gates:
 
 ```console
 node tools/validate-docs.mjs
@@ -63,6 +66,35 @@ and an entry under the `Unreleased` section of `CHANGELOG.md`.
   artifacts, interpret irrelevant source checkpoints or dispatch operations.
 - Use local mutation when it simplifies bounded construction or accounting. Prefer
   straightforward control flow and small cohesive components over abstraction layers.
+
+### Style and review
+
+- Follow Rust casing: `snake_case` modules, files, functions and bindings,
+  `UpperCamelCase` types, traits and variants, and `SCREAMING_SNAKE_CASE`
+  constants. Use domain terms, verbs for actions, predicates for booleans and
+  types or suffixes for ambiguous units. Preserve wire, SQL and configuration names.
+- Keep related declarations together. Put module docs before imports, group
+  dependencies consistently and place private helpers near their callers.
+  Avoid wildcard imports outside focused contexts such as a test module.
+  Separate definitions without detaching attributes, docs or leading comments.
+- Use positive guards, named predicates and exhaustive matches. Explain
+  invariants and non-obvious decisions; remove stale commentary and commented-out
+  code. Link deferred work to an issue. Document public errors, side effects,
+  ownership, cancellation, concurrency and cost where relevant.
+- Preserve causes while adding safe context to errors. Review timeout, retry
+  bounds, idempotency, rollback and cleanup together. Keep blocking I/O off
+  asynchronous workers, bound queues, and check lock order, cancellation and
+  shutdown under load. Exercise partial failures and resource release.
+- Keep diagnostics actionable and bounded. Avoid duplicate logging and
+  credential or payload disclosure. Use stable event names, units and
+  low-cardinality metric labels. Correlation IDs belong in traces, not labels.
+
+These are review criteria alongside the [automated checks](docs/quality-gates.md).
+For a new lint exception, prefer fixing the cause. If unavoidable, use a
+single-item `#[expect(..., reason = "...")]` naming one lint. Include the
+technical reason, review condition and relevant issue. Reviewers should check
+scope and ownership and remove obsolete exceptions. Unfulfilled expectations
+are diagnosed by Rust under the warning-denied checks.
 
 Native profiles include explicit source contributions. When adding implementation
 modules, update both the Rust identity manifest and the independent fixture checker,
