@@ -32,10 +32,7 @@ impl Tick<'_> {
     }
     async fn publish(&self, scope: &ScopeState, draft: PureDraft) -> Result<(), RuntimeError> {
         let Self {
-            runtime,
-            lease,
-            sequence,
-            ..
+            runtime, lease, sequence, ..
         } = *self;
         let observed = runtime.clock.now_ms()?.max(
             draft

@@ -58,7 +58,7 @@ pub(super) async fn operate(
         Ok(wait) => wait,
         Err(crate::store::StoreError::Missing) => {
             return input.open().await;
-        }
+        },
         Err(error) => return Err(error.into()),
     };
     match string(&wait.payload, "state")?.as_str() {
@@ -118,9 +118,7 @@ impl InputWait<'_> {
         Ok(true)
     }
     async fn expiry(&self, timeout_ms: u64) -> Result<i64, RuntimeError> {
-        let Self {
-            runtime, record, ..
-        } = *self;
+        let Self { runtime, record, .. } = *self;
         let now = runtime
             .store
             .coordinator_time(runtime.clock.now_ms()?)
@@ -145,12 +143,7 @@ impl InputWait<'_> {
         request: crate::identity::ArtifactId,
         topic: &str,
     ) -> Result<WaitPolicy, RuntimeError> {
-        let Self {
-            runtime,
-            scope,
-            node,
-            ..
-        } = *self;
+        let Self { runtime, scope, node, .. } = *self;
         let value = runtime.read_artifact(&scope.context, request).await?;
         let policy = runtime.policy.wait_policy(
             &scope.context,

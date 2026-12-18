@@ -39,10 +39,7 @@ fn schema_projection_keeps_only_the_computed_origin_and_checks_the_exact_child_p
         .unwrap(),
     );
     let call = expr(E::Call {
-        function: FunctionId::Library {
-            library,
-            name: name(),
-        },
+        function: FunctionId::Library { library, name: name() },
         arguments: vec![],
     });
     let get = |value, field: &str| {

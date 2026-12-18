@@ -18,10 +18,7 @@ impl SourceSidecar {
             .iter()
             .map(|value| entry(value, limits))
             .collect::<Result<_, _>>()?;
-        let source = Self {
-            provenance,
-            entries,
-        };
+        let source = Self { provenance, entries };
         source.to_value(limits).map_err(RuntimeError::corrupt)?;
         Ok(source)
     }
@@ -79,7 +76,7 @@ fn span(value: &Value) -> Result<Option<(u64, u64)>, RuntimeError> {
         Value::Array(a) => match a.as_slice() {
             [Value::Integer(start), Value::Integer(end)] if *start >= 0 && end >= start => {
                 Some((*start as u64, *end as u64))
-            }
+            },
             _ => return Err(corrupt()),
         },
         _ => return Err(corrupt()),

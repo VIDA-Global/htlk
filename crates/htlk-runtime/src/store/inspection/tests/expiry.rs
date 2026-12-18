@@ -56,9 +56,16 @@ async fn check_tombstone(store: &Store, artifact: &PreparedArtifact, expired: &I
         ("reason", Value::Text("unverified".into())),
         ("artifact_id", Value::Text("other".into())),
     ] {
-        let entries = fields
-            .iter()
-            .map(|(k, v)| (k.into(), if k == key { value.clone() } else { v.clone() }));
+        let entries = fields.iter().map(|(k, v)| {
+            (
+                k.into(),
+                if k == key {
+                    value.clone()
+                } else {
+                    v.clone()
+                },
+            )
+        });
         let payload = Value::Map(cbor::Map::try_from_entries(entries).unwrap());
         let changed = StoredRecord {
             payload,

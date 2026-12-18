@@ -161,7 +161,7 @@ async fn dispatch(
     attempt: &StoredRecord,
 ) -> Result<(), RuntimeError> {
     match string(&attempt.payload, "dispatch_state")?.as_str() {
-        "prepared" | "possibly_sent" if !attempt.final_record => {}
+        "prepared" | "possibly_sent" if !attempt.final_record => {},
         "response_recorded" if attempt.final_record => {
             let response = runtime
                 .store
@@ -171,7 +171,7 @@ async fn dispatch(
                 )
                 .await?;
             check_response(&response, &runtime.config.limits)?;
-        }
+        },
         _ => return Err(corrupt()),
     }
     Ok(())

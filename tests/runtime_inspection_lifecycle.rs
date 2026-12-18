@@ -105,8 +105,8 @@ async fn open_wait(runtime: &Runtime, caller: &HostContext, run: &RunId) -> Wait
                 if let Some(wait) = view.waits.first() {
                     return wait.wait_id;
                 }
-            }
-            Err(error) if error.code() == htlk::runtime::failure::FailureCode::Fenced => {}
+            },
+            Err(error) if error.code() == htlk::runtime::failure::FailureCode::Fenced => {},
             Err(error) => panic!("unexpected run inspection: {error}"),
         }
         actix::clock::sleep(Duration::from_millis(2)).await;

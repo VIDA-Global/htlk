@@ -38,7 +38,7 @@ fn bytes(row: &postgres::Row, index: usize, name: &str) -> store_db::Result<Valu
             None => Value::Null,
             Some(bytes) if opaque_column(name) => {
                 Value::Text(String::from_utf8(bytes).map_err(|_| Error::Invalid)?)
-            }
+            },
             Some(bytes) => Value::Blob(bytes),
         },
     )
@@ -86,7 +86,7 @@ fn parameter(ty: &Type, value: Value) -> store_db::Result<Box<dyn ToSql + Sync>>
         Value::Blob(value) => Box::new(value),
         Value::Integer(value) if *ty == Type::INT4 => {
             Box::new(i32::try_from(value).map_err(|_| Error::Invalid)?)
-        }
+        },
         Value::Integer(value) => Box::new(value),
         Value::Real(value) => Box::new(value),
     })

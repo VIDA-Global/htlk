@@ -46,9 +46,7 @@ impl InputManifest {
         let influence = SecurityLabels::combine(
             std::iter::once(&influence).chain(entries.iter().filter_map(
                 |(_, entry)| match entry {
-                    ManifestEntry::Value {
-                        security_labels, ..
-                    } => Some(security_labels),
+                    ManifestEntry::Value { security_labels, .. } => Some(security_labels),
                     ManifestEntry::Absent => None,
                 },
             )),
@@ -208,7 +206,7 @@ fn parse_entry(value: &Value, limits: &Limits) -> Result<ManifestEntry, RuntimeR
         Some(Value::Text(state)) if state == "absent" && fields.len() == 1 => ManifestEntry::Absent,
         Some(Value::Text(state)) if state == "value" && fields.len() == 4 => {
             parse_value(fields, limits)?
-        }
+        },
         _ => return Err(RuntimeRecordError::Manifest),
     };
     Ok(entry)
@@ -306,7 +304,7 @@ fn entry_value(
                 fields.push(("security_labels".into(), security_labels.to_value(limits)?));
             }
             fields
-        }
+        },
         ManifestEntry::Absent => vec![("state".into(), Value::Text("absent".into()))],
     };
     let value = Value::Map(Map::try_from_entries(fields)?);

@@ -63,7 +63,12 @@ fn calendar(input: &str) -> Result<i64, McpTaskError> {
     let y = year - i64::from(month <= 2);
     let era = y.div_euclid(400);
     let yoe = y - era * 400;
-    let mp = month + if month > 2 { -3 } else { 9 };
+    let mp = month
+        + if month > 2 {
+            -3
+        } else {
+            9
+        };
     let doy = (153 * mp + 2) / 5 + day - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     let days = era * 146097 + doe - 719468;
@@ -80,7 +85,7 @@ fn month_length(year: i64, month: i64) -> Result<i64, McpTaskError> {
             } else {
                 28
             }
-        }
+        },
         _ => return Err(McpTaskError::InvalidResponse),
     };
     Ok(days)
@@ -114,8 +119,14 @@ fn offset(zone: &[u8]) -> Result<i64, McpTaskError> {
             if h > 23 || m > 59 {
                 return Err(McpTaskError::InvalidResponse);
             }
-            Ok((h * 60 + m) * 60 * if *sign == b'+' { 1 } else { -1 })
-        }
+            Ok((h * 60 + m)
+                * 60
+                * if *sign == b'+' {
+                    1
+                } else {
+                    -1
+                })
+        },
         _ => Err(McpTaskError::InvalidResponse),
     }
 }

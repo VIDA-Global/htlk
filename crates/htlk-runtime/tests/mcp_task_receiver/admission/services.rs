@@ -83,10 +83,7 @@ async fn request_identity_is_preserved_without_params_and_counts_toward_the_erro
 
 fn selection(sampling: bool, elicitation: bool) -> Result<McpTaskReceiverSettings, RuntimeFailure> {
     McpTaskReceiverSettings::new(
-        McpTaskReceiverMethods {
-            sampling,
-            elicitation,
-        },
+        McpTaskReceiverMethods { sampling, elicitation },
         quota(2, 1),
         McpTaskReceiverWait::new(100, 5, 1, 65536).unwrap(),
     )

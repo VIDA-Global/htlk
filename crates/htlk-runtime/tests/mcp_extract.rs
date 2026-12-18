@@ -282,7 +282,7 @@ fn every_cumulative_limit_withholds_partial_selection_and_stops_before_overrun()
             "depth" => {
                 policy.limits.depth = 1;
                 document = protocol(&["[[[0]]]"], None);
-            }
+            },
             "work" => policy.limits.work = 1,
             "parsed_bytes" => policy.limits.parsed_bytes = 7,
             "allocation_bytes" => policy.limits.allocation_bytes = 1,
@@ -290,7 +290,7 @@ fn every_cumulative_limit_withholds_partial_selection_and_stops_before_overrun()
             "diagnostic_bytes" => {
                 policy.limits.diagnostic_bytes = 1;
                 document = protocol(&["plain prose"], None);
-            }
+            },
             _ => unreachable!(),
         }
         let report = extract_mcp_json(&document, &policy, None, &limits).unwrap();

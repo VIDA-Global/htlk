@@ -369,7 +369,7 @@ impl fmt::Display for IdentityError {
             Self::Type(e) => write!(f, "runtime identity type: {e}"),
             Self::CounterRange => {
                 f.write_str("runtime identity counter is outside its permitted range")
-            }
+            },
         }
     }
 }

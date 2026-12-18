@@ -230,7 +230,7 @@ fn edge_destination(e: &Located<AstEdge>) -> Result<EdgeDestination> {
                     fail("C_BINDING", "invalid edge destination"),
                     &e.span,
                 ));
-            }
+            },
         },
     )
 }

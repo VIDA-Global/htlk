@@ -120,10 +120,7 @@ fn freeze_selected(
         diagnostics,
     } = selection;
     if let Some(primary) = first {
-        return Ok(Err(ValidationFailure {
-            primary,
-            diagnostics,
-        }));
+        return Ok(Err(ValidationFailure { primary, diagnostics }));
     }
     if matches!(boundary, Boundary::Output)
         && entries.iter().any(|(name, entry)| {
@@ -156,17 +153,15 @@ impl<'a> Selection<'a> {
     ) -> Result<(), RuntimeError> {
         match decision {
             BindingDecision::Value {
-                artifact_id,
-                influence,
-                ..
+                artifact_id, influence, ..
             } => self.value(name, *artifact_id, influence, value.ok_or_else(err)?),
             BindingDecision::Absent { .. } => {
                 self.entries.push((name.clone(), ManifestEntry::Absent))
-            }
+            },
             BindingDecision::Failed { failures, .. } => {
                 let failure = &failures.first().ok_or_else(err)?.error;
                 self.first.get_or_insert_with(|| failure.clone());
-            }
+            },
             BindingDecision::Pending { .. } => return Err(err()),
         }
         Ok(())

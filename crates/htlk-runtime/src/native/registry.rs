@@ -359,19 +359,13 @@ impl NativeCallContext<'_> {
     pub fn expression_path(&self) -> &[usize] {
         match &self.invocation {
             NativeInvocation::Call(boundary) => &boundary.expression_path,
-            NativeInvocation::Callback {
-                expression_path, ..
-            } => expression_path,
+            NativeInvocation::Callback { expression_path, .. } => expression_path,
         }
     }
     fn signature(&self) -> (&[crate::Port], &crate::Port) {
         match &self.invocation {
             NativeInvocation::Call(boundary) => (&boundary.parameters, &boundary.returns),
-            NativeInvocation::Callback {
-                parameters,
-                returns,
-                ..
-            } => (parameters, returns),
+            NativeInvocation::Callback { parameters, returns, .. } => (parameters, returns),
         }
     }
     fn boundary(&self) -> Result<&ExpressionCallType, EvaluationError> {
@@ -458,10 +452,7 @@ impl<C: EvaluationContext> EvaluationContext for RegistryContext<'_, C> {
         arguments: &[EvaluationArgument],
         meter: &mut EvaluationMeter<'_>,
     ) -> Result<EvaluationValue, EvaluationError> {
-        let crate::ValueTypeKind::Function {
-            parameters,
-            returns,
-        } = callback.signature.kind()
+        let crate::ValueTypeKind::Function { parameters, returns } = callback.signature.kind()
         else {
             return Err(EvaluationError::UnresolvedType);
         };

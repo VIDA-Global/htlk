@@ -5,14 +5,7 @@ fn input(env: &mut ExpressionTypeEnvironment, name: &str, value: T) -> Expressio
     let source = ValueReference::Input(name.parse().unwrap());
     env.references
         .insert(source.clone(), Port::new(value, true));
-    Expression::new(
-        E::Ref {
-            source,
-            path: vec![],
-        },
-        &Limits::default(),
-    )
-    .unwrap()
+    Expression::new(E::Ref { source, path: vec![] }, &Limits::default()).unwrap()
 }
 
 fn compare(operator: B, a: T, b: T) -> Result<Vec<RuntimeTypeCheckKind>, ExpressionTypeError> {

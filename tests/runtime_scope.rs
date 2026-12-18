@@ -214,8 +214,8 @@ async fn terminal(runtime: &Runtime, run: &RunId) -> RunView {
             loop {
                 match runtime.inspect_run(&caller(), run).await {
                     Ok(view) if view.header.status.is_terminal() => return view,
-                    Ok(_) => {}
-                    Err(error) if error.code() == FailureCode::Fenced => {}
+                    Ok(_) => {},
+                    Err(error) if error.code() == FailureCode::Fenced => {},
                     Err(error) => panic!("inspection: {error}"),
                 }
                 tokio::time::sleep(Duration::from_millis(2)).await;
@@ -238,8 +238,8 @@ async fn waiting(runtime: &Runtime, run: &RunId) -> htlk::runtime::identity::Wai
                         {
                             return wait.wait_id;
                         }
-                    }
-                    Err(error) if error.code() == FailureCode::Fenced => {}
+                    },
+                    Err(error) if error.code() == FailureCode::Fenced => {},
                     Err(error) => panic!("inspection: {error}"),
                 }
                 tokio::time::sleep(Duration::from_millis(2)).await;
@@ -515,7 +515,7 @@ async fn selected_run_restart_preserves_effect_and_exact_addressed_wait() {
                     Ok(_) => break,
                     Err(error) if error.code() == FailureCode::Fenced => {
                         tokio::time::sleep(Duration::from_millis(2)).await
-                    }
+                    },
                     Err(error) => panic!("reply: {error}"),
                 }
             }
@@ -720,14 +720,9 @@ async fn selected_id_paging_progresses_with_small_capacity_and_many_unselected_r
                 .run_id,
         );
     }
-    let engine = ExecutionEngine::launch(
-        runtime.clone(),
-        ExecutionConfig {
-            max_runs: 1,
-            ..config()
-        },
-    )
-    .unwrap();
+    let engine =
+        ExecutionEngine::launch(runtime.clone(), ExecutionConfig { max_runs: 1, ..config() })
+            .unwrap();
     for run in selected.iter().rev() {
         engine.attach_run(run).await.unwrap();
     }

@@ -345,7 +345,7 @@ impl Connection {
             Self::Disabled => {
                 let _ = timeout;
                 Err(Error::Invalid)
-            }
+            },
         }
     }
     pub(crate) fn set_max_field_bytes(&mut self, maximum: usize) {
@@ -355,11 +355,11 @@ impl Connection {
             #[cfg(feature = "postgres")]
             Self::Postgres(_) => {
                 let _ = maximum;
-            }
+            },
             #[cfg(not(any(feature = "sqlite", feature = "postgres")))]
             Self::Disabled => {
                 let _ = maximum;
-            }
+            },
         }
     }
     pub(crate) fn pragma_update(
@@ -376,17 +376,17 @@ impl Connection {
                 }
                 let value = sqlite_value(value.value()?);
                 Ok(db.pragma_update(None, name, value)?)
-            }
+            },
             #[cfg(feature = "postgres")]
             Self::Postgres(_) => {
                 let _ = (schema, name, value);
                 Err(Error::Invalid)
-            }
+            },
             #[cfg(not(any(feature = "sqlite", feature = "postgres")))]
             Self::Disabled => {
                 let _ = (schema, name, value);
                 Err(Error::Invalid)
-            }
+            },
         }
     }
     pub(crate) fn pragma_query_value<T>(
@@ -410,7 +410,7 @@ impl Connection {
             Self::Disabled => {
                 let _ = sql;
                 Err(Error::Invalid)
-            }
+            },
         }
     }
     pub(crate) fn execute(&self, sql: &str, params: impl Params) -> Result<usize> {
@@ -427,7 +427,7 @@ impl Connection {
             Self::Disabled => {
                 let _ = (sql, values);
                 Err(Error::Invalid)
-            }
+            },
         }
     }
     pub(crate) fn prepare(&self, sql: &str) -> Result<Statement<'_>> {
@@ -435,15 +435,12 @@ impl Connection {
             #[cfg(feature = "sqlite")]
             Self::Sqlite(db) => Ok(Statement::Sqlite(db.prepare(sql)?, db.max_field_bytes)),
             #[cfg(feature = "postgres")]
-            Self::Postgres(db) => Ok(Statement::Postgres {
-                db,
-                sql: sql.into(),
-            }),
+            Self::Postgres(db) => Ok(Statement::Postgres { db, sql: sql.into() }),
             #[cfg(not(any(feature = "sqlite", feature = "postgres")))]
             Self::Disabled => {
                 let _ = sql;
                 Err(Error::Invalid)
-            }
+            },
         }
     }
     pub(crate) fn query_row<T>(
@@ -460,18 +457,18 @@ impl Connection {
                     values,
                     marker: std::marker::PhantomData,
                 })
-            }
+            },
             #[cfg(feature = "sqlite")]
             Self::Sqlite(_) => {
                 let mut statement = self.prepare(sql)?;
                 let mut rows = statement.query(params)?;
                 f(rows.next()?.ok_or(Error::Missing)?)
-            }
+            },
             #[cfg(not(any(feature = "sqlite", feature = "postgres")))]
             Self::Disabled => {
                 let _ = (sql, params, f);
                 Err(Error::Invalid)
-            }
+            },
         }
     }
     pub(crate) fn transaction(&mut self) -> Result<Transaction<'_>> {
@@ -618,17 +615,17 @@ impl Connection {
                     return Err(error);
                 }
                 db.finish(success)
-            }
+            },
             #[cfg(feature = "sqlite")]
             Self::Sqlite(_) => {
                 let _ = success;
                 Ok(())
-            }
+            },
             #[cfg(not(any(feature = "sqlite", feature = "postgres")))]
             Self::Disabled => {
                 let _ = success;
                 Err(Error::Invalid)
-            }
+            },
         }
     }
 }
@@ -700,12 +697,9 @@ impl Statement<'_> {
             Self::Disabled(_) => {
                 let _ = values;
                 return Err(Error::Invalid);
-            }
+            },
         };
-        Ok(Rows {
-            inner,
-            current: None,
-        })
+        Ok(Rows { inner, current: None })
     }
     #[cfg(not(any(feature = "sqlite", feature = "postgres")))]
     pub(crate) fn query(&mut self, params: impl Params) -> Result<Rows<'_>> {

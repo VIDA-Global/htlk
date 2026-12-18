@@ -58,7 +58,7 @@ impl Actor for Coordinator {
                     actor.state = CoordinationState::Recovering(lease);
                     ctx.notify(CheckDeadline);
                     ctx.notify(Pulse)
-                }
+                },
                 Err(_) => ctx.stop(),
             }),
         );
@@ -111,13 +111,13 @@ impl Handler<CheckDeadline> for Coordinator {
                                 .poll_interval
                                 .max(actor.options.reconciliation_interval);
                             next.map_or(ceiling, |at| deadline_delay(at, now))
-                        }
+                        },
                         Err(RuntimeError::Storage(
                             StoreError::Fenced | StoreError::CommitUnknown,
                         )) => {
                             ctx.stop();
                             return;
-                        }
+                        },
                         Err(_) => actor.config.poll_interval,
                     };
                     actor.wake_deadline(ctx, delay);
@@ -220,16 +220,16 @@ impl Coordinator {
             Ok(Ok(step::Progress::Changed)) => {
                 self.state.mark_recovered();
                 ctx.notify(Pulse)
-            }
-            Ok(Ok(step::Progress::Blocked)) => {}
+            },
+            Ok(Ok(step::Progress::Blocked)) => {},
             Ok(Ok(step::Progress::Quiescent { sequence, wake_at })) => {
                 self.park(ctx, sequence, wake_at);
-            }
+            },
             Ok(Ok(step::Progress::Terminal)) => ctx.stop(),
             Ok(Err(RuntimeError::Storage(StoreError::Fenced))) => ctx.stop(),
             Ok(Err(RuntimeError::Storage(StoreError::Conflict | StoreError::Terminal))) => {
                 ctx.notify(Pulse)
-            }
+            },
             _ => ctx.stop(),
         }
     }
@@ -253,9 +253,9 @@ impl Coordinator {
                 Ok(Some(_))
                 | Err(RuntimeError::Storage(StoreError::Fenced | StoreError::CommitUnknown)) => {
                     ctx.stop()
-                }
+                },
                 Err(RuntimeError::Storage(StoreError::Conflict)) => ctx.notify(Pulse),
-                _ => {}
+                _ => {},
             }),
         );
     }

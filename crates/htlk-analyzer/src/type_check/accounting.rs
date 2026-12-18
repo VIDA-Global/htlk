@@ -65,7 +65,7 @@ impl Storage<'_> {
             RuntimeTypeCheckKind::Projection { source, step } => {
                 self.ty(source)?;
                 self.step(step)
-            }
+            },
             RuntimeTypeCheckKind::SchemaProjection { step, .. } => self.step(step),
             _ => Ok(()),
         }
@@ -123,7 +123,7 @@ impl ExpressionTypeEnvironment {
                 ValueReference::Output { node, port } => {
                     a.text(node.as_str(), 2).map_err(bound)?;
                     a.text(port.as_str(), 2).map_err(bound)?;
-                }
+                },
                 ValueReference::Input(n)
                 | ValueReference::ScopeOutput(n)
                 | ValueReference::Carried(n)

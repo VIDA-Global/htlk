@@ -336,9 +336,7 @@ struct Write<'a> {
 }
 impl Write<'_> {
     fn current(&self, id: Digest, session: Digest) -> Result<McpStoredSubscription, StoreError> {
-        let Self {
-            tx, owner, limits, ..
-        } = *self;
+        let Self { tx, owner, limits, .. } = *self;
         let record = load(tx, owner, id, limits)?.ok_or(StoreError::Missing)?;
         check_session(tx, owner, session, record.server)?;
         if record.session != session || record.generation != owner.generation() {

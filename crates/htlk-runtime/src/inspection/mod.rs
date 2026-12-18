@@ -209,10 +209,7 @@ pub struct PageRequest {
 impl PageRequest {
     /// Start a bounded scan. Validation occurs at the service boundary.
     pub const fn new(limit: usize) -> Self {
-        Self {
-            limit,
-            cursor: None,
-        }
+        Self { limit, cursor: None }
     }
 }
 
@@ -860,7 +857,7 @@ impl Inspector {
                     && c.after >= 0 =>
             {
                 Ok(c.after)
-            }
+            },
             Some(_) => Err(InspectionError::InvalidCursor),
             None => Ok(0),
         }

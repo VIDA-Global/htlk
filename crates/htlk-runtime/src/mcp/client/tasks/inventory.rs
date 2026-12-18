@@ -84,7 +84,7 @@ impl McpClientSession {
                 Err(error) => {
                     inventory.stop = Some(error);
                     return Ok(inventory);
-                }
+                },
             };
             // Release the previous response's reservation before dispatch.
             inventory.last_reply = None;
@@ -155,7 +155,7 @@ impl History {
                 None => inventory.complete = true,
                 Some(next) if !self.cursors.insert(next.clone()) => {
                     inventory.stop = Some(McpTaskError::InvalidResponse)
-                }
+                },
                 Some(next) => return Some(next.clone()),
             }
         }

@@ -83,7 +83,7 @@ impl ReplayState {
         match entry.event {
             JournalEvent::TerminalReceipt | JournalEvent::ArtifactExpired => {
                 self.apply_terminal(entry, limits)
-            }
+            },
             JournalEvent::RunCreated => Err(StoreError::Corrupt),
             JournalEvent::RunInitialized => self.apply_initial(entry, limits),
             JournalEvent::OwnershipParked => self.park(entry),
@@ -135,14 +135,9 @@ impl ReplayState {
     }
     /// Reconstructed internal command receipt and its semantic request digest.
     pub fn command(&self, key: &str) -> Option<(Digest, CommitReceipt)> {
-        self.commands.get(key).map(|(digest, sequence)| {
-            (
-                *digest,
-                CommitReceipt {
-                    sequence: *sequence,
-                },
-            )
-        })
+        self.commands
+            .get(key)
+            .map(|(digest, sequence)| (*digest, CommitReceipt { sequence: *sequence }))
     }
 }
 fn array<const N: usize>(value: &Value) -> Result<&[Value; N], StoreError> {

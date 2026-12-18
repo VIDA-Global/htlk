@@ -52,7 +52,9 @@ fn base(l: &Limits) -> DocumentFields {
     f
 }
 fn replace(v: &Value, key: &str, replacement: Option<Value>) -> Value {
-    let Value::Map(m) = v else { panic!() };
+    let Value::Map(m) = v else {
+        panic!()
+    };
     let mut fields: Vec<_> = m
         .iter()
         .filter(|(k, _)| *k != key)
@@ -235,7 +237,9 @@ fn document_and_envelope_round_trip_with_strict_field_shapes() {
     );
     assert!(Doc::from_envelope(&ExecutableEnvelope::new(vec![], &l).unwrap(), &l).is_err());
     let value = doc.to_value(&l).unwrap();
-    let Value::Map(m) = &value else { panic!() };
+    let Value::Map(m) = &value else {
+        panic!()
+    };
     for (key, _) in m.iter() {
         assert!(matches!(
             Doc::from_value(&replace(&value, key, None), &l),
@@ -365,10 +369,7 @@ fn depth_exercise() {
     let bytes = doc.encode(&l).unwrap();
     assert_eq!(Doc::decode(&bytes, &l).unwrap(), doc);
     assert_eq!(doc.clone(), doc);
-    let smaller = Limits {
-        max_depth: 127,
-        ..l
-    };
+    let smaller = Limits { max_depth: 127, ..l };
     assert!(doc.encode(&smaller).is_err());
     assert!(Doc::decode(&bytes, &smaller).is_err());
 }

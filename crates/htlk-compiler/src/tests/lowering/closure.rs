@@ -20,7 +20,11 @@ fn standard_bundle_requires_one_exact_manifest_per_category() {
             _ => alias,
         };
         let id = format!("htlk.{suffix}");
-        let version = if alias == "content" { "2" } else { "1" };
+        let version = if alias == "content" {
+            "2"
+        } else {
+            "1"
+        };
         let digest = Digest::from_bytes([i as u8 + 1; 32]);
         let manifest = Library::new(
             id.clone(),

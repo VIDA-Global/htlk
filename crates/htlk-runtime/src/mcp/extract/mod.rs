@@ -43,7 +43,7 @@ impl fmt::Display for ExtractionError {
             Self::Json(error) => write!(f, "JSON extraction conversion: {error}"),
             Self::SchemaUnavailable => {
                 f.write_str("JSON extraction schema implementation unavailable")
-            }
+            },
             Self::AllocationFailed => f.write_str("JSON extraction allocation failed"),
         }
     }
@@ -360,7 +360,7 @@ impl State<'_> {
             Value::Text(value) => {
                 self.reserve("work", value.len())
                     && self.reserve("allocation_bytes", value.len().saturating_mul(16))
-            }
+            },
             Value::Array(values) => values
                 .iter()
                 .all(|value| self.reserve_original(value, depth + 1)),
@@ -450,7 +450,7 @@ fn source_value(source: ExtractionSource) -> Result<Value, ExtractionError> {
                     })?),
                 ),
             ])?
-        }
+        },
     })
 }
 fn object(fields: Vec<(&str, Value)>) -> Result<Value, ExtractionError> {

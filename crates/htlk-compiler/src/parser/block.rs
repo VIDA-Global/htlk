@@ -184,11 +184,7 @@ impl Parser {
         let op = self.word()?;
         let (operation, options) = self.node_operation(op)?;
         Ok(Located {
-            value: AstNode {
-                id,
-                operation,
-                options,
-            },
+            value: AstNode { id, operation, options },
             span: self.finish(start),
         })
     }
@@ -241,7 +237,7 @@ impl Parser {
             ("fetch", "prompt") => CatalogKind::Prompt,
             _ => {
                 return Err(self.error("invalid MCP operation selector"));
-            }
+            },
         })
     }
     fn edge(&mut self) -> Result<Located<AstEdge>> {
@@ -317,7 +313,7 @@ impl Parser {
                     ))
                 })?;
                 ExprKind::List(values)
-            }
+            },
             _ => return Err(self.error("unknown retry member")),
         };
         Ok(Located::new(value, self.finish(start)))

@@ -24,9 +24,7 @@ impl Supervisor {
                 .map_err(FailureCode::McpIdentity.redact())?,
         );
         let (entry, created) = self.entry(key, &request)?;
-        let SessionEntry {
-            slot, stop: token, ..
-        } = entry.clone();
+        let SessionEntry { slot, stop: token, .. } = entry.clone();
         if created {
             self.watch(key, entry);
         }
@@ -44,9 +42,7 @@ impl Supervisor {
         key: SessionKey,
         request: &Opening,
     ) -> Result<(SessionEntry, bool), RuntimeFailure> {
-        let Opening {
-            owner, lifetime, ..
-        } = request;
+        let Opening { owner, lifetime, .. } = request;
         let mut registry = self
             .registry
             .lock()
@@ -121,7 +117,7 @@ impl Supervisor {
                         .await;
                 }
                 return Err(error);
-            }
+            },
         };
         self.track(&wire);
         match wire.initialize().await {
@@ -129,7 +125,7 @@ impl Supervisor {
             Err(error) => {
                 wire.close().await;
                 Err(error)
-            }
+            },
         }
     }
     async fn epoch(

@@ -341,7 +341,7 @@ fn bounded_blob(
         rusqlite::types::ValueRef::Null => Ok(None),
         rusqlite::types::ValueRef::Blob(bytes) if bytes.len() <= limits.max_document_bytes / 8 => {
             Ok(Some(bytes.to_vec()))
-        }
+        },
         _ => Err(StoreError::Corrupt),
     }
 }

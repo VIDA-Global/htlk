@@ -106,13 +106,13 @@ impl Wire {
             "notifications/resources/updated" => return self.resource_update(params),
             "notifications/tools/list_changed" => {
                 McpNotification::CatalogChanged(McpCatalogChanged::Tools)
-            }
+            },
             "notifications/prompts/list_changed" => {
                 McpNotification::CatalogChanged(McpCatalogChanged::Prompts)
-            }
+            },
             "notifications/resources/list_changed" => {
                 McpNotification::CatalogChanged(McpCatalogChanged::ResourcesAndTemplates)
-            }
+            },
             "notifications/message" => return self.log_message(params),
             "notifications/progress" => return self.progress(document, associated),
             _ => unreachable!(),

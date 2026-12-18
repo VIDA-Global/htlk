@@ -17,7 +17,7 @@ impl Checker<'_> {
             Err(error) => {
                 self.mark_error(path);
                 return Err(error);
-            }
+            },
         };
         self.record_node(expr, &result, path, (nodes_before, checks_before), depth)?;
         Ok(result)
@@ -32,11 +32,9 @@ impl Checker<'_> {
         match expr.kind() {
             E::Not(value) => self.infer_not(value, path, depth),
             E::Get { value, path: steps } => self.infer_get(value, steps, path, depth),
-            E::Binary {
-                operator,
-                left,
-                right,
-            } => self.infer_binary(*operator, left, right, path, depth),
+            E::Binary { operator, left, right } => {
+                self.infer_binary(*operator, left, right, path, depth)
+            },
             E::List(items) => self.infer_list(items, path, depth),
             E::Record(fields) => self.infer_record(fields, path, depth),
             E::Call {
@@ -47,10 +45,9 @@ impl Checker<'_> {
                 function: FunctionId::Library { library, name },
                 arguments,
             } => self.call(*library, name, arguments, path, depth),
-            E::Render {
-                template,
-                arguments,
-            } => self.infer_render(template, arguments, path, depth),
+            E::Render { template, arguments } => {
+                self.infer_render(template, arguments, path, depth)
+            },
             _ => self.infer_leaf(expr, path, depth),
         }
     }
@@ -114,10 +111,7 @@ impl Checker<'_> {
         match expr.kind() {
             E::Literal(literal) => Ok(Port::new(T::builtin(literal_type(literal)), true)),
             E::Regex { pattern, flags } => self.infer_regex(pattern, flags),
-            E::Ref {
-                source,
-                path: steps,
-            } => self.infer_reference(source, steps, path, depth),
+            E::Ref { source, path: steps } => self.infer_reference(source, steps, path, depth),
             E::Status(node) => self.infer_outcome(node, true),
             E::Error(node) => self.infer_outcome(node, false),
             E::FunctionRef { .. } => Err(ExpressionTypeError::CallableAsValue),
@@ -215,13 +209,13 @@ impl Checker<'_> {
                         .find(|(key, _)| key == name)
                         .map(|(_, e)| e)
                         .ok_or(ExpressionTypeError::InvalidProjection)?;
-                }
+                },
                 (E::List(items), PathStep::Index(index)) => {
                     let Some(item) = usize::try_from(*index).ok().and_then(|i| items.get(i)) else {
                         break;
                     };
                     syntax = item;
-                }
+                },
                 _ => break,
             }
         }

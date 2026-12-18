@@ -153,7 +153,9 @@ async fn list_cursor_resumes_after_the_last_returned_identity_without_dispatch()
         };
         assert_eq!(tasks.len(), size);
         for task in tasks {
-            let Value::Map(task) = task else { panic!() };
+            let Value::Map(task) = task else {
+                panic!()
+            };
             let Some(Value::Text(id)) = task.get("taskId") else {
                 panic!()
             };

@@ -12,11 +12,7 @@ impl Mount<'_> {
         let id = self.previous.id;
         let old_scope = &self.previous.scope;
         let mount = self.mount;
-        let Selection {
-            manifest,
-            preserved,
-            ..
-        } = &self.selection;
+        let Selection { manifest, preserved, .. } = &self.selection;
         let root_payload = self.root_payload()?;
         let mut writes = vec![
             insert(RecordFamily::Scope, id, root_payload, false),

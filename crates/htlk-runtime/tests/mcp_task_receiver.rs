@@ -172,10 +172,10 @@ fn request(id: &str, method: &str, ttl: Option<&str>) -> JsonDocument {
     let params = match method {
         "sampling/createMessage" => {
             r#""messages":[{"role":"user","content":{"type":"text","text":"private-question"}}],"maxTokens":10"#
-        }
+        },
         "elicitation/create" => {
             r#""message":"Continue?","requestedSchema":{"type":"object","properties":{}}"#
-        }
+        },
         _ => "",
     };
     let task = ttl.map_or(String::new(), |ttl| format!(r#", "task":{ttl}"#));

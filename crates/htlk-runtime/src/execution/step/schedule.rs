@@ -69,10 +69,7 @@ impl Tick<'_> {
         first: Vec<StoredRecord>,
     ) -> Result<Vec<StoredRecord>, RuntimeError> {
         let Self {
-            runtime,
-            lease,
-            sequence,
-            ..
+            runtime, lease, sequence, ..
         } = *self;
         working::with(|set| {
             if set.sequence != sequence {
@@ -314,10 +311,7 @@ impl Tick<'_> {
     }
     async fn confirm(&self, external: bool, wake_at: i64) -> Result<Progress, RuntimeError> {
         let Self {
-            runtime,
-            lease,
-            sequence,
-            ..
+            runtime, lease, sequence, ..
         } = *self;
         // Scope progress and external work are separate, paginated observations. A
         // host reply can close the last wait after its invocation was examined, so
@@ -447,8 +441,8 @@ async fn load_cold(
         match scheduling_record(runtime, lease, &key(RecordFamily::Invocation, id)).await {
             Ok(record) => {
                 records.insert(node.clone(), record);
-            }
-            Err(StoreError::Missing) => {}
+            },
+            Err(StoreError::Missing) => {},
             Err(error) => return Err(error.into()),
         }
     }

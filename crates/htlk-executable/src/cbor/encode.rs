@@ -100,7 +100,14 @@ impl Encoder<'_> {
     }
 
     fn string(&mut self, bytes: &[u8], text: bool) -> Result<(), Error> {
-        let (header, len) = header(if text { 3 } else { 2 }, bytes.len() as u64);
+        let (header, len) = header(
+            if text {
+                3
+            } else {
+                2
+            },
+            bytes.len() as u64,
+        );
         // Account for header plus full payload before allocating either.
         self.append(&[&header[..len], bytes])
     }

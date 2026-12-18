@@ -76,7 +76,7 @@ impl CommitProxy {
                             && !stopping.load(Ordering::Acquire) =>
                     {
                         thread::sleep(Duration::from_millis(1))
-                    }
+                    },
                     _ => return,
                 }
             };
@@ -153,13 +153,13 @@ impl CommitProxy {
                         let messages = match fault {
                             Fault::WarningBeforeComplete => {
                                 [notice(Some("WARNING")), complete, ready_frame].concat()
-                            }
+                            },
                             Fault::WarningBeforeReady | Fault::FragmentedWarning => {
                                 [complete, notice(Some("WARNING")), ready_frame].concat()
-                            }
+                            },
                             Fault::WarningAfterReady => {
                                 [complete, ready_frame, notice(Some("WARNING"))].concat()
-                            }
+                            },
                             Fault::BenignMessages => [
                                 complete,
                                 notice(Some("NOTICE")),
@@ -169,7 +169,7 @@ impl CommitProxy {
                             .concat(),
                             Fault::UnclassifiedNotice => {
                                 [complete, notice(None), ready_frame].concat()
-                            }
+                            },
                             Fault::LostAck | Fault::WarningBeforeCommit => unreachable!(),
                         };
                         // Deliberately coalesce completion and asynchronous messages

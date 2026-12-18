@@ -91,10 +91,10 @@ fn page_query(after: Option<&str>) -> &'static str {
     match after {
         Some(_) => {
             "SELECT interaction_id FROM mcp_interactions WHERE owner_key=?1 AND interaction_id>?2 ORDER BY interaction_id LIMIT ?3"
-        }
+        },
         None => {
             "SELECT interaction_id FROM mcp_interactions WHERE owner_key=?1 AND interaction_id>=?2 ORDER BY interaction_id LIMIT ?3"
-        }
+        },
     }
 }
 pub(in crate::store) fn run_metadata(

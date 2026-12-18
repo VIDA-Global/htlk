@@ -96,7 +96,7 @@ impl Peer {
                     let _ = child.kill();
                     let _ = child.wait();
                     panic!("peer startup failed: {other:?}");
-                }
+                },
             };
             (
                 Some(child),

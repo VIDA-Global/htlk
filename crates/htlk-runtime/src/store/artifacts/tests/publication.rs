@@ -165,7 +165,11 @@ fn altered(input: &PreparedArtifact, field: &str, replacement: Value) -> RecordW
         panic!()
     };
     let entries = fields.iter().map(|(key, value)| {
-        let chosen = if key == field { &replacement } else { value };
+        let chosen = if key == field {
+            &replacement
+        } else {
+            value
+        };
         (key.to_owned(), chosen.clone())
     });
     record.payload = Value::Map(Map::try_from_entries(entries).unwrap());

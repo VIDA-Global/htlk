@@ -92,12 +92,12 @@ impl<'a> InvocationCheckpoint<'a> {
             InvocationState::Succeeded(outputs) => {
                 entry(outputs.get(port.as_str()).ok_or_else(err)?)?
                     .map_or(SourceState::Absent, SourceState::Value)
-            }
+            },
             InvocationState::Skipped => SourceState::Absent,
             InvocationState::Failed(failure) => SourceState::Unavailable(failure.clone()),
             InvocationState::Cancelled => {
                 SourceState::Unavailable(RuntimeFailure::new(FailureCode::Cancelled))
-            }
+            },
         })
     }
 

@@ -206,7 +206,7 @@ fn summary(
                 parameters: session.pool.templates[&id].parameters().to_vec(),
                 template_digest: id,
             }
-        }
+        },
         DeclKind::Task(b) => {
             let id = session.scope_decl(root, &d.name)?;
             let f = session.pool.scopes[&id].fields();
@@ -220,7 +220,7 @@ fn summary(
                 postconditions: f.postconditions.clone(),
                 limits: f.limits.clone(),
             }
-        }
+        },
         _ => unreachable!(),
     })
 }
@@ -233,9 +233,7 @@ impl ExportSummary {
                     .map_err(crate::diagnostic::serialization)?
                     .len(),
             ),
-            ExportSummary::Prompt {
-                name, parameters, ..
-            } => {
+            ExportSummary::Prompt { name, parameters, .. } => {
                 let mut bytes = name.len();
                 for (name, p) in parameters {
                     bytes = bytes.saturating_add(name.as_str().len()).saturating_add(
@@ -245,7 +243,7 @@ impl ExportSummary {
                     );
                 }
                 bytes
-            }
+            },
             Self::Task { .. } => return self.task_bytes(l),
         })
     }

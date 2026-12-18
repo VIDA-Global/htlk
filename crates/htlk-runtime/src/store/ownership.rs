@@ -104,7 +104,7 @@ impl Renewal {
             Renewal::Duration(duration) => {
                 let now = runs::observed_time(tx, now_ms)?.max(header.last_time_ms);
                 (now, now.saturating_add(duration))
-            }
+            },
         };
         check_authority(header, lease, now)?;
         if header.status.is_terminal() {

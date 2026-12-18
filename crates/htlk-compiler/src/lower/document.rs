@@ -94,15 +94,15 @@ fn scope_dependencies(scope: &Scope, out: &mut BTreeSet<Digest>) {
             Operation::Eval(e) => expression_dependencies(e, out),
             Operation::Scope(d) => {
                 out.insert(*d);
-            }
+            },
             Operation::Loop { body, until, .. } => {
                 out.insert(*body);
                 expression_dependencies(until, out);
-            }
+            },
             Operation::Mcp { binding, .. } => {
                 out.insert(*binding);
-            }
-            Operation::Wait { .. } => {}
+            },
+            Operation::Wait { .. } => {},
         }
     }
 }
@@ -110,17 +110,17 @@ fn expression_dependencies(e: &Expression, out: &mut BTreeSet<Digest>) {
     match e.kind() {
         ExpressionKind::FunctionRef { library, .. } => {
             out.insert(*library);
-        }
+        },
         ExpressionKind::Call {
             function: FunctionId::Library { library, .. },
             ..
         } => {
             out.insert(*library);
-        }
+        },
         ExpressionKind::Render { template, .. } => {
             out.insert(*template);
-        }
-        _ => {}
+        },
+        _ => {},
     }
     for child in e.children() {
         expression_dependencies(child, out);

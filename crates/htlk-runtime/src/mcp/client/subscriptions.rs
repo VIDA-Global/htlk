@@ -132,10 +132,7 @@ impl McpSubscriptionHost {
     /// Links the same trusted store/clock used to open native durable sessions.
     /// Construction performs no reads, subscription restoration, or remote RPCs.
     pub fn new(persistence: McpClientPersistence, limits: McpSubscriptionLimits) -> Self {
-        Self {
-            persistence,
-            limits,
-        }
+        Self { persistence, limits }
     }
     /// Persists this consumer's desired presence before sending any remote RPC.
     /// The first consumer subscribes; duplicate/additional consumers share its
@@ -348,7 +345,7 @@ impl McpSubscriptionHost {
                         attempted_rpcs: budget.attempted_rpcs,
                         failure: None,
                     });
-                }
+                },
                 McpSubscriptionClaim::Dispatch { record, operation } => (record, operation),
             };
             let failure = budget
@@ -440,12 +437,12 @@ impl Dispatch {
                     session
                         .subscribe_resource(uri, bounded, cancellation.clone())
                         .await
-                }
+                },
                 McpSubscriptionAction::Unsubscribe => {
                     session
                         .unsubscribe_resource(uri, bounded, cancellation.clone())
                         .await
-                }
+                },
             }
         };
         Ok(result.err())

@@ -66,13 +66,9 @@ pub(in crate::execution) async fn close_iteration(
     {
         return Ok(false);
     }
-    Iteration {
-        runtime,
-        lease,
-        scope,
-    }
-    .validate(Selection { next, outputs }, writes)
-    .await
+    Iteration { runtime, lease, scope }
+        .validate(Selection { next, outputs }, writes)
+        .await
 }
 impl Iteration<'_> {
     async fn validate(
@@ -165,10 +161,7 @@ impl Iteration<'_> {
         influence: &SecurityLabels,
     ) -> Result<crate::influence::InfluencedEvaluation, RuntimeError> {
         let Self {
-            runtime,
-            lease,
-            scope,
-            ..
+            runtime, lease, scope, ..
         } = *self;
         let Values { next, outputs } = values;
         let mut frame = step::frame(
@@ -210,7 +203,7 @@ impl Iteration<'_> {
                             writes,
                         )
                         .await;
-                }
+                },
             },
             Err(error) => {
                 writes.push(step::contract_diagnostic(
@@ -227,7 +220,7 @@ impl Iteration<'_> {
                 return self
                     .fail(RuntimeFailure::new(error.code()), influence, writes)
                     .await;
-            }
+            },
         };
         self.publish(values, value, influence, writes).await
     }
@@ -239,10 +232,7 @@ impl Iteration<'_> {
         mut writes: Vec<RecordWrite>,
     ) -> Result<bool, RuntimeError> {
         let Self {
-            runtime,
-            lease,
-            scope,
-            ..
+            runtime, lease, scope, ..
         } = *self;
         let Values { next, outputs } = values;
         let payload = replace(

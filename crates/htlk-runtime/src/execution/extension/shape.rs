@@ -100,9 +100,9 @@ fn edges(root: &Scope) -> Result<(), RuntimeError> {
         }
         match (edge.source(), edge.destination()) {
             (EdgeSource::Input(_), EdgeDestination::Input { .. })
-            | (EdgeSource::Output { .. }, EdgeDestination::Output(_)) => {}
+            | (EdgeSource::Output { .. }, EdgeDestination::Output(_)) => {},
             (EdgeSource::Output { node: a, .. }, EdgeDestination::Input { node: b, .. })
-                if a != b => {}
+                if a != b => {},
             _ => return Err(invalid()),
         }
     }

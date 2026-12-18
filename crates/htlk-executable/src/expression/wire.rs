@@ -127,7 +127,7 @@ impl<'a> Builder<'a> {
                     let n = i64::try_from(*n).map_err(|_| ExpressionError::InvalidIndex)?;
                     self.accounting.integer(n, depth + 1)?;
                     Value::Integer(n)
-                }
+                },
             };
             push(&mut values, value)?;
         }
@@ -141,7 +141,7 @@ impl<'a> Builder<'a> {
             ValueReference::Next(n) => self.named("next", &[n.as_str()], depth),
             ValueReference::Output { node, port } => {
                 self.named("output", &[node.as_str(), port.as_str()], depth)
-            }
+            },
         }
     }
     fn named(&mut self, tag: &str, names: &[&str], depth: usize) -> Result<Value, ExpressionError> {
@@ -176,20 +176,10 @@ impl<'a> Builder<'a> {
             K::Get { value, path } => self.get_expr(value, path, depth),
             K::List(items) => self.list(items, depth),
             K::Record(fields) => self.record(fields, depth),
-            K::Call {
-                function,
-                arguments,
-            } => self.call(function, arguments, depth),
-            K::Render {
-                template,
-                arguments,
-            } => self.render(*template, arguments, depth),
+            K::Call { function, arguments } => self.call(function, arguments, depth),
+            K::Render { template, arguments } => self.render(*template, arguments, depth),
             K::Not(child) => self.not(child, depth),
-            K::Binary {
-                operator,
-                left,
-                right,
-            } => self.binary(*operator, left, right, depth),
+            K::Binary { operator, left, right } => self.binary(*operator, left, right, depth),
 
             other => self.leaf(other, depth),
         }
@@ -409,7 +399,7 @@ fn parse_scalar(v: &Value) -> Result<ScalarLiteral, ExpressionError> {
             copy.try_reserve_exact(v.len()).map_err(allocation)?;
             copy.extend_from_slice(v);
             ScalarLiteral::Bytes(copy)
-        }
+        },
         _ => return Err(ExpressionError::InvalidShape("scalar literal")),
     })
 }
@@ -422,7 +412,7 @@ fn parse_path(v: &Value) -> Result<Vec<PathStep>, ExpressionError> {
                 Value::Text(s) => PathStep::Field(owned(s)?),
                 Value::Integer(n) => {
                     PathStep::Index(u64::try_from(*n).map_err(|_| ExpressionError::InvalidIndex)?)
-                }
+                },
                 _ => return Err(ExpressionError::InvalidShape("path step")),
             },
         )?;
@@ -436,7 +426,14 @@ fn parse_reference(v: &Value) -> Result<ValueReference, ExpressionError> {
             .ok_or(ExpressionError::InvalidShape("value reference"))?,
         "reference tag",
     )?;
-    arity(v, if tag == "output" { 3 } else { 2 })?;
+    arity(
+        v,
+        if tag == "output" {
+            3
+        } else {
+            2
+        },
+    )?;
 
     parse_reference_fields(tag, v)
 }
@@ -491,7 +488,7 @@ pub(super) fn parse_expression(
     match tag {
         "literal" | "regex" | "ref" | "function_ref" | "status" | "error" => {
             parse_leaf(tag, v, normalize)
-        }
+        },
         "get" => parse_get(v, limits, normalize),
         "list" => parse_list(&v[1], limits, normalize),
         "record" => parse_record(&v[1], limits, normalize),
@@ -524,9 +521,7 @@ fn expression_parts(value: &Value) -> Result<(&str, &[Value]), ExpressionError> 
     Ok((tag, v))
 }
 fn wrap(kind: ExpressionKind) -> Expression {
-    Expression {
-        kind: Box::new(kind),
-    }
+    Expression { kind: Box::new(kind) }
 }
 
 #[inline(never)]
@@ -600,7 +595,7 @@ fn parse_get(v: &[Value], l: &Limits, n: bool) -> Result<Expression, ExpressionE
                 value: Box::new(base),
                 path,
             }));
-        }
+        },
     };
     if !n {
         return Err(ExpressionError::NonCanonical(reason));
@@ -667,10 +662,7 @@ fn parse_render(v: &[Value], l: &Limits, n: bool) -> Result<Expression, Expressi
     }
     // Wire map order is the codec's order; evaluation order is decoded UTF-8.
     arguments.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-    Ok(wrap(ExpressionKind::Render {
-        template,
-        arguments,
-    }))
+    Ok(wrap(ExpressionKind::Render { template, arguments }))
 }
 #[inline(never)]
 fn parse_binary(

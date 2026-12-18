@@ -151,9 +151,7 @@ impl Dispatch<'_> {
         Ok(None)
     }
     async fn now(&self) -> Result<i64, RuntimeError> {
-        let Call {
-            runtime, record, ..
-        } = *self.call;
+        let Call { runtime, record, .. } = *self.call;
         let now = runtime
             .store
             .coordinator_time(runtime.clock.now_ms()?)
@@ -165,10 +163,7 @@ impl Dispatch<'_> {
     }
     async fn connect_timeout(&self, token: &McpCancellation) -> Result<u64, RuntimeError> {
         let Call {
-            runtime,
-            lease,
-            record,
-            ..
+            runtime, lease, record, ..
         } = *self.call;
         if token.is_cancelled() {
             return Err(crate::store::StoreError::Fenced.into());
@@ -241,7 +236,7 @@ impl Dispatch<'_> {
                 return self
                     .not_sent(RuntimeFailure::new(FailureCode::McpTimeout))
                     .await;
-            }
+            },
         };
         let result = self.connected(connection.as_mut(), token).await;
         let _ = tokio::time::timeout(
@@ -346,7 +341,7 @@ impl Dispatch<'_> {
                 step::finish_failure(runtime, lease, record, error.code(), self.influence.clone())
                     .await?;
                 return Ok(None);
-            }
+            },
         };
         let dispatch_deadline = self.dispatch_deadline(now)?;
         let graph_attempt = self.reference(dispatch_deadline)?;
@@ -412,14 +407,9 @@ impl Dispatch<'_> {
         dispatch_deadline: i64,
     ) -> Result<crate::store::RecordWrite, RuntimeError> {
         let Call {
-            runtime,
-            lease,
-            record,
-            ..
+            runtime, lease, record, ..
         } = *self.call;
-        let Self {
-            attempt, influence, ..
-        } = self;
+        let Self { attempt, influence, .. } = self;
         Ok(update(
             attempt,
             replace(
@@ -461,9 +451,7 @@ impl Dispatch<'_> {
         token: &Arc<McpCancellation>,
         plan: SendPlan,
     ) -> Result<bool, RuntimeError> {
-        let Call {
-            runtime, binding, ..
-        } = *self.call;
+        let Call { runtime, binding, .. } = *self.call;
         let SendPlan {
             policy,
             protocol_key,
@@ -476,9 +464,7 @@ impl Dispatch<'_> {
                 .not_sent(RuntimeFailure::new(FailureCode::McpTimeout))
                 .await;
         }
-        let Self {
-            attempt, influence, ..
-        } = self;
+        let Self { attempt, influence, .. } = self;
         let outcome = match bounded(
             token,
             timeout,

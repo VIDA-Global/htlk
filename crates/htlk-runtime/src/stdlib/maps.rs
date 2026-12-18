@@ -83,7 +83,7 @@ fn selection(a: &[Arg], m: &mut Meter<'_>, op: &str) -> Output {
         _ => {
             map.retain(|k, _| keys.contains(k) == (op == "pick"));
             build(map, m)
-        }
+        },
     }
 }
 fn difference(a: &[Arg], m: &mut Meter<'_>, op: &str) -> Output {

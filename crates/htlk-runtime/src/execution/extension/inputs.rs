@@ -44,9 +44,7 @@ impl Attempt<'_> {
             ));
         }
         let Inputs {
-            protection,
-            artifacts,
-            ..
+            protection, artifacts, ..
         } = inputs;
         let labels = SecurityLabels::combine(protection.iter(), &runtime.config.limits)?;
         Ok((
@@ -78,12 +76,12 @@ impl Inputs<'_> {
                     return Err(RuntimeError::failure(FailureCode::Input));
                 }
                 None
-            }
+            },
             Some(InputValue::Inline(value)) => Some((value.clone(), None)),
             Some(InputValue::Artifact(id)) => {
                 let accepted = runtime.read_artifact(context, *id).await?;
                 Some((accepted.value, Some(accepted.metadata)))
-            }
+            },
         };
         let labels = self.labels(name, value.as_ref().map(|(v, _)| v))?;
         let Some((value, metadata)) = value else {

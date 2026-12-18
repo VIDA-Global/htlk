@@ -115,7 +115,7 @@ impl Http {
             acquisition.complete = true;
             match result {
                 Ok(Some(authorization)) => request = authorization.apply(request),
-                Ok(None) => {}
+                Ok(None) => {},
                 Err(error) => {
                     self.concern(
                         wire,
@@ -124,7 +124,7 @@ impl Http {
                         auth::McpAuthenticationReason::Credential(error),
                     );
                     return Err(fail(FailureCode::Policy));
-                }
+                },
             }
             if method != reqwest::Method::DELETE {
                 wire.check_owner().await?;
@@ -388,7 +388,7 @@ fn resumable(
                 && cursor.as_ref().is_some_and(|s| !s.is_empty()) =>
         {
             Ok(())
-        }
+        },
         result => result,
     }
 }

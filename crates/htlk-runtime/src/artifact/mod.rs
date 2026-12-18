@@ -44,10 +44,9 @@ impl ArtifactProducer {
                 extension_number,
                 port,
             } => ArtifactId::run_input(run_id, *extension_number, port, content, limits)?,
-            Self::NodeOutput {
-                invocation_id,
-                port,
-            } => ArtifactId::node_output(*invocation_id, port, content, limits)?,
+            Self::NodeOutput { invocation_id, port } => {
+                ArtifactId::node_output(*invocation_id, port, content, limits)?
+            },
         })
     }
     fn to_value(&self, limits: &Limits) -> Result<Value, ArtifactError> {
@@ -67,10 +66,7 @@ impl ArtifactProducer {
                 ),
                 ("port".into(), Value::Text(port.to_string())),
             ],
-            Self::NodeOutput {
-                invocation_id,
-                port,
-            } => vec![
+            Self::NodeOutput { invocation_id, port } => vec![
                 ("kind".into(), Value::Text("node_output".into())),
                 (
                     "invocation_id".into(),
@@ -474,7 +470,7 @@ impl ArtifactError {
                 ) =>
             {
                 FailureCode::Digest
-            }
+            },
             _ => FailureCode::Input,
         }
     }

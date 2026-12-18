@@ -181,11 +181,11 @@ impl MCPCatalogInputs {
         {
             Entry::Vacant(entry) => {
                 entry.insert(descriptor);
-            }
+            },
             Entry::Occupied(entry) if entry.get() != &descriptor => {
                 return Err(fail("C_MCP", "conflicting operation descriptors"));
-            }
-            Entry::Occupied(_) => {}
+            },
+            Entry::Occupied(_) => {},
         }
         Ok(())
     }

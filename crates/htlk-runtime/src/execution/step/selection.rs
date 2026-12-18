@@ -90,7 +90,7 @@ pub(super) async fn guard(
 ) -> Result<(GuardEvaluation, Option<RecordWrite>), RuntimeError> {
     match scheduling_record(runtime, lease, &key(RecordFamily::Guard, &id)).await {
         Ok(record) => return Ok((restore(&record, &runtime.config.limits)?, None)),
-        Err(StoreError::Missing) => {}
+        Err(StoreError::Missing) => {},
         Err(error) => return Err(error.into()),
     }
     let frame = frame(runtime, lease, scope, None, None).await?;
@@ -240,6 +240,6 @@ fn resolve(
             selected
                 .resolve(source(scope, edge.source(), limits)?)
                 .map_err(RuntimeError::invariant)?
-        }
+        },
     })
 }

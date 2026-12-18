@@ -132,7 +132,7 @@ pub fn reduce_binding(
         BindingSelection::Source(selected) => {
             let source = source(selected.edge());
             selected.resolve(source)
-        }
+        },
     }
 }
 
@@ -197,7 +197,7 @@ impl Guards {
         match &result.state {
             GuardState::Pending => self.pending.push(edge.clone()),
             GuardState::Value(true) => self.selected.push(edge.clone()),
-            GuardState::Value(false) => {}
+            GuardState::Value(false) => {},
             GuardState::Error(error) => {
                 charge_error(error, budget, limits, 1)?;
                 self.failures.push(BindingFailure {
@@ -206,7 +206,7 @@ impl Guards {
                     source_error: None,
                     causes: result.causes.clone(),
                 });
-            }
+            },
         }
         self.evaluated.push(result);
         Ok(())
@@ -319,7 +319,7 @@ impl SelectedBinding<'_> {
                     }],
                     influence,
                 }
-            }
+            },
         })
     }
 }

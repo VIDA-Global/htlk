@@ -56,7 +56,7 @@ fn length(value: Value, meter: &mut EvaluationMeter<'_>) -> Evaluated {
         Value::Text(s) => {
             meter.charge(s.len() as u64)?;
             s.chars().count()
-        }
+        },
         Value::Bytes(b) => b.len(),
         Value::Array(v) => v.len(),
         Value::Map(m) => m.len(),
@@ -177,7 +177,7 @@ fn format_slot(kind: &ValueTypeKind, value: Value) -> Result<String, EvaluationE
                 .map_err(allocation)?;
             text.push_str(formatted);
             text
-        }
+        },
         (ValueTypeKind::Builtin(BuiltinType::Boolean), Value::Bool(v)) => v.to_string(),
         _ => return Err(EvaluationError::OperandType),
     })

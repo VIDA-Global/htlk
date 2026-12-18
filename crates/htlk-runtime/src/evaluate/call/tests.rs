@@ -82,14 +82,7 @@ fn render_slots(expressions: Vec<(&str, Expression)>, policy: &EvaluatorLimits) 
         .into_iter()
         .map(|(name, expr)| (id(name), expr))
         .collect();
-    let expr = Expression::new(
-        E::Render {
-            template,
-            arguments,
-        },
-        &limits,
-    )
-    .unwrap();
+    let expr = Expression::new(E::Render { template, arguments }, &limits).unwrap();
     Ok(evaluate(&expr, ExpressionContext::Eval, &frame, &limits, policy)?.value)
 }
 

@@ -85,7 +85,11 @@ fn terminal(row: &rusqlite::Row<'_>, limits: &Limits) -> Result<bool, StoreError
         return Err(StoreError::Corrupt);
     };
     let body = parts
-        .get(if kind == "run_initialized" { 0 } else { 2 })
+        .get(if kind == "run_initialized" {
+            0
+        } else {
+            2
+        })
         .ok_or(StoreError::Corrupt)?;
     let Value::Array(body) = body else {
         return Err(StoreError::Corrupt);

@@ -55,7 +55,7 @@ pub(super) async fn operate(
             )
             .await?;
             Ok(true)
-        }
+        },
         result => result,
     }
 }
@@ -147,9 +147,7 @@ impl Call<'_> {
         })
     }
     async fn delayed(&self) -> Result<bool, RuntimeError> {
-        let Call {
-            runtime, record, ..
-        } = *self;
+        let Call { runtime, record, .. } = *self;
         let now = runtime
             .store
             .coordinator_time(runtime.clock.now_ms()?)
@@ -276,7 +274,7 @@ fn deduplication(
                     ])?,
                     Some(key),
                 )
-            }
+            },
             Some(McpDeduplication::Argument { name, value }) => argument(params, name, value)?,
         },
     )
@@ -343,7 +341,7 @@ pub(super) fn encode_request(
                 object([("uri", Value::Text(uri.clone()))])?,
                 Some(uri),
             )
-        }
+        },
     })
 }
 pub(super) fn require_result_policy(

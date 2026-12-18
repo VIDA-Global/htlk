@@ -90,10 +90,7 @@ fn context_matrix_is_enforced_through_nested_expressions() {
     }
     env.outcomes.insert("worker".parse().unwrap());
     for (source, row) in sources.into_iter().zip(allowed) {
-        let nested = make(K::List(vec![make(K::Ref {
-            source,
-            path: vec![],
-        })]));
+        let nested = make(K::List(vec![make(K::Ref { source, path: vec![] })]));
         let encoded = nested.encode(&l).unwrap();
         for (context, expected) in contexts.into_iter().zip(row) {
             let decoded = Expression::decode(&encoded, &l).unwrap();

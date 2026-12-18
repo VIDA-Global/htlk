@@ -82,14 +82,14 @@ impl ToolNormalizationError {
             Self::Binding
             | Self::Extraction(ExtractionError::Policy(_) | ExtractionError::SchemaUnavailable) => {
                 FailureCode::Profile
-            }
+            },
             Self::Extraction(ExtractionError::Schema(
                 htlk_analyzer::NativeSchemaError::UnknownRoot,
             )) => FailureCode::Profile,
             Self::Extraction(ExtractionError::Protocol(_)) => FailureCode::McpProtocol,
             Self::Evaluation(error) => {
                 FailureCode::for_evaluation(error, crate::failure::FailureBoundary::Output)
-            }
+            },
             Self::Model(McpResultError::Shape(_)) => FailureCode::Invariant,
             _ => FailureCode::Budget,
         }

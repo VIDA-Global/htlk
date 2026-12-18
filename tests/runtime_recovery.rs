@@ -111,7 +111,9 @@ fn object(entries: impl IntoIterator<Item = (&'static str, Value)>) -> Value {
     Value::Map(Map::try_from_entries(entries.into_iter().map(|(k, v)| (k.to_string(), v))).unwrap())
 }
 fn change(value: &Value, changes: impl IntoIterator<Item = (&'static str, Value)>) -> Value {
-    let Value::Map(value) = value else { panic!() };
+    let Value::Map(value) = value else {
+        panic!()
+    };
     let mut fields: BTreeMap<_, _> = value
         .iter()
         .map(|(k, v)| (k.to_string(), v.clone()))
@@ -189,8 +191,8 @@ async fn open_wait(
                 {
                     return wait.wait_id;
                 }
-            }
-            Err(error) if error.code() == htlk::runtime::failure::FailureCode::Fenced => {}
+            },
+            Err(error) if error.code() == htlk::runtime::failure::FailureCode::Fenced => {},
             Err(error) => panic!("wait inspection failed: {error:?}"),
         }
         actix::clock::sleep(Duration::from_millis(2)).await;

@@ -408,7 +408,7 @@ impl<'a> ScopeChecker<'a> {
             | E::FunctionRef { library, .. } => self.library(*library, env),
             E::Render { template, .. } if !env.templates.contains_key(template) => {
                 self.template(template, env)
-            }
+            },
             _ => Ok(()),
         }
     }
@@ -427,13 +427,13 @@ impl<'a> ScopeChecker<'a> {
         match source {
             R::Output { node, .. } => {
                 dependencies.insert(WaitVertex::Outcome(node.clone()));
-            }
+            },
             R::ScopeOutput(name) if own.is_none() => {
                 dependencies.insert(WaitVertex::Output(name.clone()));
-            }
+            },
             R::Next(name) => {
                 dependencies.insert(WaitVertex::Next(name.clone()));
-            }
+            },
             _ => (),
         }
         Ok(())

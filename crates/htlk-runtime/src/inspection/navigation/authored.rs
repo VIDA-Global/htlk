@@ -32,20 +32,20 @@ impl Inspector {
                             scope: *scope,
                         }),
                 );
-            }
+            },
             (EntityId::ScopeDefinition { scope, .. }, RelationKind::AuthoredChild) => {
                 children(&doc, executable, scope, &mut targets)?;
-            }
+            },
             (EntityId::NodeDefinition { scope, node, .. }, RelationKind::DefinitionUse) => {
                 definition_use(&doc, executable, scope, node, &mut targets)?;
-            }
+            },
             (
                 EntityId::EdgeDefinition { scope, edge, .. },
                 RelationKind::AuthoredDataflow(endpoint),
             ) => {
                 targets.push(dataflow(&doc, executable, *scope, edge, endpoint)?);
-            }
-            _ => {}
+            },
+            _ => {},
         }
         Ok(targets)
     }
@@ -104,10 +104,7 @@ fn definition_use(
         .find(|n| n.id() == node)
         .ok_or(InspectionError::Unknown)?;
     if let Operation::Scope(body) | Operation::Loop { body, .. } = &node.fields().operation {
-        targets.push(EntityId::ScopeDefinition {
-            executable,
-            scope: *body,
-        });
+        targets.push(EntityId::ScopeDefinition { executable, scope: *body });
     }
     Ok(())
 }

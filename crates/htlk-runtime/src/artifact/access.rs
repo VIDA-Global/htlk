@@ -16,11 +16,7 @@ pub(crate) struct ArtifactReader {
 }
 impl ArtifactReader {
     pub(crate) fn new(store: SqliteStore, policy: Arc<dyn RuntimePolicy>, limits: Limits) -> Self {
-        Self {
-            store,
-            policy,
-            limits,
-        }
+        Self { store, policy, limits }
     }
     pub(crate) async fn read(
         &self,
@@ -34,12 +30,8 @@ impl ArtifactReader {
                 error.into()
             }
         })?;
-        self.policy.authorize(
-            context,
-            Authorization::ReadArtifact {
-                metadata: &metadata,
-            },
-        )?;
+        self.policy
+            .authorize(context, Authorization::ReadArtifact { metadata: &metadata })?;
         metadata.to_value(&self.limits)?;
         let bytes = self
             .store

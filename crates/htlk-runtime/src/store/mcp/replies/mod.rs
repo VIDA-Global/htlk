@@ -353,7 +353,7 @@ fn validate_payload(fields: &cbor::Map) -> Result<(), StoreError> {
                 && matches!(error.get("message"), Some(Value::Text(_))) =>
         {
             Ok(())
-        }
+        },
         _ => Err(StoreError::Invalid),
     }
 }

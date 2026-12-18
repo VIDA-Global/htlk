@@ -150,15 +150,9 @@ async fn reject_checkpoint_damage(r: &Run, child: Digest) {
         ),
     ] {
         let record =
-            r.db.record(
-                &r.origin.run_id,
-                &RecordKey {
-                    family,
-                    id: id.clone(),
-                },
-            )
-            .await
-            .unwrap();
+            r.db.record(&r.origin.run_id, &RecordKey { family, id: id.clone() })
+                .await
+                .unwrap();
         let original = cbor::encode(&record.payload, &Limits::default()).unwrap();
         let mut changed = RecordWrite {
             key: record.key,

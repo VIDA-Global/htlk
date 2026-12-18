@@ -21,10 +21,7 @@ fn named_render_arguments_link_by_name_and_count_before_visiting_children() {
             .into_iter()
             .map(|key| (key.parse().unwrap(), value.clone()))
             .collect();
-        let mut f = evaluation(ExpressionKind::Render {
-            template,
-            arguments,
-        });
+        let mut f = evaluation(ExpressionKind::Render { template, arguments });
         f.templates.insert(template, definition.clone());
         LinkedDocument::new(f, l)
     };
@@ -70,10 +67,7 @@ fn callable_references_do_not_supply_a_call_arity() {
         LinkedDocument::new(f, l)
     };
     let call = |arguments| ExpressionKind::Call {
-        function: FunctionId::Library {
-            library,
-            name: name(),
-        },
+        function: FunctionId::Library { library, name: name() },
         arguments,
     };
     link(call(vec![Expression::literal(ScalarLiteral::String(
@@ -81,11 +75,7 @@ fn callable_references_do_not_supply_a_call_arity() {
     ))]))
     .unwrap();
     assert_eq!(link(call(vec![])).unwrap_err(), L::FunctionArity);
-    link(ExpressionKind::FunctionRef {
-        library,
-        name: name(),
-    })
-    .unwrap();
+    link(ExpressionKind::FunctionRef { library, name: name() }).unwrap();
     assert_eq!(
         link(ExpressionKind::FunctionRef {
             library,

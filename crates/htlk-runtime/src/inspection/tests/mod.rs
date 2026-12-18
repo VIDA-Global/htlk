@@ -313,12 +313,7 @@ async fn run(store: &Store, admitted: &VerifiedExecutable<'_>, name: &str) -> Ru
         )
         .await
         .unwrap();
-    Run {
-        id,
-        root,
-        work,
-        lease,
-    }
+    Run { id, root, work, lease }
 }
 fn scope_write(admitted: &VerifiedExecutable<'_>, root: ScopeInstanceId) -> RecordWrite {
     let l = Limits::default();

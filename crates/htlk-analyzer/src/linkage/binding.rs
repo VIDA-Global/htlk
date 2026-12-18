@@ -26,7 +26,7 @@ pub(crate) fn descriptor(
         } => {
             tool_schema(m, "inputSchema", Some(*input_schema), f, l)?;
             tool_schema(m, "outputSchema", *output_schema, f, l)
-        }
+        },
         Kind::Resource { .. } | Kind::Template { .. } => Ok(()),
     }
 }
@@ -85,7 +85,7 @@ pub(crate) fn ports(n: &NodeFields, binding: &McpBinding, f: &DocumentFields) ->
         Kind::Tool { input_schema, .. } => {
             schema_port(&n.inputs, "arguments", *input_schema)?;
             builtin_output(&n.outputs, BuiltinType::McpToolResult)
-        }
+        },
         Kind::Resource { .. } if !n.inputs.is_empty() => Err(Error::McpInterfaceMismatch),
         Kind::Resource { .. } => builtin_output(&n.outputs, BuiltinType::McpResourceResult),
         Kind::Prompt { .. } => prompt_ports(n, binding, f),

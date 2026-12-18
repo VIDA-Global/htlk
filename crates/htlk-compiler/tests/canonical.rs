@@ -735,10 +735,7 @@ fn schema_less_tools_compile_with_exact_descriptors_and_the_uniform_envelope() {
         .unwrap();
     assert!(matches!(
         binding.kind(),
-        McpBindingKind::Tool {
-            output_schema: None,
-            ..
-        }
+        McpBindingKind::Tool { output_schema: None, .. }
     ));
     let cbor::Value::Map(descriptor) =
         output.canonical_document.fields().documents[&binding.descriptor()].value()
@@ -848,10 +845,7 @@ fn adopted_result_policies_keep_inference_origins_and_source_canonical_admission
         .unwrap();
     assert!(matches!(
         binding.kind(),
-        McpBindingKind::Tool {
-            output_schema: None,
-            ..
-        }
+        McpBindingKind::Tool { output_schema: None, .. }
     ));
     assert_eq!(
         binding.inference_evidence(),
@@ -1875,40 +1869,40 @@ fn typed_snapshots_enforce_every_manifest_and_dependency_boundary() {
                     .modules
                     .insert("second".into(), "src/main.htlk".into());
                 package.sources.insert("src/extra.htlk".into(), main.into());
-            }
+            },
             4 => {
                 package
                     .manifest
                     .modules
                     .insert("main".into(), "src/missing.htlk".into());
-            }
+            },
             5 => {
                 package.manifest.modules =
                     BTreeMap::from([("../main".into(), "src/main.htlk".into())]);
-            }
+            },
             6 => {
                 package
                     .manifest
                     .dependencies
                     .insert("self".into(), Digest::from_bytes([9; 32]));
-            }
+            },
             7 => {
                 package
                     .manifest
                     .dependencies
                     .insert("bad-alias".into(), Digest::from_bytes([9; 32]));
-            }
+            },
             8 => {
                 package
                     .manifest
                     .dependencies
                     .insert("missing".into(), Digest::from_bytes([9; 32]));
-            }
+            },
             _ => {
                 package
                     .sources
                     .insert("src/main.htlk".into(), "ir_version=\"9\"".into());
-            }
+            },
         }
         let pin = package.digest(&Limits::default()).unwrap();
         let bundle = SourceBundle {
@@ -2464,14 +2458,18 @@ fn ingress_mutations(value: &cbor::Value, depth: usize) -> Vec<cbor::Value> {
                         Map::try_from_entries(fields.iter().map(|(k, v)| {
                             (
                                 k.to_owned(),
-                                if k == key { changed.clone() } else { v.clone() },
+                                if k == key {
+                                    changed.clone()
+                                } else {
+                                    v.clone()
+                                },
                             )
                         }))
                         .unwrap(),
                     ));
                 }
             }
-        }
+        },
         Value::Array(items) => {
             for (index, child) in items.iter().enumerate() {
                 for changed in ingress_mutations(child, depth - 1) {
@@ -2480,8 +2478,8 @@ fn ingress_mutations(value: &cbor::Value, depth: usize) -> Vec<cbor::Value> {
                     variants.push(Value::Array(items));
                 }
             }
-        }
-        _ => {}
+        },
+        _ => {},
     }
     variants
 }
@@ -2518,7 +2516,7 @@ fn catalog_ingress_mutations_are_panic_free_and_valid_unused_inventory_preserves
                         .executable_bytes,
                     expected
                 );
-            }
+            },
             Err(error) => {
                 rejected += 1;
                 assert!(
@@ -2528,7 +2526,7 @@ fn catalog_ingress_mutations_are_panic_free_and_valid_unused_inventory_preserves
                         .all(|d| ["C_MCP", "C_VERSION", "C_SCHEMA"].contains(&d.code.as_str())),
                     "{error:?}"
                 );
-            }
+            },
         }
     }
     assert!(rejected > 100 && accepted > 0);
@@ -2800,7 +2798,7 @@ fn source_report_limit_counts_warnings_and_retained_provenance() {
                 DiagnosticLocation::SourceSpan(span) => {
                     assert_eq!(span.source, SourceLocation::Inline);
                     size_of::<SourceSpan>()
-                }
+                },
                 DiagnosticLocation::CanonicalRecordPath(path) => path.len(),
                 other => panic!("unexpected standalone diagnostic location: {other:?}"),
             };

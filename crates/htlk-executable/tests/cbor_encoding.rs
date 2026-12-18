@@ -148,7 +148,11 @@ fn every_finite_binary16_pattern_has_the_expected_encoding() {
         } else {
             -magnitude
         };
-        let normalized = if magnitude == 0.0 { 0 } else { bits };
+        let normalized = if magnitude == 0.0 {
+            0
+        } else {
+            bits
+        };
         let [hi, lo] = normalized.to_be_bytes();
         assert_eq!(encoded(float(value)), [0xf9, hi, lo]);
     }

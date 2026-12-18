@@ -101,13 +101,13 @@ fn classify(
     let kind = match method {
         "sampling/createMessage" if installed(McpClientService::Sampling) => {
             McpIncomingKind::Sampling
-        }
+        },
         "elicitation/create"
             if installed(McpClientService::ElicitationForm)
                 || installed(McpClientService::ElicitationUrl) =>
         {
             elicitation(fields)?
-        }
+        },
         "roots/list" if installed(McpClientService::Roots) => McpIncomingKind::Roots,
         _ => return Err(McpClientValidationError::UnsupportedMethod),
     };
@@ -138,7 +138,7 @@ fn admit(
     match kind {
         McpIncomingKind::Sampling => {
             sampling_request(params.ok_or(invalid)?, config, limits).map_err(|_| invalid)?
-        }
+        },
         McpIncomingKind::Roots => (),
         _ => admit_elicitation(kind, params, config, limits)?,
     }
@@ -266,7 +266,7 @@ fn elicitation_result(
             let content = get(result, "content")?;
             form_content(content)?;
             schema(get(params, "requestedSchema")?, content, limits)
-        }
+        },
         "accept" | "decline" | "cancel" if result.get("content").is_none() => Ok(()),
         _ => Err(fail(FailureCode::McpProtocol)),
     }

@@ -80,10 +80,10 @@ impl Peer {
             "none" => OAuthClientAuthentication::None,
             "client_secret_basic" => {
                 OAuthClientAuthentication::ClientSecretBasic("client-secret: +".into())
-            }
+            },
             "client_secret_post" => {
                 OAuthClientAuthentication::ClientSecretPost("client-secret: +".into())
-            }
+            },
             _ => unreachable!(),
         };
         OAuthClient::new(
@@ -129,7 +129,9 @@ impl Peer {
         requests
             .iter()
             .map(|r| {
-                let Value::Map(map) = r else { panic!() };
+                let Value::Map(map) = r else {
+                    panic!()
+                };
                 let Some(Value::Text(path)) = map.get("path") else {
                     panic!()
                 };
@@ -385,19 +387,19 @@ async fn invalid_callbacks_are_rejected_before_token_dispatch() {
                     .clear()
                     .append_pair("state", "wrong")
                     .append_pair("code", "private-code");
-            }
+            },
             "missing-state" => {
                 callback.set_query(Some("code=private-code"));
-            }
+            },
             "duplicate-state" => {
                 callback.query_pairs_mut().append_pair("state", "another");
-            }
+            },
             "redirect" => {
                 callback.set_path("/different");
-            }
+            },
             "fragment" => {
                 callback.set_fragment(Some("private-fragment"));
-            }
+            },
             "issuer" => {
                 let pairs: Vec<_> = callback
                     .query_pairs()
@@ -409,7 +411,7 @@ async fn invalid_callbacks_are_rejected_before_token_dispatch() {
                     .clear()
                     .extend_pairs(pairs)
                     .append_pair("iss", "https://evil.test");
-            }
+            },
             "resource" => {
                 let pairs: Vec<_> = callback
                     .query_pairs()
@@ -421,7 +423,7 @@ async fn invalid_callbacks_are_rejected_before_token_dispatch() {
                     .clear()
                     .extend_pairs(pairs)
                     .append_pair("resource", "https://evil.test");
-            }
+            },
             "missing-issuer" => {
                 let pairs: Vec<_> = callback
                     .query_pairs()
@@ -429,12 +431,12 @@ async fn invalid_callbacks_are_rejected_before_token_dispatch() {
                     .map(|(k, v)| (k.into_owned(), v.into_owned()))
                     .collect();
                 callback.query_pairs_mut().clear().extend_pairs(pairs);
-            }
+            },
             "code-and-error" => {
                 callback
                     .query_pairs_mut()
                     .append_pair("error", "access_denied");
-            }
+            },
             "denied" => {
                 let pairs: Vec<_> = callback
                     .query_pairs()
@@ -446,7 +448,7 @@ async fn invalid_callbacks_are_rejected_before_token_dispatch() {
                     .clear()
                     .extend_pairs(pairs)
                     .append_pair("error", "access_denied");
-            }
+            },
             _ => unreachable!(),
         }
         assert_eq!(
@@ -1094,7 +1096,9 @@ fn native_observations(stats: &JsonDocument) -> &[Value] {
     requests
 }
 fn field<'a>(value: &'a Value, name: &str) -> &'a Value {
-    let Value::Map(map) = value else { panic!() };
+    let Value::Map(map) = value else {
+        panic!()
+    };
     map.get(name).unwrap()
 }
 

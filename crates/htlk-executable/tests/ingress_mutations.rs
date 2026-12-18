@@ -74,7 +74,7 @@ fn mutations(value: &Value, depth: usize) -> Vec<Value> {
                     out.push(Value::Array(changed));
                 }
             }
-        }
+        },
         Value::Map(fields) => {
             let mut extra = fields
                 .iter()
@@ -108,8 +108,8 @@ fn mutations(value: &Value, depth: usize) -> Vec<Value> {
                     ));
                 }
             }
-        }
-        _ => {}
+        },
+        _ => {},
     }
     out
 }
@@ -261,9 +261,7 @@ fn every_accepted_mutation_preserves_exact_canonical_native_representation() {
         McpBindingKind::Template {
             uri_template: "context://{name}".into(),
         },
-        McpBindingKind::Prompt {
-            name: "review".into(),
-        },
+        McpBindingKind::Prompt { name: "review".into() },
     ] {
         corpus.push((
             Kind::Binding,
@@ -319,11 +317,11 @@ fn every_accepted_mutation_preserves_exact_canonical_native_representation() {
                         cbor::encode(&roundtrip, &l).unwrap(),
                         cbor::encode(&changed, &l).unwrap()
                     );
-                }
+                },
                 Err(error) => {
                     rejected += 1;
                     assert!(!error.to_string().is_empty());
-                }
+                },
             }
         }
     }

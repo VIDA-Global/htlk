@@ -67,14 +67,7 @@ fn checked_scope<'a>(
     if actual != server.to_string() {
         return Err(StoreError::Fenced);
     }
-    Ok((
-        state::Scope {
-            owner,
-            server,
-            session,
-        },
-        now,
-    ))
+    Ok((state::Scope { owner, server, session }, now))
 }
 
 impl SqliteStore {

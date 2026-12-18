@@ -57,9 +57,7 @@ impl Receiver<'_> {
         Ok(work)
     }
     fn existing(&self, id: Digest) -> Result<Option<McpReceivedTask>, StoreError> {
-        let Self {
-            tx, ref owner, now, ..
-        } = *self;
+        let Self { tx, ref owner, now, .. } = *self;
         let existing: Option<String> = tx
             .query_row(
                 "SELECT task_id FROM mcp_received_tasks WHERE owner_key=?1 AND interaction_id=?2",
@@ -77,9 +75,7 @@ impl Receiver<'_> {
         Ok(None)
     }
     fn capacity(&self, budget: McpReceivedTaskLimits) -> Result<(), StoreError> {
-        let Self {
-            tx, ref owner, now, ..
-        } = *self;
+        let Self { tx, ref owner, now, .. } = *self;
         checked_usage(tx, owner)?;
         let (records, reserved): (usize, usize) = tx.query_row("SELECT count(*),coalesce(sum(result_capacity),0) FROM mcp_received_tasks WHERE owner_key=?1", [owner.key().to_string()], |r| Ok((r.get(0)?,r.get(1)?)))?;
         let metadata = records

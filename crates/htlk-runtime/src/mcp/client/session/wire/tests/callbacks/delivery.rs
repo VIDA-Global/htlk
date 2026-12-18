@@ -116,7 +116,14 @@ async fn deliver(mode: &str) {
 
 async fn verify(store: &SqliteStore, owner: &McpOwner, id: Digest, retry: bool) {
     let saved = store.mcp_interaction(owner, id).await.unwrap();
-    assert_eq!(saved.send_attempts, if retry { 2 } else { 1 });
+    assert_eq!(
+        saved.send_attempts,
+        if retry {
+            2
+        } else {
+            1
+        }
+    );
     assert_eq!(saved.transport_accepted, retry);
     let history = store.mcp_journal(owner, 0, 32).await.unwrap();
     let events = history

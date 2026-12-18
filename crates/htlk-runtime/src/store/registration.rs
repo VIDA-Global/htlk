@@ -148,13 +148,13 @@ fn insert_graph(
         .optional()?;
     match old {
         Some(false) => return Err(StoreError::Corrupt),
-        Some(_) => {}
+        Some(_) => {},
         None => {
             tx.execute(
                 "INSERT INTO graphs(fingerprint,graph_id,envelope) VALUES(?1,?2,?3)",
                 params![fingerprint.to_string(), graph_id, bytes],
             )?;
-        }
+        },
     }
     Ok(())
 }

@@ -63,11 +63,11 @@ fn serve(mut db: rusqlite::Connection, mut receiver: mpsc::Receiver<Message>) {
                 Ok(()) => {
                     let _ = reply.send(Ok(()));
                     return;
-                }
+                },
                 Err((connection, error)) => {
                     db = connection;
                     let _ = reply.send(Err(error));
-                }
+                },
             },
         }
     }
@@ -99,7 +99,7 @@ impl Connection {
                     Err(error) => {
                         let _ = ready.send(Err(error));
                         return;
-                    }
+                    },
                 };
                 if ready.send(Ok(())).is_err() {
                     return;
@@ -213,9 +213,9 @@ impl Connection {
                                     writes.rows.fetch_add(rows, Ordering::Relaxed);
                                 }
                                 outcome.map_err(Error::Error)
-                            }
+                            },
                         }
-                    }
+                    },
                 };
                 let _ = reply.send(outcome);
             })))

@@ -19,7 +19,7 @@ pub async fn inspect_when_stable(
                     Instant::now() < deadline,
                     "inspection never settled: {error}"
                 );
-            }
+            },
             Err(error) => panic!("run inspection failed: {error:?}"),
         }
         actix::clock::sleep(Duration::from_millis(2)).await;

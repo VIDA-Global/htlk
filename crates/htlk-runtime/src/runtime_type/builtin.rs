@@ -34,7 +34,7 @@ fn structured(
             let shape = crate::builtin_record_type(p, meter.program_limits())?
                 .ok_or(Error::UnresolvedType)?;
             matches_type(value, &shape, schemas, meter, depth + 1)
-        }
+        },
         _ => Err(Error::UnresolvedType),
     }
 }

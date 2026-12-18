@@ -90,10 +90,7 @@ impl Gate<'_> {
         digest: Digest,
     ) -> Result<bool, RuntimeError> {
         let Self {
-            runtime,
-            lease,
-            record,
-            ..
+            runtime, lease, record, ..
         } = *self;
         let mut generation = 0i64;
         let mut writes = Vec::new();
@@ -138,10 +135,7 @@ impl Gate<'_> {
     }
     async fn decision(&self, old: &StoredRecord) -> Result<Option<bool>, RuntimeError> {
         let Self {
-            runtime,
-            lease,
-            record,
-            ..
+            runtime, lease, record, ..
         } = *self;
         match string(&old.payload, "state")?.as_str() {
             "open" => Ok(Some(false)),
@@ -156,16 +150,13 @@ impl Gate<'_> {
                 )
                 .await?;
                 Ok(Some(false))
-            }
+            },
             _ => Ok(None),
         }
     }
     async fn expire(&self, old: &StoredRecord) -> Result<(), RuntimeError> {
         let Self {
-            runtime,
-            lease,
-            record,
-            ..
+            runtime, lease, record, ..
         } = *self;
         let writes = if old.final_record {
             vec![]
@@ -242,10 +233,7 @@ impl Gate<'_> {
     }
     async fn deny(&self, writes: Vec<RecordWrite>) -> Result<(), RuntimeError> {
         let Self {
-            runtime,
-            lease,
-            record,
-            ..
+            runtime, lease, record, ..
         } = *self;
         step::finish_node(
             runtime,

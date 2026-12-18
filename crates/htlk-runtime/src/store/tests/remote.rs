@@ -149,11 +149,7 @@ async fn acceptance_cannot_coexist_with_creation_failure_or_disappear_from_a_sav
 #[actix::test]
 async fn only_an_intact_acceptance_can_authorize_callbacks() {
     let (db, owner, address) = claimed().await;
-    let McpRemoteTaskAddress {
-        session,
-        server,
-        key,
-    } = address;
+    let McpRemoteTaskAddress { session, server, key } = address;
     let read = || db.inspect_mcp_remote_task_intent(&owner, server, key);
     let raw = r#"{"taskId":"original","status":"working","createdAt":"1970-01-01T00:00:00.020Z","lastUpdatedAt":"1970-01-01T00:00:00.020Z","ttl":100}"#;
     let receipt = format!(r#"{{"task":{raw}}}"#);

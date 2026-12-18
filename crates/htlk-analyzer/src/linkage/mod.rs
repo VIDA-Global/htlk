@@ -162,7 +162,7 @@ fn selection(binding: &McpBinding) -> (crate::McpDescriptorKind, &'static str, &
         McpBindingKind::Resource { uri } => (K::Resource, "resource", uri),
         McpBindingKind::Template { uri_template } => {
             (K::ResourceTemplate, "template", uri_template)
-        }
+        },
         McpBindingKind::Prompt { name } => (K::Prompt, "prompt", name),
     }
 }
@@ -489,12 +489,7 @@ impl<'a, 'p> Links<'a, 'p> {
         if n.inputs != target.inputs || n.outputs != target.outputs {
             return Err(Error::ScopeInterfaceMismatch);
         }
-        if let Operation::Loop {
-            initializers,
-            until,
-            ..
-        } = &n.operation
-        {
+        if let Operation::Loop { initializers, until, .. } = &n.operation {
             check_initializers(initializers, n, target)?;
             expression(
                 until,
@@ -610,7 +605,7 @@ fn scope_children(scope: &Scope, id: Digest) -> Vec<(Digest, u8, String)> {
             Operation::Scope(d) => Some((*d, 1, format!("/scopes/{id}/nodes/{index}/operation/1"))),
             Operation::Loop { body, .. } => {
                 Some((*body, 2, format!("/scopes/{id}/nodes/{index}/operation/1")))
-            }
+            },
             _ => None,
         })
         .collect()
@@ -677,10 +672,7 @@ fn expression(
             arguments,
         } => function(f, used, library, name, Some(arguments.len()))?,
         E::FunctionRef { library, name } => function(f, used, library, name, None)?,
-        E::Render {
-            template,
-            arguments,
-        } => render(f, used, template, arguments)?,
+        E::Render { template, arguments } => render(f, used, template, arguments)?,
         _ => (),
     }
     for (index, child) in e.children().enumerate() {

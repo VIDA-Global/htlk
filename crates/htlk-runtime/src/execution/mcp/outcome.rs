@@ -17,11 +17,7 @@ impl OutcomeWriter<'_> {
         influence: SecurityLabels,
         deadline: Option<i64>,
     ) -> Result<bool, RuntimeError> {
-        let Self {
-            runtime,
-            lease,
-            attempt,
-        } = *self;
+        let Self { runtime, lease, attempt } = *self;
         let attempt_id = &attempt.key.id;
         // A ready reply can win the executor's race with its timeout, including
         // a response sent by a peer during cancellation grace.
@@ -79,11 +75,7 @@ impl OutcomeWriter<'_> {
         response: Value,
         response_labels: SecurityLabels,
     ) -> Result<bool, RuntimeError> {
-        let Self {
-            runtime,
-            lease,
-            attempt,
-        } = *self;
+        let Self { runtime, lease, attempt } = *self;
         let attempt_id = &attempt.key.id;
         let current = runtime.store.record(lease.run_id(), &attempt.key).await?;
         let writes = response_writes(&current, response.clone(), false)?;
@@ -103,7 +95,7 @@ impl OutcomeWriter<'_> {
         )
         .await
         {
-            Ok(()) => {}
+            Ok(()) => {},
             Err(RuntimeError::Storage(
                 crate::store::StoreError::Terminal | crate::store::StoreError::Fenced,
             )) => {
@@ -111,7 +103,7 @@ impl OutcomeWriter<'_> {
                     .store
                     .save_late_response(lease.run_id(), attempt_id, &response, &response_labels)
                     .await?;
-            }
+            },
             Err(error) => return Err(error),
         }
         Ok(true)

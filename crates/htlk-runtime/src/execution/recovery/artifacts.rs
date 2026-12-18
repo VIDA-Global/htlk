@@ -117,14 +117,11 @@ impl Recovery<'_> {
                 }
                 let (executable, ports) = self.root_inputs(*extension_number)?;
                 (executable, ports, port)
-            }
-            ArtifactProducer::NodeOutput {
-                invocation_id,
-                port,
-            } => {
+            },
+            ArtifactProducer::NodeOutput { invocation_id, port } => {
                 let (executable, ports) = self.node_outputs(invocation_id, &metadata)?;
                 (executable, ports, port)
-            }
+            },
         };
         check_metadata(&metadata, artifact, executable, ports, port)
     }

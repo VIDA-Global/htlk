@@ -70,7 +70,11 @@ fn rejected_outer_record_cannot_grant_a_deep_field_even_when_the_inner_value_mat
             let path = ["parent", "child", key].map(|s| PathStep::Field(s.into()));
             project_typed_value(doc.value(), &union, &path, None, &limits, &POLICY).map(|r| r.value)
         };
-        let expected = if tag == "a" { 1 } else { 2 };
+        let expected = if tag == "a" {
+            1
+        } else {
+            2
+        };
         assert_eq!(
             read(visible),
             Ok(ResultValue::Present(Value::Integer(expected)))

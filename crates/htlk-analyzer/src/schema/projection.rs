@@ -95,11 +95,7 @@ impl ProjectionAdmission {
         limits: &Limits,
         pending: &mut Pending<'a>,
     ) -> Result<(), N> {
-        let Source {
-            uri,
-            pointer,
-            schema,
-        } = *source;
+        let Source { uri, pointer, schema } = *source;
         for keyword in ["$ref", "$dynamicRef"] {
             if let Some(Value::Text(reference)) = schema.get(keyword) {
                 self.charge(reference.len(), limits)?;
@@ -120,11 +116,7 @@ impl ProjectionAdmission {
         limits: &Limits,
         pending: &mut Pending<'a>,
     ) -> Result<(), N> {
-        let Source {
-            uri,
-            pointer,
-            schema,
-        } = *source;
+        let Source { uri, pointer, schema } = *source;
         for keyword in ["allOf", "anyOf", "oneOf"] {
             if let Some(Value::Array(children)) = schema.get(keyword) {
                 let parent = self.child(pointer, keyword, limits)?;
@@ -143,11 +135,7 @@ impl ProjectionAdmission {
         limits: &Limits,
         pending: &mut Pending<'a>,
     ) -> Result<(), N> {
-        let Source {
-            uri,
-            pointer,
-            schema,
-        } = *source;
+        let Source { uri, pointer, schema } = *source;
         for keyword in ["then", "else"] {
             if let Some(value) = schema.get(keyword) {
                 pending.push((uri, self.child(pointer, keyword, limits)?, value));

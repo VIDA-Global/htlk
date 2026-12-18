@@ -57,12 +57,12 @@ fn compare(
         (Value::Text(a), Value::Text(b)) => {
             meter.charge(a.len().min(b.len()) as u64)?;
             Some(a.cmp(b))
-        }
+        },
         (Value::Integer(a), Value::Integer(b)) => Some(a.cmp(b)),
         (Value::Float(a), Value::Float(b)) => a.get().partial_cmp(&b.get()),
         (Value::Bool(a), Value::Bool(b)) if matches!(op, B::And | B::Or | B::Eq | B::Ne) => {
             Some(a.cmp(b))
-        }
+        },
         _ => return Err(EvaluationError::OperandType),
     };
     Ok(order)
@@ -74,7 +74,7 @@ fn apply(op: B, right: Value, order: Option<Ordering>) -> Evaluated {
                 return Err(EvaluationError::OperandType);
             };
             v
-        }
+        },
         B::Eq => order == Some(Ordering::Equal),
         B::Ne => order != Some(Ordering::Equal),
         B::Lt => order == Some(Ordering::Less),

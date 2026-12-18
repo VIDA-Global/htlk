@@ -363,7 +363,11 @@ async fn stats(session: &McpClientSession, ask: bool) -> JsonDocument {
     session
         .request(
             "ping",
-            document(if ask { r#"{"askRoots":true}"# } else { "{}" }),
+            document(if ask {
+                r#"{"askRoots":true}"#
+            } else {
+                "{}"
+            }),
             cancel(),
         )
         .await
@@ -524,7 +528,7 @@ fn incoming_progress_uses_only_actual_tokens_and_monotonic_totals() {
                         assert_eq!(update.token(), &McpProgressToken::integer(7));
                         assert_eq!(update.progress(), progress);
                         assert_eq!(update.total(), Some(total));
-                    }
+                    },
                     (Some(McpNotification::Ignored(reason)), None) => assert_eq!(
                         reason,
                         if position == 0 || position == 8 {
@@ -918,11 +922,11 @@ fn progress_on_the_wrong_http_response_stream_cannot_claim_another_request() {
                         }
                     );
                     matched += 1;
-                }
+                },
                 McpNotification::Ignored(McpNotificationIgnored::WrongProgressRequest) => {
                     wrong += 1
-                }
-                McpNotification::Ignored(McpNotificationIgnored::UnknownProgressToken) => {}
+                },
+                McpNotification::Ignored(McpNotificationIgnored::UnknownProgressToken) => {},
                 other => panic!("unexpected event: {other:?}"),
             }
         }

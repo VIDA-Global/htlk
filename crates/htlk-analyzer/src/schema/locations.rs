@@ -202,7 +202,11 @@ impl<'d> Builder<'_, 'd> {
             for b in token.bytes() {
                 length = add(
                     length,
-                    if matches!(b, b'~' | b'/') { 2 } else { 1 },
+                    if matches!(b, b'~' | b'/') {
+                        2
+                    } else {
+                        1
+                    },
                     self.limits.max_document_bytes,
                     LimitKind::DocumentBytes,
                 )?;

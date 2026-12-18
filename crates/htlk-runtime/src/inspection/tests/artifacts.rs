@@ -149,7 +149,7 @@ async fn retained(
             assert_eq!(value.value, text("blob-secret"));
             assert_eq!(value.metadata, *artifact.metadata());
             assert_eq!(content.protection.labels, labels());
-        }
+        },
         _ => panic!("expected retained artifact"),
     }
 }

@@ -83,9 +83,7 @@ fn source_size(s: &SourceLocation) -> usize {
     match s {
         SourceLocation::Inline => 0,
         SourceLocation::Module {
-            module_path,
-            source_path,
-            ..
+            module_path, source_path, ..
         } => module_path.len().saturating_add(source_path.len()),
     }
 }
@@ -99,10 +97,10 @@ pub(crate) fn diagnostic_size(d: &Diagnostic) -> usize {
     let location = |l: &DiagnosticLocation| match l {
         DiagnosticLocation::SourceSpan(s) => {
             size_of::<SourceSpan>().saturating_add(source_size(&s.source))
-        }
+        },
         DiagnosticLocation::CanonicalRecordPath(p) | DiagnosticLocation::SourceBundlePath(p) => {
             p.len()
-        }
+        },
     };
     d.related_locations.iter().fold(
         size_of::<Diagnostic>()

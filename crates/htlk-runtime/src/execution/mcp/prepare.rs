@@ -48,10 +48,7 @@ impl Call<'_> {
         payload: Value,
     ) -> Result<bool, RuntimeError> {
         let Self {
-            runtime,
-            lease,
-            record,
-            ..
+            runtime, lease, record, ..
         } = *self;
         let dedup = field(&payload, "deduplication")?.clone();
         let protocol_key = field(&payload, "protocol_key")?.clone();

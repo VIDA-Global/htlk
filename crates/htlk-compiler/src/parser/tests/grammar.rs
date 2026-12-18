@@ -137,7 +137,9 @@ fn record_keys_decode_before_uniqueness_and_optional_marks_only_the_field() {
     assert_eq!(name, "name");
     assert_eq!(other, "other");
     assert!(!first.required && second.required);
-    let Ty::List(item) = &first.ty else { panic!() };
+    let Ty::List(item) = &first.ty else {
+        panic!()
+    };
     let Ty::Map(value) = item.as_ref() else {
         panic!()
     };

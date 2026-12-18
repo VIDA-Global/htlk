@@ -83,9 +83,7 @@ impl Session<'_> {
         match kind {
             CatalogKind::Tool => self.tool(server, selection, descriptor),
             CatalogKind::Resource => Ok((
-                McpBindingKind::Resource {
-                    uri: selection.into(),
-                },
+                McpBindingKind::Resource { uri: selection.into() },
                 PortTable::default(),
                 ValueType::builtin(BuiltinType::McpResourceResult),
             )),
@@ -158,9 +156,7 @@ impl Session<'_> {
     fn prompt_interface(&self, selection: &str, descriptor: &JsonDocument) -> Result<Interface> {
         let fields = prompt_fields(descriptor)?;
         Ok((
-            McpBindingKind::Prompt {
-                name: selection.into(),
-            },
+            McpBindingKind::Prompt { name: selection.into() },
             one_port(
                 "arguments",
                 self.make_type(ValueTypeKind::Record(fields))?,
@@ -190,7 +186,7 @@ fn number(v: &Value) -> Result<u64> {
     match v {
         Value::Integer(n) => {
             u64::try_from(*n).map_err(|_| fail("C_MCP", "negative retry count/delay"))
-        }
+        },
         _ => Err(fail("C_MCP", "retry count/delays must be integers")),
     }
 }

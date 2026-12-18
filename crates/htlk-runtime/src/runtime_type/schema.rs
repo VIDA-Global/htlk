@@ -82,13 +82,13 @@ fn check_path(path: &[PathStep], limits: &Limits) -> Result<(), Error> {
                     return Err(Error::Limit("schema projection path"));
                 }
                 s.len()
-            }
+            },
             PathStep::Index(i) => {
                 if *i > i64::MAX as u64 {
                     return Err(Error::InvalidProjection);
                 }
                 8
-            }
+            },
         };
         bytes = bytes
             .checked_add(size)
@@ -187,7 +187,7 @@ fn advance<'a>(
             };
             append_pointer(pointer, name, meter)?;
             Ok(Some(child))
-        }
+        },
         (Value::Array(array), PathStep::Index(index)) => {
             let child = usize::try_from(*index)
                 .ok()
@@ -195,7 +195,7 @@ fn advance<'a>(
                 .ok_or(Error::InvalidProjection)?;
             append_pointer(pointer, &index.to_string(), meter)?;
             Ok(Some(child))
-        }
+        },
         _ => Err(Error::InvalidProjection),
     }
 }

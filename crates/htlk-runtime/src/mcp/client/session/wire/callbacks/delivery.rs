@@ -150,8 +150,8 @@ impl Wire {
                         self.record_delivery(persistence, id, true).await?;
                     }
                     return Ok(());
-                }
-                Err(error) if attempt == 0 && self.retry_delivery(&error, deadline) => {}
+                },
+                Err(error) if attempt == 0 && self.retry_delivery(&error, deadline) => {},
                 Err(_) => return Ok(()), // Saved uncertainty survives; never recall the handler.
             }
         }

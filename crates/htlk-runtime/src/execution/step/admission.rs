@@ -48,12 +48,12 @@ pub(super) async fn admit(
             admission
                 .finish(NodeCompletion::Skipped, guard.influence, vec![])
                 .await
-        }
+        },
         GuardState::Error(failure) => {
             admission
                 .finish(NodeCompletion::Failed(failure), guard.influence, vec![])
                 .await
-        }
+        },
         GuardState::Value(true) => admission.inputs(guard).await,
     }
 }
@@ -142,22 +142,19 @@ impl Admission<'_> {
             AdmissionDecision::Pending => {
                 self.defer(&selected);
                 Ok(false)
-            }
-            AdmissionDecision::InputsFailed {
-                failures,
-                influence,
-            } => {
+            },
+            AdmissionDecision::InputsFailed { failures, influence } => {
                 self.finish(
                     NodeCompletion::Failed(failures[0].failures[0].error.clone()),
                     influence,
                     self.writes(&selected)?,
                 )
                 .await
-            }
+            },
             AdmissionDecision::RequiredAbsent { influence, .. } => {
                 self.finish(NodeCompletion::Skipped, influence, self.writes(&selected)?)
                     .await
-            }
+            },
             AdmissionDecision::InputsReady(influence) => self.validate(&selected, influence).await,
             _ => Err(err()),
         }
@@ -209,12 +206,7 @@ impl Admission<'_> {
         selected: &Decisions,
         influence: SecurityLabels,
     ) -> Result<bool, RuntimeError> {
-        let Self {
-            runtime,
-            scope,
-            node,
-            ..
-        } = *self;
+        let Self { runtime, scope, node, .. } = *self;
         let validation = validate_selected(
             runtime,
             scope,
@@ -239,7 +231,7 @@ impl Admission<'_> {
                 return self
                     .finish(NodeCompletion::Failed(rejected.primary), influence, writes)
                     .await;
-            }
+            },
         };
         self.preconditions(selected, &manifest).await
     }
@@ -373,12 +365,7 @@ impl Admission<'_> {
         Ok(true)
     }
     fn limits(&self, now: i64) -> Result<(ExecutionLimits, i64), RuntimeError> {
-        let Self {
-            runtime,
-            scope,
-            node,
-            ..
-        } = *self;
+        let Self { runtime, scope, node, .. } = *self;
         let inherited = ExecutionLimits::from_value(
             field(&scope.record.payload, "effective_limits")?,
             &runtime.config.limits,

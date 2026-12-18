@@ -34,7 +34,11 @@ impl State<'_> {
             1 => ExtractionStatus::Selected,
             _ => ExtractionStatus::Ambiguous,
         };
-        self.report.selected = if count == 1 { selected } else { None };
+        self.report.selected = if count == 1 {
+            selected
+        } else {
+            None
+        };
     }
     fn charge_match(&mut self, index: usize) -> bool {
         if !self.reserve(

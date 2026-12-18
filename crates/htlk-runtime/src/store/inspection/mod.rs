@@ -217,10 +217,7 @@ impl Store {
             .read(move |db| {
                 let pin = checked_position(db, at.as_ref())?;
                 let (_, header) = historical_header(db, &run, pin.position, &limits)?;
-                Ok(InspectionSnapshot {
-                    position: pin,
-                    header,
-                })
+                Ok(InspectionSnapshot { position: pin, header })
             })
             .await
             .map_err(StoreError::from_worker)
@@ -370,10 +367,7 @@ impl Store {
             Err(error) => return Err(error),
             Ok(tombstone) => Some(expiry(tombstone, id)?),
         };
-        Ok(InspectionArtifactState {
-            metadata,
-            expired_at_ms,
-        })
+        Ok(InspectionArtifactState { metadata, expired_at_ms })
     }
 
     /// Reads a bounded independent store-wide change page after an exclusive feed
@@ -429,10 +423,7 @@ fn position(db: &rusqlite::Connection, number: Option<i64>) -> Result<StorePosit
     if position < 0 || position > latest {
         return Err(StoreError::Invalid);
     }
-    Ok(StorePosition {
-        namespace,
-        position,
-    })
+    Ok(StorePosition { namespace, position })
 }
 fn checked_position(
     db: &rusqlite::Connection,

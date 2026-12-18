@@ -62,9 +62,7 @@ impl CanonicalDocument {
     /// # Errors
     /// Returns malformed representation, identity, or resource failures.
     pub fn new(fields: DocumentFields, limits: &Limits) -> Result<Self, DocumentError> {
-        let result = Self {
-            fields: Box::new(fields),
-        };
+        let result = Self { fields: Box::new(fields) };
         result.to_value(limits)?;
         result.validate_keys(limits)?;
         Ok(result)

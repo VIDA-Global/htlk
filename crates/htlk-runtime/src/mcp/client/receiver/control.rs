@@ -47,11 +47,7 @@ impl McpTaskReceiver {
             owner,
             server,
             session,
-            Envelope {
-                request,
-                method,
-                fields,
-            },
+            Envelope { request, method, fields },
             cancellation,
         )
         .await
@@ -64,11 +60,7 @@ impl McpTaskReceiver {
         envelope: Envelope<'_>,
         cancellation: Arc<McpCancellation>,
     ) -> Reply {
-        let Envelope {
-            request,
-            method,
-            fields,
-        } = envelope;
+        let Envelope { request, method, fields } = envelope;
         let params = match fields.get("params") {
             None if method == "tasks/list" => None,
             Some(Value::Map(params)) => Some(params),
@@ -76,7 +68,7 @@ impl McpTaskReceiver {
                 return self
                     .error_reply(request, -32602, "Invalid task parameters.")
                     .map(Some);
-            }
+            },
         };
         if method == "tasks/list" {
             return self
@@ -129,15 +121,12 @@ impl McpTaskReceiver {
                 self.host.authorize(
                     owner.host(),
                     owner,
-                    Target {
-                        server,
-                        record: &record,
-                    },
+                    Target { server, record: &record },
                     McpClientAction::Cancel,
                     None,
                 )?;
                 self.task_reply(request, &task)
-            }
+            },
             Ok(None) => Ok(None),
             Err(error) => self.store_error_reply(request, error).map(Some),
         }
@@ -210,10 +199,7 @@ impl McpTaskReceiver {
         self.host.authorize(
             owner.host(),
             owner,
-            Target {
-                server,
-                record: &record,
-            },
+            Target { server, record: &record },
             if method == "tasks/cancel" {
                 McpClientAction::Cancel
             } else {
@@ -231,10 +217,7 @@ impl McpTaskReceiver {
             self.host.authorize(
                 owner.host(),
                 owner,
-                Target {
-                    server,
-                    record: &record,
-                },
+                Target { server, record: &record },
                 McpClientAction::Deliver,
                 Some(result.payload()),
             )?;

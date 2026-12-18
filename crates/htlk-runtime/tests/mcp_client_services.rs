@@ -700,8 +700,8 @@ fn completion_semantics_and_remote_errors_are_checked_without_disclosing_private
                             .unwrap()
                             .contains("private-service-message")
                     );
-                }
-                Err(McpServiceError::InvalidResponse) if mode != "remote-error" => {}
+                },
+                Err(McpServiceError::InvalidResponse) if mode != "remote-error" => {},
                 _ => panic!("unexpected result in {mode}"),
             }
             assert_eq!(count(&stats(&session).await, "content"), 0);

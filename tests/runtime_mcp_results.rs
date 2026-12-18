@@ -41,7 +41,7 @@ impl RuntimePolicy for Policy {
         let classified = match action {
             Authorization::ReadArtifact { metadata } => {
                 !metadata.security_labels().as_slice().is_empty()
-            }
+            },
             Authorization::InspectRun { labels, .. } => !labels.as_slice().is_empty(),
             _ => false,
         };
@@ -115,8 +115,8 @@ async fn terminal(runtime: &Runtime, caller: &HostContext, run: &RunId) -> RunVi
         loop {
             match runtime.inspect_run(caller, run).await {
                 Ok(view) if view.header.status.is_terminal() => break view,
-                Ok(_) => {}
-                Err(error) if error.code() == FailureCode::Fenced => {}
+                Ok(_) => {},
+                Err(error) if error.code() == FailureCode::Fenced => {},
                 Err(error) => panic!("run inspection failed: {error:?}"),
             }
             actix::clock::sleep(Duration::from_millis(2)).await;

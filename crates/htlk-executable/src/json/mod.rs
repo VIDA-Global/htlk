@@ -34,9 +34,8 @@ impl JsonDocument {
             limits.max_document_bytes,
             LimitKind::DocumentBytes,
         )?;
-        std::str::from_utf8(bytes).map_err(|e| JsonError::InvalidUtf8 {
-            offset: e.valid_up_to(),
-        })?;
+        std::str::from_utf8(bytes)
+            .map_err(|e| JsonError::InvalidUtf8 { offset: e.valid_up_to() })?;
         let mut parser = Parser {
             bytes,
             pos: 0,
@@ -137,7 +136,7 @@ impl fmt::Display for JsonError {
             Self::DuplicateKey { offset } => write!(f, "duplicate JSON key at byte {offset}"),
             Self::LimitExceeded { limit, maximum } => {
                 write!(f, "JSON limit exceeded: {limit:?} ({maximum})")
-            }
+            },
             other => f.write_str(other.description_text()),
         }
     }
@@ -167,19 +166,15 @@ fn allocation(_: std::collections::TryReserveError) -> JsonError {
 }
 fn check(n: usize, max: usize, limit: LimitKind) -> Result<(), JsonError> {
     if n > max {
-        Err(JsonError::LimitExceeded {
-            limit,
-            maximum: max,
-        })
+        Err(JsonError::LimitExceeded { limit, maximum: max })
     } else {
         Ok(())
     }
 }
 fn add(a: usize, b: usize, max: usize, limit: LimitKind) -> Result<usize, JsonError> {
-    let n = a.checked_add(b).ok_or(JsonError::LimitExceeded {
-        limit,
-        maximum: max,
-    })?;
+    let n = a
+        .checked_add(b)
+        .ok_or(JsonError::LimitExceeded { limit, maximum: max })?;
     check(n, max, limit)?;
     Ok(n)
 }
@@ -325,7 +320,7 @@ impl Parser<'_> {
                 _ => {
                     self.pos += 1;
                     1
-                }
+                },
             };
             if self.pos <= before {
                 return Err(self.syntax());
@@ -346,11 +341,11 @@ impl Parser<'_> {
             Some(b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't') => {
                 self.pos += 1;
                 Ok(1)
-            }
+            },
             Some(b'u') => {
                 self.pos += 1;
                 self.unicode_escape().map(char::len_utf8)
-            }
+            },
             _ => Err(self.syntax()),
         }
     }
@@ -405,7 +400,7 @@ impl Parser<'_> {
                 while self.bytes.get(self.pos).is_some_and(u8::is_ascii_digit) {
                     self.pos += 1;
                 }
-            }
+            },
             _ => return Err(self.syntax()),
         }
         if self.bytes.get(self.pos) == Some(&b'.') {
@@ -544,7 +539,7 @@ impl io::Write for Output {
             Err(e) => {
                 self.failure = Some(e);
                 Err(io::Error::other("bounded JSON output failure"))
-            }
+            },
         }
     }
     fn flush(&mut self) -> io::Result<()> {
@@ -579,7 +574,11 @@ impl Output {
         }
     }
     fn boolean(&mut self, flag: bool) -> Result<(), JsonError> {
-        self.append(if flag { b"true" } else { b"false" })
+        self.append(if flag {
+            b"true"
+        } else {
+            b"false"
+        })
     }
     fn number(&mut self, n: f64) -> Result<(), JsonError> {
         native_number(n)?;

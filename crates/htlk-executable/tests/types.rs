@@ -555,11 +555,7 @@ fn signature_restrictions_apply_recursively_and_parameters_keep_order() {
     )
     .unwrap();
     check_type(&function, C::Signature);
-    let K::Function {
-        parameters,
-        returns,
-    } = function.kind()
-    else {
+    let K::Function { parameters, returns } = function.kind() else {
         panic!()
     };
     assert_eq!(parameters[0].value_type(), &variable);

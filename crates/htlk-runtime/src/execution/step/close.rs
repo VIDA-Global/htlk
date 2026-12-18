@@ -78,7 +78,7 @@ async fn validate(
             )
             .await?;
             return Ok(true);
-        }
+        },
     };
     check(runtime, lease, scope, manifest, boundary_writes).await
 }

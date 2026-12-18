@@ -67,7 +67,7 @@ impl McpAdapter for FaultAdapter {
                         actix::clock::sleep(Duration::from_millis(1)).await;
                     }
                     Ok(br#"{"content":[],"structuredContent":{"evidence_text":"late"}}"#.to_vec())
-                }
+                },
             }
         })
     }

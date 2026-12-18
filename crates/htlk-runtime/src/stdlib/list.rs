@@ -86,7 +86,7 @@ fn unique(a: &[Arg], m: &mut Meter<'_>, op: &str) -> Output {
             ("unique", 2) => return boolean(false),
             ("repeated", 2) => return boolean(true),
             ("distinct", 1) | ("duplicates", 2) => out.push(x, m)?,
-            _ => {}
+            _ => {},
         }
     }
     finish_unique(op, out)
@@ -113,7 +113,11 @@ fn ordered(a: &[Arg], m: &mut Meter<'_>, desc: bool, check: bool) -> Output {
     }
     let cmp = |x: &Value, y: &Value| {
         let order = compare(x, y).expect("validated scalar type");
-        if desc { order.reverse() } else { order }
+        if desc {
+            order.reverse()
+        } else {
+            order
+        }
     };
     if check {
         return boolean(xs.is_sorted_by(|x, y| !cmp(x, y).is_gt()));

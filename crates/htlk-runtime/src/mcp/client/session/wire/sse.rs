@@ -79,12 +79,12 @@ impl Decoder {
             "data" => {
                 self.data.extend_from_slice(value.as_bytes());
                 self.data.push(b'\n');
-            }
+            },
             "id" if !value.contains('\0') => self.id = Some(value.into()),
             "retry" if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) => {
                 self.retry = Some(value.parse().map_err(FailureCode::McpProtocol.redact())?);
-            }
-            _ => {}
+            },
+            _ => {},
         }
         self.line.clear();
         Ok(())

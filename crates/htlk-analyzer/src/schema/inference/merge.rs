@@ -273,7 +273,7 @@ fn compare_maps(
                     .try_reserve(1)
                     .map_err(|_| InferenceError::AllocationFailed)?;
                 paths.push(child);
-            }
+            },
         }
     }
     Ok(())
@@ -305,7 +305,7 @@ fn charge_value(
             for value in values {
                 charge_value(value, budget, depth + 1)?;
             }
-        }
+        },
 
         Value::Map(values) => return charge_map(values, budget, depth),
         Value::Text(value) => budget.visit(value.len())?,

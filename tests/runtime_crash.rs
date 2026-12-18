@@ -184,7 +184,7 @@ fn subprocess_worker() {
                                     "first loop reply never acquired live authority: {error}"
                                 );
                                 actix::clock::sleep(Duration::from_millis(2)).await;
-                            }
+                            },
                             Err(error) => panic!("first loop reply failed: {error:?}"),
                         }
                     }

@@ -103,7 +103,7 @@ pub(super) fn bytes<'a>(a: &'a [Arg], i: usize, m: &mut Meter<'_>) -> Result<&'a
         Value::Bytes(x) => {
             m.charge(x.len() as u64)?;
             Ok(x)
-        }
+        },
         _ => Err(E::OperandType),
     }
 }
@@ -130,7 +130,7 @@ pub(super) fn text<'a>(a: &'a [Arg], i: usize, m: &mut Meter<'_>) -> Result<&'a 
         Value::Text(x) => {
             m.charge(x.len() as u64)?;
             Ok(x)
-        }
+        },
         _ => Err(E::OperandType),
     }
 }
@@ -178,11 +178,15 @@ fn signature_kind(
             let id: Identifier = name.parse().expect("fixed variable");
             vars.insert(id.clone());
             K::Var(id)
-        }
+        },
         "predicate" | "transform" => K::Function {
             parameters: vec![port("t", vars, limits)?],
             returns: Box::new(port(
-                if name == "predicate" { "boolean" } else { "u" },
+                if name == "predicate" {
+                    "boolean"
+                } else {
+                    "u"
+                },
                 vars,
                 limits,
             )?),
@@ -344,7 +348,7 @@ pub(super) fn array<'a>(
         Value::Array(values) => {
             meter.visit(values.len() as u64)?;
             Ok(values)
-        }
+        },
         _ => Err(E::OperandType),
     }
 }

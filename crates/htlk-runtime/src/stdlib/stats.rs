@@ -139,7 +139,11 @@ fn spread(xs: &[f64], a: &[Arg], mode: &str) -> Output {
 }
 fn percentile(mut xs: Vec<f64>, a: &[Arg], m: &mut Meter<'_>, mode: &str) -> Output {
     let n = xs.len() as f64;
-    let p = if mode == "median" { 50.0 } else { real(a, 1)? };
+    let p = if mode == "median" {
+        50.0
+    } else {
+        real(a, 1)?
+    };
     if !(0.0..=100.0).contains(&p) {
         return Err(E::OperandType);
     }

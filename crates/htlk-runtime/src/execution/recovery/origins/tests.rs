@@ -103,17 +103,17 @@ async fn invocation_origin_is_checked_before_any_input_becomes_a_retention_root(
             "local_id" => {
                 candidate.payload =
                     replace(&original.payload, [(field, Value::Text("consume".into()))]).unwrap()
-            }
+            },
             "input_checkpoint" => {
                 candidate.payload = replace(&original.payload, [(field, Value::Null)]).unwrap()
-            }
+            },
             _ => {
                 candidate.payload = replace(
                     &original.payload,
                     [(field, Value::Text(Digest::from_bytes([8; 32]).to_string()))],
                 )
                 .unwrap()
-            }
+            },
         }
         let mut retained = BTreeSet::new();
         let error = invocation(&runtime, &recovery.definitions, &candidate, &mut retained)

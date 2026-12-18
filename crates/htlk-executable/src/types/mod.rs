@@ -236,10 +236,7 @@ impl Port {
     /// Combines an already normalized type and a presence flag. Use-site context
     /// and whole-record resource limits are checked on encoding or embedding.
     pub const fn new(value_type: ValueType, required: bool) -> Self {
-        Self {
-            value_type,
-            required,
-        }
+        Self { value_type, required }
     }
     /// Borrows the declared normalized type.
     pub const fn value_type(&self) -> &ValueType {

@@ -96,10 +96,7 @@ fn reply(row: &Row<'_>, request: &[u8], limits: &Limits) -> Result<SavedReply, S
         }
         validate_reply(request, reply, limits).map_err(StoreError::corrupt)?;
     }
-    Ok(SavedReply {
-        bytes: reply,
-        digest,
-    })
+    Ok(SavedReply { bytes: reply, digest })
 }
 fn ancestry(
     db: &Db,
@@ -138,7 +135,7 @@ fn origin(row: &Row<'_>, owner: &McpOwner) -> Result<Option<McpOperationOrigin>,
                     invocation_id: invocation.parse().map_err(StoreError::corrupt)?,
                     attempt_id: attempt.parse().map_err(StoreError::corrupt)?,
                 })
-            }
+            },
             (None, None, None, _) => None,
             _ => return Err(StoreError::Corrupt),
         },

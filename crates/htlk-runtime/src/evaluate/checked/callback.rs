@@ -175,11 +175,11 @@ fn forward_arguments(
             CallbackArgument::Value(value) => {
                 validate_value(value, actual, expected, schemas, meter)?;
                 copy_argument(value, meter)?
-            }
+            },
             CallbackArgument::Function(slot) => {
                 let source = forward_function(boundary, *slot, actual, expected, meter)?;
                 attach(&mut call.callbacks, source, position)?
-            }
+            },
         };
         native.try_reserve(1).map_err(|_| Error::AllocationFailed)?;
         native.push(argument);

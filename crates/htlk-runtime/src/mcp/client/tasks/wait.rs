@@ -26,7 +26,7 @@ impl McpRemoteTask {
             let observed = match self.poll(step, cancellation.clone()).await {
                 Err(McpTaskError::Cancelled) => {
                     return self.cancel_after_wait(limits, None).await;
-                }
+                },
                 result => result?,
             };
             if cancellation.is_cancelled() {

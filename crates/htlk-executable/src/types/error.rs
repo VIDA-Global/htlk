@@ -96,12 +96,12 @@ impl TypeError {
         match self {
             Self::UnknownBuiltin => {
                 "The type name is not a supported canonical built-in type name."
-            }
+            },
             Self::UnknownConstructor => "The type constructor is not supported.",
             Self::UnknownPortField => "A port may contain only type and required fields.",
             Self::UnionCardinality => {
                 "A union must contain at least two distinct types after normalization."
-            }
+            },
             Self::EmptyEnum => "An enum must contain at least one string member.",
             Self::DuplicateEnumMember => "An enum must not contain duplicate string members.",
 
@@ -171,10 +171,10 @@ fn canonicality(name: &str) -> &'static str {
         "enum UTF-8 ordering" => "Enum members must be sorted by their UTF-8 bytes.",
         "nested union" => {
             "A canonical union must be flattened rather than contain another union directly."
-        }
+        },
         "union encoded-byte ordering/uniqueness" => {
             "Union members must be distinct and sorted by their canonical encoded bytes."
-        }
+        },
         _ => "The type representation does not follow the required canonical form.",
     }
 }

@@ -91,11 +91,11 @@ impl Checker<'_> {
             (K::Builtin(p @ (P::Error | P::Regex)), K::Record(_)) => {
                 let record = self.string_record(*p)?;
                 self.compatible(&record, expected, depth + 1)
-            }
+            },
             (K::Record(_), K::Builtin(P::Error)) => {
                 let record = self.string_record(P::Error)?;
                 self.compatible(actual, &record, depth + 1)
-            }
+            },
             (
                 K::Function {
                     parameters: a,

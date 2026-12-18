@@ -253,10 +253,7 @@ fn records_sort_utf8_but_operands_and_lists_keep_order() {
         left: Box::new(E::literal(S::Boolean(false))),
         right: Box::new(right.clone()),
     });
-    let K::Binary {
-        right: retained, ..
-    } = e.kind()
-    else {
+    let K::Binary { right: retained, .. } = e.kind() else {
         panic!()
     };
     assert_eq!(**retained, right);
@@ -308,11 +305,7 @@ fn exact_function_and_template_identities_are_preserved() {
             ("aa".parse().unwrap(), literal(1)),
         ],
     });
-    let K::Render {
-        arguments,
-        template,
-    } = render.kind()
-    else {
+    let K::Render { arguments, template } = render.kind() else {
         panic!()
     };
     assert_eq!(*template, digest);

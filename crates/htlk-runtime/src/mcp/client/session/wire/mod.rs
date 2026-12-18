@@ -129,7 +129,7 @@ pub(in crate::mcp::client) fn outcome_value(
                 "raw_digest".into(),
                 Value::Text(htlk_executable::digest::hash_bytes(raw).to_string()),
             ));
-        }
+        },
         Ok(Err(error)) => {
             fields.push((
                 "protocol_error".into(),
@@ -139,7 +139,7 @@ pub(in crate::mcp::client) fn outcome_value(
                 "protocol_error_digest".into(),
                 Value::Text(htlk_executable::digest::hash_bytes(error.as_bytes()).to_string()),
             ));
-        }
+        },
         Err(error) => fields.push((
             "observed_failure_code".into(),
             Value::Text(error.code().as_str().into()),
@@ -201,12 +201,12 @@ impl Wire {
                     Err(_) => {
                         self.end(McpSessionEnd::Protocol);
                         return;
-                    }
+                    },
                 },
                 Err(_) => {
                     self.end(McpSessionEnd::Transport);
                     return;
-                }
+                },
             };
             if persistence
                 .store
@@ -552,7 +552,7 @@ impl Wire {
                 Err(_) => {
                     self.end(McpSessionEnd::EventOverflow);
                     break;
-                }
+                },
             };
             let result = tokio::select! {
                 biased;
@@ -597,7 +597,7 @@ impl Wire {
                     })
                     .await;
                     let _ = child.lock().await.kill().await;
-                }
+                },
                 Transport::Http(http) => http.close(self).await,
             }
         })

@@ -70,7 +70,7 @@ impl ScopeChecker<'_> {
                     node: node.clone(),
                     port: port.clone(),
                 }
-            }
+            },
             EdgeSource::Carried(port) => R::Carried(port.clone()),
         };
         Ok(source)

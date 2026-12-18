@@ -332,8 +332,8 @@ impl Session {
                             }) {
                                 return Ok(Some(wait));
                             }
-                        }
-                        Err(error) if error.code() == FailureCode::Fenced => {}
+                        },
+                        Err(error) if error.code() == FailureCode::Fenced => {},
                         Err(error) => return Err(error.into()),
                     }
                 }

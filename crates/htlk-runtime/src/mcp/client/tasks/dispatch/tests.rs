@@ -140,12 +140,12 @@ async fn task_creation_requires_a_single_working_identity_and_never_returns_inli
             .unwrap();
         assert!(matches!(result.reply.result, Ok(Ok(_))));
         match (mode, result.value) {
-            ("inline", Ok(Some(McpToolTaskAcceptance::Inline))) => {}
+            ("inline", Ok(Some(McpToolTaskAcceptance::Inline))) => {},
             ("good", Ok(Some(McpToolTaskAcceptance::Accepted(task)))) => {
                 assert_eq!(task.state().task_id(), "good")
-            }
-            ("mixed" | "wrong", Err(McpTaskError::InvalidResponse)) => {}
-            ("terminal", Err(McpTaskError::InvalidTransition)) => {}
+            },
+            ("mixed" | "wrong", Err(McpTaskError::InvalidResponse)) => {},
+            ("terminal", Err(McpTaskError::InvalidTransition)) => {},
             _ => panic!("unexpected acceptance for {mode}"),
         }
     }

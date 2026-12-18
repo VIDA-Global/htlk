@@ -37,12 +37,7 @@ pub(in crate::store::mcp) fn admit(
     if &origin.run_id != run {
         return Err(StoreError::Fenced);
     }
-    let ancestry = Ancestry {
-        db,
-        owner,
-        run,
-        limits,
-    };
+    let ancestry = Ancestry { db, owner, run, limits };
     let (node, attempt) = ancestry.operation(origin, session)?;
     let (labels, deadline) = initial(&node, &attempt, labels, deadline, limits)?;
     let (labels, deadline) = ancestry.walk(node, labels, deadline)?;
@@ -88,12 +83,7 @@ impl Ancestry<'_> {
         origin: &McpOperationOrigin,
         session: Digest,
     ) -> Result<(StoredRecord, StoredRecord), StoreError> {
-        let Self {
-            db,
-            owner,
-            run,
-            limits,
-        } = *self;
+        let Self { db, owner, run, limits } = *self;
         let attempt = record(
             db,
             run,
@@ -114,9 +104,7 @@ impl Ancestry<'_> {
         Ok((node, attempt))
     }
     fn walk(&self, node: StoredRecord, mut labels: SecurityLabels, mut deadline: i64) -> Bounds {
-        let Self {
-            db, run, limits, ..
-        } = *self;
+        let Self { db, run, limits, .. } = *self;
         let mut node = node;
         let mut seen = BTreeSet::new();
         // Bound record reads independently of the visited identity set.
@@ -133,12 +121,7 @@ impl Ancestry<'_> {
         Err(StoreError::Corrupt)
     }
     fn scope(&self, node: &StoredRecord) -> Result<StoredRecord, StoreError> {
-        let Self {
-            db,
-            run,
-            owner,
-            limits,
-        } = *self;
+        let Self { db, run, owner, limits } = *self;
         let scope = record(
             db,
             run,

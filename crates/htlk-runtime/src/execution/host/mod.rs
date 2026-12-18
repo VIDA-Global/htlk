@@ -151,7 +151,7 @@ pub(super) async fn recorded(
                 return Err(RuntimeError::failure(FailureCode::IdempotencyConflict));
             }
             Ok(Some(field(&record.payload, "response")?.clone()))
-        }
+        },
         Err(crate::store::StoreError::Missing) => Ok(None),
         Err(error) => Err(error.into()),
     }
@@ -214,12 +214,10 @@ async fn apply(
     match &command.operation {
         Operation::Extend { request } => {
             super::extension::install(&runtime, &lease, &command, request).await
-        }
-        Operation::Approval {
-            wait: id,
-            request,
-            allow,
-        } => approval::apply(&runtime, &lease, &command, *id, *request, *allow).await,
+        },
+        Operation::Approval { wait: id, request, allow } => {
+            approval::apply(&runtime, &lease, &command, *id, *request, *allow).await
+        },
         Operation::Cancel { reason } => cancel::apply(&runtime, &lease, &command, reason).await,
         Operation::Reply { wait: id, value } => {
             let (response, writes) = reply_writes(&runtime, &lease, &command, *id, value).await?;
@@ -234,7 +232,7 @@ async fn apply(
                 .await?;
             }
             Ok(response)
-        }
+        },
     }
 }
 

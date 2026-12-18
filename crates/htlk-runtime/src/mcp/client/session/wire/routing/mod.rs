@@ -126,7 +126,11 @@ impl Wire {
                 obj([
                     (
                         "code",
-                        Value::Integer(if method == "ping" { -32602 } else { -32601 }),
+                        Value::Integer(if method == "ping" {
+                            -32602
+                        } else {
+                            -32601
+                        }),
                     ),
                     ("message", Value::Text("Unsupported client request.".into())),
                 ])?,

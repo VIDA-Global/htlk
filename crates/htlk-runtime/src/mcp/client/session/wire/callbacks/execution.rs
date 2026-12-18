@@ -34,7 +34,7 @@ impl Wire {
                     .finish(&self.owner, &record, outcome)
                     .await
                     .map_err(|_| error);
-            }
+            },
         };
         self.dispatch_callback(&host, &mut context, &record, (kind, url_id), &request)
             .await
@@ -74,10 +74,7 @@ impl Wire {
         host.authorize(
             self.owner.host(),
             &self.owner,
-            Target {
-                server,
-                record: &record,
-            },
+            Target { server, record: &record },
             McpClientAction::Dispatch,
             None,
         )?;
@@ -213,7 +210,7 @@ fn service_for(
     let service = match kind {
         McpIncomingKind::Sampling => {
             protocol::sampling_service(as_map(get(as_map(request.value())?, "params")?)?)
-        }
+        },
         McpIncomingKind::Form => McpClientService::ElicitationForm,
         McpIncomingKind::Url => McpClientService::ElicitationUrl,
         McpIncomingKind::Roots => McpClientService::Roots,

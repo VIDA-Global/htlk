@@ -84,14 +84,7 @@ impl Frame {
         Ok(())
     }
     pub fn bind(&mut self, reference: ValueReference, slot: Slot, labels: SecurityLabels) {
-        self.bind_influenced(
-            reference,
-            slot,
-            ReferenceInfluence {
-                labels,
-                cause: None,
-            },
-        );
+        self.bind_influenced(reference, slot, ReferenceInfluence { labels, cause: None });
     }
     fn bind_influenced(
         &mut self,

@@ -40,9 +40,7 @@ fn authored_offsets_and_generated_origins_keep_distinct_evidence_at_the_same_poi
         (
             r#"["synthetic","join"]"#,
             "null",
-            SourceOrigin::Synthetic {
-                reason: "join".into(),
-            },
+            SourceOrigin::Synthetic { reason: "join".into() },
             None,
         ),
     ] {

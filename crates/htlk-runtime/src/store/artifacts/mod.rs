@@ -214,11 +214,11 @@ pub(super) fn artifact_error(error: ArtifactError) -> StoreError {
             ) =>
         {
             StoreError::Invalid
-        }
+        },
         ArtifactError::Identity(crate::identity::IdentityError::Encoding(_)) => StoreError::Invalid,
         ArtifactError::Record(crate::records::RuntimeRecordError::Encoding(_)) => {
             StoreError::Invalid
-        }
+        },
         _ => StoreError::Corrupt,
     }
 }

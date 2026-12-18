@@ -299,7 +299,7 @@ async fn wait_for_review(
 ) -> (Arc<Runtime>, HostContext, RunLease, WaitId) {
     for _ in 0..32 {
         match tick(runtime.clone(), lease.clone(), 1).await.unwrap() {
-            Progress::Changed => {}
+            Progress::Changed => {},
             Progress::Blocked | Progress::Quiescent { .. } => {
                 let waits = super::super::control::all(&runtime, &lease, RecordFamily::Wait)
                     .await
@@ -307,7 +307,7 @@ async fn wait_for_review(
                 assert_eq!(waits.len(), 1);
                 assert_eq!(string(&waits[0].payload, "state").unwrap(), "open");
                 return (runtime, context, lease, waits[0].key.id.parse().unwrap());
-            }
+            },
             Progress::Terminal => panic!("run terminated before opening its wait"),
         }
     }
@@ -495,7 +495,9 @@ async fn assert_replay(runtime: &Runtime, lease: &RunLease) {
             .journal(lease.run_id(), sequence, 1)
             .await
             .unwrap();
-        let Some(entry) = page.first() else { break };
+        let Some(entry) = page.first() else {
+            break;
+        };
         sequence = entry.sequence;
         if let Some(replay) = &mut replay {
             ReplayState::apply(replay, entry, &runtime.config.limits).unwrap();

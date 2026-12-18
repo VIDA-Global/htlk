@@ -9,14 +9,7 @@ fn optional_json_requires_presence_and_the_selected_scalar_type_independently() 
         source.clone(),
         Port::new(T::builtin(BuiltinType::Json), false),
     );
-    let expr = Expression::new(
-        E::Ref {
-            source,
-            path: vec![],
-        },
-        limits,
-    )
-    .unwrap();
+    let expr = Expression::new(E::Ref { source, path: vec![] }, limits).unwrap();
     let frame = EvaluationFrame::default();
     for (ty, missing, invalid) in [
         (BuiltinType::Json, Err(Error::AbsentOperand), Ok(())),

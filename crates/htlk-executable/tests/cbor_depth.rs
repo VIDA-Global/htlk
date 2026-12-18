@@ -108,7 +108,11 @@ fn decoder_cleanup(maps: bool) {
         ..Limits::default()
     };
     // Reject depth 129 without constructing an over-depth owned value.
-    let prefix: &[u8] = if maps { &[0xa1, 0x61, b'x'] } else { &[0x81] };
+    let prefix: &[u8] = if maps {
+        &[0xa1, 0x61, b'x']
+    } else {
+        &[0x81]
+    };
     let mut bytes = prefix.repeat(129);
     bytes.push(0xf6);
     assert!(matches!(

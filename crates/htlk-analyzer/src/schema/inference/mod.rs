@@ -45,10 +45,10 @@ impl fmt::Display for InferenceError {
             Self::Shape(site) => write!(f, "invalid inference record: {site}"),
             Self::Context => {
                 f.write_str("inference sample context differs from the selected capability")
-            }
+            },
             Self::ConflictingSample => {
                 f.write_str("inference sample reference has conflicting observations")
-            }
+            },
             Self::NoSamples => f.write_str("no complete eligible inference samples"),
             Self::Limit {
                 resource,

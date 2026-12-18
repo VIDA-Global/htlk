@@ -494,7 +494,12 @@ fn protocol_time(ms: i64) -> Result<String, StoreError> {
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
     let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = mp + if mp < 10 { 3 } else { -9 };
+    let month = mp
+        + if mp < 10 {
+            3
+        } else {
+            -9
+        };
     let year = year + i64::from(month <= 2);
     Ok(format!(
         "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",

@@ -55,7 +55,7 @@ impl Checker<'_> {
                     self.unify(a, p.value_type(), depth + 1)?;
                 }
                 Ok(())
-            }
+            },
             (
                 K::Function {
                     parameters: a,
@@ -120,7 +120,7 @@ impl Checker<'_> {
             [candidate] => {
                 let combined = self.union(remaining)?;
                 self.unify(candidate, &combined, depth + 1)
-            }
+            },
             _ => self.defer(formal, actual, depth),
         }
     }

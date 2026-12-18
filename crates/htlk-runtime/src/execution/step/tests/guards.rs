@@ -58,10 +58,8 @@ async fn check_guard_admission() {
             Err(binding::ReducerError::InvalidPlan)
         ));
     }
-    let AdmissionDecision::InputsFailed {
-        failures,
-        influence,
-    } = reduce(true, "answer", &["a", "b"]).unwrap()
+    let AdmissionDecision::InputsFailed { failures, influence } =
+        reduce(true, "answer", &["a", "b"]).unwrap()
     else {
         panic!()
     };

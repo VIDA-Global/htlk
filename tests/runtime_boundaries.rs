@@ -165,7 +165,9 @@ fn cache_eviction_disabled_cache_and_missing_records_preserve_independent_admiss
 }
 
 fn replace(value: &Value, key: &str, replacement: Option<Value>) -> Value {
-    let Value::Map(fields) = value else { panic!() };
+    let Value::Map(fields) = value else {
+        panic!()
+    };
     let mut fields = fields
         .iter()
         .filter(|(k, _)| *k != key)
@@ -341,7 +343,9 @@ fn detached_source_reports_validate_every_origin_span_optional_field_and_closed_
                 SourceSidecar::from_value(&replace(&value, key, Some(Value::Null)), &l).is_err()
             );
         }
-        let Value::Map(fields) = &value else { panic!() };
+        let Value::Map(fields) = &value else {
+            panic!()
+        };
         let Some(Value::Array(entries)) = fields.get("entries") else {
             panic!()
         };

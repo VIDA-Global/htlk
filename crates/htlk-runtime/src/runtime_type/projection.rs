@@ -52,17 +52,13 @@ fn walk(
         if schema_head(&types) {
             return project_eligible(value, &types, &path[index..], schemas, meter);
         }
-        let projection = Projection {
-            value,
-            schemas,
-            step,
-        };
+        let projection = Projection { value, schemas, step };
         let next_types = projection.children(&types, meter)?;
         match projection.choose(&types, meter)? {
             Selection::Present(next) => {
                 value = next;
                 types = next_types;
-            }
+            },
             Selection::Absent if index + 1 == path.len() => return Ok(ResultValue::Absent),
             Selection::Absent => return Err(Error::AbsentOperand),
             Selection::Invalid => return Err(Error::InvalidProjection),
@@ -202,7 +198,7 @@ impl<'a> Projection<'a, '_> {
                 .try_for_each(|ty| self.projected_types(ty, eligible, out, meter, depth + 1)),
             K::Builtin(p) if *p != P::Json => {
                 self.builtin_children(*p, eligible, out, meter, depth)
-            }
+            },
             K::Schema(_) => Err(Error::UnresolvedType),
             _ => self.child(ty, eligible, out, meter),
         }
@@ -231,7 +227,7 @@ impl<'a> Projection<'a, '_> {
             (K::Record(fields), PathStep::Field(name)) => declared_field(fields, name, meter)?,
             (K::Map(item), PathStep::Field(_)) | (K::List(item), PathStep::Index(_)) => {
                 Some(item.as_ref())
-            }
+            },
             (K::Builtin(P::Json), _) => Some(ty),
             _ => None,
         };
@@ -326,10 +322,10 @@ impl<'a> Projection<'a, '_> {
                         (usize::BITS - m.len().leading_zeros()).max(1),
                     )))?;
                 m.get(name)
-            }
+            },
             (Value::Array(a), PathStep::Index(i)) => {
                 usize::try_from(*i).ok().and_then(|i| a.get(i))
-            }
+            },
             _ => None,
         };
         Ok(match selected {
@@ -343,7 +339,7 @@ impl<'a> Selection<'a> {
         match next {
             Self::Present(_) => *self = next,
             Self::Absent if matches!(self, Self::Invalid) => *self = Self::Absent,
-            _ => {}
+            _ => {},
         }
     }
 }

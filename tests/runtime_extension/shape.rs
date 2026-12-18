@@ -42,7 +42,7 @@ pub(super) fn variants(
                     _ => unreachable!(),
                 }
                 root.nodes[0] = Node::new(node, &limits).unwrap();
-            }
+            },
         }
         let root = Scope::new(root, &limits).unwrap();
         fields.root_scope = root.digest(&limits).unwrap();

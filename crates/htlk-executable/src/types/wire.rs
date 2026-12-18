@@ -81,10 +81,7 @@ impl<'a> Builder<'a> {
 
             K::Schema(digest) => self.schema(digest, depth),
             K::Var(name) => self.variable(name, depth),
-            K::Function {
-                parameters,
-                returns,
-            } => self.function(parameters, returns, depth),
+            K::Function { parameters, returns } => self.function(parameters, returns, depth),
         }
     }
 

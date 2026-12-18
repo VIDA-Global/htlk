@@ -48,9 +48,7 @@ impl Remote<'_> {
         if repeated(self.record()?, &task, &acceptance)? {
             return Ok(());
         }
-        let Self {
-            tx, now, limits, ..
-        } = *self;
+        let Self { tx, now, limits, .. } = *self;
         let key = self.address.key;
         validate_acceptance(&task, &acceptance, limits)?;
         let expires = task
@@ -154,7 +152,11 @@ fn status(previous: &McpTaskState, failed: bool) -> Result<&'static str, StoreEr
 }
 fn persist(tx: &Db, key: Digest, error: bool, bytes: Vec<u8>) -> Result<(), StoreError> {
     let previous:Option<(String,Vec<u8>)>=tx.query_row("SELECT final_kind,final_payload FROM mcp_remote_tasks WHERE intent_key=?1 AND final_kind IS NOT NULL",[key.to_string()],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
-    let kind = if error { "error" } else { "result" };
+    let kind = if error {
+        "error"
+    } else {
+        "result"
+    };
     if previous.is_some_and(|p| p != (kind.into(), bytes.clone())) {
         return Err(StoreError::IdempotencyConflict);
     }

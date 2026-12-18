@@ -207,9 +207,7 @@ impl Records {
         &self,
         executable: &'a VerifiedExecutable<'_>,
     ) -> Result<(&'a Scope, &'a Node, Digest, &'a McpBinding), RuntimeError> {
-        let Self {
-            scope, invocation, ..
-        } = self;
+        let Self { scope, invocation, .. } = self;
         let scope_definition = executable
             .document()
             .fields()
@@ -223,11 +221,7 @@ impl Records {
             .iter()
             .find(|node| node.id().as_str() == local_id)
             .ok_or_else(mismatch)?;
-        let Operation::Mcp {
-            binding: binding_id,
-            ..
-        } = &node.fields().operation
-        else {
+        let Operation::Mcp { binding: binding_id, .. } = &node.fields().operation else {
             return Err(mismatch());
         };
         let binding = executable
@@ -278,11 +272,7 @@ impl Records {
         Ok(())
     }
     fn request_identity(&self, binding: &McpBinding, limits: &Limits) -> Result<(), RuntimeError> {
-        let Self {
-            attempt,
-            invocation,
-            ..
-        } = self;
+        let Self { attempt, invocation, .. } = self;
         if digest(&attempt.payload, "server_digest")?
             != binding.server().digest(limits).map_err(|_| mismatch())?
             || digest(&attempt.payload, "input_hash")? != digest(&invocation.payload, "input_hash")?
@@ -434,13 +424,9 @@ impl Recovery<'_> {
         response: Value,
         protection: SecurityLabels,
     ) -> Result<CommitReceipt, RuntimeError> {
-        let Self {
-            runtime, claimed, ..
-        } = *self;
+        let Self { runtime, claimed, .. } = *self;
         let origin = &claimed.origin;
-        let Records {
-            attempt, header, ..
-        } = self.records;
+        let Records { attempt, header, .. } = self.records;
         let limits = &runtime.config.limits;
         let response_digest = hash_bytes(&cbor::encode(&response, limits)?);
         let first = if attempt.final_record || header.status.is_terminal() {
@@ -478,9 +464,7 @@ impl Recovery<'_> {
         protection: SecurityLabels,
     ) -> Result<Transition, RuntimeError> {
         let origin = &self.claimed.origin;
-        let Records {
-            attempt, header, ..
-        } = self.records;
+        let Records { attempt, header, .. } = self.records;
         let limits = &self.runtime.config.limits;
         let response = replace(
             &response,
@@ -506,11 +490,7 @@ impl Recovery<'_> {
         })
     }
     fn check_dispatch(&self) -> Result<(), RuntimeError> {
-        let Records {
-            attempt,
-            invocation,
-            ..
-        } = self.records;
+        let Records { attempt, invocation, .. } = self.records;
         let origin = &self.claimed.origin;
         if string(&attempt.payload, "dispatch_state")? != "possibly_sent"
             || map(&invocation.payload)?.get("attempt_id")
@@ -521,11 +501,7 @@ impl Recovery<'_> {
         self.check_protocol()
     }
     fn check_protocol(&self) -> Result<(), RuntimeError> {
-        let Records {
-            attempt,
-            invocation,
-            ..
-        } = self.records;
+        let Records { attempt, invocation, .. } = self.records;
         if field(&attempt.payload, "protocol_key")?
             != field(&invocation.payload, "dispatch_protocol_key")?
             || field(&attempt.payload, "deduplication")?
@@ -580,14 +556,8 @@ impl Recovery<'_> {
         Ok(scope)
     }
     async fn check_request(&self, scope: &ScopeState) -> Result<(), RuntimeError> {
-        let Records {
-            attempt,
-            invocation,
-            ..
-        } = self.records;
-        let Self {
-            binding, params, ..
-        } = *self;
+        let Records { attempt, invocation, .. } = self.records;
+        let Self { binding, params, .. } = *self;
         let (method, expected_params, uri) =
             mcp::request(self.runtime, scope, binding, invocation).await?;
         if method != string(&attempt.payload, "method")?
@@ -658,10 +628,10 @@ async fn active_deadline(
         match map(&scope.payload)?.get("parent_invocation") {
             Some(Value::Text(parent)) => {
                 (invocation, scope) = parent_records(runtime, header, parent).await?;
-            }
+            },
             None | Some(Value::Null) if scope.key.id == header.root_scope.to_string() => {
                 return Ok(deadline);
-            }
+            },
             _ => return Err(mismatch()),
         }
     }

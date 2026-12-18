@@ -162,7 +162,7 @@ fn descriptor_and_server_capability_matrix_is_checked_before_any_create() {
                         McpToolTaskMode::Inline => support != Some("required"),
                         McpToolTaskMode::Task { .. } => {
                             scenario != "no-cap" && matches!(support, Some("required" | "optional"))
-                        }
+                        },
                     };
                     assert_eq!(
                         session
@@ -651,9 +651,7 @@ fn retrieval_rpc_errors_are_retained_without_installing_an_underlying_final_resu
                 .prepare_tool_task_call(
                     &descriptor(Some("required")),
                     params(),
-                    McpToolTaskMode::Task {
-                        ttl_ms: Some(60_000),
-                    },
+                    McpToolTaskMode::Task { ttl_ms: Some(60_000) },
                 )
                 .unwrap()
                 .with_logical_key(key)
@@ -749,9 +747,7 @@ fn related_error_requires_terminal_observation_and_then_persists_exact_execution
             .prepare_tool_task_call(
                 &descriptor(Some("required")),
                 params(),
-                McpToolTaskMode::Task {
-                    ttl_ms: Some(60_000),
-                },
+                McpToolTaskMode::Task { ttl_ms: Some(60_000) },
             )
             .unwrap()
             .with_logical_key(key)

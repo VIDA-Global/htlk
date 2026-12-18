@@ -51,7 +51,7 @@ pub fn reduce_admission(
         GuardState::Pending => return Ok(AdmissionDecision::Pending),
         GuardState::Value(false) => return Ok(AdmissionDecision::GuardSkipped(guard.influence)),
         GuardState::Error(_) => return Ok(AdmissionDecision::GuardFailed(guard)),
-        GuardState::Value(true) => {}
+        GuardState::Value(true) => {},
     }
     inputs(guard.influence, ports, bindings, limits)
 }
@@ -99,17 +99,15 @@ fn settled(
     for (name, port) in ports.iter() {
         budget.text(name.as_str(), 1)?;
         match &bindings[name] {
-            BindingDecision::Failed {
-                failures: causes, ..
-            } => {
+            BindingDecision::Failed { failures: causes, .. } => {
                 validate_failures(causes, &mut budget, limits)?;
                 failures.push(InputBindingFailure {
                     port: name.clone(),
                     failures: causes.clone(),
                 });
-            }
+            },
             BindingDecision::Absent { .. } if port.required() => absent.push(name.clone()),
-            BindingDecision::Value { .. } | BindingDecision::Absent { .. } => {}
+            BindingDecision::Value { .. } | BindingDecision::Absent { .. } => {},
             BindingDecision::Pending { .. } => return Err(ReducerError::InvalidPlan),
         }
     }
@@ -121,15 +119,9 @@ fn outcome(
     influence: SecurityLabels,
 ) -> AdmissionDecision {
     if !failures.is_empty() {
-        AdmissionDecision::InputsFailed {
-            failures,
-            influence,
-        }
+        AdmissionDecision::InputsFailed { failures, influence }
     } else if !absent.is_empty() {
-        AdmissionDecision::RequiredAbsent {
-            ports: absent,
-            influence,
-        }
+        AdmissionDecision::RequiredAbsent { ports: absent, influence }
     } else {
         AdmissionDecision::InputsReady(influence)
     }

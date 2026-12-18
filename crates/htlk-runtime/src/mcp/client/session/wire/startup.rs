@@ -176,7 +176,7 @@ fn transport(
                 },
                 Some(output),
             )
-        }
+        },
         McpEndpoint::Http { url, headers }
             if server.transport() == McpTransport::StreamableHttp =>
         {
@@ -191,7 +191,7 @@ fn transport(
                 )?),
                 None,
             )
-        }
+        },
         _ => return Err(fail(FailureCode::McpIdentity)),
     })
 }

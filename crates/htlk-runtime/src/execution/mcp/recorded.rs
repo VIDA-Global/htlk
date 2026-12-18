@@ -16,10 +16,7 @@ impl Call<'_> {
         mut policy: McpPolicy,
     ) -> Result<bool, RuntimeError> {
         let Call {
-            runtime,
-            lease,
-            record,
-            ..
+            runtime, lease, record, ..
         } = *self;
         self.verify_replay(attempt, &mut policy)?;
         let response = runtime
@@ -156,12 +153,8 @@ impl Recorded<'_> {
         Ok(None)
     }
     fn raw(&self) -> Result<&[u8], RuntimeError> {
-        let Self {
-            response, attempt, ..
-        } = self;
-        let Call {
-            runtime, binding, ..
-        } = *self.call;
+        let Self { response, attempt, .. } = self;
+        let Call { runtime, binding, .. } = *self.call;
         let Value::Bytes(raw) = field(&response.payload, "raw")? else {
             return Err(err());
         };
@@ -181,10 +174,7 @@ impl Recorded<'_> {
         }
         let raw = self.raw()?;
         let Call {
-            runtime,
-            scope,
-            binding,
-            ..
+            runtime, scope, binding, ..
         } = *self.call;
         if matches!(binding.kind(), McpBindingKind::Tool { .. }) {
             return self.tool(raw).await;

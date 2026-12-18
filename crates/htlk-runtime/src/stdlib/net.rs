@@ -35,8 +35,14 @@ fn network(s: &str) -> Option<(IpAddr, u32)> {
     let (addr, n) = s.split_once('/')?;
     let ip: IpAddr = addr.parse().ok()?;
     let bits = n.parse().ok()?;
-    (n.bytes().all(|b| b.is_ascii_digit()) && bits <= if ip.is_ipv4() { 32 } else { 128 })
-        .then_some((ip, bits))
+    (n.bytes().all(|b| b.is_ascii_digit())
+        && bits
+            <= if ip.is_ipv4() {
+                32
+            } else {
+                128
+            })
+    .then_some((ip, bits))
 }
 fn host(s: &str) -> bool {
     let s = s.strip_suffix('.').unwrap_or(s);

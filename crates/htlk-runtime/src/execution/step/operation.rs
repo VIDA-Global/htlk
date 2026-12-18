@@ -12,7 +12,7 @@ pub(super) async fn operate(
         Operation::Eval(_) => return evaluate(runtime, lease, scope, node, record).await,
         Operation::Scope(_) | Operation::Loop { .. } => {
             return composite::operate(runtime, lease, scope, node, record).await;
-        }
+        },
         Operation::Wait { .. } => waits::operate(runtime, lease, scope, node, record).await,
         Operation::Mcp { .. } => mcp::operate(runtime, lease, scope, node, record).await,
     };
@@ -29,7 +29,7 @@ pub(super) async fn operate(
             )
             .await?;
             Ok(true)
-        }
+        },
     }
 }
 async fn evaluate(
@@ -57,7 +57,7 @@ async fn evaluate(
         Err(error) => {
             finish_failure(runtime, lease, record, error.code(), evaluated.influence).await?;
             return Ok(true);
-        }
+        },
     };
     let Some(proposed) = proposal(result)? else {
         return Ok(false);
@@ -81,7 +81,7 @@ fn proposal(result: EvaluationValue) -> Result<Option<Value>, RuntimeError> {
     let value = match result {
         EvaluationValue::Present(value) => {
             object([("state", Value::Text("value".into())), ("value", value)])?
-        }
+        },
         EvaluationValue::Absent => absent()?,
         EvaluationValue::Pending => return Ok(None),
     };

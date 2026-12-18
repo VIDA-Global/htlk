@@ -53,7 +53,7 @@ fn target<'a>(
                 Operation::Scope(d) | Operation::Loop { body: d, .. } => d,
                 _ => return Err(corrupt()),
             }
-        }
+        },
     };
     if expected != definition || executable.graphs().plan(site).is_none() {
         return Err(corrupt());

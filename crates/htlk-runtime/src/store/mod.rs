@@ -647,7 +647,7 @@ impl StoreError {
             Self::Closed => "runtime database connection is closed",
             Self::Schema => {
                 "runtime database schema is incompatible; explicitly rebuild disposable development state"
-            }
+            },
             Self::Missing => "runtime record was not found",
             Self::Invalid => "invalid runtime storage request",
             _ => "runtime stored data failed integrity checks",

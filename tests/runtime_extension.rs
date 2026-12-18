@@ -75,10 +75,7 @@ impl CoordinatorClock for Clock {
     }
 }
 fn endpoint(graph: JoinOperand, port: &str) -> JoinEndpoint {
-    JoinEndpoint {
-        graph,
-        port: port.into(),
-    }
+    JoinEndpoint { graph, port: port.into() }
 }
 async fn open_wait(
     runtime: &Runtime,

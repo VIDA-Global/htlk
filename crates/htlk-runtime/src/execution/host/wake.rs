@@ -82,7 +82,11 @@ async fn handoff(
         && header.fence == lease.fence()
         && let Ok(observed) = runtime.clock.now_ms()
     {
-        let next = if result.is_ok() { observed } else { wake_at };
+        let next = if result.is_ok() {
+            observed
+        } else {
+            wake_at
+        };
         // The host receipt is already authoritative. A failing
         // handoff is recovered by lease expiry; never repeat it
         // as part of this command.

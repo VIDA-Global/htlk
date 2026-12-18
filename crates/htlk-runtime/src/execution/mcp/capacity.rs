@@ -12,10 +12,7 @@ pub(super) async fn reserve(
     node: &StoredRecord,
     attempt: &str,
 ) -> Result<Vec<RecordWrite>, RuntimeError> {
-    let Ancestry {
-        keys,
-        authority_checks,
-    } = ancestry(runtime, lease, scope, node).await?;
+    let Ancestry { keys, authority_checks } = ancestry(runtime, lease, scope, node).await?;
     let mut writes = authority_checks;
     let mut reserved_keys = Vec::new();
     for (id, limits) in keys {
@@ -74,10 +71,7 @@ async fn ancestry(
         ));
         current = parent(runtime, lease, &record, &mut keys).await?;
     }
-    Ok(Ancestry {
-        keys,
-        authority_checks,
-    })
+    Ok(Ancestry { keys, authority_checks })
 }
 async fn parent(
     runtime: &Runtime,
@@ -124,7 +118,7 @@ async fn charge(
         Ok(record) => {
             let value = record.payload.clone();
             (Some(record), value)
-        }
+        },
         Err(crate::store::StoreError::Missing) => (
             None,
             object([

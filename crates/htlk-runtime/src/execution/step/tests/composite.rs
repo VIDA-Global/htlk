@@ -132,7 +132,7 @@ async fn nested(
             Progress::Terminal => {
                 assert_replay(&runtime, &lease).await;
                 return (runtime, context, lease);
-            }
+            },
             _ => panic!("pure nested scope stalled"),
         }
     }

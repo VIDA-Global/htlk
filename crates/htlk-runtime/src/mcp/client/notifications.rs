@@ -249,7 +249,7 @@ impl fmt::Debug for McpNotification {
                 .finish_non_exhaustive(),
             Self::CatalogChanged(category) => {
                 f.debug_tuple("CatalogChanged").field(category).finish()
-            }
+            },
             Self::Logging { level, .. } => f
                 .debug_struct("Logging")
                 .field("level", level)

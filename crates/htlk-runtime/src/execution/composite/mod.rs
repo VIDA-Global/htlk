@@ -97,10 +97,7 @@ impl Composite<'_> {
         influence: SecurityLabels,
     ) -> Result<bool, RuntimeError> {
         let Self {
-            runtime,
-            lease,
-            record,
-            ..
+            runtime, lease, record, ..
         } = *self;
         let iteration = number(&child.payload, "iteration")? as u64;
         if iteration + 1 >= max_iterations {

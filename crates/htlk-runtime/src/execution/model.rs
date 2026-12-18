@@ -132,7 +132,7 @@ pub(super) fn use_site(value: &Value) -> Result<htlk_analyzer::ScopeUse, Runtime
                 scope: scope.parse().map_err(RuntimeError::invariant)?,
                 node: node.parse().map_err(RuntimeError::invariant)?,
             })
-        }
+        },
         _ => Err(err()),
     }
 }

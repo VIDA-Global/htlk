@@ -161,9 +161,7 @@ impl Runtime {
             target: run.to_string(),
             key: idempotency_key.into(),
             digest,
-            operation: HostOperation::Extend {
-                request: request.clone(),
-            },
+            operation: HostOperation::Extend { request: request.clone() },
         };
         Ok(command)
     }
@@ -222,7 +220,7 @@ pub(super) async fn install(
                     break;
                 }
                 header = current;
-            }
+            },
             result => return result,
         }
     }
@@ -303,10 +301,7 @@ struct Mount<'a> {
 impl Attempt<'_> {
     async fn previous(&self, old: &CanonicalDocument) -> Result<Previous, RuntimeError> {
         let Self {
-            runtime,
-            lease,
-            header,
-            ..
+            runtime, lease, header, ..
         } = *self;
         let old_scope = runtime
             .store

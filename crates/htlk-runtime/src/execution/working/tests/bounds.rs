@@ -3,10 +3,7 @@ use cbor::Value;
 
 fn write(family: RecordFamily, id: &str, payload: Value) -> RecordWrite {
     RecordWrite {
-        key: RecordKey {
-            family,
-            id: id.into(),
-        },
+        key: RecordKey { family, id: id.into() },
         expected_revision: Some(1),
         final_record: false,
         payload,
