@@ -60,6 +60,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Changed
 
+- Consume input labels directly in the security-label merge loop, preserving
+  canonical order and charging shared labels only once.
 - Distribute mutation testing across CI jobs and verify every planned candidate
   exactly once before applying the workspace mutation score.
 - **Breaking (0.2.0):** `McpReceivedTaskLimits::new` takes `McpReceivedTaskTiming`.

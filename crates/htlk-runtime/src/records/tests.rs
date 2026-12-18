@@ -2,6 +2,28 @@ use super::*;
 use htlk_executable::{BuiltinType, Port, ValueType};
 
 #[test]
+fn union_charges_each_distinct_label_once_in_canonical_order() {
+    // One array header and three one-byte text strings with their headers.
+    let limits = Limits {
+        max_document_bytes: 7,
+        ..Limits::default()
+    };
+    let left = SecurityLabels::new(vec!["a".into(), "c".into()], &limits).unwrap();
+    let right = SecurityLabels::new(vec!["a".into(), "b".into()], &limits).unwrap();
+    let short = Limits {
+        max_document_bytes: 6,
+        ..limits
+    };
+    for (a, b) in [(&left, &right), (&right, &left)] {
+        assert_eq!(a.union(b, &limits).unwrap().as_slice(), ["a", "b", "c"]);
+        assert!(matches!(
+            a.union(b, &short),
+            Err(RuntimeRecordError::Encoding(_))
+        ));
+    }
+}
+
+#[test]
 fn stored_invocation_outcomes_are_closed_and_retries_never_reopen_them() {
     use InvocationStatus::*;
     let states = [Pending, Active, Succeeded, Failed, Skipped, Cancelled];

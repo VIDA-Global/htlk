@@ -80,7 +80,20 @@ impl SecurityLabels {
         let (mut left, mut right) = (self.0.iter().peekable(), other.0.iter().peekable());
         // Charge each distinct item before copying; final conversion charges the
         // exact array header (whose width may grow with the union).
-        while let Some(value) = next_label(&mut left, &mut right) {
+        loop {
+            let next = match (left.peek(), right.peek()) {
+                (Some(a), Some(b)) => match a.cmp(b) {
+                    std::cmp::Ordering::Less => left.next(),
+                    std::cmp::Ordering::Greater => right.next(),
+                    std::cmp::Ordering::Equal => {
+                        right.next();
+                        left.next()
+                    }
+                },
+                (Some(_), None) => left.next(),
+                _ => right.next(),
+            };
+            let Some(value) = next else { break };
             accounting.text(value, 1)?;
             result.push(value.clone());
         }
@@ -106,21 +119,5 @@ impl SecurityLabels {
             }
         }
         Self::new(labels, limits)
-    }
-}
-
-type Labels<'a> = std::iter::Peekable<std::slice::Iter<'a, String>>;
-fn next_label<'a>(left: &mut Labels<'a>, right: &mut Labels<'a>) -> Option<&'a String> {
-    match (left.peek(), right.peek()) {
-        (Some(a), Some(b)) => match a.cmp(b) {
-            std::cmp::Ordering::Less => left.next(),
-            std::cmp::Ordering::Greater => right.next(),
-            std::cmp::Ordering::Equal => {
-                right.next();
-                left.next()
-            }
-        },
-        (Some(_), None) => left.next(),
-        _ => right.next(),
     }
 }
