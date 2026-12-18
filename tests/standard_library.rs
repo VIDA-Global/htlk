@@ -2,6 +2,124 @@
 #[allow(dead_code)]
 mod support;
 use htlk::{compiler::Compiler, runtime::StandardLibrary};
+use htlk_executable::{ExpressionContext, Operation, cbor::Value};
+use htlk_runtime::{CheckedExpression, EvaluationFrame, EvaluationValue};
+
+fn evaluate(ty: &str, expression: &str) -> Value {
+    let (base, mut registry) = support::native_compiler();
+    let mut config = base.config().clone();
+    config
+        .libraries
+        .extend(registry.link_all_standard_libraries().unwrap().by_digest());
+    let compiler = Compiler::new(config).unwrap();
+    let pin = compiler.standard_bundle_digest().unwrap();
+    let source = format!(
+        r#"ir_version="0.1"
+      function_library std=functions.standard(){{version="1" digest="{pin}"}}
+      graph example.test{{inputs={{}} outputs={{result={ty}}}
+      nodes{{test=eval({ty},{expression})}}
+      edges{{edge out{{from=test.outputs.value to=outputs.result}}}}}}"#
+    );
+    let compiled = compiler
+        .compile_source(&source, &support::catalogs())
+        .unwrap();
+    let fields = compiled.canonical_document.fields();
+    let node = fields.scopes.values().next().unwrap().fields().nodes[0].fields();
+    let Operation::Eval(expr) = &node.operation else {
+        panic!()
+    };
+    let mut env = htlk_analyzer::ExpressionTypeEnvironment::default();
+    env.libraries.clone_from(&fields.libraries);
+    let config = compiler.config();
+    let checked = CheckedExpression::new(
+        expr,
+        ExpressionContext::Eval,
+        &env,
+        node.outputs.get("value"),
+        &config.limits,
+    )
+    .unwrap();
+    let result = registry
+        .evaluate(
+            &checked,
+            &EvaluationFrame::default(),
+            None,
+            &config.policy.fields().evaluator_limits,
+        )
+        .unwrap();
+    let EvaluationValue::Present(value) = result.value else {
+        panic!()
+    };
+    value
+}
+
+#[test]
+fn append_preserves_prefix_and_distinct_keeps_encounter_order() {
+    assert_eq!(
+        evaluate("list(integer)", "std.list.append([3,1],2)"),
+        Value::Array(vec![
+            Value::Integer(3),
+            Value::Integer(1),
+            Value::Integer(2)
+        ])
+    );
+    assert_eq!(
+        evaluate("list(integer)", "std.list.distinct([3,1,3])"),
+        Value::Array(vec![Value::Integer(3), Value::Integer(1)])
+    );
+}
+
+#[test]
+fn loop_carries_the_new_list_and_terminates_on_its_length() {
+    let (base, mut registry) = support::native_compiler();
+    let mut config = base.config().clone();
+    let list = registry
+        .link_standard_library(StandardLibrary::List)
+        .unwrap();
+    let pin = list.implementation_digest();
+    config.libraries.insert(pin, list);
+    let source = format!(
+        r#"ir_version="0.1"
+        function_library list=functions.library("htlk.list"){{version="1" digest="{pin}"}}
+        graph example.accumulate {{
+          inputs={{seed=list(integer)}} outputs={{items=list(integer)}}
+          nodes {{
+            grow=loop {{
+              inputs={{seed=list(integer)}} outputs={{items=list(integer)}}
+              carried={{items=inputs.seed}}
+              body {{
+                nodes {{
+                  step=eval(list(integer),list.append(inputs.items,length(inputs.items))) {{
+                    inputs={{items=list(integer)}}
+                  }}
+                }}
+                edges {{
+                  edge prior {{from=carried.items to=step.inputs.items}}
+                  edge again {{from=step.outputs.value to=next.items}}
+                  edge result {{from=step.outputs.value to=outputs.items}}
+                }}
+              }}
+              until=length(next.items)>=3
+              max_iterations=3
+            }}
+          }}
+          edges {{
+            edge seed {{from=inputs.seed to=grow.inputs.seed}}
+            edge items {{from=grow.outputs.items to=outputs.items}}
+          }}
+        }}"#
+    );
+    let compiled = Compiler::new(config)
+        .unwrap()
+        .compile_source(&source, &support::catalogs())
+        .unwrap();
+    htlk_runtime::verify_executable(
+        compiled.executable_bytes(),
+        &registry,
+        &base.config().limits,
+    )
+    .unwrap();
+}
 
 #[test]
 fn standard_bundle_lowers_to_only_the_reached_manifest() {

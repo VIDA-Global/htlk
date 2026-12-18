@@ -41,6 +41,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Use `htlk.list` for immutable accumulation, indexing, sorting, filtering and
+  mapping through checked static callbacks.
+
 - Select the pinned standard namespace with `functions.standard()` using
   `Compiler::standard_bundle_digest()`; only reached manifests enter executables.
 

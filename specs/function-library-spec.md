@@ -68,6 +68,12 @@ alias, ID and version (each UTF-8 preceded by its unsigned 64-bit big-endian
 byte count), then the raw 32-byte implementation digest. An absent or ambiguous
 category disables the bundle. Unrelated custom IDs do not enter the hash.
 
+For new native categories the implementation digest is SHA-256 of
+`htlk.function-library/1` followed by LF, then the UTF-8 ID, category module
+bytes, shared `stdlib/support.rs` bytes and raw executable implementation
+digest. Prefix each contribution with its unsigned 64-bit big-endian length.
+The pre-existing `htlk.mcp-content` version 1 retains its own source framing.
+
 Functions must charge work before scanning, copying, allocating or invoking
 callbacks. Results cannot mutate arguments. A missing optional selection yields
 absence; a present null is a value. Invalid required operands fail. Optional
