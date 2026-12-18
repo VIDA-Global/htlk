@@ -33,6 +33,7 @@ const CATEGORIES: &[(&str, &str)] = &[
     ("digest", "htlk.digest"),
     ("version", "htlk.version"),
     ("stats", "htlk.stats"),
+    ("template", "htlk.template"),
 ];
 
 pub(crate) struct Bundle {

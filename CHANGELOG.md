@@ -41,6 +41,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Inspect prompt placeholders through `htlk.template`. Standard fallback calls
+  skip unselected expressions, including their input reads.
+
 - Compare SemVer precedence and reduce numeric samples using `htlk.version`
   and `htlk.stats`.
 

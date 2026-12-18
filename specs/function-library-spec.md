@@ -81,3 +81,18 @@ conversion may absorb an invalid representation, never unavailable input,
 allocation failure or `E_EXPRESSION_LIMIT`. Short-circuit branches and lazy
 fallbacks must not read unselected sources. Ordinary calls evaluate arguments
 before dispatch; lazy operands require evaluator support.
+
+For trusted standard calls only, `default_if_absent`, `default_if_null`,
+`default_if_empty`, and `coalesce` skip the second operand when the first
+value respectively is present, is non-null, is nonempty, or is present and
+non-null. `get_or_default` skips its third operand on an exact key hit.
+`implies` skips the consequent of a false premise. Both branches must type
+check. The evaluator supplies the selected value in the unused slot so ordinary
+checked dispatch and actual-result checks still apply. A custom registration
+does not acquire these semantics by using the same name.
+
+The standard catalog selects `htlk.mcp-content` version 2; all other categories
+select version 1. Content v2 appends the raw v1 digest to its implementation
+preimage. MCP validation appends the bytes of `stdlib/schema.rs` because it
+also invokes the admitted-schema helper. Schema arguments are exact retrieval
+URIs already available to the host's admitted validator; no dynamic loading.

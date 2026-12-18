@@ -112,9 +112,33 @@ impl Session<'_> {
         if name == ["render"] {
             return self.render(m, args);
         }
+        let function = self.function(m, name)?;
+        let arguments = if let FunctionId::Library { library, .. } = &function
+            && self.pool.libraries[library].library_id() == "htlk.template"
+            && let Some((
+                Expr {
+                    value: ExprKind::Static(prompt),
+                    ..
+                },
+                rest,
+            )) = args.split_first()
+        {
+            let (_, decl) = self.resolve(m, &prompt.join("."))?;
+            let DeclKind::Prompt(_, text) = decl.kind else {
+                return Err(fail("C_PROMPT", "expected prompt declaration"));
+            };
+            self.prompt(m, &prompt.join("."))?;
+            let literal = Expression::literal(ScalarLiteral::String(text));
+            self.account(literal.encode(self.l()).map_err(expression_error)?.len())?;
+            let mut lowered = vec![literal];
+            lowered.extend(self.arguments(m, rest)?);
+            lowered
+        } else {
+            self.arguments(m, args)?
+        };
         Ok(ExpressionKind::Call {
-            function: self.function(m, name)?,
-            arguments: self.arguments(m, args)?,
+            function,
+            arguments,
         })
     }
     fn render(&mut self, m: usize, args: &[Expr]) -> Result<ExpressionKind> {

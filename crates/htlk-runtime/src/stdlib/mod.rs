@@ -27,6 +27,7 @@ mod schema;
 mod sets;
 mod stats;
 mod strings;
+mod template;
 mod temporal;
 mod types;
 mod uri;
@@ -91,6 +92,31 @@ inventory! {
     Digest => ("htlk.digest", "digest", digest::link),
     Version => ("htlk.version", "version", version::link),
     Stats => ("htlk.stats", "stats", stats::link),
+    Template => ("htlk.template", "template", template::link),
+}
+
+/// A selected value can fill the unused fallback slot with the correct type.
+/// This retains checked dispatch and result validation without touching that
+/// expression, its dependencies or their security labels.
+pub(crate) fn selected_fallback<'a>(
+    library: &str,
+    name: &str,
+    args: &'a [crate::EvaluationArgument],
+) -> Option<&'a htlk_executable::cbor::Value> {
+    use htlk_executable::cbor::Value;
+    let first = support::value(args, 0).ok()?;
+    match (library, name, args.len()) {
+        ("htlk.presence", "default_if_absent", 1) => Some(first),
+        ("htlk.presence", "default_if_null" | "coalesce", 1) if *first != Value::Null => {
+            Some(first)
+        }
+        ("htlk.presence", "default_if_empty", 1) if !presence::empty(first) => Some(first),
+        ("htlk.logic", "implies", 1) if *first == Value::Bool(false) => Some(first),
+        ("htlk.map", "get_or_default", 2) => support::object(first)
+            .ok()?
+            .get(support::as_text(support::value(args, 1).ok()?).ok()?),
+        _ => None,
+    }
 }
 
 impl StandardLibrary {

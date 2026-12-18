@@ -16,6 +16,7 @@ fn evaluate(ty: &str, expression: &str) -> Value {
     let source = format!(
         r#"ir_version="0.1"
       function_library std=functions.standard(){{version="1" digest="{pin}"}}
+      prompt greeting="Hello {{name}} {{name}}"
       graph example.test{{inputs={{}} outputs={{result={ty}}}
       nodes{{test=eval({ty},{expression})}}
       edges{{edge out{{from=test.outputs.value to=outputs.result}}}}}}"#
@@ -49,6 +50,28 @@ fn evaluate(ty: &str, expression: &str) -> Value {
         panic!()
     };
     value
+}
+
+#[test]
+fn unused_fallback_does_not_evaluate_and_template_slots_are_distinct() {
+    assert_eq!(
+        evaluate(
+            "integer",
+            "std.presence.default_if_absent(7,std.math.integer_divide(1,0))"
+        ),
+        Value::Integer(7)
+    );
+    assert_eq!(
+        evaluate(
+            "integer",
+            "std.presence.default_if_absent(std.list.get([1],2),9)"
+        ),
+        Value::Integer(9)
+    );
+    assert_eq!(
+        evaluate("integer", "std.template.placeholder_count(&greeting)"),
+        Value::Integer(1)
+    );
 }
 
 #[test]

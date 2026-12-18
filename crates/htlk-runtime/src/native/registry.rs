@@ -412,6 +412,10 @@ struct RegistryContext<'a, C> {
     schemas: Option<&'a NativeSchemas>,
 }
 impl<C: EvaluationContext> EvaluationContext for RegistryContext<'_, C> {
+    fn standard_category(&self, digest: Digest) -> Option<&str> {
+        let library = self.registry.libraries.get(&digest)?;
+        library.standard.then(|| library.manifest.library_id())
+    }
     fn resolve(
         &self,
         reference: &ValueReference,
