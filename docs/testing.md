@@ -417,6 +417,14 @@ recovery, exact output and provider-call count, and late/rejected evidence.
 
 ## Native identity and fixtures
 
+For standard library changes, run `cargo test -p htlk --test standard_library --locked`
+and `cargo test -p htlk-runtime --test standard --locked`. Regenerate the signature
+reference explicitly when changing signatures:
+
+```console
+cargo run -p htlk-runtime --locked --example standard_library -- reference > docs/function-signatures.md
+```
+
 Native implementation identities hash explicit source contributions, package-owned
 model/analyzer contributions, pinned dependencies, and the MCP schema asset. Review
 the Rust manifests in `crates/htlk-executable/src/implementation.rs`,

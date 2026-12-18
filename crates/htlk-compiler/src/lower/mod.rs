@@ -167,7 +167,7 @@ impl<'a> Session<'a> {
         for d in &m.declarations {
             let checked = match &d.kind {
                 DeclKind::Type(_) => type_name(&d.name),
-                DeclKind::Library(..) => local_name(&d.name),
+                DeclKind::Library(..) | DeclKind::Standard(..) => local_name(&d.name),
                 _ => value_name(&d.name),
             };
             checked.map_err(|e| located(e, &d.span))?;
@@ -270,6 +270,7 @@ impl<'a> Session<'a> {
             DeclKind::Type(t) => self.ty(module, t).map(|_| ()),
             DeclKind::Prompt(..) => self.prompt(module, &d.name).map(|_| ()),
             DeclKind::Library(..) => self.library(module, &d.name).map(|_| ()),
+            DeclKind::Standard(..) => self.standard(module, &d.name),
             DeclKind::Task(_) | DeclKind::Graph(_) => {
                 let id = self.scope_decl(module, &d.name)?;
                 let doc = self.document("compiler.validation", id)?;
@@ -289,6 +290,20 @@ impl<'a> Session<'a> {
                 .saturating_add(crate::diagnostic::diagnostic_size(&diagnostic));
             self.report_limit()?;
             self.diagnostics.push(diagnostic);
+        }
+        Ok(())
+    }
+    fn standard(&self, module: usize, alias: &str) -> Result<()> {
+        let (_, d) = self.resolve(module, alias)?;
+        let DeclKind::Standard(version, pin) = d.kind else {
+            return Err(fail("C_NAME", "expected standard bundle alias"));
+        };
+        let digest: Digest = pin.parse().map_err(crate::diagnostic::library)?;
+        if version != "1" || self.compiler.standard_bundle_digest() != Some(digest) {
+            return Err(fail(
+                "C_LIBRARY",
+                "standard bundle selection does not match linked registry",
+            ));
         }
         Ok(())
     }

@@ -756,6 +756,10 @@ See [testing](testing.md) for maintained commands and the conformance map.
 
 ## Consume result content
 
+The [standard catalog](function-library.md) selects `htlk.mcp-content` version
+2, which includes the functions below plus block and media accessors. It also
+includes `htlk.mcp-validation` for assessment and selection predicates.
+
 The explicitly linked pure library `htlk.mcp-content`, version `1`, provides
 uniform access to text, structured, and multimodal tool envelopes. An empty registry
 does not install it. In a host with `registry`, compiler `config`, and codec `limits`:

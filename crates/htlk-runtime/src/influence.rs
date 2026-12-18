@@ -213,6 +213,9 @@ impl<'a, C: EvaluationContext> InfluenceContext<'a, C> {
     }
 }
 impl<C: EvaluationContext> EvaluationContext for InfluenceContext<'_, C> {
+    fn standard_category(&self, digest: Digest) -> Option<&str> {
+        self.inner.standard_category(digest)
+    }
     fn resolve(
         &self,
         reference: &ValueReference,

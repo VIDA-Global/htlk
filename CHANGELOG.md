@@ -41,6 +41,55 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Inspect prompt placeholders through `htlk.template`. Standard fallback calls
+  skip unselected expressions, including their input reads.
+
+- Compare SemVer precedence and reduce numeric samples using `htlk.version`
+  and `htlk.stats`.
+
+- Encode and inspect bytes and compute prefixed SHA-256 and SHA-512 digests
+  through `htlk.encoding`, `htlk.bytes` and `htlk.digest`.
+
+- Inspect URIs, network addresses and slash-separated paths without I/O through
+  `htlk.uri`, `htlk.net` and `htlk.path`.
+
+- Validate formats and calculate UTC timestamps and fixed durations from explicit
+  values with `htlk.format`, `htlk.time` and `htlk.duration`.
+
+- Inspect terminal outcomes and graph-visible failures with `htlk.execution`
+  and `htlk.error`.
+
+- Select extended `htlk.mcp-content` version 2 and `htlk.mcp-validation` through
+  the standard catalog. The original version 1 entry point remains available.
+
+- Use `htlk.json` for strict parsing, pointers and patches, and `htlk.schema`
+  for validation and diagnostics at already admitted retrieval roots.
+
+- Transform sets and maps with stable member and key order through `htlk.set`
+  and `htlk.map`.
+
+- Process Unicode text and pinned patterns with `htlk.text` and `htlk.regex`.
+
+- Evaluate checked arithmetic and explicit scalar conversions with `htlk.math`
+  and `htlk.convert`.
+
+- Combine Boolean thresholds, structural comparisons, presence and representation
+  checks through `htlk.logic`, `htlk.compare`, `htlk.presence` and `htlk.type`.
+
+- Use `htlk.list` for immutable accumulation, indexing, sorting, filtering and
+  mapping through checked static callbacks.
+
+- Select the pinned standard namespace with `functions.standard()` using
+  `Compiler::standard_bundle_digest()`; only reached manifests enter executables.
+
+- Link individual, selected or all shipped function libraries atomically through
+  `NativeRegistry`. This changes the source-pinned native profile; recompile graphs.
+
+- Discover exact shipped manifests through `StandardLibraryCatalog` for compiler configuration.
+
+- Declare pinned function libraries with `function_library` and `functions.library`.
+  Existing `predicate_library` declarations produce the same executable.
+
 - Expose per-instance Rust settings for compiler MCP retry defaults, runtime
   and scheduling budgets, storage, inspection, MCP sessions and authentication.
   Existing configuration literals and defaults are preserved.

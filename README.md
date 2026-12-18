@@ -71,6 +71,8 @@ budgets require enforcement the native adapter does not currently provide.
 
 ## Documentation
 
+- [Standard functions](docs/function-library.md): link all categories or select a subset.
+
 - [User guide](docs/user-guide.md): learn and author workflows.
 - [Runtime guide](docs/runtime-guide.md): embed, operate, inspect, and recover them.
 - [MCP guide](docs/mcp-guide.md): connect services and consume results.

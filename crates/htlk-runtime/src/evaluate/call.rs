@@ -17,7 +17,10 @@ pub(super) fn call(
     let crate::FunctionId::Library { library, name } = function else {
         return Err(EvaluationError::UnknownFunction);
     };
-    let Some(args) = arguments(expressions, env, meter, depth)? else {
+    let category = env
+        .standard_category(*library)
+        .map(|id| (id, name.as_str()));
+    let Some(args) = arguments(expressions, env, meter, depth, category)? else {
         return Ok(EvaluationValue::Pending);
     };
     let result = env.call_at(origin, *library, name, &args, meter)?;
@@ -68,11 +71,16 @@ fn arguments(
     env: &impl EvaluationContext,
     meter: &mut EvaluationMeter<'_>,
     depth: u64,
+    category: Option<(&str, &str)>,
 ) -> Result<Option<Vec<EvaluationArgument>>, EvaluationError> {
     let mut args = Vec::new();
     for (index, expr) in expressions.iter().enumerate() {
         meter.visit(1)?;
-        let arg = if let E::FunctionRef { library, name } = expr.kind() {
+        let selected =
+            category.and_then(|(id, name)| crate::stdlib::selected_fallback(id, name, &args));
+        let arg = if let Some(selected) = selected {
+            EvaluationArgument::Value(EvaluationValue::Present(meter.copy_value(selected)?))
+        } else if let E::FunctionRef { library, name } = expr.kind() {
             callback(*library, name, depth, meter)?
         } else {
             let value = run(expr, env, meter, depth + 1, Some(index))?;

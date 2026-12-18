@@ -70,7 +70,11 @@ Commas are mandatory between data-list, data-record, port-table, and call-argume
 
 A declaration defines a graph, reusable task, type name, prompt template, or selected function library. A **prompt template** is text with named insertion positions. A **library** is a collection of functions already built into the system; a **manifest** identifies the selected library and version. A **digest** is a hash—a calculated content identifier—used here to select an exact implementation.
 
-A module has any number of `type`, `prompt`, `predicate_library`, and `task` declarations and zero or one `graph`. A standalone program or selected entry module has exactly one graph; an imported module has none. **Recursive containment** would make a task contain itself, directly or through other tasks; recursive types similarly refer back to their own definitions. Both fail across files as well as within a file. Unused valid declarations are checked but omitted from the executable dependency closure.
+A module has any number of `type`, `prompt`, `function_library`, and `task` declarations and zero or one `graph`. A standalone program or selected entry module has exactly one graph; an imported module has none. **Recursive containment** would make a task contain itself, directly or through other tasks; recursive types similarly refer back to their own definitions. Both fail across files as well as within a file. Unused valid declarations are checked but omitted from the executable dependency closure.
+
+The legacy spelling `predicate_library alias = predicates.library(...)` selects the same manifest as `function_library alias = functions.library(...)`. The keywords must be paired as shown. `functions` remains contextual.
+
+`function_library std = functions.standard() { version = "1" digest = "..." }` selects the pinned [standard bundle](function-library-spec.md). Calls and static references use the category alias, for example `std.content.data(inputs.response)` or `&std.content.data`.
 
 ```htlk
 type Document = record {
@@ -81,7 +85,7 @@ type Document = record {
 
 prompt greeting = "Hello {name}"
 
-predicate_library strings = predicates.library("htlk.text") {
+function_library strings = functions.library("htlk.text") {
     version = "0.1"
     digest = "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
 }
@@ -266,7 +270,7 @@ A **reference** names something declared elsewhere. A **static reference** is re
 
 Arguments are positional; record arguments provide explicit named structures where needed. Static function/template references use `&qualified_name`. Sibling node handles use `@node` and are accepted only by `status` and `error`. These handles cannot be emitted as artifacts, serialized as application values, or passed to MCP.
 
-Explicit prompt parameters must exactly equal the distinct placeholder names and must have type string, integer, float, or boolean after alias normalization. Unions and other built-in or complex types are not supported. The short form infers string parameters. Template references are legal only as the first operand of `render`, whose second operand must be a record literal of argument expressions; library function references are legal only where a linked function signature accepts them. Render argument expressions evaluate in decoded key UTF-8 order, independently of map storage order.
+Explicit prompt parameters must exactly equal the distinct placeholder names and must have type string, integer, float, or boolean after alias normalization. Unions and other built-in or complex types are not supported. The short form infers string parameters. Template references are legal as the first operand of `render`, whose second operand must be a record literal of argument expressions, or as the first operand of a linked `htlk.template` call, where the compiler supplies the validated, decoded template text. Library function references are legal only where a linked function signature accepts them. Render argument expressions evaluate in decoded key UTF-8 order, independently of map storage order.
 
 Floats render using locale-independent JCS/ECMAScript shortest round-trip binary64 text: nonzero magnitudes in `[1e-6, 1e21)` use fixed notation; others use lowercase `e`, an explicit `+` for positive exponents, and no exponent zero padding. Thus `1.0` becomes `1`, zero becomes `0`, and `1e-7` becomes `1e-7`. All finite native binary64 values are supported, including integral floats outside JSON's safe-integer range. This does not coerce argument types: integers and strings do not satisfy float parameters. Absent arguments remain invalid. `{{` and `}}` emit literal braces; inserted text is never parsed again. Rendering preserves decoded template whitespace and is bounded by output/work limits.
 
@@ -379,8 +383,10 @@ prompt_decl = "prompt", qualified_name, [ prompt_parameters ], "=", template ;
 prompt_parameters = "(", [ parameter, { ",", parameter }, [ "," ] ], ")" ;
 parameter = identifier, "=", value_type ;
 template = string | triple_string ;
-library_decl = "predicate_library", identifier, "=", "predicates.library",
-               "(", string, ")", "{", { library_member }, "}" ;
+library_decl = ( "function_library", identifier, "=", "functions", ".",
+                 ( "library", "(", string, ")" | "standard", "(", ")" )
+               | "predicate_library", identifier, "=", "predicates.library", "(", string, ")" ),
+               "{", { library_member }, "}" ;
 library_member = "version", "=", string | "digest", "=", string ;
 
 task_decl = "task", qualified_name, scope ;

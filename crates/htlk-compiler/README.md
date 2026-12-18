@@ -8,6 +8,10 @@ checked module interfaces and joins canonical graphs through public ports.
 
 ## Compile source
 
+Supply exact function manifests in `CompilerConfig::libraries`. With a complete
+standard selection, `Compiler::standard_bundle_digest()` returns the pin for
+`function_library std = functions.standard()` declarations.
+
 ```rust
 use htlk_compiler::{CompilationFailure, Compiler, CompilerConfig, MCPCatalogInputs};
 

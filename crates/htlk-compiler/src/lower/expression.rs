@@ -1,18 +1,31 @@
 use super::*;
 impl Session<'_> {
+    fn category(&mut self, module: usize, alias: &str, category: &str) -> Result<Library> {
+        self.standard(module, alias)?;
+        let digest = self
+            .compiler
+            .standard
+            .as_ref()
+            .and_then(|bundle| bundle.members.get(category))
+            .ok_or_else(|| fail("C_NAME", "unknown standard category"))?;
+        let manifest = &self.compiler.config.libraries[digest];
+        self.pool
+            .libraries
+            .entry(*digest)
+            .or_insert_with(|| manifest.clone());
+        Ok(manifest.clone())
+    }
     fn function(&mut self, module: usize, name: &[String]) -> Result<FunctionId> {
         match name {
             [name] if name == "length" => Ok(FunctionId::Core(CoreFunction::Length)),
             [name] if name == "present" => Ok(FunctionId::Core(CoreFunction::Present)),
-            [alias, name] => {
-                let library = self.library(module, alias)?;
-                if library.function(name).is_none() {
-                    return Err(fail("C_NAME", "unknown linked library function"));
-                }
-                Ok(FunctionId::Library {
-                    library: library.implementation_digest(),
-                    name: identifier(name)?,
-                })
+            [alias, middle @ .., name] => {
+                let library = match middle {
+                    [] => self.library(module, alias)?,
+                    [category] => self.category(module, alias, category)?,
+                    _ => return Err(fail("C_NAME", "invalid library namespace")),
+                };
+                linked_function(&library, name)
             }
             _ => Err(fail("C_NAME", "invalid pure function reference")),
         }
@@ -97,10 +110,42 @@ impl Session<'_> {
         if name == ["render"] {
             return self.render(m, args);
         }
+        let function = self.function(m, name)?;
+        let arguments = if let FunctionId::Library { library, .. } = &function
+            && self.pool.libraries[library].library_id() == "htlk.template"
+            && let Some((
+                Expr {
+                    value: ExprKind::Static(prompt),
+                    ..
+                },
+                rest,
+            )) = args.split_first()
+        {
+            self.template_arguments(m, &prompt.join("."), rest)?
+        } else {
+            self.arguments(m, args)?
+        };
         Ok(ExpressionKind::Call {
-            function: self.function(m, name)?,
-            arguments: self.arguments(m, args)?,
+            function,
+            arguments,
         })
+    }
+    fn template_arguments(
+        &mut self,
+        m: usize,
+        prompt: &str,
+        rest: &[Expr],
+    ) -> Result<Vec<Expression>> {
+        let (_, decl) = self.resolve(m, prompt)?;
+        let DeclKind::Prompt(_, text) = decl.kind else {
+            return Err(fail("C_PROMPT", "expected prompt declaration"));
+        };
+        self.prompt(m, prompt)?;
+        let literal = Expression::literal(ScalarLiteral::String(text));
+        self.account(literal.encode(self.l()).map_err(expression_error)?.len())?;
+        let mut lowered = vec![literal];
+        lowered.extend(self.arguments(m, rest)?);
+        Ok(lowered)
     }
     fn render(&mut self, m: usize, args: &[Expr]) -> Result<ExpressionKind> {
         let [
@@ -129,6 +174,15 @@ impl Session<'_> {
             arguments,
         })
     }
+}
+fn linked_function(library: &Library, name: &str) -> Result<FunctionId> {
+    if library.function(name).is_none() {
+        return Err(fail("C_NAME", "unknown linked library function"));
+    }
+    Ok(FunctionId::Library {
+        library: library.implementation_digest(),
+        name: identifier(name)?,
+    })
 }
 fn outcome(name: &str, args: &[Expr]) -> Result<ExpressionKind> {
     let [

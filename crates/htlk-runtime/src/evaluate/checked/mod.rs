@@ -428,6 +428,9 @@ fn port(
     }
 }
 impl<C: EvaluationContext> EvaluationContext for CheckedContext<'_, '_, C> {
+    fn standard_category(&self, digest: Digest) -> Option<&str> {
+        self.inner.standard_category(digest)
+    }
     fn check_result(
         &self,
         expression: &Expression,

@@ -67,6 +67,11 @@ pub enum EvaluationOutcome {
 /// must preserve verified scope/type/projection rules and charge native work via
 /// the supplied meter. This is a context interface, not a replacement evaluator.
 pub trait EvaluationContext {
+    /// Return the trusted standard category ID only for an implementation
+    /// installed through standard selection. Custom calls evaluate eagerly.
+    fn standard_category(&self, _digest: Digest) -> Option<&str> {
+        None
+    }
     /// Checks an evaluated node against a verified type/boundary plan. Raw contexts
     /// have no plan; checked contexts override this without changing evaluation order.
     fn check_result(

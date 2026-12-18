@@ -1,5 +1,9 @@
 //! Exact host-linked pure-library admission and checked dispatch.
-use crate::CallbackInvocation;
+#[cfg(test)]
+mod conformance;
+use crate::{
+    CallbackInvocation, StandardLibrary, StandardLibraryCatalog, StandardLibrarySelection,
+};
 use crate::{
     CheckedExpression, EvaluationArgument, EvaluationContext, EvaluationError, EvaluationMeter,
     EvaluationOutcome, EvaluationResult, EvaluationValue, EvaluatorLimits, Expression,
@@ -47,6 +51,8 @@ impl NativeFunction {
     }
 }
 struct LinkedLibrary {
+    standard: bool,
+    bytes: usize,
     manifest: Library,
     functions: BTreeMap<Identifier, NativeFunction>,
 }
@@ -62,6 +68,15 @@ pub struct NativeRegistry {
     policies: BTreeSet<Digest>,
 }
 impl NativeRegistry {
+    pub(crate) fn into_functions(
+        mut self,
+        id: Digest,
+    ) -> Result<BTreeMap<Identifier, NativeFunction>, NativeRegistryError> {
+        self.libraries
+            .remove(&id)
+            .map(|entry| entry.functions)
+            .ok_or(NativeRegistryError::UnknownLibrary)
+    }
     /// Creates an empty registry under validated host admission limits.
     ///
     /// # Errors
@@ -138,12 +153,81 @@ impl NativeRegistry {
         self.libraries.insert(
             id,
             LinkedLibrary {
+                standard: false,
+                bytes: encoded.len(),
                 manifest,
                 functions,
             },
         );
         self.bytes = bytes;
         Ok(())
+    }
+    /// Atomically link the requested standard categories. Only registrations made
+    /// through this API can satisfy a subsequent selection without reinstallation.
+    ///
+    /// # Errors
+    /// Rejects invalid manifests, conflicting registrations and cumulative limits.
+    pub fn link_standard(
+        &mut self,
+        selection: StandardLibrarySelection,
+    ) -> Result<StandardLibraryCatalog, NativeRegistryError> {
+        let (catalog, staged) = StandardLibraryCatalog::stage(selection, &self.limits)?;
+        let mut additions = BTreeMap::new();
+        let mut bytes = self.bytes;
+        for (id, mut incoming) in staged.libraries {
+            if let Some(current) = self.libraries.get(&id) {
+                if !current.standard || current.manifest != incoming.manifest {
+                    return Err(NativeRegistryError::DuplicateLibrary);
+                }
+                continue;
+            }
+            bytes = bytes
+                .checked_add(incoming.bytes)
+                .filter(|n| *n <= self.limits.max_document_bytes)
+                .ok_or(NativeRegistryError::Limit)?;
+            incoming.standard = true;
+            additions.insert(id, incoming);
+        }
+        self.libraries.append(&mut additions);
+        self.bytes = bytes;
+        Ok(catalog)
+    }
+
+    /// Link one category and return its compiler manifest.
+    ///
+    /// # Errors
+    /// Propagates standard selection errors.
+    pub fn link_standard_library(
+        &mut self,
+        category: StandardLibrary,
+    ) -> Result<Library, NativeRegistryError> {
+        self.link_standard_libraries([category])?
+            .0
+            .remove(&category)
+            .ok_or(NativeRegistryError::UnknownLibrary)
+    }
+
+    /// Link a subset, ignoring repeated selections.
+    ///
+    /// # Errors
+    /// Propagates standard selection errors.
+    pub fn link_standard_libraries(
+        &mut self,
+        categories: impl IntoIterator<Item = StandardLibrary>,
+    ) -> Result<StandardLibraryCatalog, NativeRegistryError> {
+        self.link_standard(StandardLibrarySelection::Only(
+            categories.into_iter().collect(),
+        ))
+    }
+
+    /// Link every shipped standard category in a single transaction.
+    ///
+    /// # Errors
+    /// Propagates standard selection errors.
+    pub fn link_all_standard_libraries(
+        &mut self,
+    ) -> Result<StandardLibraryCatalog, NativeRegistryError> {
+        self.link_standard(StandardLibrarySelection::All)
     }
     /// Checks complete library metadata, including unused public signatures.
     ///
@@ -259,6 +343,9 @@ enum NativeInvocation<'a> {
     },
 }
 impl NativeCallContext<'_> {
+    pub(crate) fn admitted_schemas(&self) -> Result<&NativeSchemas, EvaluationError> {
+        self.schemas.ok_or(EvaluationError::UnresolvedType)
+    }
     /// Concrete positional types/presence after rank-one generic inference.
     pub fn parameters(&self) -> &[crate::Port] {
         self.signature().0
@@ -327,6 +414,10 @@ struct RegistryContext<'a, C> {
     schemas: Option<&'a NativeSchemas>,
 }
 impl<C: EvaluationContext> EvaluationContext for RegistryContext<'_, C> {
+    fn standard_category(&self, digest: Digest) -> Option<&str> {
+        let library = self.registry.libraries.get(&digest)?;
+        library.standard.then(|| library.manifest.library_id())
+    }
     fn resolve(
         &self,
         reference: &ValueReference,

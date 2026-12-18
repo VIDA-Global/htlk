@@ -24,6 +24,7 @@ const CORE: &[&[u8]] = &[
     include_bytes!("../runtime_type/projection.rs"),
     include_bytes!("../runtime_type/schema.rs"),
     include_bytes!("registry.rs"),
+    include_bytes!("../stdlib/mod.rs"),
     include_bytes!("../verified.rs"),
     include_bytes!("../identity.rs"),
     include_bytes!("../failure.rs"),

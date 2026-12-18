@@ -19,7 +19,7 @@ fn ordinary_arguments_descend_one_level_before_evaluating_their_own_children() {
     let nested = Expression::new(E::Not(Box::new(value.clone())), &limits).unwrap();
     let evaluate = |arg, depth| {
         let mut meter = EvaluationMeter::new(&POLICY, &limits).unwrap();
-        arguments(&[arg], &frame, &mut meter, depth)
+        arguments(&[arg], &frame, &mut meter, depth, None)
     };
     assert_eq!(
         evaluate(value.clone(), 1).unwrap().unwrap(),

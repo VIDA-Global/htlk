@@ -252,7 +252,12 @@ impl Parser {
         let kind = self.word()?;
         let name = self.name()?;
         let value = self.declaration_kind(&kind)?;
-        if exported && matches!(value, DeclKind::Library(..) | DeclKind::Graph(..)) {
+        if exported
+            && matches!(
+                value,
+                DeclKind::Library(..) | DeclKind::Standard(..) | DeclKind::Graph(..)
+            )
+        {
             return Err(self.error("only type, prompt and task can be exported"));
         }
         Ok(Decl {
@@ -269,7 +274,8 @@ impl Parser {
                 self.ty().map(DeclKind::Type)
             }
             "prompt" => self.prompt(),
-            "predicate_library" => self.library(),
+            "predicate_library" => self.library("predicates"),
+            "function_library" => self.library("functions"),
             "task" => self.block("scope").map(DeclKind::Task),
             "graph" => self.block("scope").map(DeclKind::Graph),
             _ => Err(self.error("expected declaration")),
@@ -288,13 +294,8 @@ impl Parser {
         self.expect("=")?;
         Ok(DeclKind::Prompt(params, self.template()?))
     }
-    fn library(&mut self) -> Result<DeclKind> {
-        for token in ["=", "predicates", ".", "library", "("] {
-            self.expect(token)?;
-        }
-        let id = self.string()?;
-        self.expect(")")?;
-        self.expect("{")?;
+    fn library(&mut self, namespace: &str) -> Result<DeclKind> {
+        let id = self.library_target(namespace)?;
         let mut m = self.library_members()?;
         let version = m
             .remove("version")
@@ -302,7 +303,24 @@ impl Parser {
         let digest = m
             .remove("digest")
             .ok_or_else(|| self.error("missing library digest"))?;
-        Ok(DeclKind::Library(id, version, digest))
+        Ok(match id {
+            Some(id) => DeclKind::Library(id, version, digest),
+            None => DeclKind::Standard(version, digest),
+        })
+    }
+    fn library_target(&mut self, namespace: &str) -> Result<Option<String>> {
+        for token in ["=", namespace, "."] {
+            self.expect(token)?;
+        }
+        let standard = namespace == "functions" && self.eat("standard");
+        if !standard {
+            self.expect("library")?;
+        }
+        self.expect("(")?;
+        let id = (!standard).then(|| self.string()).transpose()?;
+        self.expect(")")?;
+        self.expect("{")?;
+        Ok(id)
     }
     fn library_members(&mut self) -> Result<BTreeMap<String, String>> {
         let mut m = BTreeMap::new();

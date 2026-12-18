@@ -94,6 +94,7 @@ pub(crate) enum DeclKind {
     Type(Ty),
     Prompt(Option<Vec<(String, Ty)>>, String),
     Library(String, String, String),
+    Standard(String, String),
     Task(Block),
     Graph(Block),
 }

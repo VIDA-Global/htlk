@@ -1,5 +1,6 @@
 //! Compiler configuration and common final artifact admission.
 mod admission;
+mod standard;
 use crate::executable::{cbor::Limits, digest::Digest};
 use crate::{Diagnostic, SourceMapEntry};
 use crate::{
@@ -159,6 +160,7 @@ impl CompilationSuccess {
 /// Reusable compiler with immutable trusted configuration; performs no I/O.
 pub struct Compiler {
     pub(crate) config: CompilerConfig,
+    pub(crate) standard: Option<standard::Bundle>,
     pub(crate) default_mcp_retry: RetryPolicy,
 }
 
@@ -222,11 +224,13 @@ impl Compiler {
         default_mcp_retry: RetryPolicy,
     ) -> Result<Self> {
         admission::config(&config)?;
+        let standard = standard::Bundle::resolve(&config);
         default_mcp_retry
             .to_value(&config.limits)
             .map_err(crate::diagnostic::policy)?;
         Ok(Self {
             config,
+            standard,
             default_mcp_retry,
         })
     }
