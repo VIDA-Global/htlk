@@ -83,8 +83,17 @@ pub struct StoreConfig {
     /// How long a competing SQLite writer may delay an operation. PostgreSQL uses
     /// its separate `PostgresConfig::lock_timeout` setting.
     pub busy_timeout: Duration,
+    /// Maximum rows returned by a journal, outbox or inspection read; filtered
+    /// inspection run pages also bound the number of candidate headers examined.
+    pub max_page_size: usize,
+}
+/// Store admission, queue and read budgets shared by both backends.
+#[derive(Clone, Debug)]
+pub struct StoreOptions {
     /// Metadata allowance charged per retained MCP task and task page entry.
     pub task_row_bytes: usize,
+    /// Deployment ceiling for received tasks.
+    pub received_task_ceiling: usize,
     /// Deployment ceiling for remote task inventories.
     pub remote_task_ceiling: usize,
     /// Deployment ceiling for the SQLite writer wait.
@@ -99,16 +108,12 @@ pub struct StoreConfig {
     pub inspection_page_size: usize,
     /// Maximum grouped invocation reads, also bounded by the page size.
     pub checkpoint_group_size: usize,
-    /// Maximum rows returned by a journal, outbox or inspection read; filtered
-    /// inspection run pages also bound the number of candidate headers examined.
-    pub max_page_size: usize,
 }
-impl Default for StoreConfig {
+impl Default for StoreOptions {
     fn default() -> Self {
         Self {
-            limits: Limits::default(),
-            busy_timeout: Duration::from_secs(5),
             task_row_bytes: 1024,
+            received_task_ceiling: 65_536,
             remote_task_ceiling: 65_536,
             max_busy_timeout: Duration::from_secs(60),
             queue_capacity: 256,
@@ -116,6 +121,14 @@ impl Default for StoreConfig {
             inspection_content_bytes: 1_048_576,
             inspection_page_size: 256,
             checkpoint_group_size: 16,
+        }
+    }
+}
+impl Default for StoreConfig {
+    fn default() -> Self {
+        Self {
+            limits: Limits::default(),
+            busy_timeout: Duration::from_secs(5),
             max_page_size: 256,
         }
     }
@@ -127,6 +140,7 @@ impl Default for StoreConfig {
 pub struct Store {
     pub(crate) connection: Connection,
     pub(crate) config: StoreConfig,
+    pub(crate) options: StoreOptions,
     pub(crate) run_ids: std::sync::Arc<tokio::sync::Mutex<Option<runs::RunIdBlock>>>,
 }
 /// Compatibility name for the store's SQLite constructors.
@@ -163,7 +177,7 @@ pub struct StorePublicationMetrics {
 #[cfg(feature = "postgres")]
 mod postgres;
 #[cfg(feature = "postgres")]
-pub use postgres::{PostgresConfig, PostgresStore};
+pub use postgres::{PostgresConfig, PostgresOptions, PostgresStore};
 
 impl Store {
     /// Opens a current durable store or initializes an empty one using WAL, FULL
@@ -173,9 +187,20 @@ impl Store {
     /// # Errors
     /// Returns invalid configuration, database identity/version or SQLite failures.
     pub async fn open(path: impl AsRef<Path>, config: StoreConfig) -> Result<Self, StoreError> {
-        validate_config(&config)?;
-        let connection = Connection::open(path, config.queue_capacity).await?;
-        Self::initialize(connection, config, false).await
+        Self::open_with_options(path, config, StoreOptions::default()).await
+    }
+    /// Opens the store with explicit queue and resource budgets.
+    ///
+    /// # Errors
+    /// Returns invalid configuration or database errors.
+    pub async fn open_with_options(
+        path: impl AsRef<Path>,
+        config: StoreConfig,
+        options: StoreOptions,
+    ) -> Result<Self, StoreError> {
+        validate_config(&config, &options)?;
+        let connection = Connection::open(path, options.queue_capacity).await?;
+        Self::initialize(connection, config, options, false).await
     }
     /// Opens an isolated ephemeral store with the same transactional semantics.
     /// Its contents disappear when all handles close; it is not durable recovery.
@@ -183,24 +208,44 @@ impl Store {
     /// # Errors
     /// Returns invalid configuration or SQLite failures.
     pub async fn in_memory(config: StoreConfig) -> Result<Self, StoreError> {
-        validate_config(&config)?;
+        Self::in_memory_with_options(config, StoreOptions::default()).await
+    }
+    /// Opens the store with explicit queue and resource budgets.
+    ///
+    /// # Errors
+    /// Returns invalid configuration or database errors.
+    pub async fn in_memory_with_options(
+        config: StoreConfig,
+        options: StoreOptions,
+    ) -> Result<Self, StoreError> {
+        validate_config(&config, &options)?;
         Self::initialize(
-            Connection::open_in_memory(config.queue_capacity).await?,
+            Connection::open_in_memory(options.queue_capacity).await?,
             config,
+            options,
             true,
         )
         .await
     }
-    pub(crate) fn from_connection(connection: Connection, config: StoreConfig) -> Self {
+    pub(crate) fn from_connection(
+        connection: Connection,
+        config: StoreConfig,
+        options: StoreOptions,
+    ) -> Self {
         Self {
             connection,
             config,
+            options,
             run_ids: Default::default(),
         }
     }
     /// Returns the host-selected bounded database settings.
     pub fn config(&self) -> &StoreConfig {
         &self.config
+    }
+    /// Returns the deployment budgets selected when opening this store.
+    pub fn options(&self) -> &StoreOptions {
+        &self.options
     }
     /// Samples connection-local, cumulative write counters. Clones share the
     /// counters; independently opened connections report separately. Sample at
@@ -419,20 +464,25 @@ fn check_lease_times(now: i64, expiry: i64) -> Result<(), StoreError> {
     }
     Ok(())
 }
-pub(crate) fn validate_config(config: &StoreConfig) -> Result<(), StoreError> {
+impl StoreOptions {
+    fn valid(&self) -> bool {
+        (1..=isize::MAX as usize).contains(&self.task_row_bytes)
+            && self.remote_task_ceiling > 0
+            && self.received_task_ceiling > 0
+            && (1..=tokio::sync::Semaphore::MAX_PERMITS).contains(&self.queue_capacity)
+            && self.inspection_page_size > 0
+            && (1..=32765).contains(&self.checkpoint_group_size)
+    }
+}
+pub(crate) fn validate_config(
+    config: &StoreConfig,
+    options: &StoreOptions,
+) -> Result<(), StoreError> {
     config.limits.validate()?;
-    if config.task_row_bytes == 0
-        || config.task_row_bytes > isize::MAX as usize
-        || config.remote_task_ceiling == 0
-        || config.max_page_size == 0
-        || config.max_page_size > config.page_ceiling
-        || config.max_page_size > u16::MAX as usize
-        || config.busy_timeout > config.max_busy_timeout
+    if !options.valid()
+        || !(1..=options.page_ceiling.min(u16::MAX as usize)).contains(&config.max_page_size)
+        || config.busy_timeout > options.max_busy_timeout
         || config.busy_timeout.as_millis() > i32::MAX as u128
-        || !(1..=tokio::sync::Semaphore::MAX_PERMITS).contains(&config.queue_capacity)
-        || config.inspection_page_size == 0
-        || config.checkpoint_group_size == 0
-        || config.checkpoint_group_size > 32765
     {
         return Err(StoreError::Invalid);
     }

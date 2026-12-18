@@ -22,10 +22,10 @@ impl McpPreparedToolCall {
         let limits = McpTaskLimits::new(
             request.max_response_bytes,
             request.timeout_ms,
-            self.session.client_limits().graph_task_requests,
-            self.session.client_limits().graph_task_items,
+            self.session.client_options().graph_task_requests,
+            self.session.client_options().graph_task_items,
             self.session.client_limits().retained_bytes,
-            self.session.client_limits().graph_task_poll_ms,
+            self.session.client_options().graph_task_poll_ms,
         )?;
         let cancellation = request.cancellation.clone();
         self.dispatch_inner(limits, cancellation, Some(request), context)

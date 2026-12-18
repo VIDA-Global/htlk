@@ -171,8 +171,8 @@ impl Http {
                 bytes: wire
                     .limits
                     .max_document_bytes
-                    .min(wire.config.limits.oauth.bytes),
-                ..wire.config.limits.oauth.clone()
+                    .min(wire.config.options.oauth.bytes),
+                ..wire.config.options.oauth.clone()
             };
             let reason = match auth::OAuthChallenge::from_headers(
                 response.status(),

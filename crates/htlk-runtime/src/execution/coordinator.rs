@@ -7,7 +7,7 @@ impl Coordinator {
         let delay = delay.min(
             self.config
                 .poll_interval
-                .max(self.config.reconciliation_interval),
+                .max(self.options.reconciliation_interval),
         );
         let at = Instant::now() + delay;
         if let Some((old_at, handle)) = self.deadline_wake {
@@ -109,7 +109,7 @@ impl Handler<CheckDeadline> for Coordinator {
                             let ceiling = actor
                                 .config
                                 .poll_interval
-                                .max(actor.config.reconciliation_interval);
+                                .max(actor.options.reconciliation_interval);
                             next.map_or(ceiling, |at| deadline_delay(at, now))
                         }
                         Err(RuntimeError::Storage(

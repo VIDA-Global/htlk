@@ -55,8 +55,6 @@ pub struct CompilerConfig {
     pub policy: PolicyDocument,
     /// Complete linked library manifests keyed by implementation digest.
     pub libraries: BTreeMap<Digest, Library>,
-    /// Emitted for MCP operations without an authored retry policy. Defaults to one attempt.
-    pub default_mcp_retry: RetryPolicy,
     /// Trusted result interpretations keyed by (compound server, original descriptor).
     /// Unlisted selections use the complete default ToolResultPolicy.
     pub mcp_result_policies: BTreeMap<(Digest, Digest), ToolResultPolicy>,
@@ -163,6 +161,7 @@ impl CompilationSuccess {
 pub struct Compiler {
     pub(crate) config: CompilerConfig,
     pub(crate) standard: Option<standard::Bundle>,
+    pub(crate) default_mcp_retry: RetryPolicy,
 }
 
 /// The three normative compilation input forms.
@@ -214,9 +213,26 @@ impl Compiler {
     /// # Errors
     /// Rejects mismatched policy identities, invalid manifests/options or limits.
     pub fn new(config: CompilerConfig) -> Result<Self> {
+        Self::with_default_mcp_retry(config, RetryPolicy::default())
+    }
+    /// Selects the policy emitted when an MCP operation omits its retry clause.
+    ///
+    /// # Errors
+    /// Rejects invalid compiler settings or a policy outside the codec budget.
+    pub fn with_default_mcp_retry(
+        config: CompilerConfig,
+        default_mcp_retry: RetryPolicy,
+    ) -> Result<Self> {
         admission::config(&config)?;
         let standard = standard::Bundle::resolve(&config);
-        Ok(Self { config, standard })
+        default_mcp_retry
+            .to_value(&config.limits)
+            .map_err(crate::diagnostic::policy)?;
+        Ok(Self {
+            config,
+            standard,
+            default_mcp_retry,
+        })
     }
     pub(crate) fn tool_result_policy(
         &self,

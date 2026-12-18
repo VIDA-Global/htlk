@@ -776,7 +776,7 @@ impl Inspector {
                     .store
                     .config()
                     .max_page_size
-                    .min(self.store.config().inspection_page_size)
+                    .min(self.store.options().inspection_page_size)
         {
             return Err(InspectionError::InvalidRequest);
         }

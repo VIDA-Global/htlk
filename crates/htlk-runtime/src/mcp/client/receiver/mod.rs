@@ -154,7 +154,7 @@ impl McpTaskReceiverSettings {
     }
     fn check_handlers(&self, config: &McpClientConfig) -> Result<(), RuntimeFailure> {
         if config.authorizer.is_none()
-            || config.limits.retained_bytes < config.limits.cancel_reserve_bytes
+            || config.limits.retained_bytes < config.options.cancel_reserve_bytes
             || (self.methods.sampling && config.handler(McpClientService::Sampling).is_none())
             || (self.methods.elicitation
                 && config.handler(McpClientService::ElicitationForm).is_none()

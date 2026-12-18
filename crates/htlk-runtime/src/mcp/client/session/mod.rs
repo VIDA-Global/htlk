@@ -190,7 +190,7 @@ impl NativeMcpClient {
         // idle reception begins, including catalog-only clients without handlers.
         htlk_analyzer::mcp_schema_validators().map_err(FailureCode::Profile.redact())?;
         let timeout_ms = config.limits.timeout_ms;
-        let shutdown_timeout = config.limits.timing.shutdown;
+        let shutdown_timeout = config.options.timing.shutdown;
         let authentication = config.authentication.clone();
         let (sender, receiver) = mpsc::channel(config.limits.pending_requests);
         let dispatcher = sender.clone();
@@ -342,6 +342,10 @@ impl McpClientSession {
     pub fn representation_limits(&self) -> &Limits {
         self.wire.representation_limits()
     }
+    /// Transport and graph task budgets for this session.
+    pub fn client_options(&self) -> &McpClientOptions {
+        self.wire.client_options()
+    }
     /// Immutable client resource limits governing this session.
     pub fn client_limits(&self) -> &McpClientLimits {
         self.wire.client_limits()
@@ -465,7 +469,7 @@ impl McpClientSession {
         self.wire.stop.cancel();
         let mut closed = self.wire.closed.subscribe();
         tokio::time::timeout(
-            self.client_limits().timing.session_close,
+            self.client_options().timing.session_close,
             closed.wait_for(|done| *done),
         )
         .await
@@ -524,6 +528,6 @@ impl Supervisor {
         }
         receiver.close();
         stop.cancel();
-        drain_shutdown(config.limits.timing.drain, &self.registry, &mut jobs).await
+        drain_shutdown(config.options.timing.drain, &self.registry, &mut jobs).await
     }
 }

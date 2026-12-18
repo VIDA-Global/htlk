@@ -96,7 +96,7 @@ impl Wire {
                     return Ok(());
                 }
                 _ = &mut receive => return Ok(()),
-                _ = tokio::time::sleep(wire.config.limits.timing.task_poll) => {
+                _ = tokio::time::sleep(wire.config.options.timing.task_poll) => {
                     if matches!(persistence.store.mcp_interaction_state(&wire.owner, record.id).await, Ok(Some(crate::store::McpWorkState::Cancelled))) {
                         context.cancellation.cancel(); return Ok(());
                     }

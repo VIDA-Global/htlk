@@ -84,8 +84,7 @@ impl McpReceivedTaskLimits {
             timing,
             result_bytes,
             retained_bytes,
-            StoreConfig::default().task_row_bytes,
-            65_536,
+            &StoreOptions::default(),
         )
     }
     /// Validates receiver quotas against deployment-specific row and inventory budgets.
@@ -99,9 +98,10 @@ impl McpReceivedTaskLimits {
         timing: McpReceivedTaskTiming,
         result_bytes: usize,
         retained_bytes: usize,
-        row_bytes: usize,
-        ceiling: usize,
+        options: &StoreOptions,
     ) -> Result<Self, StoreError> {
+        let row_bytes = options.task_row_bytes;
+        let ceiling = options.received_task_ceiling;
         timing.validate()?;
         let McpReceivedTaskTiming {
             default_ttl_ms,
@@ -342,7 +342,7 @@ impl SqliteStore {
         now_ms: i64,
         apply: impl FnOnce(Receiver<'_>) -> Result<T, StoreError> + Send + 'static,
     ) -> Result<T, StoreError> {
-        let row_bytes = self.config.task_row_bytes;
+        let row_bytes = self.options.task_row_bytes;
         let (owner, limits) = (owner.clone(), self.config.limits.clone());
         self.connection
             .call(move |db| -> Result<_, StoreError> {

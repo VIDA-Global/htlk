@@ -1,9 +1,43 @@
 use super::*;
 
+#[actix::test]
+async fn rejected_scheduler_settings_leave_the_runtime_available_for_launch() {
+    let (runtime, _, _, _) = step::tests::waiting_run().await;
+    let config = ExecutionConfig::default();
+    for change in [
+        |o: &mut ExecutionOptions| o.worker_ceiling = 1,
+        |o: &mut ExecutionOptions| o.run_ceiling = 63,
+        |o: &mut ExecutionOptions| o.attachment_ceiling = 4095,
+        |o: &mut ExecutionOptions| o.min_lease_ms = 2,
+        |o: &mut ExecutionOptions| o.min_lease_ms = 30001,
+        |o: &mut ExecutionOptions| o.max_poll_interval = Duration::from_millis(19),
+        |o: &mut ExecutionOptions| o.reconciliation_interval = Duration::ZERO,
+        |o: &mut ExecutionOptions| o.reconciliation_interval = Duration::MAX,
+    ] {
+        let mut options = ExecutionOptions::default();
+        change(&mut options);
+        assert!(
+            ExecutionEngine::launch_with_options(runtime.clone(), config.clone(), options).is_err()
+        );
+    }
+    let options = ExecutionOptions {
+        worker_ceiling: config.workers,
+        min_lease_ms: config.lease_ms,
+        max_poll_interval: config.poll_interval,
+        ..Default::default()
+    };
+    ExecutionEngine::launch_with_options(runtime, config, options)
+        .unwrap()
+        .shutdown()
+        .await
+        .unwrap();
+}
+
 async fn supervisor() -> (Supervisor, RunId) {
     let (runtime, _, lease, _) = step::tests::waiting_run().await;
     let actor = Supervisor {
         stop: Arc::new(crate::mcp::McpCancellation::new()),
+        options: Default::default(),
         runtime,
         config: ExecutionConfig {
             scope: ExecutionScope::Attached,

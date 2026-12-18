@@ -21,7 +21,7 @@ impl Executors {
                 None
             } else {
                 Some(Workers::launch(
-                    config.limits.host_threads,
+                    config.options.host_threads,
                     config.limits.callbacks.min(config.limits.callback_depth),
                     stop.clone(),
                 )?)
@@ -30,7 +30,7 @@ impl Executors {
                 None
             } else {
                 Some(Workers::launch(
-                    config.limits.host_threads,
+                    config.options.host_threads,
                     config.limits.pending_requests,
                     stop,
                 )?)

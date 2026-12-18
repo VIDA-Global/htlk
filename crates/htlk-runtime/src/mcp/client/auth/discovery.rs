@@ -47,7 +47,7 @@ impl OAuthClient {
         }
         let issuers = strings(map, "authorization_servers", OAuthError::Metadata)?
             .ok_or(OAuthError::Metadata)?;
-        if issuers.is_empty() || issuers.len() > self.limits.max_issuers {
+        if issuers.is_empty() || issuers.len() > self.ceilings.max_issuers {
             return Err(OAuthError::Metadata);
         }
         let issuer_identifier = issuers

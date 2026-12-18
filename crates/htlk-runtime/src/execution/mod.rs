@@ -69,6 +69,18 @@ pub struct ExecutionConfig {
     pub max_runs: usize,
     /// Ownership lease duration in milliseconds.
     pub lease_ms: i64,
+    /// Active scheduling and retry interval. Idle discovery uses hints and the
+    /// next known eligibility, with reconciliation at least every reconciliation interval or this
+    /// interval, whichever is longer.
+    pub poll_interval: Duration,
+    /// Maximum ready local decisions committed together within a scope.
+    /// Includes sibling guards, admission, skips and pure eval completion.
+    /// One preserves independently pinnable transitions; two through eight opt in.
+    pub pure_batch_steps: usize,
+}
+/// Scheduler ceilings, reconciliation and working cache settings.
+#[derive(Clone, Debug)]
+pub struct ExecutionOptions {
     /// Idle reconciliation interval, floored by active polling.
     pub reconciliation_interval: Duration,
     /// Maximum active poll interval.
@@ -83,14 +95,19 @@ pub struct ExecutionConfig {
     pub min_lease_ms: i64,
     /// Per-coordinator scheduling cache limits.
     pub working: WorkingLimits,
-    /// Active scheduling and retry interval. Idle discovery uses hints and the
-    /// next known eligibility, with reconciliation at least every reconciliation interval or this
-    /// interval, whichever is longer.
-    pub poll_interval: Duration,
-    /// Maximum ready local decisions committed together within a scope.
-    /// Includes sibling guards, admission, skips and pure eval completion.
-    /// One preserves independently pinnable transitions; two through eight opt in.
-    pub pure_batch_steps: usize,
+}
+impl Default for ExecutionOptions {
+    fn default() -> Self {
+        Self {
+            reconciliation_interval: Duration::from_millis(250),
+            max_poll_interval: Duration::from_secs(10),
+            worker_ceiling: 64,
+            run_ceiling: 4096,
+            attachment_ceiling: 4096,
+            min_lease_ms: 100,
+            working: WorkingLimits::default(),
+        }
+    }
 }
 impl Default for ExecutionConfig {
     fn default() -> Self {
@@ -100,13 +117,6 @@ impl Default for ExecutionConfig {
             workers: 2,
             max_runs: 64,
             lease_ms: 30000,
-            reconciliation_interval: Duration::from_millis(250),
-            max_poll_interval: Duration::from_secs(10),
-            worker_ceiling: 64,
-            run_ceiling: 4096,
-            attachment_ceiling: 4096,
-            min_lease_ms: 100,
-            working: WorkingLimits::default(),
             poll_interval: Duration::from_millis(20),
             pure_batch_steps: 1,
         }
@@ -119,17 +129,17 @@ pub struct ExecutionEngine {
     address: Addr<Supervisor>,
 }
 impl ExecutionConfig {
-    fn valid(&self) -> bool {
-        (1..=self.worker_ceiling).contains(&self.workers)
-            && (1..=self.run_ceiling).contains(&self.max_runs)
-            && (1..=self.attachment_ceiling).contains(&self.max_attached_runs)
-            && self.min_lease_ms >= 3
-            && self.lease_ms >= self.min_lease_ms
+    fn valid(&self, options: &ExecutionOptions) -> bool {
+        (1..=options.worker_ceiling).contains(&self.workers)
+            && (1..=options.run_ceiling).contains(&self.max_runs)
+            && (1..=options.attachment_ceiling).contains(&self.max_attached_runs)
+            && options.min_lease_ms >= 3
+            && self.lease_ms >= options.min_lease_ms
             && !self.poll_interval.is_zero()
-            && self.poll_interval <= self.max_poll_interval
-            && !self.reconciliation_interval.is_zero()
+            && self.poll_interval <= options.max_poll_interval
+            && !options.reconciliation_interval.is_zero()
             && Instant::now()
-                .checked_add(self.poll_interval.max(self.reconciliation_interval))
+                .checked_add(self.poll_interval.max(options.reconciliation_interval))
                 .is_some()
             && (1..=8).contains(&self.pure_batch_steps)
     }
@@ -142,7 +152,18 @@ impl ExecutionEngine {
     /// Returns missing Actix context, invalid finite configuration, or an already
     /// running engine attached to this runtime.
     pub fn launch(runtime: Arc<Runtime>, config: ExecutionConfig) -> Result<Self, RuntimeError> {
-        if System::try_current().is_none() || !config.valid() {
+        Self::launch_with_options(runtime, config, ExecutionOptions::default())
+    }
+    /// Launches supervision with explicit scheduling budgets.
+    ///
+    /// # Errors
+    /// Rejects invalid settings, missing Actix context or duplicate supervision.
+    pub fn launch_with_options(
+        runtime: Arc<Runtime>,
+        config: ExecutionConfig,
+        options: ExecutionOptions,
+    ) -> Result<Self, RuntimeError> {
+        if System::try_current().is_none() || !config.valid(&options) {
             return Err(RuntimeError::failure(FailureCode::Profile));
         }
         // Reserve routing before starting any workers. Concurrent launches must
@@ -160,6 +181,7 @@ impl ExecutionEngine {
             stop: Arc::new(crate::mcp::McpCancellation::new()),
             runtime: runtime.clone(),
             config,
+            options,
             workers,
             active: BTreeMap::new(),
             attached: BTreeSet::new(),
@@ -239,6 +261,7 @@ pub(crate) struct Supervisor {
     stop: Arc<crate::mcp::McpCancellation>,
     runtime: Arc<Runtime>,
     config: ExecutionConfig,
+    options: ExecutionOptions,
     workers: Addr<Worker>,
     active: BTreeMap<RunId, Addr<Coordinator>>,
     attached: BTreeSet<RunId>,
@@ -343,6 +366,7 @@ struct Coordinator {
     stop: Arc<crate::mcp::McpCancellation>,
     runtime: Arc<Runtime>,
     config: ExecutionConfig,
+    options: ExecutionOptions,
     run: RunId,
     owner: String,
     state: CoordinationState,

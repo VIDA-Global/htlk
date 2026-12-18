@@ -25,7 +25,7 @@ impl Wire {
         method: &str,
     ) -> Result<Resources, RuntimeFailure> {
         let cancelling = method == "tasks/cancel";
-        if cancelling && request.as_bytes().len() > self.config.limits.cancel_request_bytes {
+        if cancelling && request.as_bytes().len() > self.config.options.cancel_request_bytes {
             return Err(fail(FailureCode::Budget));
         }
         let capacity = if cancelling {
@@ -138,7 +138,7 @@ impl Wire {
         reply: JsonDocument,
         cancelling: bool,
     ) -> Result<(), RuntimeFailure> {
-        if cancelling && reply.as_bytes().len() > self.config.limits.cancel_reply_bytes {
+        if cancelling && reply.as_bytes().len() > self.config.options.cancel_reply_bytes {
             return Err(fail(FailureCode::Budget));
         }
         self.check_owner().await?;

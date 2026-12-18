@@ -23,7 +23,6 @@ fn configuration_budgets_have_inclusive_finite_bounds() {
         challenges: 1,
         authorization_lifetime: Duration::from_nanos(1),
         allow_http_loopback: false,
-        ..Default::default()
     };
     let high = OAuthLimits {
         bytes: 1 << 20,
@@ -32,7 +31,6 @@ fn configuration_budgets_have_inclusive_finite_bounds() {
         challenges: 8,
         authorization_lifetime: Duration::from_secs(3600),
         allow_http_loopback: false,
-        ..Default::default()
     };
     OAuthChallengeBudget::new(&low).unwrap();
     OAuthChallengeBudget::new(&high).unwrap();

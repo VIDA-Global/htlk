@@ -4,7 +4,7 @@ use std::{future::Future, pin::pin, sync::mpsc, task::Context, task::Waker, time
 #[test]
 fn linked_sqlite_is_patched_and_reports_its_actual_source() {
     actix::System::new().block_on(async {
-        let db = Connection::open_in_memory(crate::store::StoreConfig::default().queue_capacity)
+        let db = Connection::open_in_memory(crate::store::StoreOptions::default().queue_capacity)
             .await
             .unwrap();
         let (version, source): (String, String) = db
@@ -31,7 +31,7 @@ fn linked_sqlite_is_patched_and_reports_its_actual_source() {
 #[test]
 fn unsigned_store_counters_reject_negative_reads_and_overflowing_writes() {
     actix::System::new().block_on(async {
-        let db = Connection::open_in_memory(crate::store::StoreConfig::default().queue_capacity)
+        let db = Connection::open_in_memory(crate::store::StoreOptions::default().queue_capacity)
             .await
             .unwrap();
         let largest: u64 = db
@@ -54,7 +54,7 @@ fn unsigned_store_counters_reject_negative_reads_and_overflowing_writes() {
 #[test]
 fn dropped_callers_do_not_cancel_queued_transactions_or_reorder_clones() {
     actix::System::new().block_on(async {
-        let db = Connection::open_in_memory(crate::store::StoreConfig::default().queue_capacity)
+        let db = Connection::open_in_memory(crate::store::StoreOptions::default().queue_capacity)
             .await
             .unwrap();
         db.call(|db| db.execute_batch("CREATE TABLE effects(value INTEGER);"))
@@ -106,7 +106,7 @@ fn dropped_callers_do_not_cancel_queued_transactions_or_reorder_clones() {
 #[test]
 fn cancelled_close_drains_prior_work_and_closes_every_clone() {
     actix::System::new().block_on(async {
-        let db = Connection::open_in_memory(crate::store::StoreConfig::default().queue_capacity)
+        let db = Connection::open_in_memory(crate::store::StoreOptions::default().queue_capacity)
             .await
             .unwrap();
         let (started, running) = tokio::sync::oneshot::channel();
@@ -156,7 +156,7 @@ fn cancelled_close_drains_prior_work_and_closes_every_clone() {
 #[test]
 fn transaction_errors_rollback_without_poisoning_the_worker() {
     actix::System::new().block_on(async {
-        let db = Connection::open_in_memory(crate::store::StoreConfig::default().queue_capacity)
+        let db = Connection::open_in_memory(crate::store::StoreOptions::default().queue_capacity)
             .await
             .unwrap();
         db.call(|db| db.execute_batch("CREATE TABLE effects(value INTEGER);"))
@@ -193,7 +193,7 @@ fn failed_open_and_worker_exit_return_errors_without_hanging() {
             Connection::open("invalid\0database", 1).await,
             Err(Error::Error(_))
         ));
-        let db = Connection::open_in_memory(crate::store::StoreConfig::default().queue_capacity)
+        let db = Connection::open_in_memory(crate::store::StoreOptions::default().queue_capacity)
             .await
             .unwrap();
         let failed = db
@@ -211,7 +211,7 @@ fn failed_open_and_worker_exit_return_errors_without_hanging() {
 #[test]
 fn a_full_queue_preserves_admitted_calls_and_cancelled_admission_has_no_effect() {
     actix::System::new().block_on(async {
-        let db = Connection::open_in_memory(crate::store::StoreConfig::default().queue_capacity)
+        let db = Connection::open_in_memory(crate::store::StoreOptions::default().queue_capacity)
             .await
             .unwrap();
         db.call(|db| db.execute_batch("CREATE TABLE admitted(value INTEGER)"))

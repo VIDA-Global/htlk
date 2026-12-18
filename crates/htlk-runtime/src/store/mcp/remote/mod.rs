@@ -98,7 +98,7 @@ impl SqliteStore {
         now_ms: i64,
         apply: impl FnOnce(Remote<'_>) -> Result<T, StoreError> + Send + 'static,
     ) -> Result<T, StoreError> {
-        let row_bytes = self.config.task_row_bytes;
+        let row_bytes = self.options.task_row_bytes;
         let (owner, limits) = (owner.clone(), self.config.limits.clone());
         self.connection
             .call(move |db| -> Result<_, StoreError> {

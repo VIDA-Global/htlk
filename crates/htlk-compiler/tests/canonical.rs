@@ -621,10 +621,10 @@ fn all_mcp_categories_waits_and_retry_options_lower_to_exact_interfaces() {
     };
     assert_eq!(retry.max_attempts(), 2);
     assert_eq!(retry.on(), ["A", "Z"]);
-    let mut config = compiler.config().clone();
-    config.default_mcp_retry =
+    let config = compiler.config().clone();
+    let default_mcp_retry =
         RetryPolicy::new(2, vec!["Busy".into()], vec![25], &config.limits).unwrap();
-    let selected = Compiler::new(config)
+    let selected = Compiler::with_default_mcp_retry(config, default_mcp_retry)
         .unwrap()
         .compile_source(source, &catalogs)
         .unwrap();

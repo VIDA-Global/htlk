@@ -28,7 +28,7 @@ impl SqliteStore {
         now_ms: i64,
     ) -> Result<bool, StoreError> {
         let address = address.scoped(owner, now_ms, &self.config.limits)?;
-        intent.validate(&self.config.limits, self.config.remote_task_ceiling)?;
+        intent.validate(&self.config.limits, self.options.remote_task_ceiling)?;
         self.remote_write(owner, address, now_ms, move |remote| remote.claim(intent))
             .await
     }

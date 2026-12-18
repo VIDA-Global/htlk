@@ -1,6 +1,22 @@
 use super::*;
 
 #[test]
+fn scheduler_observations_require_a_positive_capacity_even_without_an_executable_cache() {
+    let config = RuntimeConfig {
+        max_cached_executables: 0,
+        ..Default::default()
+    };
+    let mut options = RuntimeOptions {
+        cache_ceiling: 0,
+        max_quiescent_runs: 0,
+        ..Default::default()
+    };
+    assert!(config.validate(&options).is_err());
+    options.max_quiescent_runs = 1;
+    config.validate(&options).unwrap();
+}
+
+#[test]
 fn audit_retention_covers_the_idempotency_window_and_both_fit_the_store_clock() {
     let max = i64::MAX as u64;
     let profile = |cache, receipts, audit, grace| {
@@ -11,7 +27,7 @@ fn audit_retention_covers_the_idempotency_window_and_both_fit_the_store_clock() 
             cancellation_grace_ms: grace,
             ..Default::default()
         }
-        .validate()
+        .validate(&Default::default())
         .map_err(|error| error.code())
     };
     profile(1024, max, max, 1).unwrap();

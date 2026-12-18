@@ -563,7 +563,6 @@ async fn run(options: Options) -> Result<()> {
             catalog_items: 512,
             timeout_ms: options.connect_timeout_ms,
             cancellation_grace_ms: 100,
-            ..Default::default()
         },
         BTreeMap::from([
             (
