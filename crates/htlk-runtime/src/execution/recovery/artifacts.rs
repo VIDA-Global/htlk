@@ -1,0 +1,178 @@
+//! Check frozen input bytes, protection and producer port declarations.
+use super::*;
+#[cfg(all(test, feature = "sqlite"))]
+mod tests;
+pub(super) async fn manifest(
+    runtime: &Runtime,
+    executable: &Executable,
+    record: &StoredRecord,
+    ports: &PortTable,
+    ids: &mut BTreeSet<ArtifactId>,
+) -> Result<(), RuntimeError> {
+    let checkpoint = decode(record, ports, &runtime.config.limits)?;
+    for (name, entry) in checkpoint.entries() {
+        check_entry(runtime, executable, ports, name, entry, ids).await?;
+    }
+    Ok(())
+}
+fn decode(
+    record: &StoredRecord,
+    ports: &PortTable,
+    limits: &Limits,
+) -> Result<InputManifest, RuntimeError> {
+    let Value::Bytes(bytes) = field(&record.payload, "input_checkpoint")? else {
+        return Err(corrupt());
+    };
+    let checkpoint = InputManifest::decode(bytes, ports, limits).map_err(RuntimeError::corrupt)?;
+    if checkpoint.to_value(limits)? != *field(&record.payload, "inputs")? {
+        return Err(corrupt());
+    }
+    if let Some(Value::Text(hash)) = map(&record.payload)?.get("input_hash")
+        && *hash != checkpoint.input_hash().to_string()
+    {
+        return Err(corrupt());
+    }
+    Ok(checkpoint)
+}
+async fn check_entry(
+    runtime: &Runtime,
+    executable: &Executable,
+    ports: &PortTable,
+    name: &Identifier,
+    entry: &ManifestEntry,
+    ids: &mut BTreeSet<ArtifactId>,
+) -> Result<(), RuntimeError> {
+    if let ManifestEntry::Value {
+        artifact_id,
+        content_digest,
+        security_labels,
+    } = entry
+    {
+        let metadata = runtime.store.artifact_metadata(*artifact_id).await?;
+        if metadata.content_digest() != *content_digest
+            || metadata.security_labels() != security_labels
+        {
+            return Err(corrupt());
+        }
+        let bytes = runtime
+            .store
+            .artifact_bytes(*artifact_id, metadata.storage_reference())
+            .await?;
+        let value = metadata.verify_value(&bytes, &runtime.config.limits)?;
+        crate::validate_typed_value(
+            &value,
+            ports.get(name.as_str()).ok_or_else(corrupt)?.value_type(),
+            Some(executable.schemas()),
+            &runtime.config.limits,
+            &executable.policy().fields().evaluator_limits,
+        )
+        .map_err(RuntimeError::corrupt)?;
+        ids.insert(*artifact_id);
+    }
+    Ok(())
+}
+pub(super) fn collect(value: &Value, ids: &mut BTreeSet<ArtifactId>) -> Result<(), RuntimeError> {
+    let Value::Map(fields) = value else {
+        return Ok(());
+    };
+    for name in ["inputs", "outputs", "carried", "next"] {
+        if let Some(Value::Map(manifest)) = fields.get(name) {
+            for (_, entry) in manifest.iter() {
+                if let Value::Map(entry) = entry
+                    && let Some(Value::Text(id)) = entry.get("artifact_id")
+                {
+                    ids.insert(id.parse().map_err(RuntimeError::corrupt)?);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+impl Recovery<'_> {
+    pub(super) async fn producers(&self) -> Result<(), RuntimeError> {
+        let runtime = self.runtime;
+        let lease = self.lease;
+        for artifact in control::all(runtime, lease, RecordFamily::Artifact).await? {
+            self.check_producer(&artifact)?;
+        }
+        Ok(())
+    }
+    fn check_producer(&self, artifact: &StoredRecord) -> Result<(), RuntimeError> {
+        let runtime = self.runtime;
+        let lease = self.lease;
+        if !artifact.final_record {
+            return Err(corrupt());
+        }
+        let metadata = ArtifactMetadata::from_value(&artifact.payload, &runtime.config.limits)
+            .map_err(RuntimeError::corrupt)?;
+        let (executable, ports, port) = match metadata.producer() {
+            ArtifactProducer::RunInput {
+                run_id,
+                extension_number,
+                port,
+            } => {
+                if run_id != lease.run_id() {
+                    return Err(corrupt());
+                }
+                let (executable, ports) = self.root_inputs(*extension_number)?;
+                (executable, ports, port)
+            }
+            ArtifactProducer::NodeOutput {
+                invocation_id,
+                port,
+            } => {
+                let (executable, ports) = self.node_outputs(invocation_id, &metadata)?;
+                (executable, ports, port)
+            }
+        };
+        check_metadata(&metadata, artifact, executable, ports, port)
+    }
+    fn root_inputs(
+        &self,
+        extension_number: u64,
+    ) -> Result<(&Executable, &PortTable), RuntimeError> {
+        let run_id = self.lease.run_id();
+        let runtime = self.runtime;
+        let scope = if extension_number == 0 {
+            ScopeInstanceId::root(run_id, &runtime.config.limits)
+        } else {
+            ScopeInstanceId::extended_root(run_id, extension_number, &runtime.config.limits)
+        }
+        .map_err(RuntimeError::corrupt)?;
+        let (executable, definition) = self.definitions.get(&scope).ok_or_else(corrupt)?;
+        Ok((
+            executable,
+            &executable.document().fields().scopes[definition]
+                .fields()
+                .inputs,
+        ))
+    }
+    fn node_outputs(
+        &self,
+        invocation_id: &InvocationId,
+        metadata: &ArtifactMetadata,
+    ) -> Result<(&Executable, &PortTable), RuntimeError> {
+        let node = self.invocations.get(invocation_id).ok_or_else(corrupt)?;
+        if metadata.security_labels() != &labels(&node.payload, &self.runtime.config.limits)? {
+            return Err(corrupt());
+        }
+        let (_, executable, node) = origins::resolve(&self.definitions, node)?;
+        Ok((executable, &node.fields().outputs))
+    }
+}
+fn check_metadata(
+    metadata: &ArtifactMetadata,
+    artifact: &StoredRecord,
+    executable: &Executable,
+    ports: &PortTable,
+    port: &Identifier,
+) -> Result<(), RuntimeError> {
+    if metadata.artifact_id().to_string() != artifact.key.id
+        || metadata.validation_profile() != executable.fingerprint()
+        || metadata.value_type() != ports.get(port.as_str()).ok_or_else(corrupt)?.value_type()
+    {
+        return Err(corrupt());
+    }
+    Ok(())
+}

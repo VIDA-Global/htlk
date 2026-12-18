@@ -48,7 +48,9 @@ jobs:
       - name: Check all public crates against the base revision
         env:
           BASE: ${{ github.event.pull_request.base.sha || 'HEAD^' }}
-        run: cargo semver-checks --workspace --all-features --baseline-rev "$(git rev-parse "$BASE")"
+        run: |
+          rustup toolchain install nightly-2026-10-20 --profile minimal
+          bash tools/quality/compatibility.sh "$BASE"
 
   portable:
     strategy:
@@ -60,7 +62,41 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - run: cargo check --workspace --lib --locked
 
-  mutation:
+  mutation-plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2
+        with:
+          tool: cargo-mutants@27.1.0
+      - id: plan
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || 'HEAD^' }}
+        run: |
+          git diff --no-color "$BASE" HEAD -- 'crates/*/src/*.rs' 'src/*.rs' > "$RUNNER_TEMP/patch"
+          node tools/quality/mutation.mjs plan "$RUNNER_TEMP/patch" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mutation-plan
+          path: plan.json
+          if-no-files-found: error
+          overwrite: true
+
+  mutation-shard:
+    needs: mutation-plan
+    if: needs.mutation-plan.outputs.matrix != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.mutation-plan.outputs.matrix) }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -83,23 +119,52 @@ jobs:
       - name: Select production changes
         env:
           BASE: ${{ github.event.pull_request.base.sha || 'HEAD^' }}
-        run: |
-          git diff --no-color "$BASE" HEAD -- 'crates/*/src/*.rs' 'src/*.rs' > "$RUNNER_TEMP/patch"
-          if [[ -s "$RUNNER_TEMP/patch" ]]; then
-            echo "MUTATE=true" >> "$GITHUB_ENV"
-          else
-            echo "No production Rust changes." >> "$GITHUB_STEP_SUMMARY"
-          fi
+        run: git diff --no-color "$BASE" HEAD -- 'crates/*/src/*.rs' 'src/*.rs' > "$RUNNER_TEMP/patch"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        if: env.MUTATE == 'true'
         with:
           node-version: '24'
       - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2
-        if: env.MUTATE == 'true'
         with:
           tool: cargo-mutants@27.1.0
-      - if: env.MUTATE == 'true'
-        run: node tools/quality/mutation.mjs "$RUNNER_TEMP/patch"
+      - env:
+          SHARD: ${{ matrix.index }}/${{ matrix.total }}
+        run: node tools/quality/mutation.mjs shard "$RUNNER_TEMP/patch" "$SHARD"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mutation-${{ matrix.index }}
+          path: mutants.out/outcomes.json
+          if-no-files-found: error
+          overwrite: true
+
+  mutation:
+    needs: [mutation-plan, mutation-shard]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require complete mutation jobs
+        env:
+          PLAN: ${{ needs.mutation-plan.result }}
+          MATRIX: ${{ needs.mutation-plan.outputs.matrix }}
+          SHARDS: ${{ needs.mutation-shard.result }}
+        run: |
+          test "$PLAN" = success
+          if [[ "$MATRIX" = '[]' ]]; then
+            test "$SHARDS" = skipped
+          else
+            test "$SHARDS" = success
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: mutation-*
+          # A single artifact is unpacked directly into path, without its name.
+          path: ${{ runner.temp }}/mutation${{ needs.mutation-plan.outputs.matrix == '[]' && '/mutation-plan' || '' }}
+      - run: node tools/quality/mutation.mjs merge "$RUNNER_TEMP/mutation"
 
   structure:
     runs-on: ubuntu-latest

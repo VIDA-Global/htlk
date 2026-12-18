@@ -1,4 +1,6 @@
 //! Compiler-to-runtime start admission, host idempotency and immutable root evidence.
+#[path = "runtime_runs/replay.rs"]
+mod replay;
 mod support;
 use htlk::{
     compiler::{CompilationSuccess, Compiler},

@@ -50,27 +50,40 @@ const server = http.createServer(async (request, response) => {
       .end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: value }));
   };
   if (rpc.method === "initialize") {
+    if (process.env.RESPONSE_MODE === "missing") { response.writeHead(404).end(); return; }
     const id = `session-${++sessionSequence}`;
     session = { streams: new Set(), resume: new Set(), posts: 0, reverse: new Map(), waits: new Map(), sampling: new Map() };
     sessions.set(id, session);
-    response.setHeader("mcp-session-id", id);
+    switch (process.env.RESPONSE_MODE) {
+      case "late-session": break;
+      case "empty-session": response.setHeader("mcp-session-id", ""); break;
+      case "space-session": response.setHeader("mcp-session-id", "not valid"); break;
+      default: response.setHeader("mcp-session-id", id);
+    }
     result({ protocolVersion: "2025-11-25", serverInfo: { name: "peer", version: "1" }, capabilities: { tools: {}, resources: { subscribe: true } } });
     return;
   }
-  if (!session) { response.writeHead(404).end(); return; }
+  if (rpc.method === "notifications/initialized") {
+    switch (process.env.RESPONSE_MODE) {
+      case "late-session":
+      case "changed-session": response.setHeader("mcp-session-id", "new-session"); break;
+      case "wrong-status": response.writeHead(200).end(); return;
+      case "ack-body": response.writeHead(202).end("{}"); return;
+    }
+  }
+  if (!session && process.env.RESPONSE_MODE !== "late-session") { response.writeHead(404).end(); return; }
   if (!rpc.method && rpc.id?.startsWith?.("sampling-")) {
     const pending = session.sampling.get(rpc.id);
     if (!pending || rpc.error) process.exit(27);
-    const value = JSON.stringify(rpc.result);
-    if (++pending.replies === 1) {
-      pending.value = value;
-      response.destroy(); // The client must retry the saved reply, not model work.
-    } else {
-      if (pending.value !== value) process.exit(28);
-      response.writeHead(202).end();
-      send(pending.response, { jsonrpc: "2.0", id: pending.parent, result: { content: [], structuredContent: { callbackReplies: pending.replies } } });
-      pending.response.end();
-    }
+    const mode = process.env.CALLBACK_ACK;
+    if (++pending.replies === 1) pending.value = body;
+    else if (pending.value !== body) process.exit(28);
+    if (mode === "invalid") response.writeHead(202).end("{}");
+    else if (pending.replies === 1 || mode === "lost") response.destroy();
+    else response.writeHead(202).end();
+    if (pending.replies === 1 && mode !== "invalid") return;
+    send(pending.response, { jsonrpc: "2.0", id: pending.parent, result: { content: [], structuredContent: { callbackReplies: pending.replies } } });
+    pending.response.end();
     return;
   }
   if (!rpc.method && rpc.id?.startsWith?.("ping-")) {

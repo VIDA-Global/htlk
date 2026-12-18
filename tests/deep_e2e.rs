@@ -48,10 +48,11 @@ fn source_to_native_stdio_http_and_sse_preserves_values_artifacts_and_journals()
     actix::System::new().block_on(async {
         for transport in ["stdio", "http", "sse"] {
             let peer = Peer::new(transport, "success");
-            let h = Harness::new(Some(&peer), 3).await;
+            let h = Harness::continuous(peer.adapter(), 3).await;
             let graph = h.compiler.compile_source(ALL_OPERATIONS, &catalogs(peer.transport)).unwrap();
             for (index, input) in [Value::Null, Value::Text("Unicode café 🦀 and \0".into())].into_iter().enumerate() {
                 let view = h.execute(&graph, BTreeMap::from([("value".parse().unwrap(), InputValue::Inline(input.clone()))]), &format!("value-{index}")).await;
+                assert_eq!(view.header.fence, 1, "{transport}: unexpected ownership change");
                 assert_eq!(view.header.status, RunStatus::Succeeded, "{transport}: {view:#?}");
                 assert_eq!(output(&h.runtime, &view, "value").await, input);
                 for port in ["fixed", "expanded"] {
@@ -80,7 +81,7 @@ nodes{args=eval(json,{value=null}) echo=call(mcp.tool("fixture","echo"))}
 edges{edge args{from=args.outputs.value to=echo.inputs.arguments}edge value{from=echo.outputs.value to=outputs.value}}}"#;
 
 #[test]
-fn stdio_discovery_distinguishes_missing_tool_from_missing_final_reply() {
+fn discovery_distinguishes_cursor_cycles_missing_tools_and_missing_replies() {
     use htlk::runtime::{
         identity::RunId,
         mcp::{McpAdapter, McpRunContext},
@@ -90,13 +91,16 @@ fn stdio_discovery_distinguishes_missing_tool_from_missing_final_reply() {
     actix::System::new().block_on(async {
         let limits = Limits::default();
         let (compiler, _) = support::native_compiler();
-        let graph = compiler.compile_source(TOOL, &catalogs("stdio")).unwrap();
-        let binding = graph.canonical_document().fields().bindings.values().next().unwrap();
-        for (mode, expected) in [
-            ("missing", FailureCode::McpDescriptor),
-            ("missing-eof", FailureCode::McpTransport),
+        for (transport, mode, expected) in [
+            ("stdio", "missing", FailureCode::McpDescriptor),
+            ("stdio", "missing-eof", FailureCode::McpTransport),
+            ("sse", "cursor", FailureCode::McpProtocol),
+            ("sse", "missing", FailureCode::McpDescriptor),
+            ("sse", "missing-eof", FailureCode::McpTransport),
         ] {
-            let peer = Peer::new("stdio", mode);
+            let peer = Peer::new(transport, mode);
+            let graph = compiler.compile_source(TOOL, &catalogs(peer.transport)).unwrap();
+            let binding = graph.canonical_document().fields().bindings.values().next().unwrap();
             let adapter = peer.adapter();
             let context = McpRunContext {
                 run_id: RunId::new(mode.into(), &limits).unwrap(),
@@ -107,7 +111,7 @@ fn stdio_discovery_distinguishes_missing_tool_from_missing_final_reply() {
             let result = adapter.connect(binding, &context, &limits).await;
             adapter.shutdown().await.unwrap();
             let requests = peer.requests();
-            assert_eq!(result.err().map(|error| error.code()), Some(expected), "{mode}: {requests:#?}");
+            assert_eq!(result.err().map(|error| error.code()), Some(expected), "{transport}/{mode}: {requests:#?}");
 
             let [Value::Map(initialize), Value::Map(initialized), Value::Map(first), Value::Map(second)] = requests.as_slice() else {
                 panic!("{mode}: unexpected discovery requests: {requests:#?}");
@@ -116,7 +120,8 @@ fn stdio_discovery_distinguishes_missing_tool_from_missing_final_reply() {
                 assert_eq!(request.get("method"), Some(&Value::Text(method.into())), "{mode}");
             }
             assert!(matches!(first.get("params"), Some(Value::Map(params)) if params.get("cursor").is_none()), "{mode}");
-            assert!(matches!(second.get("params"), Some(Value::Map(params)) if params.get("cursor") == Some(&Value::Text("second-page".into()))), "{mode}");
+            let cursor = if mode == "cursor" { "repeated" } else { "second-page" };
+            assert!(matches!(second.get("params"), Some(Value::Map(params)) if params.get("cursor") == Some(&Value::Text(cursor.into()))), "{mode}");
         }
     });
 }
@@ -334,7 +339,7 @@ fn standalone_and_modular_decision_briefs_execute_through_native_http_and_sse() 
                         )
                         .unwrap(),
                     );
-                    let h = Harness::with_adapter(Some(adapter), 4).await;
+                    let h = Harness::continuous(adapter, 4).await;
                     let standalone = h
                         .compiler
                         .compile_source(
@@ -375,6 +380,7 @@ fn standalone_and_modular_decision_briefs_execute_through_native_http_and_sse() 
                     };
                     let case =
                         format!("transport={transport}, accept_at={accept_at}, modular={modular}");
+                    assert_eq!(view.header.fence, 1, "{case}: unexpected ownership change");
                     let refine = h
                         .runtime
                         .inspect_node(
@@ -534,14 +540,23 @@ fn native_dispatch_requires_authenticated_exact_action_approval_and_keeps_dispos
                     )
                     .await
                     .unwrap();
-                let deadline = Instant::now() + Duration::from_secs(20);
+                let deadline = observation_deadline();
                 let request = loop {
                     let view = inspect(&h.runtime, &run.run_id).await;
+                    assert!(
+                        !view.header.status.is_terminal(),
+                        "approval ended before review: {:?}",
+                        view.header
+                    );
                     if let Some(wait) = view.waits.into_iter().find(|w| w.request_digest.is_some())
                     {
                         break wait;
                     }
-                    assert!(Instant::now() < deadline, "approval stalled");
+                    assert!(
+                        Instant::now() < deadline,
+                        "approval stalled: {:?}",
+                        view.header
+                    );
                     actix::clock::sleep(Duration::from_millis(2)).await;
                 };
                 assert!(
@@ -669,7 +684,7 @@ fn cancellation_reaches_live_native_requests_and_retains_ambiguous_accounting() 
     actix::System::new().block_on(async {
         for transport in ["stdio","http","sse"]{
             let peer=Peer::new(transport,"hold");let h=Harness::new(Some(&peer),2).await;let graph=h.compiler.compile_source(TOOL,&catalogs(peer.transport)).unwrap();h.runtime.register_graph(&caller(),&graph.executable_bytes,&[]).await.unwrap();let run=h.runtime.start_run(&caller(),graph.fingerprint,&BTreeMap::new(),"cancel",None).await.unwrap();
-            let deadline=Instant::now()+Duration::from_secs(20);while peer.calls().is_empty(){assert!(Instant::now()<deadline,"native request never reached peer");actix::clock::sleep(Duration::from_millis(2)).await;}
+            let deadline=observation_deadline();while peer.calls().is_empty(){assert!(Instant::now()<deadline,"native request never reached peer");actix::clock::sleep(Duration::from_millis(2)).await;}
             let receipt=h.runtime.cancel_run(&caller(),&run.run_id,"host stop","stop").await.unwrap();assert_eq!(receipt.status,RunStatus::Cancelled);let view=terminal(&h.runtime,&run.run_id).await;assert_eq!(view.header.status,RunStatus::Cancelled);assert!(view.outputs.is_none());
             assert!(matches!(&view.usage,Value::Map(m)if m.get("calls_spent")==Some(&Value::Integer(1))&&m.get("concurrency_reserved")==Some(&Value::Integer(1))));
             let duplicate=h.runtime.cancel_run(&caller(),&run.run_id,"host stop","stop").await.unwrap();assert_eq!(duplicate,receipt);

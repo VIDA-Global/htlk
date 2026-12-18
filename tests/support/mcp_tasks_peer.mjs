@@ -90,6 +90,12 @@ async function receive(r, send, disconnect) {
       task.ttl = 1;
     }
     if (scenario === 'null-ttl') task.ttl = null;
+    if (scenario === 'mixed-content') return reply(r, send, { task, content: [] });
+    if (scenario === 'mixed-error') return reply(r, send, { task, isError: false });
+    if (scenario === 'accept-related' || scenario === 'accept-unrelated') {
+      const taskId = scenario === 'accept-related' ? task.taskId : 'unrelated';
+      return reply(r, send, { task, _meta: { [related]: { taskId } } });
+    }
     reply(r, send, { task });
   } else if (['tasks/get', 'tasks/result', 'tasks/cancel'].includes(r.method)) {
     assert(!r.params._meta?.[related], 'task control requests use taskId, not related metadata');
@@ -124,6 +130,7 @@ async function receive(r, send, disconnect) {
       result(r, send);
     } else {
       counters.cancels++;
+      if (scenario === 'cancel-working') return reply(r, send, task);
       if (terminal) { error(r, send, -32602, 'Cannot cancel terminal task'); return; }
       reply(r, send, changed('cancelled'));
     }
@@ -139,7 +146,7 @@ async function receive(r, send, disconnect) {
       reply(r, send, { tasks: [first], nextCursor: '' });
     } else {
       assert(r.params.cursor === '', 'empty opaque cursor preserved');
-      reply(r, send, { tasks: [second] });
+      reply(r, send, { tasks: [scenario === 'list-overlap' ? first : second] });
     }
   } else if (r.method === 'notifications/cancelled') {
     counters.rpcCancels++;

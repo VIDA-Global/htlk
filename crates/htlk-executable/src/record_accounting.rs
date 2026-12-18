@@ -76,22 +76,30 @@ impl<'a> RecordAccounting<'a> {
             Value::Float(v) => self.float(*v, depth),
             Value::Bool(_) => self.boolean(depth),
             Value::Null => self.null(depth),
-            Value::Array(values) => {
-                self.collection(values.len(), depth)?;
-                for value in values {
-                    self.value(value, depth + 1)?;
-                }
-                Ok(())
-            }
-            Value::Map(values) => {
-                self.collection(values.len(), depth)?;
-                for (key, value) in values.iter() {
-                    self.text(key, depth + 1)?;
-                    self.value(value, depth + 1)?;
-                }
-                Ok(())
-            }
+            Value::Array(values) => self.array(values, depth),
+            Value::Map(values) => self.map(values, depth),
         }
+    }
+
+    fn array(
+        &mut self,
+        values: &[htlk_cbor::Value],
+        depth: usize,
+    ) -> Result<(), EncodingLimitError> {
+        self.collection(values.len(), depth)?;
+        for value in values {
+            self.value(value, depth + 1)?;
+        }
+        Ok(())
+    }
+
+    fn map(&mut self, values: &htlk_cbor::Map, depth: usize) -> Result<(), EncodingLimitError> {
+        self.collection(values.len(), depth)?;
+        for (key, value) in values.iter() {
+            self.text(key, depth + 1)?;
+            self.value(value, depth + 1)?;
+        }
+        Ok(())
     }
 
     /// Starts fresh counters after validating the supplied codec limits.

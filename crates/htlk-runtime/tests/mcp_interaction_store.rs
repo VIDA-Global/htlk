@@ -1,10 +1,14 @@
 //! Independent connections prove callback intent/results are atomic and replay-safe.
+#[path = "mcp_interaction_store/retention.rs"]
+mod retention;
 #[path = "support/store.rs"]
 mod test_store;
 use htlk_executable::{
     cbor::{Limits, Value},
     digest::hash_bytes,
 };
+use htlk_runtime::store::McpInteractionIngress;
+use htlk_runtime::store::{McpLateEvidence, McpReplySubmission};
 use htlk_runtime::{
     HostContext,
     failure::FailureCode,
@@ -87,24 +91,28 @@ fn competing_claims_and_lost_reply_acknowledgements_never_authorize_duplicate_wo
         let record = first
             .receive_mcp_interaction(
                 &owner,
-                session.id,
-                original.clone(),
-                labels("request"),
-                900,
-                30,
-                8,
+                McpInteractionIngress {
+                    session: session.id,
+                    request: original.clone(),
+                    labels: labels("request"),
+                    deadline_ms: 900,
+                    now_ms: 30,
+                    maximum_records: 8,
+                },
             )
             .await
             .unwrap();
         let replay = second
             .receive_mcp_interaction(
                 &owner,
-                session.id,
-                original.clone(),
-                SecurityLabels::default(),
-                950,
-                31,
-                8,
+                McpInteractionIngress {
+                    session: session.id,
+                    request: original.clone(),
+                    labels: SecurityLabels::default(),
+                    deadline_ms: 950,
+                    now_ms: 31,
+                    maximum_records: 8,
+                },
             )
             .await
             .unwrap();
@@ -137,13 +145,15 @@ fn competing_claims_and_lost_reply_acknowledgements_never_authorize_duplicate_wo
             .complete_mcp_work(
                 &owner,
                 record.id,
-                &alice,
-                "answer",
-                response.clone(),
-                labels("result"),
+                McpReplySubmission {
+                    responder: &alice,
+                    idempotency_key: "answer",
+                    reply: response.clone(),
+                    labels: labels("result"),
+                    now_ms: 50,
+                },
                 Some(Value::Integer(7)),
                 McpWorkDelivery::Completed,
-                50,
             )
             .await
             .unwrap();
@@ -151,13 +161,15 @@ fn competing_claims_and_lost_reply_acknowledgements_never_authorize_duplicate_wo
             .complete_mcp_work(
                 &owner,
                 record.id,
-                &alice,
-                "answer",
-                response.clone(),
-                labels("result"),
+                McpReplySubmission {
+                    responder: &alice,
+                    idempotency_key: "answer",
+                    reply: response.clone(),
+                    labels: labels("result"),
+                    now_ms: 51,
+                },
                 Some(Value::Integer(7)),
                 McpWorkDelivery::Completed,
-                51,
             )
             .await
             .unwrap();
@@ -249,7 +261,17 @@ fn takeover_preserves_uncertainty_and_late_evidence_without_refunding_reservatio
             .await
             .unwrap();
         let record = store
-            .receive_mcp_interaction(&old, session.id, request("1"), labels("request"), 500, 3, 8)
+            .receive_mcp_interaction(
+                &old,
+                McpInteractionIngress {
+                    session: session.id,
+                    request: request("1"),
+                    labels: labels("request"),
+                    deadline_ms: 500,
+                    now_ms: 3,
+                    maximum_records: 8,
+                },
+            )
             .await
             .unwrap();
         assert!(matches!(
@@ -278,13 +300,15 @@ fn takeover_preserves_uncertainty_and_late_evidence_without_refunding_reservatio
                 .complete_mcp_work(
                     &old,
                     record.id,
-                    &alice,
-                    "late",
-                    reply("1"),
-                    labels("late"),
+                    McpReplySubmission {
+                        responder: &alice,
+                        idempotency_key: "late",
+                        reply: reply("1"),
+                        labels: labels("late"),
+                        now_ms: 102
+                    },
                     None,
-                    McpWorkDelivery::Completed,
-                    102
+                    McpWorkDelivery::Completed
                 )
                 .await
                 .unwrap_err(),
@@ -295,13 +319,15 @@ fn takeover_preserves_uncertainty_and_late_evidence_without_refunding_reservatio
                 .complete_mcp_work(
                     &current,
                     record.id,
-                    &alice,
-                    "late",
-                    reply("1"),
-                    labels("late"),
+                    McpReplySubmission {
+                        responder: &alice,
+                        idempotency_key: "late",
+                        reply: reply("1"),
+                        labels: labels("late"),
+                        now_ms: 102
+                    },
                     None,
-                    McpWorkDelivery::Completed,
-                    102
+                    McpWorkDelivery::Completed
                 )
                 .await
                 .unwrap_err(),
@@ -311,10 +337,12 @@ fn takeover_preserves_uncertainty_and_late_evidence_without_refunding_reservatio
             .retain_mcp_late_reply(
                 &old,
                 record.id,
-                reply("1"),
-                labels("late"),
-                McpWorkDelivery::Completed,
-                None,
+                McpLateEvidence {
+                    reply: reply("1"),
+                    labels: labels("late"),
+                    work_delivery: McpWorkDelivery::Completed,
+                    usage: None,
+                },
                 2,
             )
             .await
@@ -361,12 +389,14 @@ fn takeover_preserves_uncertainty_and_late_evidence_without_refunding_reservatio
         let next = store
             .receive_mcp_interaction(
                 &current,
-                fresh.id,
-                request("1"),
-                labels("request"),
-                900,
-                105,
-                8,
+                McpInteractionIngress {
+                    session: fresh.id,
+                    request: request("1"),
+                    labels: labels("request"),
+                    deadline_ms: 900,
+                    now_ms: 105,
+                    maximum_records: 8,
+                },
             )
             .await
             .unwrap();
@@ -439,24 +469,28 @@ fn typed_request_ids_conflicts_deadlines_and_principal_isolation_are_independent
         let first = store
             .receive_mcp_interaction(
                 &owner,
-                session.id,
-                request("1"),
-                SecurityLabels::default(),
-                50,
-                3,
-                2,
+                McpInteractionIngress {
+                    session: session.id,
+                    request: request("1"),
+                    labels: SecurityLabels::default(),
+                    deadline_ms: 50,
+                    now_ms: 3,
+                    maximum_records: 2,
+                },
             )
             .await
             .unwrap();
         let second = store
             .receive_mcp_interaction(
                 &owner,
-                session.id,
-                request("\"1\""),
-                SecurityLabels::default(),
-                50,
-                3,
-                2,
+                McpInteractionIngress {
+                    session: session.id,
+                    request: request("\"1\""),
+                    labels: SecurityLabels::default(),
+                    deadline_ms: 50,
+                    now_ms: 3,
+                    maximum_records: 2,
+                },
             )
             .await
             .unwrap();
@@ -469,12 +503,14 @@ fn typed_request_ids_conflicts_deadlines_and_principal_isolation_are_independent
             store
                 .receive_mcp_interaction(
                     &owner,
-                    session.id,
-                    changed,
-                    SecurityLabels::default(),
-                    50,
-                    4,
-                    2
+                    McpInteractionIngress {
+                        session: session.id,
+                        request: changed,
+                        labels: SecurityLabels::default(),
+                        deadline_ms: 50,
+                        now_ms: 4,
+                        maximum_records: 2
+                    }
                 )
                 .await
                 .unwrap_err(),
@@ -484,12 +520,14 @@ fn typed_request_ids_conflicts_deadlines_and_principal_isolation_are_independent
             store
                 .receive_mcp_interaction(
                     &owner,
-                    session.id,
-                    request("3"),
-                    SecurityLabels::default(),
-                    50,
-                    4,
-                    2
+                    McpInteractionIngress {
+                        session: session.id,
+                        request: request("3"),
+                        labels: SecurityLabels::default(),
+                        deadline_ms: 50,
+                        now_ms: 4,
+                        maximum_records: 2
+                    }
                 )
                 .await
                 .unwrap_err(),
@@ -503,12 +541,14 @@ fn typed_request_ids_conflicts_deadlines_and_principal_isolation_are_independent
             store
                 .receive_mcp_interaction(
                     &bob,
-                    session.id,
-                    request("4"),
-                    SecurityLabels::default(),
-                    50,
-                    4,
-                    2
+                    McpInteractionIngress {
+                        session: session.id,
+                        request: request("4"),
+                        labels: SecurityLabels::default(),
+                        deadline_ms: 50,
+                        now_ms: 4,
+                        maximum_records: 2
+                    }
                 )
                 .await
                 .unwrap_err(),
@@ -526,13 +566,15 @@ fn typed_request_ids_conflicts_deadlines_and_principal_isolation_are_independent
                 .complete_mcp_work(
                     &owner,
                     first.id,
-                    &alice,
-                    "wrong-id",
-                    reply("\"1\""),
-                    SecurityLabels::default(),
+                    McpReplySubmission {
+                        responder: &alice,
+                        idempotency_key: "wrong-id",
+                        reply: reply("\"1\""),
+                        labels: SecurityLabels::default(),
+                        now_ms: 6
+                    },
                     None,
-                    McpWorkDelivery::Completed,
-                    6
+                    McpWorkDelivery::Completed
                 )
                 .await
                 .unwrap_err(),
@@ -543,13 +585,15 @@ fn typed_request_ids_conflicts_deadlines_and_principal_isolation_are_independent
                 .complete_mcp_work(
                     &owner,
                     first.id,
-                    &alice,
-                    "expired",
-                    reply("1"),
-                    SecurityLabels::default(),
+                    McpReplySubmission {
+                        responder: &alice,
+                        idempotency_key: "expired",
+                        reply: reply("1"),
+                        labels: SecurityLabels::default(),
+                        now_ms: 50
+                    },
                     None,
-                    McpWorkDelivery::Completed,
-                    50
+                    McpWorkDelivery::Completed
                 )
                 .await
                 .unwrap_err(),
@@ -657,12 +701,14 @@ fn run_epochs_require_actual_run_authority_and_cannot_use_host_work_budgets() {
             store
                 .receive_mcp_interaction(
                     &owner,
-                    session.id,
-                    request("1"),
-                    SecurityLabels::default(),
-                    190,
-                    151,
-                    8
+                    McpInteractionIngress {
+                        session: session.id,
+                        request: request("1"),
+                        labels: SecurityLabels::default(),
+                        deadline_ms: 190,
+                        now_ms: 151,
+                        maximum_records: 8
+                    }
                 )
                 .await
                 .unwrap_err(),
@@ -690,10 +736,10 @@ fn acknowledged_callback_error_does_not_prove_underlying_model_completion() {
         let alice = host("alice");
         let owner = store.acquire_mcp_owner(&alice, "model", 1, 1000).await.unwrap();
         let session = store.open_mcp_epoch(&owner, hash_bytes(b"server"), 2).await.unwrap();
-        let record = store.receive_mcp_interaction(&owner, session.id, request("1"), labels("private"), 900, 3, 8).await.unwrap();
+        let record = store.receive_mcp_interaction(&owner,McpInteractionIngress{session: session.id,request: request("1"),labels: labels("private"),deadline_ms: 900,now_ms: 3,maximum_records: 8}).await.unwrap();
         store.begin_mcp_work(&owner, record.id, 4, 8, 1).await.unwrap();
         let error = br#"{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"Provider timeout","data":{"completed":true}}}"#.to_vec();
-        let recorded = store.complete_mcp_work(&owner, record.id, &alice, "timeout", error.clone(), SecurityLabels::default(), None, McpWorkDelivery::Uncertain, 5).await.unwrap();
+        let recorded = store.complete_mcp_work(&owner,record.id,McpReplySubmission{responder: &alice,idempotency_key: "timeout",reply: error.clone(),labels: SecurityLabels::default(),now_ms: 5},None,McpWorkDelivery::Uncertain).await.unwrap();
         assert_eq!(recorded.state, McpWorkState::Result);
         assert!(recorded.outstanding);
         assert_eq!(recorded.work_delivery, McpWorkDelivery::Uncertain);
@@ -701,16 +747,16 @@ fn acknowledged_callback_error_does_not_prove_underlying_model_completion() {
         store.record_mcp_delivery(&owner, record.id, true, 7).await.unwrap();
         assert_eq!(store.mcp_owner_usage(&owner).await.unwrap(), McpOwnerUsage { calls_spent: 1, outstanding: 1 });
         assert!(matches!(store.begin_mcp_work(&owner, record.id, 8, 8, 1).await.unwrap(), McpWorkClaim::Existing(_)));
-        let unknown = store.retain_mcp_late_reply(&owner, record.id, error.clone(), labels("later"), McpWorkDelivery::Uncertain, None, 4).await.unwrap();
+        let unknown = store.retain_mcp_late_reply(&owner,record.id,McpLateEvidence{reply: error.clone(),labels: labels("later"),work_delivery: McpWorkDelivery::Uncertain,usage: None},4).await.unwrap();
         assert_eq!(store.settle_mcp_work(&owner, record.id, unknown, 9).await.unwrap_err(), StoreError::Invalid);
-        let completion = store.retain_mcp_late_reply(&owner, record.id, reply("1"), labels("later"), McpWorkDelivery::Completed, Some(Value::Integer(12)), 4).await.unwrap();
+        let completion = store.retain_mcp_late_reply(&owner,record.id,McpLateEvidence{reply: reply("1"),labels: labels("later"),work_delivery: McpWorkDelivery::Completed,usage: Some(Value::Integer(12))},4).await.unwrap();
         let settled = store.settle_mcp_work(&owner, record.id, completion, 10).await.unwrap();
         assert_eq!(settled.state, McpWorkState::Result);
         assert_eq!(settled.reply.as_deref(), Some(error.as_slice()), "reconciliation cannot replace the already-sent reply");
         assert_eq!(settled.work_delivery, McpWorkDelivery::Completed);
         assert!(!settled.outstanding);
         assert_eq!(store.mcp_owner_usage(&owner).await.unwrap(), McpOwnerUsage { calls_spent: 1, outstanding: 0 });
-        let repeated = store.complete_mcp_work(&owner, record.id, &alice, "timeout", error, SecurityLabels::default(), None, McpWorkDelivery::Uncertain, 11).await.unwrap();
+        let repeated = store.complete_mcp_work(&owner,record.id,McpReplySubmission{responder: &alice,idempotency_key: "timeout",reply: error,labels: SecurityLabels::default(),now_ms: 11},None,McpWorkDelivery::Uncertain).await.unwrap();
         assert_eq!(repeated.revision, settled.revision, "old receipts remain historical after reconciliation");
         let evidence = store.mcp_late_replies(&owner, record.id, None, 4).await.unwrap();
         let completed = evidence.iter().find(|entry| entry.digest == completion).unwrap();
@@ -737,12 +783,14 @@ fn predispatch_refusals_and_cancellation_replies_do_not_invent_work_completion()
         let denied = store
             .receive_mcp_interaction(
                 &owner,
-                session.id,
-                request("1"),
-                SecurityLabels::default(),
-                900,
-                3,
-                8,
+                McpInteractionIngress {
+                    session: session.id,
+                    request: request("1"),
+                    labels: SecurityLabels::default(),
+                    deadline_ms: 900,
+                    now_ms: 3,
+                    maximum_records: 8,
+                },
             )
             .await
             .unwrap();
@@ -752,13 +800,15 @@ fn predispatch_refusals_and_cancellation_replies_do_not_invent_work_completion()
             .complete_mcp_work(
                 &owner,
                 denied.id,
-                &alice,
-                "refused",
-                error,
-                SecurityLabels::default(),
+                McpReplySubmission {
+                    responder: &alice,
+                    idempotency_key: "refused",
+                    reply: error,
+                    labels: SecurityLabels::default(),
+                    now_ms: 4,
+                },
                 None,
                 McpWorkDelivery::NotStarted,
-                4,
             )
             .await
             .unwrap();
@@ -774,12 +824,14 @@ fn predispatch_refusals_and_cancellation_replies_do_not_invent_work_completion()
         let pending = store
             .receive_mcp_interaction(
                 &owner,
-                session.id,
-                request("2"),
-                SecurityLabels::default(),
-                20,
-                5,
-                8,
+                McpInteractionIngress {
+                    session: session.id,
+                    request: request("2"),
+                    labels: SecurityLabels::default(),
+                    deadline_ms: 20,
+                    now_ms: 5,
+                    maximum_records: 8,
+                },
             )
             .await
             .unwrap();

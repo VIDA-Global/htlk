@@ -1,4 +1,6 @@
 //! Actual nested client services, addressed replies, and durable callback deduplication.
+#[path = "mcp_callbacks/authority.rs"]
+mod authority;
 #[path = "support/store.rs"]
 mod test_store;
 use htlk_executable::{
@@ -29,6 +31,7 @@ import {createInterface} from 'node:readline';
 const send=value=>process.stdout.write(JSON.stringify(value)+'\n');
 const sample={jsonrpc:'2.0',id:'sample',method:'sampling/createMessage',params:{messages:[{role:'user',content:{type:'text',text:'Question'}}],maxTokens:10,modelPreferences:{hints:[{name:'preferred'}]}}};
 let parent, first, replies=0;
+const reject=code=>send({jsonrpc:'2.0',id:parent,error:{code:-32603,message:`callback check ${code}`}});
 for await(const line of createInterface({input:process.stdin})) {
   const r=JSON.parse(line);
   if(r.method==='initialize') {
@@ -38,18 +41,18 @@ for await(const line of createInterface({input:process.stdin})) {
   else if(r.method==='tools/call') {parent=r.id;send(sample);}
   else if(r.method==='ping') send({jsonrpc:'2.0',id:r.id,result:{}});
   else if(r.id==='sample') {
-    if(r.error) process.exit(22);
+    if(r.error) {reject(22);continue;}
     if(++replies===1) {first=JSON.stringify(r.result);send({jsonrpc:'2.0',id:'barrier',method:'ping'});}
     else {
-      if(first!==JSON.stringify(r.result)) process.exit(23);
+      if(first!==JSON.stringify(r.result)) {reject(23);continue;}
       send({jsonrpc:'2.0',id:'form',method:'elicitation/create',params:{message:'Choose amount',requestedSchema:{type:'object',properties:{amount:{type:'number',minimum:0,maximum:10}},required:['amount']}}});
     }
   } else if(r.id==='barrier') send(sample);
   else if(r.id==='form') {
-    if(r.result?.action!=='accept' || r.result.content.amount!==1.5) process.exit(24);
+    if(r.result?.action!=='accept' || r.result.content?.amount!==1.5) {reject(24);continue;}
     send({jsonrpc:'2.0',id:'url',method:'elicitation/create',params:{mode:'url',message:'Authorize externally',elicitationId:'external',url:'https://example.invalid/authorize'}});
   } else if(r.id==='url') {
-    if(r.result?.action!=='accept' || r.result.content!==undefined) process.exit(25);
+    if(r.result?.action!=='accept' || r.result.content!==undefined) {reject(25);continue;}
     send({jsonrpc:'2.0',method:'notifications/elicitation/complete',params:{elicitationId:'external'}});
     send({jsonrpc:'2.0',id:parent,result:{content:[],structuredContent:{callbackReplies:replies,completed:true}}});
   } else process.exit(26);
@@ -77,6 +80,14 @@ impl McpClientAuthorizer for Policy {
         actor: &HostContext,
         action: McpClientAuthorization<'_>,
     ) -> Result<(), RuntimeFailure> {
+        if matches!(actor.principal(), "list-only" | "unavailable") {
+            if matches!(action.action, McpClientAction::List) {
+                return Ok(());
+            }
+            if actor.principal() == "unavailable" {
+                return Err(RuntimeFailure::new(FailureCode::Invariant));
+            }
+        }
         if actor.principal() != action.owner.host().principal() {
             return Err(RuntimeFailure::new(FailureCode::Policy));
         }
@@ -162,7 +173,7 @@ fn sampling_and_addressed_elicitation_finish_inside_one_tool_without_reader_leas
         let (events, mut receive) = tokio::sync::mpsc::channel(16);
         let config = McpClientConfig::new(
             McpClientLimits {
-                timeout_ms: 5000,
+                timeout_ms: test_store::io_budget_ms(5000),
                 ..Default::default()
             },
             BTreeMap::from([
@@ -241,14 +252,7 @@ fn sampling_and_addressed_elicitation_finish_inside_one_tool_without_reader_leas
                 }
                 let result = if kind == "form" {
                     assert!(
-                        host.respond(
-                            &caller,
-                            &owner,
-                            id,
-                            request_digest,
-                            doc(r#"{"action":"accept","content":{"amount":99}}"#),
-                            "bad"
-                        )
+                        host.respond(&caller,&owner,id,McpInteractionResponse{request_digest,result: doc(r#"{"action":"accept","content":{"amount":99}}"#),idempotency_key: "bad"})
                         .await
                         .is_err()
                     );
@@ -257,11 +261,11 @@ fn sampling_and_addressed_elicitation_finish_inside_one_tool_without_reader_leas
                     doc(r#"{"action":"accept"}"#)
                 };
                 let receipt = host
-                    .respond(&caller, &owner, id, request_digest, result.clone(), kind)
+                    .respond(&caller,&owner,id,McpInteractionResponse{request_digest,result: result.clone(),idempotency_key: kind})
                     .await
                     .unwrap();
                 let repeated = host
-                    .respond(&caller, &owner, id, request_digest, result, kind)
+                    .respond(&caller,&owner,id,McpInteractionResponse{request_digest,result,idempotency_key: kind})
                     .await
                     .unwrap();
                 assert_eq!(receipt, repeated);
@@ -269,20 +273,23 @@ fn sampling_and_addressed_elicitation_finish_inside_one_tool_without_reader_leas
             }
             ids
         };
-        let (reply, ids) = tokio::time::timeout(Duration::from_secs(8), async {
-            tokio::join!(
-                session.request(
-                    "tools/call",
-                    doc(r#"{"name":"nested"}"#),
-                    Arc::new(McpCancellation::new())
-                ),
-                interaction_client
-            )
+        let invoke = async {
+            let reply = session.request(
+                "tools/call",
+                doc(r#"{"name":"nested"}"#),
+                Arc::new(McpCancellation::new())
+            ).await;
+            assert_eq!(reply.delivery, McpDelivery::ResponseReceived, "{reply:?}");
+            reply.result.unwrap().unwrap()
+        };
+        let (result, ids) = tokio::time::timeout(Duration::from_millis(test_store::io_budget_ms(8000)), async {
+            tokio::join!(invoke, interaction_client)
         })
         .await
         .unwrap();
-        assert_eq!(reply.delivery, McpDelivery::ResponseReceived, "{reply:?}");
-        assert!(reply.result.unwrap().is_ok());
+        let summary = field(result.value(), "structuredContent");
+        assert_eq!(field(summary, "callbackReplies"), &Value::Integer(2));
+        assert_eq!(field(summary, "completed"), &Value::Bool(true));
         assert_eq!(
             model.calls.load(Ordering::SeqCst),
             1,
@@ -302,6 +309,7 @@ fn sampling_and_addressed_elicitation_finish_inside_one_tool_without_reader_leas
             if view.record.usage.is_some() { sample = Some(view); }
         }
         let sample = sample.unwrap();
+        authority::inspect(&host, &owner, &sample).await;
         assert_eq!(sample.record.send_attempts, 2);
         assert_eq!(
             field(sample.record.usage.as_ref().unwrap(), "output_tokens"),
@@ -343,6 +351,7 @@ fn blocking_callback_cannot_block_io_and_deadline_keeps_late_work_as_evidence() 
         let config = McpClientConfig::new(McpClientLimits { timeout_ms: 300, ..Default::default() },
             BTreeMap::from([(McpClientService::Sampling, Arc::new(SlowModel { started }) as Arc<dyn McpClientHandler>)]), None).unwrap()
             .with_persistence(persistence).with_authorizer(Arc::new(Policy));
+        let host = McpInteractionHost::new(config.clone()).unwrap();
         let client = NativeMcpClient::new(config).unwrap();
         let script = r#"
             import {createInterface} from 'node:readline';
@@ -379,11 +388,13 @@ fn blocking_callback_cannot_block_io_and_deadline_keeps_late_work_as_evidence() 
         }).await.unwrap();
         assert_eq!(late[0].work_delivery, McpWorkDelivery::Completed);
         assert!(store.mcp_interaction(&owner, id).await.unwrap().outstanding);
+        authority::settle(&host,&owner,id,late[0].digest).await;
+        assert_eq!(store.mcp_owner_usage(&owner).await.unwrap(), McpOwnerUsage { calls_spent: 1, outstanding: 0 });
         client.shutdown().await.unwrap();
     });
 }
 
-struct CountModel(AtomicUsize);
+struct CountModel(Mutex<Vec<Digest>>);
 struct PeerProcess(std::process::Child);
 impl Drop for PeerProcess {
     fn drop(&mut self) {
@@ -398,7 +409,7 @@ impl McpClientHandler for CountModel {
         _: &'a JsonDocument,
     ) -> McpServiceFuture<'a> {
         Box::pin(async move {
-            self.0.fetch_add(1, Ordering::SeqCst);
+            self.0.lock().unwrap().push(context.interaction_id);
             assert_eq!(context.attribution, McpAttribution::ResponseStream);
             McpServiceOutcome::completed(doc(
                 r#"{"role":"assistant","model":"actual","content":{"type":"text","text":"Answer"}}"#,
@@ -409,6 +420,12 @@ impl McpClientHandler for CountModel {
 
 #[test]
 fn lost_http_reply_acknowledgement_retries_saved_bytes_without_another_model_call() {
+    for (mode, attempts) in [("retry", 2), ("lost", 2), ("invalid", 1)] {
+        callback_ack(mode, attempts);
+    }
+}
+
+fn callback_ack(mode: &str, attempts: i64) {
     use std::io::BufRead;
     let mut peer = PeerProcess(
         std::process::Command::new("node")
@@ -417,6 +434,7 @@ fn lost_http_reply_acknowledgement_retries_saved_bytes_without_another_model_cal
                 "/../../tests/support/bidirectional_mcp_peer.mjs"
             ))
             .env("GET_MODE", "405")
+            .env("CALLBACK_ACK", mode)
             .stdout(std::process::Stdio::piped())
             .spawn()
             .unwrap(),
@@ -436,7 +454,7 @@ fn lost_http_reply_acknowledgement_retries_saved_bytes_without_another_model_cal
             .acquire_owner(&caller, "http", 120_000)
             .await
             .unwrap();
-        let model = Arc::new(CountModel(AtomicUsize::new(0)));
+        let model = Arc::new(CountModel(Mutex::new(vec![])));
         let config = McpClientConfig::new(
             McpClientLimits::default(),
             BTreeMap::from([(
@@ -489,9 +507,13 @@ fn lost_http_reply_acknowledgement_retries_saved_bytes_without_another_model_cal
                 field(result.value(), "structuredContent"),
                 "callbackReplies"
             ),
-            &Value::Integer(2)
+            &Value::Integer(attempts)
         );
-        assert_eq!(model.0.load(Ordering::SeqCst), 1);
+        let id = {
+            let calls = model.0.lock().unwrap();
+            assert_eq!(calls.len(), 1);
+            calls[0]
+        };
         assert_eq!(
             store.mcp_owner_usage(&owner).await.unwrap(),
             McpOwnerUsage {
@@ -500,5 +522,12 @@ fn lost_http_reply_acknowledgement_retries_saved_bytes_without_another_model_cal
             }
         );
         client.shutdown().await.unwrap();
+        let saved = store.mcp_interaction(&owner, id).await.unwrap();
+        assert_eq!(saved.send_attempts, attempts as u64, "{mode}");
+        assert_eq!(saved.work_delivery, McpWorkDelivery::Completed);
+        assert!(saved.reply.is_some());
+        if mode != "retry" {
+            assert!(!saved.transport_accepted);
+        }
     });
 }

@@ -100,6 +100,17 @@ impl ExecutionLimits {
     /// # Errors
     /// Returns codec configuration, conversion-limit, or allocation errors.
     pub fn to_value(&self, limits: &Limits) -> Result<Value, ExecutionOptionsError> {
+        self.check_wire(limits)?;
+        let mut fields = Vec::new();
+        for ((field, _), value) in LIMIT_FIELDS.iter().zip(&self.values) {
+            if let Some(value) = value {
+                push(&mut fields, (owned(field)?, Value::Integer(*value as i64)))?;
+            }
+        }
+        Ok(Value::Map(Map::try_from_entries(fields)?))
+    }
+
+    fn check_wire(&self, limits: &Limits) -> Result<(), ExecutionOptionsError> {
         let mut accounting = RecordAccounting::new(limits)?;
         accounting.collection(self.values.iter().flatten().count(), 0)?;
         // Bound all conversion before constructing the map.
@@ -109,13 +120,7 @@ impl ExecutionLimits {
                 accounting.integer(*value as i64, 1)?;
             }
         }
-        let mut fields = Vec::new();
-        for ((field, _), value) in LIMIT_FIELDS.iter().zip(&self.values) {
-            if let Some(value) = value {
-                push(&mut fields, (owned(field)?, Value::Integer(*value as i64)))?;
-            }
-        }
-        Ok(Value::Map(Map::try_from_entries(fields)?))
+        Ok(())
     }
 
     /// Validates an already decoded record under the codec limits. Null is not
@@ -240,11 +245,8 @@ impl RetryPolicy {
     /// Returns codec configuration, conversion-limit, or allocation errors.
     pub fn to_value(&self, limits: &Limits) -> Result<Value, ExecutionOptionsError> {
         self.check_wire(limits)?;
-        let mut codes = Vec::new();
-        codes.try_reserve_exact(self.on.len()).map_err(allocation)?;
-        for code in &self.on {
-            codes.push(Value::Text(owned(code)?));
-        }
+
+        let codes = self.code_values()?;
         let mut delays = Vec::new();
         delays
             .try_reserve_exact(self.backoff_ms.len())
@@ -260,6 +262,15 @@ impl RetryPolicy {
                 Value::Integer(self.max_attempts as i64),
             ),
         ])?))
+    }
+
+    fn code_values(&self) -> Result<Vec<Value>, ExecutionOptionsError> {
+        let mut codes = Vec::new();
+        codes.try_reserve_exact(self.on.len()).map_err(allocation)?;
+        for code in &self.on {
+            codes.push(Value::Text(owned(code)?));
+        }
+        Ok(codes)
     }
 
     /// Reads canonical policy data without repairing order or inferring fields.
@@ -292,23 +303,54 @@ impl RetryPolicy {
         validate_integer(self.max_attempts, "max_attempts", true)?;
         delay_count(self.max_attempts, self.backoff_ms.len())?;
         accounting.collection(3, 0)?;
+
+        self.charge_codes(&mut accounting)?;
+        self.charge_delays(&mut accounting)?;
+        accounting.text("max_attempts", 1)?;
+        accounting.integer(self.max_attempts as i64, 1)?;
+        Ok(())
+    }
+
+    fn charge_codes(
+        &self,
+        accounting: &mut RecordAccounting<'_>,
+    ) -> Result<(), ExecutionOptionsError> {
         accounting.text("on", 1)?;
         accounting.collection(self.on.len(), 1)?;
         for code in &self.on {
             accounting.text(code, 2)?;
         }
+        Ok(())
+    }
+    fn charge_delays(
+        &self,
+        accounting: &mut RecordAccounting<'_>,
+    ) -> Result<(), ExecutionOptionsError> {
         accounting.text("backoff_ms", 1)?;
         accounting.collection(self.backoff_ms.len(), 1)?;
         for delay in &self.backoff_ms {
             validate_integer(*delay, "backoff_ms item", false)?;
             accounting.integer(*delay as i64, 2)?;
         }
-        accounting.text("max_attempts", 1)?;
-        accounting.integer(self.max_attempts as i64, 1)?;
         Ok(())
     }
-
     fn parse(value: &Value) -> Result<Self, ExecutionOptionsError> {
+        let map = Self::checked_fields(value)?;
+        // Establish every top-level field's representation before numeric or
+        // list-content checks. All names are fixed schema terms.
+        let backoff = array(map.get("backoff_ms").expect("field checked"), "backoff_ms")?;
+        let attempts = map.get("max_attempts").expect("field checked");
+        if !matches!(attempts, Value::Integer(_)) {
+            return Err(ExecutionOptionsError::InvalidFieldType("max_attempts"));
+        }
+        let codes = array(map.get("on").expect("field checked"), "on")?;
+        let max_attempts = integer(attempts, "max_attempts", true)?;
+        delay_count(max_attempts, backoff.len())?;
+
+        Self::validate_lists(backoff, codes)?;
+        Self::copy_lists(max_attempts, backoff, codes)
+    }
+    fn checked_fields(value: &Value) -> Result<&Map, ExecutionOptionsError> {
         let Value::Map(map) = value else {
             return Err(ExecutionOptionsError::ExpectedRecord("retry policy"));
         };
@@ -320,16 +362,9 @@ impl RetryPolicy {
                 return Err(ExecutionOptionsError::MissingField(field));
             }
         }
-        // Establish every top-level field's representation before numeric or
-        // list-content checks. All names are fixed schema terms.
-        let backoff = array(map.get("backoff_ms").expect("field checked"), "backoff_ms")?;
-        let attempts = map.get("max_attempts").expect("field checked");
-        if !matches!(attempts, Value::Integer(_)) {
-            return Err(ExecutionOptionsError::InvalidFieldType("max_attempts"));
-        }
-        let codes = array(map.get("on").expect("field checked"), "on")?;
-        let max_attempts = integer(attempts, "max_attempts", true)?;
-        delay_count(max_attempts, backoff.len())?;
+        Ok(map)
+    }
+    fn validate_lists(backoff: &[Value], codes: &[Value]) -> Result<(), ExecutionOptionsError> {
         for delay in backoff {
             integer(delay, "backoff_ms item", false)?;
         }
@@ -343,6 +378,13 @@ impl RetryPolicy {
             }
             previous = Some(code);
         }
+        Ok(())
+    }
+    fn copy_lists(
+        max_attempts: u64,
+        backoff: &[Value],
+        codes: &[Value],
+    ) -> Result<Self, ExecutionOptionsError> {
         // Input was bounded before parse; validate the entire policy before
         // copying its variable-sized lists. Never allocate from max_attempts.
         let mut on = Vec::new();
@@ -484,6 +526,22 @@ impl fmt::Display for ExecutionOptionsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Codec(error) => write!(f, "execution options: {error}"),
+            Self::DelayCountMismatch { expected, actual } => {
+                write!(f, "expected {expected} retry delays, got {actual}")
+            }
+            Self::NonCanonicalCodes => f.write_str("retry codes must be unique and UTF-8 sorted"),
+            Self::LimitExceeded { limit, maximum } => {
+                write!(f, "execution option limit exceeded: {limit:?} ({maximum})")
+            }
+            Self::AllocationFailed => f.write_str("execution option allocation failed"),
+
+            other => other.field_message(f),
+        }
+    }
+}
+impl ExecutionOptionsError {
+    fn field_message(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
             Self::ExpectedRecord(record) => write!(f, "expected {record} record"),
             Self::UnknownField(record) => write!(f, "unknown field in {record}"),
             Self::MissingField(field) => write!(f, "missing execution option field: {field}"),
@@ -494,14 +552,8 @@ impl fmt::Display for ExecutionOptionsError {
                 write!(f, "execution option must be in 0..=i64::MAX: {field}")
             }
             Self::ZeroNotAllowed(field) => write!(f, "execution option must be positive: {field}"),
-            Self::DelayCountMismatch { expected, actual } => {
-                write!(f, "expected {expected} retry delays, got {actual}")
-            }
-            Self::NonCanonicalCodes => f.write_str("retry codes must be unique and UTF-8 sorted"),
-            Self::LimitExceeded { limit, maximum } => {
-                write!(f, "execution option limit exceeded: {limit:?} ({maximum})")
-            }
-            Self::AllocationFailed => f.write_str("execution option allocation failed"),
+
+            _ => unreachable!("not a field error"),
         }
     }
 }

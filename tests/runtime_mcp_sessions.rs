@@ -208,7 +208,14 @@ fn compiled_browser_and_sandbox_sequences_preserve_state_and_isolate_concurrent_
                 ),
             ] {
                 let peer = Peer::new(transport, "stateful");
-                let harness = Harness::new(Some(&peer), 2).await;
+                // Session-local handles require an uninterrupted ownership generation.
+                let harness = Harness::launch(
+                    Some(peer.adapter()),
+                    2,
+                    Arc::new(e2e::Policy),
+                    htlk::runtime::execution::ExecutionConfig::default().lease_ms,
+                )
+                .await;
                 let graph = harness
                     .compiler
                     .compile_source(source, &catalogs(peer.transport))
@@ -238,6 +245,10 @@ fn compiled_browser_and_sandbox_sequences_preserve_state_and_isolate_concurrent_
                 }
                 for (run, marker) in runs {
                     let view = terminal(&harness.runtime, &run).await;
+                    assert_eq!(
+                        view.header.fence, 1,
+                        "{transport}: session owner changed for {run}"
+                    );
                     assert_eq!(
                         view.header.status,
                         RunStatus::Succeeded,
@@ -504,9 +515,20 @@ fn engine_failure_cancellation_and_shutdown_clean_up_owned_sessions() {
                 )
                 .await
                 .unwrap();
-            let deadline = Instant::now() + Duration::from_secs(5);
+            // Registration and durable intent publication precede the first
+            // observed tool call. Allow the same backend overhead as the run.
+            let deadline =
+                Instant::now() + Duration::from_millis(support::store::io_budget_ms(5000));
             while peer.calls().is_empty() {
-                assert!(Instant::now() < deadline);
+                if Instant::now() >= deadline {
+                    let header = harness.store.run_header(&run.run_id).await.unwrap();
+                    panic!(
+                        "{stop}: dispatch stalled at {:?}, sequence {}, initializations {}",
+                        header.status,
+                        header.sequence,
+                        methods(&peer, "initialize").len()
+                    );
+                }
                 actix::clock::sleep(Duration::from_millis(2)).await;
             }
             if stop == "cancel" {

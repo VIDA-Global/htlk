@@ -1,0 +1,171 @@
+use super::*;
+mod approvals;
+use crate::clock::CoordinatorClock;
+
+fn reply(
+    runtime: &Runtime,
+    lease: &RunLease,
+    actor: &HostContext,
+    wait: WaitId,
+    answer: bool,
+    key: &str,
+) -> Command {
+    let value = Value::Bool(answer);
+    let target = wait.to_string();
+    let digest = host_request_digest(
+        actor.principal(),
+        "submit_reply",
+        &target,
+        &value,
+        &runtime.config.limits,
+    )
+    .unwrap();
+    Command {
+        run: lease.run_id().clone(),
+        context: actor.clone(),
+        target,
+        key: key.into(),
+        digest,
+        method: "submit_reply".into(),
+        operation: Operation::Reply { wait, value },
+    }
+}
+
+#[actix::test]
+async fn competing_host_replays_cannot_advance_the_journal_or_replace_an_accepted_answer() {
+    let (runtime, actor, lease, wait) = step::tests::waiting_run().await;
+    let submit = |value, key| reply(&runtime, &lease, &actor, wait, value, key);
+    let execute = |command| apply(runtime.clone(), lease.clone(), command);
+    let command = submit(false, "first");
+    let receipt = execute(command.clone()).await.unwrap();
+    assert_eq!(string(&receipt, "disposition").unwrap(), "accepted");
+    let header = runtime.store.run_header(lease.run_id()).await.unwrap();
+    let notices = runtime.store.pending_outbox(1).await.unwrap();
+    assert_eq!(execute(command.clone()).await.unwrap(), receipt);
+    let (saved, writes) = reply_writes(&runtime, &lease, &command, wait, &Value::Bool(false))
+        .await
+        .unwrap();
+    assert_eq!(saved, receipt);
+    assert!(writes.is_empty());
+    assert_eq!(execute(submit(false, "second")).await.unwrap(), receipt);
+    for key in ["first", "second"] {
+        assert_eq!(
+            execute(submit(true, key)).await.unwrap_err().code(),
+            FailureCode::IdempotencyConflict
+        );
+    }
+    assert_eq!(
+        runtime.store.run_header(lease.run_id()).await.unwrap(),
+        header
+    );
+    assert_eq!(runtime.store.pending_outbox(1).await.unwrap(), notices);
+}
+
+struct Deadline(i64);
+impl CoordinatorClock for Deadline {
+    fn now_ms(&self) -> Result<i64, crate::failure::RuntimeFailure> {
+        Ok(self.0)
+    }
+}
+
+#[actix::test]
+async fn queued_input_checks_terminal_run_wait_and_invocation_before_publishing() {
+    for target in ["run", "invocation", "expired", "cancelled"] {
+        let (runtime, actor, lease, wait) = step::tests::waiting_run().await;
+        let command = reply(&runtime, &lease, &actor, wait, true, "queued");
+        let record = runtime
+            .store
+            .record(lease.run_id(), &key(RecordFamily::Wait, wait))
+            .await
+            .unwrap();
+        let (writes, status) = match target {
+            "run" => (vec![], Some(RunStatus::Cancelled)),
+            "invocation" => {
+                let owner = wait_invocation(&runtime, &lease, &record).await.unwrap();
+                (vec![update(&owner, owner.payload.clone(), true)], None)
+            }
+            state => {
+                let payload =
+                    replace(&record.payload, [("state", Value::Text(state.into()))]).unwrap();
+                (vec![update(&record, payload, true)], None)
+            }
+        };
+        step::commit(&runtime, &lease, target.into(), writes, status)
+            .await
+            .unwrap();
+        let before = runtime.store.run_header(lease.run_id()).await.unwrap();
+        let result = reply_writes(&runtime, &lease, &command, wait, &Value::Bool(true)).await;
+        let expected = if target == "expired" {
+            FailureCode::WaitExpired
+        } else {
+            FailureCode::Cancelled
+        };
+        assert_eq!(result.unwrap_err().code(), expected);
+        assert_eq!(
+            runtime.store.run_header(lease.run_id()).await.unwrap(),
+            before
+        );
+        assert!(recorded(&runtime, &command).await.unwrap().is_none());
+    }
+}
+
+#[actix::test]
+async fn input_wait_rejects_approval_and_expired_commands_without_receipts() {
+    let (runtime, actor, lease, wait) = step::tests::waiting_run().await;
+    let run = lease.run_id();
+    let record = runtime
+        .store
+        .record(run, &key(RecordFamily::Wait, wait))
+        .await
+        .unwrap();
+    let before = runtime.store.run_header(run).await.unwrap();
+    let expires = number(&record.payload, "expires_at").unwrap();
+    let runtime = Arc::new(
+        Arc::into_inner(runtime)
+            .unwrap()
+            .with_clock(Arc::new(Deadline(expires))),
+    );
+    assert_eq!(
+        runtime
+            .submit_approval(&actor, wait, Digest::from_bytes([8; 32]), true, "approve")
+            .await
+            .unwrap_err()
+            .code(),
+        FailureCode::Policy
+    );
+    assert_eq!(
+        runtime
+            .cancel_run(&actor, run, "stop", "")
+            .await
+            .unwrap_err()
+            .code(),
+        FailureCode::Input
+    );
+    for (key, code) in [
+        ("", FailureCode::Input),
+        ("expired", FailureCode::WaitExpired),
+    ] {
+        assert_eq!(
+            runtime
+                .submit_reply(&actor, wait, Value::Bool(false), key)
+                .await
+                .unwrap_err()
+                .code(),
+            code
+        );
+    }
+    let command = reply(&runtime, &lease, &actor, wait, false, "expired");
+    assert_eq!(
+        apply(runtime.clone(), lease.clone(), command.clone())
+            .await
+            .unwrap_err()
+            .code(),
+        FailureCode::WaitExpired
+    );
+    assert!(recorded(&runtime, &command).await.unwrap().is_none());
+    assert_eq!(runtime.store.run_header(run).await.unwrap(), before);
+    assert_eq!(
+        runtime.store.record(run, &record.key).await.unwrap(),
+        record
+    );
+}

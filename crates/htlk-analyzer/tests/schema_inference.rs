@@ -106,6 +106,50 @@ fn replace_path(value: &Value, path: &[&str], replacement: Value) -> Value {
 }
 
 #[test]
+fn selected_and_excluded_sources_share_one_identity_space_and_only_selected_counts() {
+    let limits = Limits::default();
+    let policy = InferencePolicy::default();
+    let mut excluded = sample("excluded", "false");
+    excluded.observation.truncated = true;
+    let revision = infer(&[sample("selected", "null"), excluded]);
+    for (path, value) in [
+        (vec!["samples"], Value::Array(vec![])),
+        (
+            vec!["excluded_samples", "0", "reference"],
+            Value::Text("selected".into()),
+        ),
+        (vec!["observations", "", "present"], Value::Integer(0)),
+        (vec!["observations", "", "total"], Value::Integer(2)),
+        (
+            vec!["observations", "", "total"],
+            Value::Integer(policy.limits.nodes as i64 + 1),
+        ),
+        (
+            vec!["observations", ""],
+            json(r#"{"present":1,"total":1,"guess":{}}"#)
+                .value()
+                .clone(),
+        ),
+    ] {
+        let forged = replace_path(revision.evidence().value(), &path, value);
+        let doc = JsonDocument::from_value(&forged, &limits).unwrap();
+        assert!(
+            InferenceRevision::from_documents(revision.schema().clone(), doc, &limits).is_err()
+        );
+    }
+    let mut unsanitized = sample("raw", "{}");
+    unsanitized
+        .excluded_fields
+        .push(JsonPointer::new("/private", &limits).unwrap());
+    for invalid in [sample("", "null"), unsanitized] {
+        assert!(matches!(
+            infer_schema(&[invalid], context(), &policy, &limits),
+            Err(E::Shape(_))
+        ));
+    }
+}
+
+#[test]
 fn independent_revision_ingress_rejects_forged_sample_eligibility_and_metadata() {
     let limits = Limits::default();
     let revision = infer(&[

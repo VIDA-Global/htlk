@@ -13,8 +13,8 @@ mod graph_recovery;
 mod support;
 
 use htlk::runtime::{
-    Authorization, HostContext, NativeRegistry, Runtime, RuntimeConfig, RuntimeError,
-    RuntimePolicy,
+    Authorization, HostContext, NativeRegistry, RunStartRequest, Runtime, RuntimeConfig,
+    RuntimeError, RuntimePolicy,
     clock::CoordinatorClock,
     failure::{FailureCode, RuntimeFailure},
     identity::RunId,
@@ -158,10 +158,10 @@ fn absolute_admission_checks_the_locked_clock_and_replays_the_original_bound() {
         let fp = graph.fingerprint;
         let input = BTreeMap::new();
         // Warm the ID allocator. The next contended writer is initialization.
-        let original = runtime.start_run_not_after(&host, fp, &input, "absolute", None, 1_100).await.unwrap();
+        let original = runtime.start_run_not_after(RunStartRequest{context:&host,fingerprint:fp,inputs:&input,idempotency_key:"absolute",limits:None}, 1_100).await.unwrap();
         assert_deadline(&store, &original.run_id, 1_100).await;
         let tight = ExecutionLimits::new().with_timeout_ms(50).unwrap();
-        let stricter = runtime.start_run_not_after(&host, fp, &input, "stricter", Some(&tight), 1_100).await.unwrap();
+        let stricter = runtime.start_run_not_after(RunStartRequest{context:&host,fingerprint:fp,inputs:&input,idempotency_key:"stricter",limits:Some(&tight)}, 1_100).await.unwrap();
         assert_deadline(&store, &stricter.run_id, 1_050).await;
         let relative = runtime.start_run(&host, fp, &input, "relative", Some(&tight)).await.unwrap();
         assert_deadline(&store, &relative.run_id, 1_050).await;
@@ -185,19 +185,19 @@ fn absolute_admission_checks_the_locked_clock_and_replays_the_original_bound() {
             }
         });
         locked.await.unwrap();
-        let denied = runtime.start_run_not_after(&host, fp, &input, "expired-fresh", None, 1_100).await;
+        let denied = runtime.start_run_not_after(RunStartRequest{context:&host,fingerprint:fp,inputs:&input,idempotency_key:"expired-fresh",limits:None}, 1_100).await;
         locker.join().unwrap();
         assert!(matches!(denied, Err(RuntimeError::Storage(StoreError::Deadline(FailureCode::Timeout)))));
         assert_eq!(store.inspection_position().await.unwrap(), pin);
         assert_eq!(store.running_runs(None, 10).await.unwrap().len(), 3);
-        assert_eq!(runtime.start_run_not_after(&host, fp, &input, "absolute", None, 1_100).await.unwrap(), original);
+        assert_eq!(runtime.start_run_not_after(RunStartRequest{context:&host,fingerprint:fp,inputs:&input,idempotency_key:"absolute",limits:None}, 1_100).await.unwrap(), original);
         for changed in [1_099, 1_101] {
-            assert_eq!(runtime.start_run_not_after(&host, fp, &input, "absolute", None, changed).await.unwrap_err().code(), FailureCode::IdempotencyConflict);
+            assert_eq!(runtime.start_run_not_after(RunStartRequest{context:&host,fingerprint:fp,inputs:&input,idempotency_key:"absolute",limits:None}, changed).await.unwrap_err().code(), FailureCode::IdempotencyConflict);
         }
         assert_eq!(runtime.start_run(&host, fp, &input, "absolute", None).await.unwrap_err().code(), FailureCode::IdempotencyConflict);
         clock.0.store(2_000, Ordering::SeqCst);
-        assert_eq!(runtime.reconcile_run_start(&host, fp, &input, "absolute", None, Some(1_100)).await.unwrap(), None);
-        assert_eq!(runtime.start_run_not_after(&host, fp, &input, "absolute", None, 1_100).await.unwrap_err().code(), StoreError::Expired.code());
+        assert_eq!(runtime.reconcile_run_start(RunStartRequest{context:&host,fingerprint:fp,inputs:&input,idempotency_key:"absolute",limits:None}, Some(1_100)).await.unwrap(), None);
+        assert_eq!(runtime.start_run_not_after(RunStartRequest{context:&host,fingerprint:fp,inputs:&input,idempotency_key:"absolute",limits:None}, 1_100).await.unwrap_err().code(), StoreError::Expired.code());
         assert_eq!(store.inspection_position().await.unwrap(), pin);
         store.close().await.unwrap();
     });
@@ -252,7 +252,16 @@ fn absolute_admission_recovers_the_same_run_after_its_commit_ack_is_lost() {
         let inputs = BTreeMap::new();
         assert!(matches!(
             interrupted
-                .start_run_not_after(&host, fp, &inputs, "lost", None, 1_100)
+                .start_run_not_after(
+                    RunStartRequest {
+                        context: &host,
+                        fingerprint: fp,
+                        inputs: &inputs,
+                        idempotency_key: "lost",
+                        limits: None
+                    },
+                    1_100
+                )
                 .await,
             Err(RuntimeError::Storage(StoreError::CommitUnknown))
         ));
@@ -271,14 +280,32 @@ fn absolute_admission_recovers_the_same_run_after_its_commit_ack_is_lost() {
                 .unwrap()
         );
         let original = healthy
-            .reconcile_run_start(&host, fp, &inputs, "lost", None, Some(1_100))
+            .reconcile_run_start(
+                RunStartRequest {
+                    context: &host,
+                    fingerprint: fp,
+                    inputs: &inputs,
+                    idempotency_key: "lost",
+                    limits: None,
+                },
+                Some(1_100),
+            )
             .await
             .unwrap()
             .unwrap();
         assert_eq!(original.run_id, runs[0]);
         assert_eq!(
             healthy
-                .start_run_not_after(&host, fp, &inputs, "lost", None, 1_100)
+                .start_run_not_after(
+                    RunStartRequest {
+                        context: &host,
+                        fingerprint: fp,
+                        inputs: &inputs,
+                        idempotency_key: "lost",
+                        limits: None
+                    },
+                    1_100
+                )
                 .await
                 .unwrap(),
             original
@@ -287,7 +314,16 @@ fn absolute_admission_recovers_the_same_run_after_its_commit_ack_is_lost() {
         healthy_clock.0.store(2_000, Ordering::SeqCst);
         assert_eq!(
             healthy
-                .reconcile_run_start(&host, fp, &inputs, "lost", None, Some(1_100))
+                .reconcile_run_start(
+                    RunStartRequest {
+                        context: &host,
+                        fingerprint: fp,
+                        inputs: &inputs,
+                        idempotency_key: "lost",
+                        limits: None
+                    },
+                    Some(1_100)
+                )
                 .await
                 .unwrap(),
             None

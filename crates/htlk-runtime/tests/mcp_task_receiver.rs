@@ -1,4 +1,13 @@
 //! Durable receiver tasks, including independent-writer cancellation races.
+#[path = "mcp_task_receiver/admission/mod.rs"]
+mod admission;
+#[cfg(feature = "sqlite")]
+#[path = "mcp_task_receiver/integrity.rs"]
+mod integrity;
+#[path = "mcp_task_receiver/ledger.rs"]
+mod ledger;
+#[path = "mcp_task_receiver/remote.rs"]
+mod remote;
 #[path = "support/store.rs"]
 mod test_store;
 use htlk_executable::{
@@ -6,6 +15,10 @@ use htlk_executable::{
     cbor::{Limits, Value},
     digest::hash_bytes,
 };
+use htlk_runtime::store::McpInteractionIngress;
+use htlk_runtime::store::{McpLateEvidence, McpReplySubmission};
+use htlk_runtime::store::{McpReceivedTaskTiming, McpReceiverSession};
+use htlk_runtime::store::{McpRemoteTaskAddress, McpRemoteTaskIntent};
 use htlk_runtime::{
     HostContext,
     clock::CoordinatorClock,
@@ -102,22 +115,27 @@ fn quota(records: usize, active: usize) -> McpReceivedTaskLimits {
     McpReceivedTaskLimits::new(
         records,
         active,
-        500,
-        1000,
-        10,
+        McpReceivedTaskTiming {
+            default_ttl_ms: 500,
+            maximum_ttl_ms: 1000,
+            poll_interval_ms: 10,
+        },
         16 * 1024,
         records * (16 * 1024 + 1024),
     )
     .unwrap()
 }
 fn settings(records: usize, active: usize) -> McpTaskReceiverSettings {
+    receiver_settings(records, active, 500)
+}
+fn receiver_settings(records: usize, active: usize, wait_ms: u64) -> McpTaskReceiverSettings {
     McpTaskReceiverSettings::new(
         McpTaskReceiverMethods {
             sampling: true,
             elicitation: true,
         },
         quota(records, active),
-        McpTaskReceiverWait::new(500, 5, 2, 64 * 1024).unwrap(),
+        McpTaskReceiverWait::new(wait_ms, 5, 2, 64 * 1024).unwrap(),
     )
     .unwrap()
 }
@@ -232,12 +250,14 @@ impl Fixture {
         self.first
             .receive_mcp_interaction(
                 &self.owner,
-                self.session.id,
-                request.as_bytes().to_vec(),
-                SecurityLabels::new(vec!["private".into()], &representation()).unwrap(),
-                deadline,
-                self.now(),
-                128,
+                McpInteractionIngress {
+                    session: self.session.id,
+                    request: request.as_bytes().to_vec(),
+                    labels: SecurityLabels::new(vec!["private".into()], &representation()).unwrap(),
+                    deadline_ms: deadline,
+                    now_ms: self.now(),
+                    maximum_records: 128,
+                },
             )
             .await
             .unwrap()
@@ -300,13 +320,15 @@ impl Fixture {
             .complete_mcp_work(
                 &self.owner,
                 record.id,
-                self.owner.host(),
-                &format!("finish:{}", record.id),
-                raw,
-                SecurityLabels::default(),
+                McpReplySubmission {
+                    responder: self.owner.host(),
+                    idempotency_key: &format!("finish:{}", record.id),
+                    reply: raw,
+                    labels: SecurityLabels::default(),
+                    now_ms: self.now(),
+                },
                 None,
                 McpWorkDelivery::Completed,
-                self.now(),
             )
             .await
     }
@@ -325,16 +347,20 @@ fn competing_acceptances_commit_one_opaque_identity_before_any_host_work() {
         let (one, two) = tokio::join!(
             f.first.create_mcp_received_task(
                 &f.owner,
-                f.session.id,
-                f.session.server,
+                McpReceiverSession {
+                    session: f.session.id,
+                    server: f.session.server
+                },
                 record.id,
                 20,
                 quota(16, 8)
             ),
             f.second.create_mcp_received_task(
                 &f.owner,
-                f.session.id,
-                f.session.server,
+                McpReceiverSession {
+                    session: f.session.id,
+                    server: f.session.server
+                },
                 record.id,
                 20,
                 quota(16, 8)
@@ -436,7 +462,7 @@ fn cancellation_commits_before_reply_and_preserves_uncertain_work_and_late_evide
         assert!(work.reply.is_none());
         let late = br#"{"jsonrpc":"2.0","id":1,"result":{"role":"assistant","model":"late-model","content":{"type":"text","text":"late"}}}"#.to_vec();
         assert_eq!(f.complete(&record,late.clone()).await.unwrap_err(),StoreError::Terminal);
-        let evidence = f.second.retain_mcp_late_reply(&f.owner,record.id,late,SecurityLabels::default(),McpWorkDelivery::Completed,None,8).await.unwrap();
+        let evidence = f.second.retain_mcp_late_reply(&f.owner,record.id,McpLateEvidence{reply: late,labels: SecurityLabels::default(),work_delivery: McpWorkDelivery::Completed,usage: None},8).await.unwrap();
         let before = f.handle(&control("3","tasks/result",task.task_id())).await;
         assert_eq!(error_code(&before),-32800);
         assert_eq!(f.first.mcp_owner_usage(&f.owner).await.unwrap().outstanding,1);
@@ -468,7 +494,7 @@ fn independent_completion_and_cancellation_writers_choose_one_immutable_terminal
                 _ => panic!("exactly one terminal writer must win"),
             }
             let original = task.result().unwrap().payload().digest();
-            assert_eq!(f.first.set_mcp_received_task_input(&f.owner,f.session.id,f.session.server,task.task_id(),true,20).await.unwrap_err(),StoreError::Terminal);
+            assert_eq!(f.first.set_mcp_received_task_input(&f.owner,McpReceiverSession{session: f.session.id,server: f.session.server},task.task_id(),true,20).await.unwrap_err(),StoreError::Terminal);
             assert_eq!(f.first.mcp_received_task(&f.owner,f.session.id,f.session.server,task.task_id(),20).await.unwrap().result().unwrap().payload().digest(),original);
         }
         assert_eq!(f.first.mcp_owner_usage(&f.owner).await.unwrap().calls_spent,20);
@@ -487,14 +513,32 @@ fn store_scope_isolation_cursor_paging_and_authorized_new_epoch_retrieval() {
         }
         let first = f
             .second
-            .mcp_received_tasks(&f.owner, f.session.id, f.session.server, None, 2, 20)
+            .mcp_received_tasks(
+                &f.owner,
+                McpReceiverSession {
+                    session: f.session.id,
+                    server: f.session.server,
+                },
+                None,
+                2,
+                20,
+            )
             .await
             .unwrap();
         assert_eq!(first.tasks.len(), 2);
         let next = first.next_cursor.unwrap();
         let last = f
             .first
-            .mcp_received_tasks(&f.owner, f.session.id, f.session.server, Some(&next), 2, 20)
+            .mcp_received_tasks(
+                &f.owner,
+                McpReceiverSession {
+                    session: f.session.id,
+                    server: f.session.server,
+                },
+                Some(&next),
+                2,
+                20,
+            )
             .await
             .unwrap();
         assert_eq!(last.tasks.len(), 1);
@@ -510,7 +554,16 @@ fn store_scope_isolation_cursor_paging_and_authorized_new_epoch_retrieval() {
         assert_eq!(listed, ids);
         assert_eq!(
             f.second
-                .mcp_received_tasks(&f.owner, f.session.id, f.session.server, Some(""), 2, 20)
+                .mcp_received_tasks(
+                    &f.owner,
+                    McpReceiverSession {
+                        session: f.session.id,
+                        server: f.session.server
+                    },
+                    Some(""),
+                    2,
+                    20
+                )
                 .await
                 .unwrap_err(),
             StoreError::Missing
@@ -527,7 +580,16 @@ fn store_scope_isolation_cursor_paging_and_authorized_new_epoch_retrieval() {
             .unwrap();
         assert!(
             f.second
-                .mcp_received_tasks(&bob, bob_session.id, bob_session.server, None, 2, 20)
+                .mcp_received_tasks(
+                    &bob,
+                    McpReceiverSession {
+                        session: bob_session.id,
+                        server: bob_session.server
+                    },
+                    None,
+                    2,
+                    20
+                )
                 .await
                 .unwrap()
                 .tasks
@@ -642,8 +704,10 @@ fn ttl_and_admission_bounds_never_release_uncertain_work_or_recreate_expired_tas
             f.first
                 .create_mcp_received_task(
                     &f.owner,
-                    f.session.id,
-                    f.session.server,
+                    McpReceiverSession {
+                        session: f.session.id,
+                        server: f.session.server
+                    },
                     next.id,
                     31,
                     quota(16, 1)
@@ -678,8 +742,10 @@ fn ttl_and_admission_bounds_never_release_uncertain_work_or_recreate_expired_tas
                 f.first
                     .create_mcp_received_task(
                         &f.owner,
-                        f.session.id,
-                        f.session.server,
+                        McpReceiverSession {
+                            session: f.session.id,
+                            server: f.session.server
+                        },
                         work.id,
                         20,
                         quota(16, 8)
@@ -719,8 +785,10 @@ fn result_wait_cancellation_and_timeout_do_not_cancel_work_and_input_required_is
             .second
             .set_mcp_received_task_input(
                 &f.owner,
-                f.session.id,
-                f.session.server,
+                McpReceiverSession {
+                    session: f.session.id,
+                    server: f.session.server,
+                },
                 task.task_id(),
                 true,
                 20,
@@ -787,8 +855,10 @@ fn result_wait_cancellation_and_timeout_do_not_cancel_work_and_input_required_is
             .second
             .set_mcp_received_task_input(
                 &f.owner,
-                f.session.id,
-                f.session.server,
+                McpReceiverSession {
+                    session: f.session.id,
+                    server: f.session.server,
+                },
                 task.task_id(),
                 false,
                 20,
@@ -907,20 +977,24 @@ fn receiver_state_and_original_reply_survive_all_connection_handles_closing() {
             let record = store
                 .receive_mcp_interaction(
                     &owner,
-                    session.id,
-                    request.as_bytes().to_vec(),
-                    SecurityLabels::default(),
-                    900,
-                    20,
-                    16,
+                    McpInteractionIngress {
+                        session: session.id,
+                        request: request.as_bytes().to_vec(),
+                        labels: SecurityLabels::default(),
+                        deadline_ms: 900,
+                        now_ms: 20,
+                        maximum_records: 16,
+                    },
                 )
                 .await
                 .unwrap();
             let task = store
                 .create_mcp_received_task(
                     &owner,
-                    session.id,
-                    session.server,
+                    McpReceiverSession {
+                        session: session.id,
+                        server: session.server,
+                    },
                     record.id,
                     20,
                     quota(16, 8),
@@ -939,13 +1013,15 @@ fn receiver_state_and_original_reply_survive_all_connection_handles_closing() {
                 .complete_mcp_work(
                     &owner,
                     record.id,
-                    owner.host(),
-                    "finished",
-                    reply,
-                    SecurityLabels::default(),
+                    McpReplySubmission {
+                        responder: owner.host(),
+                        idempotency_key: "finished",
+                        reply,
+                        labels: SecurityLabels::default(),
+                        now_ms: 20,
+                    },
                     None,
                     McpWorkDelivery::Completed,
-                    20,
                 )
                 .await
                 .unwrap();
@@ -1006,18 +1082,18 @@ fn receiver_state_and_original_reply_survive_all_connection_handles_closing() {
 fn record_and_reserved_byte_quotas_include_tombstones_and_deadline_failure_keeps_work_uncertain() {
     actix::System::new().block_on(async {
         let f = Fixture::new(16,8).await;
-        let bytes = McpReceivedTaskLimits::new(16,8,500,1000,10,16*1024,16*1024+1024).unwrap();
+        let bytes = McpReceivedTaskLimits::new(16,8,McpReceivedTaskTiming{default_ttl_ms: 500,maximum_ttl_ms: 1000,poll_interval_ms: 10},16*1024,16*1024+1024).unwrap();
         let first = request("1","sampling/createMessage",Some("{}"));
         let record = f.receive(&first,900).await;
-        let task = f.first.create_mcp_received_task(&f.owner,f.session.id,f.session.server,record.id,20,bytes).await.unwrap();
+        let task = f.first.create_mcp_received_task(&f.owner,McpReceiverSession{session: f.session.id,server: f.session.server},record.id,20,bytes).await.unwrap();
         // Pending cancellation frees active work capacity, but not retained reply
         // capacity or the stable deduplication tombstone.
         f.second.cancel_mcp_received_task(&f.owner,f.session.id,f.session.server,task.task_id(),20).await.unwrap();
         let second = request("2","sampling/createMessage",Some("{}"));
         let second = f.receive(&second,900).await;
-        assert_eq!(f.first.create_mcp_received_task(&f.owner,f.session.id,f.session.server,second.id,20,bytes).await.unwrap_err(),StoreError::Budget);
-        let records = McpReceivedTaskLimits::new(1,1,500,1000,10,16*1024,65536).unwrap();
-        assert_eq!(f.first.create_mcp_received_task(&f.owner,f.session.id,f.session.server,second.id,20,records).await.unwrap_err(),StoreError::Budget);
+        assert_eq!(f.first.create_mcp_received_task(&f.owner,McpReceiverSession{session: f.session.id,server: f.session.server},second.id,20,bytes).await.unwrap_err(),StoreError::Budget);
+        let records = McpReceivedTaskLimits::new(1,1,McpReceivedTaskTiming{default_ttl_ms: 500,maximum_ttl_ms: 1000,poll_interval_ms: 10},16*1024,65536).unwrap();
+        assert_eq!(f.first.create_mcp_received_task(&f.owner,McpReceiverSession{session: f.session.id,server: f.session.server},second.id,20,records).await.unwrap_err(),StoreError::Budget);
         assert!(matches!(f.first.begin_mcp_work(&f.owner,record.id,20,16,8).await.unwrap(),McpWorkClaim::Existing(record) if record.state==McpWorkState::Cancelled));
         assert_eq!(f.first.mcp_owner_usage(&f.owner).await.unwrap().calls_spent,0);
 
@@ -1043,9 +1119,9 @@ fn acceptance_delivery_is_separate_and_cancel_rpc_redelivery_reuses_committed_re
         let f = Fixture::new(16,8).await;
         let original = request("1","sampling/createMessage",Some(r#"{"ttl":10}"#));
         let (work,task) = f.accept(&original,900).await;
-        assert_eq!(f.first.record_mcp_received_task_acceptance_delivery(&f.owner,f.session.id,f.session.server,task.task_id(),true,20).await.unwrap_err(),StoreError::Invalid);
+        assert_eq!(f.first.record_mcp_received_task_acceptance_delivery(&f.owner,McpReceiverSession{session: f.session.id,server: f.session.server},task.task_id(),true,20).await.unwrap_err(),StoreError::Invalid);
         for accepted in [false,false,true,true] {
-            f.second.record_mcp_received_task_acceptance_delivery(&f.owner,f.session.id,f.session.server,task.task_id(),accepted,20).await.unwrap();
+            f.second.record_mcp_received_task_acceptance_delivery(&f.owner,McpReceiverSession{session: f.session.id,server: f.session.server},task.task_id(),accepted,20).await.unwrap();
         }
         let work = f.first.mcp_interaction(&f.owner,work.id).await.unwrap();
         assert_eq!(work.send_attempts,0);
@@ -1076,8 +1152,8 @@ fn final_reply_capacity_is_reserved_and_existing_cancelled_errors_remain_origina
         let original = request("1","sampling/createMessage",Some("{}"));
         let work = f.receive(&original,900).await;
         let minimum = representation().max_document_bytes / 8 + 256;
-        let reserved = McpReceivedTaskLimits::new(1,1,500,1000,10,minimum,minimum+1024).unwrap();
-        let task = f.first.create_mcp_received_task(&f.owner,f.session.id,f.session.server,work.id,20,reserved).await.unwrap();
+        let reserved = McpReceivedTaskLimits::new(1,1,McpReceivedTaskTiming{default_ttl_ms: 500,maximum_ttl_ms: 1000,poll_interval_ms: 10},minimum,minimum+1024).unwrap();
+        let task = f.first.create_mcp_received_task(&f.owner,McpReceiverSession{session: f.session.id,server: f.session.server},work.id,20,reserved).await.unwrap();
         f.first.begin_mcp_work(&f.owner,work.id,20,16,8).await.unwrap();
         let text = "x".repeat(7900);
         let result = format!(r#"{{"jsonrpc":"2.0","id":1,"result":{{"role":"assistant","model":"bounded-model","content":{{"type":"text","text":"{text}"}}}}}}"#).into_bytes();
@@ -1218,7 +1294,7 @@ fn live_receiver_tasks_progress_on_one_worker_over_stdio_http_json_and_post_sse(
                             } else {
                                 1024 * 1024
                             },
-                            timeout_ms: test_store::io_budget_ms(2000),
+                            timeout_ms: test_store::io_budget_ms(10_000),
                             ..Default::default()
                         },
                         BTreeMap::from([
@@ -1236,7 +1312,9 @@ fn live_receiver_tasks_progress_on_one_worker_over_stdio_http_json_and_post_sse(
                     .unwrap()
                     .with_persistence(persistence)
                     .with_authorizer(Arc::new(Policy))
-                    .with_task_receiver(settings(16, 1))
+                    // Allow the concurrent get/list round trips, event delivery and
+                    // durable completion to finish inside the outer RPC budget.
+                    .with_task_receiver(receiver_settings(16, 1, test_store::io_budget_ms(5_000)))
                     .unwrap();
                     let client = NativeMcpClient::new(config).unwrap();
                     let mut child = None;
@@ -1303,6 +1381,11 @@ fn live_receiver_tasks_progress_on_one_worker_over_stdio_http_json_and_post_sse(
                         .result
                         .unwrap_or_else(|error| panic!("{mode} {scenario} {method}: {error:?}"))
                         .unwrap_or_else(|error| panic!("{mode} {scenario} {method}: {error:?}"));
+                    if let Value::Map(fields) = result.value()
+                        && let Some(Value::Text(reason)) = fields.get("peerFailure")
+                    {
+                        panic!("{mode} {scenario} {method}: {reason}");
+                    }
                     assert_eq!(
                         field(&result, "resultSeen"),
                         &Value::Bool(true),
@@ -1316,8 +1399,10 @@ fn live_receiver_tasks_progress_on_one_worker_over_stdio_http_json_and_post_sse(
                     let tasks = store
                         .mcp_received_tasks(
                             &owner,
-                            session.durable_identity().unwrap(),
-                            server.digest(&representation()).unwrap(),
+                            McpReceiverSession {
+                                session: session.durable_identity().unwrap(),
+                                server: server.digest(&representation()).unwrap(),
+                            },
                             None,
                             16,
                             20,
@@ -1357,27 +1442,27 @@ fn independent_outbound_claims_scope_identity_and_recheck_terminal_and_final_evi
         let descriptor=doc(r#"{"name":"work","inputSchema":{"type":"object"},"execution":{"taskSupport":"optional"}}"#);
         let params=doc(r#"{"name":"work","arguments":{},"task":{"ttl":100}}"#);
         let (one,two)=tokio::join!(
-            f.first.claim_mcp_remote_task(&f.owner,f.session.id,f.session.server,key,descriptor.clone(),params.clone(),None,20,900,16),
-            f.second.claim_mcp_remote_task(&f.owner,f.session.id,f.session.server,key,descriptor.clone(),params.clone(),None,20,900,16),
+            f.first.claim_mcp_remote_task(&f.owner,McpRemoteTaskAddress{session: f.session.id,server: f.session.server,key},McpRemoteTaskIntent{descriptor: descriptor.clone(),params: params.clone(),context: None,deadline_ms: 900,maximum: 16},20),
+            f.second.claim_mcp_remote_task(&f.owner,McpRemoteTaskAddress{session: f.session.id,server: f.session.server,key},McpRemoteTaskIntent{descriptor: descriptor.clone(),params: params.clone(),context: None,deadline_ms: 900,maximum: 16},20),
         );
         assert_ne!(one.unwrap(),two.unwrap());
         let initial=doc(r#"{"taskId":"remote-private","status":"working","createdAt":"1970-01-01T00:00:00.020Z","lastUpdatedAt":"1970-01-01T00:00:00.020Z","ttl":100,"pollInterval":1}"#);
         let state=McpTaskState::from_document(initial.clone(),&representation()).unwrap();
         let acceptance=doc(&format!("{{\"task\":{}}}",std::str::from_utf8(initial.as_bytes()).unwrap()));
-        f.first.accept_mcp_remote_task(&f.owner,f.session.id,f.session.server,key,state.clone(),acceptance.as_bytes().to_vec(),20).await.unwrap();
+        f.first.accept_mcp_remote_task(&f.owner,McpRemoteTaskAddress{session: f.session.id,server: f.session.server,key},state.clone(),acceptance.as_bytes().to_vec(),20).await.unwrap();
         let resolved=f.second.resolve_mcp_remote_task(&f.owner,f.session.id,f.session.server,state.task_id(),20).await.unwrap();
         assert!(resolved.origin.is_none());
         assert_eq!(resolved.expires_ms,Some(120));
         let bob=f.second.acquire_mcp_owner(&host("bob"),"receiver",20,1000).await.unwrap();
         let bob_session=f.second.open_mcp_epoch(&bob,f.session.server,20).await.unwrap();
-        assert!(f.second.claim_mcp_remote_task(&bob,bob_session.id,bob_session.server,key,descriptor.clone(),params.clone(),None,20,900,16).await.unwrap());
+        assert!(f.second.claim_mcp_remote_task(&bob,McpRemoteTaskAddress{session: bob_session.id,server: bob_session.server,key},McpRemoteTaskIntent{descriptor: descriptor.clone(),params: params.clone(),context: None,deadline_ms: 900,maximum: 16},20).await.unwrap());
         assert_eq!(f.second.resolve_mcp_remote_task(&bob,bob_session.id,bob_session.server,state.task_id(),20).await.unwrap_err(),StoreError::Missing);
         let final_result=doc(r#"{"content":[],"_meta":{"io.modelcontextprotocol/related-task":{"taskId":"remote-private"}}}"#);
-        f.second.update_mcp_remote_task(&f.owner,f.session.id,f.session.server,key,None,Some((false,final_result.as_bytes().to_vec())),20).await.unwrap();
+        f.second.update_mcp_remote_task(&f.owner,McpRemoteTaskAddress{session: f.session.id,server: f.session.server,key},None,Some((false,final_result.as_bytes().to_vec())),20).await.unwrap();
         let snapshot=f.first.inspect_mcp_remote_task_intent(&f.owner,f.session.server,key).await.unwrap();
         assert_eq!(snapshot.result_status,Some(McpTaskStatus::Completed));
         assert_eq!(snapshot.final_payload.unwrap().1,final_result.as_bytes());
-        assert_eq!(f.first.update_mcp_remote_task(&f.owner,f.session.id,f.session.server,key,Some(state),None,20).await.unwrap_err(),StoreError::Terminal);
+        assert_eq!(f.first.update_mcp_remote_task(&f.owner,McpRemoteTaskAddress{session: f.session.id,server: f.session.server,key},Some(state),None,20).await.unwrap_err(),StoreError::Terminal);
         assert_eq!(f.first.resolve_mcp_remote_task(&f.owner,f.session.id,f.session.server,"remote-private",20).await.unwrap_err(),StoreError::Terminal);
         if test_store::postgres_selected() {
             #[cfg(feature="postgres")]

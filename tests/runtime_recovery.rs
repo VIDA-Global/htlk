@@ -1,4 +1,6 @@
 //! Reopened durable delivery checkpoints resume without an external capability.
+#[path = "runtime_recovery/approval.rs"]
+mod approval;
 mod support;
 use htlk::runtime::{
     Authorization, HostContext, NativeRegistry, Runtime, RuntimeConfig, RuntimePolicy,
@@ -51,7 +53,32 @@ impl CoordinatorClock for Clock {
 struct Held {
     descriptors: BTreeMap<Digest, JsonDocument>,
     sent: AtomicUsize,
+    dispatched: tokio::sync::Notify,
     release: AtomicBool,
+}
+impl Held {
+    fn new(graph: &htlk_executable::CanonicalDocument, release: bool) -> Self {
+        let fields = graph.fields();
+        Self {
+            descriptors: fields
+                .bindings
+                .values()
+                .map(|b| (b.descriptor(), fields.documents[&b.descriptor()].clone()))
+                .collect(),
+            sent: AtomicUsize::new(0),
+            dispatched: tokio::sync::Notify::new(),
+            release: AtomicBool::new(release),
+        }
+    }
+    async fn wait_for_dispatch(&self) {
+        tokio::time::timeout(
+            Duration::from_millis(support::store::io_budget_ms(10000)),
+            self.dispatched.notified(),
+        )
+        .await
+        .expect("no MCP dispatch before simulated crash");
+        assert_eq!(self.sent.load(Ordering::SeqCst), 1);
+    }
 }
 const RESPONSE: &[u8] =
     br#"{"content":[],"structuredContent":{"evidence_text":"recorded before crash"}}"#;
@@ -72,6 +99,7 @@ impl McpAdapter for Held {
     ) -> McpFuture<'a, Vec<u8>> {
         Box::pin(async move {
             self.sent.fetch_add(1, Ordering::SeqCst);
+            self.dispatched.notify_one();
             while !self.release.load(Ordering::SeqCst) {
                 actix::clock::sleep(Duration::from_millis(1)).await;
             }
@@ -112,6 +140,21 @@ fn transaction(writes: Vec<RecordWrite>, time: i64) -> Transition {
         root: None,
         expected_fingerprint: None,
     }
+}
+async fn assert_failed_recovery(store: &SqliteStore, run: &RunId, case: &str) {
+    let budget = Duration::from_millis(support::store::io_budget_ms(5000));
+    let status = tokio::time::timeout(budget, async {
+        loop {
+            let status = store.run_header(run).await.unwrap().status;
+            if status.is_terminal() {
+                return status;
+            }
+            actix::clock::sleep(Duration::from_millis(2)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("recovery stalled for {case}"));
+    assert_eq!(status, RunStatus::Failed, "{case}");
 }
 async fn terminal(
     runtime: &Runtime,
@@ -209,11 +252,12 @@ fn reopened_response_recorded_checkpoint_finishes_with_no_mcp_adapter_and_matche
         let path=std::env::temp_dir().join(format!("htlk-runtime-recovery-{}-{}.sqlite",std::process::id(),NEXT.fetch_add(1,Ordering::SeqCst)));
         let (compiler,registry)=support::native_compiler_with_timeouts(10000,5000);let registry=Arc::new(registry);
         let graph=compiler.compile_source(r#"ir_version="0.1" graph test.crash{inputs={}outputs={value=json}nodes{args=eval(json,{query="question"}) lookup=call(mcp.tool("research","lookup"))}edges{edge args{from=args.outputs.value to=lookup.inputs.arguments}edge value{from=lookup.outputs.value to=outputs.value}}}"#,&support::catalogs()).unwrap();
-        let adapter=Arc::new(Held{descriptors:graph.canonical_document.fields().bindings.values().map(|b|(b.descriptor(),graph.canonical_document.fields().documents[&b.descriptor()].clone())).collect(),sent:AtomicUsize::new(0),release:AtomicBool::new(false)});
+        let adapter=Arc::new(Held::new(&graph.canonical_document,false));
         let clock=Arc::new(Clock(AtomicI64::new(1000)));let store=SqliteStore::open(&path,StoreConfig::default()).await.unwrap();
         let runtime=Arc::new(Runtime::new(store.clone(),registry.clone(),Arc::new(Policy),RuntimeConfig::default()).unwrap().with_clock(clock.clone()).with_mcp(adapter.clone()));let caller=HostContext::new("alice".into(),&Limits::default()).unwrap();runtime.register_graph(&caller,&graph.executable_bytes,&[]).await.unwrap();
         let config=ExecutionConfig{lease_ms:100,poll_interval:Duration::from_millis(1),..Default::default()};let engine=ExecutionEngine::launch(runtime.clone(),config.clone()).unwrap();let run=runtime.start_run(&caller,graph.fingerprint,&BTreeMap::new(),"start",None).await.unwrap();
-        for _ in 0..2000{if adapter.sent.load(Ordering::SeqCst)==1{break}actix::clock::sleep(Duration::from_millis(1)).await;}assert_eq!(adapter.sent.load(Ordering::SeqCst),1);engine.shutdown().await.unwrap();
+        adapter.wait_for_dispatch().await;
+        engine.shutdown().await.unwrap();
         clock.0.store(1200,Ordering::SeqCst);let lease=store.acquire(&run.run_id,"checkpoint-owner".into(),1200,1300).await.unwrap();
         let attempt=store.records(&run.run_id,RecordFamily::Attempt,None,100).await.unwrap().pop().unwrap();
         let mut writes=vec![update(&attempt,change(&attempt.payload,[("dispatch_state",Value::Text("response_recorded".into()))]),true),RecordWrite{key:RecordKey{family:RecordFamily::Response,id:attempt.key.id.clone()},expected_revision:None,final_record:true,payload:object([("raw",Value::Bytes(RESPONSE.to_vec())),("raw_digest",Value::Text(htlk_executable::digest::hash_bytes(RESPONSE).to_string())),("delivery",Value::Text("response_received".into())),("influence_labels",SecurityLabels::default().to_value(&Limits::default()).unwrap())])}];
@@ -283,6 +327,9 @@ fn recovery_rejects_corrupt_scope_invocation_wait_and_accounting_facts_without_p
             (RecordFamily::Wait,"response_type",Value::Null),
             (RecordFamily::Wait,"topic",Value::Text("changed".into())),
             (RecordFamily::Wait,"authorization_policy",object([("authority",Value::Text("".into())),("version",Value::Text("1".into())),("requester",Value::Text("alice".into()))])),
+            (RecordFamily::Wait,"authorization_policy",object([("authority",Value::Text("operator".into())),("version",Value::Text("".into())),("requester",Value::Text("alice".into()))])),
+            (RecordFamily::Wait,"authorization_policy",object([("authority",Value::Text("operator".into())),("version",Value::Text("1".into())),("requester",Value::Text("other".into()))])),
+            (RecordFamily::Wait,"state",Value::Text("accepted".into())),
             (RecordFamily::Wait,"expires_at",Value::Integer(i64::MAX)),
             (RecordFamily::Wait,"state",Value::Text("impossible".into())),
             (RecordFamily::Usage,"limits",Value::Null),
@@ -299,8 +346,7 @@ fn recovery_rejects_corrupt_scope_invocation_wait_and_accounting_facts_without_p
             let artifact_count=store.records(&run.run_id,RecordFamily::Artifact,None,100).await.unwrap().len();
             store.commit(&lease,transaction(vec![update(record,change(&record.payload,[(field,value)]),false)],1200)).await.unwrap();
             clock.0.store(1400,Ordering::SeqCst);let recovered=Arc::new(Runtime::new(store.clone(),registry.clone(),Arc::new(Policy),RuntimeConfig::default()).unwrap().with_clock(clock));let engine=ExecutionEngine::launch(recovered.clone(),config).unwrap();
-            let deadline=std::time::Instant::now()+Duration::from_secs(5);
-            loop{let header=store.run_header(&run.run_id).await.unwrap();if header.status.is_terminal(){assert_eq!(header.status,RunStatus::Failed,"{family:?}/{field}");break;}assert!(std::time::Instant::now()<deadline,"recovery stalled for {family:?}/{field}");actix::clock::sleep(Duration::from_millis(2)).await;}
+            assert_failed_recovery(&store,&run.run_id,&format!("{family:?}/{field}")).await;
             if let Ok(view)=recovered.inspect_run(&caller,&run.run_id).await{assert!(view.outputs.is_none(),"{family:?}/{field}");}
             assert_eq!(store.records(&run.run_id,RecordFamily::Artifact,None,100).await.unwrap().len(),artifact_count,"corrupt recovery published an artifact: {family:?}/{field}");
             engine.shutdown().await.unwrap();store.close().await.unwrap();
@@ -317,7 +363,7 @@ fn recorded_mcp_checkpoint_corruption_cannot_change_the_frozen_request_or_publis
         // self-consistently rehashed corruptions at a durable restart checkpoint.
         let normalization_template = {
             let store=SqliteStore::in_memory(StoreConfig::default()).await.unwrap();
-            let adapter=Arc::new(Held{descriptors:graph.canonical_document.fields().bindings.values().map(|b|(b.descriptor(),graph.canonical_document.fields().documents[&b.descriptor()].clone())).collect(),sent:AtomicUsize::new(0),release:AtomicBool::new(true)});
+            let adapter=Arc::new(Held::new(&graph.canonical_document,true));
             let runtime=Arc::new(Runtime::new(store.clone(),registry.clone(),Arc::new(Policy),RuntimeConfig::default()).unwrap().with_mcp(adapter.clone()));
             let caller=HostContext::new("alice".into(),&Limits::default()).unwrap();
             runtime.register_graph(&caller,&graph.executable_bytes,&[]).await.unwrap();
@@ -337,10 +383,12 @@ fn recorded_mcp_checkpoint_corruption_cannot_change_the_frozen_request_or_publis
             (false,"number",Value::Integer(2)),(false,"deduplication",Value::Text("forged".into())),
             (false,"protocol_key",Value::Text("forged".into())),(false,"encoded_request",Value::Null),
             (false,"result_policy",Value::Null),(false,"normalization",bad.clone()),
+            (false,"server_digest",bad.clone()),
             (false,"encoded_request",Value::Bytes(b"{}".to_vec())),(false,"dispatch_state",Value::Text("prepared".into())),
             (true,"delivery",Value::Text("not_sent".into())),(true,"delivery",Value::Text("unknown".into())),
             (true,"raw_digest",bad),(true,"raw",Value::Null),
             (true,"failure_code",Value::Text("E_POLICY".into())),
+            (true,"observed_failure_code",Value::Text("MCP_TIMEOUT".into())),
             (false,"normalization:category",Value::Text("forged".into())),
             (false,"normalization:invocation_id",Value::Text(Digest::from_bytes([9;32]).to_string())),
             (false,"normalization:attempt_id",Value::Text(Digest::from_bytes([9;32]).to_string())),
@@ -356,10 +404,10 @@ fn recorded_mcp_checkpoint_corruption_cannot_change_the_frozen_request_or_publis
             (false,"normalization:failure_shape",Value::Integer(7)),
         ];
         for(response_field,field,value)in cases{
-            let adapter=Arc::new(Held{descriptors:graph.canonical_document.fields().bindings.values().map(|b|(b.descriptor(),graph.canonical_document.fields().documents[&b.descriptor()].clone())).collect(),sent:AtomicUsize::new(0),release:AtomicBool::new(false)});
+            let adapter=Arc::new(Held::new(&graph.canonical_document,false));
             let clock=Arc::new(Clock(AtomicI64::new(1000)));let store=SqliteStore::in_memory(StoreConfig::default()).await.unwrap();let caller=HostContext::new("alice".into(),&Limits::default()).unwrap();let runtime=Arc::new(Runtime::new(store.clone(),registry.clone(),Arc::new(Policy),RuntimeConfig::default()).unwrap().with_clock(clock.clone()).with_mcp(adapter.clone()));runtime.register_graph(&caller,&graph.executable_bytes,&[]).await.unwrap();
             let config=ExecutionConfig{lease_ms:100,poll_interval:Duration::from_millis(1),..Default::default()};let engine=ExecutionEngine::launch(runtime.clone(),config.clone()).unwrap();let run=runtime.start_run(&caller,graph.fingerprint,&BTreeMap::new(),"checkpoint",None).await.unwrap();
-            let deadline=std::time::Instant::now()+Duration::from_secs(10);while adapter.sent.load(Ordering::SeqCst)==0{assert!(std::time::Instant::now()<deadline);actix::clock::sleep(Duration::from_millis(1)).await;}
+            adapter.wait_for_dispatch().await;
             engine.shutdown().await.unwrap();clock.0.store(1200,Ordering::SeqCst);let lease=store.acquire(&run.run_id,"checkpoint".into(),1200,1300).await.unwrap();let attempt=store.records(&run.run_id,RecordFamily::Attempt,None,100).await.unwrap().pop().unwrap();
             let Value::Map(attempt_fields)=&attempt.payload else{panic!()};
             let invocation=match attempt_fields.get("invocation_id").unwrap(){Value::Text(id)=>id.parse().unwrap(),_=>panic!()};
@@ -414,7 +462,7 @@ fn recorded_mcp_checkpoint_corruption_cannot_change_the_frozen_request_or_publis
                 assert!(runtime.inspect_mcp_evidence(&caller,&run.run_id,invocation,attempt.key.id.parse().unwrap(),65536).await.is_err(),"inspection admitted {field}");
             }
             let recovered=Arc::new(Runtime::new(store.clone(),registry.clone(),Arc::new(Policy),RuntimeConfig::default()).unwrap().with_clock(clock));let engine=ExecutionEngine::launch(recovered.clone(),config).unwrap();
-            let deadline=std::time::Instant::now()+Duration::from_secs(5);loop{let header=store.run_header(&run.run_id).await.unwrap();if header.status.is_terminal(){assert_eq!(header.status,RunStatus::Failed,"response={response_field}/{field}");break;}assert!(std::time::Instant::now()<deadline,"stalled response={response_field}/{field}");actix::clock::sleep(Duration::from_millis(2)).await;}
+            assert_failed_recovery(&store,&run.run_id,&format!("response={response_field}/{field}")).await;
             assert_eq!(adapter.sent.load(Ordering::SeqCst),1);assert_eq!(store.records(&run.run_id,RecordFamily::Artifact,None,100).await.unwrap().len(),1,"corrupt checkpoint published an output");engine.shutdown().await.unwrap();store.close().await.unwrap();
         }
     });

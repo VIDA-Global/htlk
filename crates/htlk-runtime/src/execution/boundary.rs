@@ -1,7 +1,7 @@
 //! Authorized value acquisition followed by pure selected-boundary validation.
 use super::model::err;
 use crate::{
-    HostContext, Runtime, RuntimeError, VerifiedExecutable,
+    Runtime, RuntimeError, VerifiedExecutable,
     artifact::{ArtifactMetadata, AuthorizedValue},
     binding::BindingDecision,
     failure::{FailureBoundary, FailureCode, RuntimeFailure},
@@ -35,8 +35,7 @@ struct ValidatedArtifact {
 
 pub(super) async fn validate_selected(
     runtime: &Runtime,
-    executable: &VerifiedExecutable<'_>,
-    context: &HostContext,
+    scope: &super::step::ScopeState,
     ports: &PortTable,
     selected: &BTreeMap<Identifier, BindingDecision>,
     influence: &SecurityLabels,
@@ -46,11 +45,11 @@ pub(super) async fn validate_selected(
     for (name, port) in ports.iter() {
         if let BindingDecision::Value { artifact_id, .. } = selected.get(name).ok_or_else(err)? {
             let value = runtime
-                .read_artifact(context, *artifact_id)
+                .read_artifact(&scope.context, *artifact_id)
                 .await
                 .map(|value| {
                     validate_artifact(
-                        executable,
+                        &scope.executable,
                         value,
                         port.value_type(),
                         boundary,
@@ -110,46 +109,16 @@ fn freeze_selected(
     values: &BTreeMap<Identifier, Result<ValidatedArtifact, RuntimeFailure>>,
     limits: &Limits,
 ) -> Result<SelectionValidation, RuntimeError> {
-    let mut entries = Vec::new();
-    let mut first = None;
-    let mut extra = Vec::new();
-    let mut diagnostics = Vec::new();
+    let mut selection = Selection::default();
     for (name, _) in ports.iter() {
-        match selected.get(name).ok_or_else(err)? {
-            BindingDecision::Value {
-                artifact_id,
-                influence: edge_labels,
-                ..
-            } => match values.get(name).ok_or_else(err)? {
-                Ok(value) => {
-                    extra.push(value.metadata.security_labels());
-                    if let Err(failure) = &value.validation {
-                        first.get_or_insert_with(|| failure.clone());
-                        diagnostics.push((name.clone(), failure.clone()));
-                    }
-                    entries.push((
-                        name.clone(),
-                        ManifestEntry::Value {
-                            artifact_id: *artifact_id,
-                            content_digest: value.metadata.content_digest(),
-                            security_labels: value.metadata.security_labels().clone(),
-                        },
-                    ));
-                    extra.push(edge_labels);
-                }
-                Err(failure) => {
-                    first.get_or_insert_with(|| failure.clone());
-                    diagnostics.push((name.clone(), failure.clone()));
-                }
-            },
-            BindingDecision::Absent { .. } => entries.push((name.clone(), ManifestEntry::Absent)),
-            BindingDecision::Failed { failures, .. } => {
-                let failure = &failures.first().ok_or_else(err)?.error;
-                first.get_or_insert_with(|| failure.clone());
-            }
-            BindingDecision::Pending { .. } => return Err(err()),
-        }
+        selection.record(name, selected.get(name).ok_or_else(err)?, values.get(name))?;
     }
+    let Selection {
+        entries,
+        first,
+        extra,
+        diagnostics,
+    } = selection;
     if let Some(primary) = first {
         return Ok(Err(ValidationFailure {
             primary,
@@ -169,4 +138,66 @@ fn freeze_selected(
     }
     let labels = SecurityLabels::combine(std::iter::once(influence).chain(extra), limits)?;
     Ok(Ok(InputManifest::freeze(ports, entries, labels, limits)?))
+}
+
+#[derive(Default)]
+struct Selection<'a> {
+    entries: Vec<(Identifier, ManifestEntry)>,
+    extra: Vec<&'a SecurityLabels>,
+    first: Option<RuntimeFailure>,
+    diagnostics: Vec<(Identifier, RuntimeFailure)>,
+}
+impl<'a> Selection<'a> {
+    fn record(
+        &mut self,
+        name: &Identifier,
+        decision: &'a BindingDecision,
+        value: Option<&'a Result<ValidatedArtifact, RuntimeFailure>>,
+    ) -> Result<(), RuntimeError> {
+        match decision {
+            BindingDecision::Value {
+                artifact_id,
+                influence,
+                ..
+            } => self.value(name, *artifact_id, influence, value.ok_or_else(err)?),
+            BindingDecision::Absent { .. } => {
+                self.entries.push((name.clone(), ManifestEntry::Absent))
+            }
+            BindingDecision::Failed { failures, .. } => {
+                let failure = &failures.first().ok_or_else(err)?.error;
+                self.first.get_or_insert_with(|| failure.clone());
+            }
+            BindingDecision::Pending { .. } => return Err(err()),
+        }
+        Ok(())
+    }
+    fn value(
+        &mut self,
+        name: &Identifier,
+        artifact_id: crate::identity::ArtifactId,
+        edge_labels: &'a SecurityLabels,
+        result: &'a Result<ValidatedArtifact, RuntimeFailure>,
+    ) {
+        let value = match result {
+            Ok(value) => value,
+            Err(failure) => return self.diagnose(name, failure),
+        };
+        self.extra.push(value.metadata.security_labels());
+        if let Err(failure) = &value.validation {
+            self.diagnose(name, failure);
+        }
+        self.entries.push((
+            name.clone(),
+            ManifestEntry::Value {
+                artifact_id,
+                content_digest: value.metadata.content_digest(),
+                security_labels: value.metadata.security_labels().clone(),
+            },
+        ));
+        self.extra.push(edge_labels);
+    }
+    fn diagnose(&mut self, name: &Identifier, failure: &RuntimeFailure) {
+        self.first.get_or_insert_with(|| failure.clone());
+        self.diagnostics.push((name.clone(), failure.clone()));
+    }
 }

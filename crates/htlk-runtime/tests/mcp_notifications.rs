@@ -141,6 +141,9 @@ impl McpClientAuthorizer for Permit {
         } else { Ok(()) }
     }
 }
+// Session startup shares the callback timeout. Allow time for process startup
+// under instrumentation while keeping 18 progress intervals per deadline.
+const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 struct Roots {
     calls: AtomicUsize,
     bad: bool,
@@ -219,7 +222,7 @@ impl McpClientHandler for Roots {
                         ) {
                             break;
                         }
-                        tokio::time::sleep(Duration::from_millis(10)).await;
+                        tokio::time::sleep(PROGRESS_INTERVAL).await;
                     }
                 } else {
                     for (progress, total, valid) in [
@@ -937,7 +940,7 @@ fn outgoing_callback_progress_does_not_extend_its_deadline() {
             "roots-deadline",
             None,
             McpClientLimits {
-                timeout_ms: 180,
+                timeout_ms: (PROGRESS_INTERVAL * 18).as_millis() as u64,
                 cancellation_grace_ms: 20,
                 ..Default::default()
             },
@@ -946,18 +949,18 @@ fn outgoing_callback_progress_does_not_extend_its_deadline() {
         let (client, session) = open(&peer, config, owner).await;
         let started = std::time::Instant::now();
         stats(&session, true).await;
-        let after = tokio::time::timeout(Duration::from_secs(2), async {
+        let after = tokio::time::timeout(PROGRESS_INTERVAL * 40, async {
             loop {
                 let counts = stats(&session, false).await;
                 if field(&counts, "rootErrors") == &Value::Integer(1) {
                     break counts;
                 }
-                tokio::task::yield_now().await;
+                tokio::time::sleep(PROGRESS_INTERVAL / 4).await;
             }
         })
         .await
         .unwrap();
-        assert!(started.elapsed() < Duration::from_secs(1));
+        assert!(started.elapsed() < PROGRESS_INTERVAL * 40);
         assert_eq!(roots.calls.load(Ordering::SeqCst), 1);
         assert_eq!(field(&after, "rootReplies"), &Value::Integer(0));
         let Value::Array(progress) = field(&after, "progress") else {

@@ -1,0 +1,167 @@
+use super::*;
+use crate::{
+    artifact::{ArtifactInput, PreparedArtifact},
+    identity::{RunId, ValueDigest},
+    records::SecurityLabels,
+};
+use htlk_executable::{BuiltinType, ValueType};
+
+fn proposal(
+    executable: &Executable,
+    producer: ArtifactProducer,
+    ty: BuiltinType,
+    protected: bool,
+) -> StoredRecord {
+    let limits = Limits::default();
+    let labels = if protected {
+        SecurityLabels::new(vec!["restricted".into()], &limits).unwrap()
+    } else {
+        SecurityLabels::default()
+    };
+    let artifact = PreparedArtifact::new(
+        executable,
+        ArtifactInput {
+            producer,
+            value_type: &ValueType::builtin(ty),
+            value: &Value::Bool(true),
+            input_artifact_ids: vec![],
+            security_labels: labels,
+            accepted_at: 1000,
+        },
+        &limits,
+    )
+    .unwrap();
+    StoredRecord {
+        key: crate::store::RecordKey {
+            family: RecordFamily::Artifact,
+            id: artifact.metadata().artifact_id().to_string(),
+        },
+        revision: 1,
+        final_record: true,
+        payload: artifact.metadata().to_value(&limits).unwrap(),
+    }
+}
+
+#[actix::test]
+async fn valid_artifact_hashes_do_not_substitute_for_run_port_and_invocation_authority() {
+    let (runtime, _, lease, _) = step::tests::waiting_run().await;
+    let header = runtime.store.run_header(lease.run_id()).await.unwrap();
+    let mut recovery = Recovery::load(&runtime, &lease, header.fence, header.root_scope)
+        .await
+        .unwrap();
+    recovery.validate_origins().await.unwrap();
+    recovery.producers().await.unwrap();
+    let executable = &recovery.definitions[&header.root_scope].0;
+    let input = |run_id, port: &str, ty| {
+        proposal(
+            executable,
+            ArtifactProducer::RunInput {
+                run_id,
+                extension_number: 0,
+                port: port.parse().unwrap(),
+            },
+            ty,
+            false,
+        )
+    };
+    let run = lease.run_id();
+    let mut correct = input(run.clone(), "request", BuiltinType::Json);
+    recovery.check_producer(&correct).unwrap();
+    correct.final_record = false;
+    assert_eq!(
+        recovery.check_producer(&correct).unwrap_err().code(),
+        FailureCode::Digest
+    );
+    correct.final_record = true;
+    correct.key.id = "different".into();
+    let node = InvocationId::new(
+        header.root_scope,
+        &"review".parse().unwrap(),
+        &runtime.config.limits,
+    )
+    .unwrap();
+    let output = proposal(
+        executable,
+        ArtifactProducer::NodeOutput {
+            invocation_id: node,
+            port: "value".parse().unwrap(),
+        },
+        BuiltinType::Boolean,
+        true,
+    );
+    for altered in [
+        correct,
+        output,
+        input(
+            RunId::new("other".into(), &runtime.config.limits).unwrap(),
+            "request",
+            BuiltinType::Json,
+        ),
+        input(run.clone(), "missing", BuiltinType::Json),
+        input(run.clone(), "request", BuiltinType::Boolean),
+    ] {
+        assert_eq!(
+            recovery.check_producer(&altered).unwrap_err().code(),
+            FailureCode::Digest
+        );
+    }
+    validate(&runtime, &lease).await.unwrap();
+}
+
+#[actix::test]
+async fn altered_frozen_digest_or_protection_never_adds_a_retention_root() {
+    let (runtime, _, lease, _) = step::tests::waiting_run().await;
+    let header = runtime.store.run_header(lease.run_id()).await.unwrap();
+    let executable = runtime.admitted(header.fingerprint).await.unwrap();
+    let limits = &runtime.config.limits;
+    let doc = executable.document().fields();
+    let ports = &doc.scopes[&doc.root_scope].fields().inputs;
+    let mut scope = control::all(&runtime, &lease, RecordFamily::Scope)
+        .await
+        .unwrap()
+        .remove(0);
+    let checkpoint = decode(&scope, ports, limits).unwrap();
+    let (name, entry) = checkpoint.entries().next().unwrap();
+    let ManifestEntry::Value {
+        artifact_id,
+        content_digest,
+        security_labels,
+    } = entry
+    else {
+        panic!()
+    };
+    let other = ValueDigest::new(
+        &ValueType::builtin(BuiltinType::Json),
+        &Value::Bool(true),
+        limits,
+    )
+    .unwrap();
+    let mut roots = BTreeSet::new();
+    for (digest, labels) in [
+        (other, security_labels.clone()),
+        (
+            *content_digest,
+            SecurityLabels::new(vec!["altered".into()], limits).unwrap(),
+        ),
+    ] {
+        let altered = ManifestEntry::Value {
+            artifact_id: *artifact_id,
+            content_digest: digest,
+            security_labels: labels,
+        };
+        assert_eq!(
+            check_entry(&runtime, &executable, ports, name, &altered, &mut roots)
+                .await
+                .unwrap_err()
+                .code(),
+            FailureCode::Digest
+        );
+        assert!(roots.is_empty());
+    }
+    scope.payload = replace(&scope.payload, [("input_checkpoint", Value::Null)]).unwrap();
+    assert!(decode(&scope, ports, limits).is_err());
+    check_entry(&runtime, &executable, ports, name, entry, &mut roots)
+        .await
+        .unwrap();
+    assert_eq!(roots, BTreeSet::from([*artifact_id]));
+}

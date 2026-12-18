@@ -49,6 +49,8 @@ analysis uses its policy's exact regex ceilings. Runtime uses the same construct
 rules with independent evaluation metering. Final retained expression metadata is
 bounded in both focused and composed APIs.
 
+In 0.2, pass the former positional arguments as
+`verify_scope_graph(ScopeGraphRequest { scope, role, until, libraries, templates, schemas, limits })`.
 `verify_scope_graph` checks a focused ordinary or loop-body use, including local
 endpoints, conditions, interface binding coverage, complete wait dependencies,
 cycles and observability. Conditional writers retain runtime uniqueness checks;

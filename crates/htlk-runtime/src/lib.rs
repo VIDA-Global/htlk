@@ -5,9 +5,7 @@ use htlk_analyzer::*;
 use htlk_executable::*;
 
 pub mod artifact;
-mod artifact_access;
 pub mod binding;
-mod checked_evaluate;
 pub mod clock;
 mod evaluate;
 pub mod execution;
@@ -16,62 +14,67 @@ pub mod identity;
 pub mod influence;
 pub mod inspection;
 pub mod mcp;
-mod mcp_content;
-mod mcp_control;
-mod mcp_extract;
-mod mcp_normalize;
-mod mcp_protocol;
-mod native_profile;
-mod native_registry;
+mod native;
 pub mod records;
 pub mod retention;
 mod run;
 mod runtime;
 mod runtime_type;
-mod schema_projection;
 pub mod source;
-mod sqlite_worker;
-#[cfg(all(test, feature = "sqlite"))]
-mod sqlite_worker_tests;
 pub mod store;
-mod store_db;
-#[cfg(feature = "postgres")]
-mod store_postgres;
-#[cfg(feature = "postgres")]
-mod store_postgres_client;
 mod uri_template;
 mod verified;
 
-pub use checked_evaluate::{CallbackArgument, CallbackInvocation, CheckedExpression};
+pub use evaluate::checked::{CallbackArgument, CallbackInvocation, CheckedExpression};
 pub use evaluate::{
     ConditionResult, ConditionValue, EvaluationArgument, EvaluationContext, EvaluationError,
     EvaluationFrame, EvaluationMeter, EvaluationOutcome, EvaluationResult, EvaluationUsage,
     EvaluationValue, evaluate, evaluate_condition,
 };
 pub use inspection::{InspectionContext, InspectionError, InspectionPolicy, Inspector};
-pub use mcp_content::{link_mcp_content_library, mcp_content_library};
-pub use mcp_extract::{
+pub use mcp::content::{link_mcp_content_library, mcp_content_library};
+pub use mcp::extract::{
     ExtractedCandidate, ExtractionDiagnostic, ExtractionError, ExtractionReport, ExtractionSource,
     ExtractionStatus, ExtractionUsage, TextExtractionMethod, extract_mcp_json,
 };
-pub use mcp_normalize::{
+pub use mcp::normalize::{
     NormalizedToolResult, ToolNormalizationError, ToolResultFailure, normalize_mcp_tool_result,
 };
-pub use mcp_protocol::{
+pub use mcp::protocol::{
     validate_mcp_prompt_result, validate_mcp_tool_result, validate_resource_snapshot,
 };
-pub use native_profile::native_profile;
-pub use native_registry::{
+pub use native::{
     NativeCallContext, NativeFunction, NativeFunctionImpl, NativeRegistry, NativeRegistryError,
+    native_profile,
 };
-pub use run::RunStarted;
+pub use run::{RunStartRequest, RunStarted};
 pub use runtime::{
     Attestation, Authorization, GraphRegistration, HostContext, Runtime, RuntimeConfig,
     RuntimeError, RuntimePolicy,
 };
+pub use runtime_type::schema::SchemaProjection;
 pub use runtime_type::{project_typed_value, validate_typed_value};
-pub use schema_projection::SchemaProjection;
 pub use uri_template::expand_uri_template;
 pub use verified::{
     ExecutableVerificationError, VerifiedExecutable, verify_executable, verify_executable_owned,
 };
+
+#[test]
+fn uri_expansion_uses_exact_argument_names_and_operator_specific_escaping() {
+    let limits = cbor::Limits::default();
+    let arguments = JsonDocument::new(br#"{"x":"a/b ?","y":"+"}"#, &limits).unwrap();
+    let uri = expand_uri_template("urn:{+x}{?y,x}", arguments.value(), &limits).unwrap();
+    assert_eq!(uri, "urn:a/b%20??y=%2B&x=a%2Fb%20%3F");
+    for input in [
+        r#"{"x":"a"}"#,
+        r#"{"x":"a","Y":"b"}"#,
+        r#"{"x":"a","y":1}"#,
+        r#"{"x":"a","y":"b","z":""}"#,
+    ] {
+        let other = JsonDocument::new(input.as_bytes(), &limits).unwrap();
+        assert!(matches!(
+            expand_uri_template("urn:{+x}{?y,x}", other.value(), &limits),
+            Err(LinkageError::McpInterfaceMismatch)
+        ));
+    }
+}

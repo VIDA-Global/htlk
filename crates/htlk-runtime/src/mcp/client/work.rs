@@ -1,5 +1,6 @@
 //! One durable, ancestor-accounted host operation, separate from callback execution.
 use super::*;
+use crate::mcp::client::interactions::Target;
 use crate::mcp::{as_map, get};
 use crate::store::McpStoredInteraction;
 
@@ -73,14 +74,7 @@ impl McpHostWorkReceipt {
         let session = &self.session;
         use std::sync::atomic::Ordering;
         let rejected = |code| McpClientReply::failed(crate::mcp::McpDelivery::NotSent, code);
-        if session.owner().key() != self.owner.key()
-            || session.owner().generation() != self.owner.generation()
-            || session
-                .server()
-                .digest(session.representation_limits())
-                .ok()
-                != Some(self.server)
-        {
+        if !self.matches_session() {
             return rejected(FailureCode::McpIdentity);
         }
         let record = match self.host.record(&self.owner, self.interaction_id).await {
@@ -133,6 +127,16 @@ impl McpHostWorkReceipt {
         session
             .invoke_parent(request, context, None, Some(Arc::new(self.clone())))
             .await
+    }
+    fn matches_session(&self) -> bool {
+        let session = &self.session;
+        session.owner().key() == self.owner.key()
+            && session.owner().generation() == self.owner.generation()
+            && session
+                .server()
+                .digest(session.representation_limits())
+                .ok()
+                == Some(self.server)
     }
     pub(super) async fn claim_native_dispatch(&self) -> Result<(), RuntimeFailure> {
         self.host
@@ -240,22 +244,7 @@ impl McpHostWork {
             .mcp_work_outcome(&self.owner, self.record.id)
             .await
             .map_err(|error| fail(error.code()))?;
-        let descriptor_labels =
-            self.host
-                .authorizer
-                .result_labels(self.owner.host(), &self.owner, &descriptor)?;
-        old.labels = old
-            .labels
-            .union(&descriptor_labels, &self.host.limits)
-            .map_err(|_| fail(FailureCode::Profile))?;
-        self.host.authorize(
-            self.owner.host(),
-            &self.owner,
-            self.host.server(&self.owner, &old).await?,
-            &old,
-            McpClientAction::Dispatch,
-            Some(&descriptor),
-        )?;
+        let descriptor_labels = self.authorize_dispatch(&mut old, &descriptor).await?;
         if (old.reply.is_some() || settlement.is_some())
             && old.work_delivery != McpWorkDelivery::Uncertain
         {
@@ -264,13 +253,52 @@ impl McpHostWork {
         if self.cancellation.is_cancelled() {
             return Err(fail(FailureCode::Cancelled));
         }
+        let (old, receipt) = self.claim(old.id, descriptor_labels, descriptor).await?;
+        // The independent I/O supervisor enforces the absolute deadline even if
+        // this host future blocks. We keep polling cooperative late completion so
+        // protected evidence survives without publishing an expired response.
+        let outcome = operation(receipt).await;
+        let saved = self.host.finish(&self.owner, &old, outcome).await?;
+        decode(&saved, None, &self.host.limits)
+    }
+    async fn authorize_dispatch(
+        &self,
+        old: &mut McpStoredInteraction,
+        descriptor: &JsonDocument,
+    ) -> Result<crate::records::SecurityLabels, RuntimeFailure> {
+        let labels =
+            self.host
+                .authorizer
+                .result_labels(self.owner.host(), &self.owner, descriptor)?;
+        old.labels = old
+            .labels
+            .union(&labels, &self.host.limits)
+            .map_err(FailureCode::Profile.redact())?;
+        self.host.authorize(
+            self.owner.host(),
+            &self.owner,
+            Target {
+                server: self.host.server(&self.owner, old).await?,
+                record: old,
+            },
+            McpClientAction::Dispatch,
+            Some(descriptor),
+        )?;
+        Ok(labels)
+    }
+    async fn claim(
+        &self,
+        id: Digest,
+        descriptor_labels: crate::records::SecurityLabels,
+        descriptor: JsonDocument,
+    ) -> Result<(McpStoredInteraction, McpHostWorkReceipt), RuntimeFailure> {
         let claim_id = self
             .host
             .persistence
             .store
             .claim_mcp_host_operation(
                 &self.owner,
-                old.id,
+                id,
                 descriptor_labels,
                 descriptor,
                 self.host.persistence.clock.now_ms()?,
@@ -283,7 +311,7 @@ impl McpHostWork {
                     error.code()
                 })
             })?;
-        let old = self.host.record(&self.owner, old.id).await?;
+        let old = self.host.record(&self.owner, id).await?;
         let receipt = McpHostWorkReceipt {
             session: self.session.clone(),
             depth: old.depth,
@@ -298,12 +326,7 @@ impl McpHostWork {
             cancellation: self.cancellation.clone(),
             labels: old.labels.clone(),
         };
-        // The independent I/O supervisor enforces the absolute deadline even if
-        // this host future blocks. We keep polling cooperative late completion so
-        // protected evidence survives without publishing an expired response.
-        let outcome = operation(receipt).await;
-        let saved = self.host.finish(&self.owner, &old, outcome).await?;
-        decode(&saved, None, &self.host.limits)
+        Ok((old, receipt))
     }
 }
 impl McpInteractionHost {
@@ -327,8 +350,10 @@ impl McpInteractionHost {
         self.authorize(
             actor,
             owner,
-            self.server(owner, &record).await?,
-            &record,
+            Target {
+                server: self.server(owner, &record).await?,
+                record: &record,
+            },
             McpClientAction::Inspect,
             None,
         )?;
@@ -355,8 +380,10 @@ impl McpInteractionHost {
         self.authorize(
             actor,
             owner,
-            self.server(owner, &record).await?,
-            &record,
+            Target {
+                server: self.server(owner, &record).await?,
+                record: &record,
+            },
             McpClientAction::Inspect,
             None,
         )?;
@@ -375,17 +402,17 @@ fn decode(
         settlement
             .map(|evidence| evidence.reply.as_slice())
             .or(record.reply.as_deref())
-            .ok_or_else(|| fail(FailureCode::EffectUncertain))?,
+            .ok_or_else(FailureCode::EffectUncertain.on_missing())?,
         limits,
     )
-    .map_err(|_| fail(FailureCode::McpProtocol))?;
+    .map_err(FailureCode::McpProtocol.redact())?;
     let fields = as_map(reply.value())?;
     let result = if let Some(result) = fields.get("result") {
-        Ok(JsonDocument::from_value(result, limits).map_err(|_| fail(FailureCode::McpProtocol))?)
+        Ok(JsonDocument::from_value(result, limits).map_err(FailureCode::McpProtocol.redact())?)
     } else {
         Err(McpRpcError::new(
             JsonDocument::from_value(get(fields, "error")?, limits)
-                .map_err(|_| fail(FailureCode::McpProtocol))?,
+                .map_err(FailureCode::McpProtocol.redact())?,
         )?)
     };
     Ok(McpServiceOutcome {
@@ -400,36 +427,43 @@ fn decode(
 }
 fn usage(value: &Value) -> Result<McpUsage, RuntimeFailure> {
     let fields = as_map(value)?;
-    let counter = |value: &Value| match value {
-        Value::Null => Ok(None),
-        Value::Integer(n) if *n >= 0 => Ok(Some(*n as u64)),
-        _ => Err(fail(FailureCode::McpProtocol)),
-    };
     Ok(McpUsage {
         input_tokens: counter(get(fields, "input_tokens")?)?,
         output_tokens: counter(get(fields, "output_tokens")?)?,
-        cost: match get(fields, "cost")? {
-            Value::Null => None,
-            value => {
-                let cost = as_map(value)?;
-                Some(McpCost {
-                    amount: counter(get(cost, "amount")?)?
-                        .ok_or_else(|| fail(FailureCode::McpProtocol))?,
-                    unit: crate::mcp::as_text(get(cost, "unit")?)?.into(),
-                })
-            }
-        },
-        provider_operation_id: match get(fields, "provider_operation_id")? {
-            Value::Null => None,
-            value => Some(crate::mcp::as_text(value)?.into()),
-        },
+        cost: cost(get(fields, "cost")?)?,
+        provider_operation_id: operation_id(get(fields, "provider_operation_id")?)?,
     })
 }
 
+fn operation_id(value: &Value) -> Result<Option<String>, RuntimeFailure> {
+    match value {
+        Value::Null => Ok(None),
+        value => Ok(Some(crate::mcp::as_text(value)?.into())),
+    }
+}
+fn counter(value: &Value) -> Result<Option<u64>, RuntimeFailure> {
+    match value {
+        Value::Null => Ok(None),
+        Value::Integer(n) if *n >= 0 => Ok(Some(*n as u64)),
+        _ => Err(fail(FailureCode::McpProtocol)),
+    }
+}
+fn cost(value: &Value) -> Result<Option<McpCost>, RuntimeFailure> {
+    if matches!(value, Value::Null) {
+        return Ok(None);
+    }
+    let cost = as_map(value)?;
+    Ok(Some(McpCost {
+        amount: counter(get(cost, "amount")?)?.ok_or_else(FailureCode::McpProtocol.on_missing())?,
+        unit: crate::mcp::as_text(get(cost, "unit")?)?.into(),
+    }))
+}
 #[cfg(all(test, feature = "sqlite"))]
 mod audit_tests {
+    mod authority;
     use super::*;
     use crate::clock::CoordinatorClock;
+    use crate::store::McpLateEvidence;
 
     struct Clock;
     impl CoordinatorClock for Clock {
@@ -457,21 +491,22 @@ mod audit_tests {
             let store = crate::store::SqliteStore::in_memory(Default::default()).await.unwrap();
             let actor = HostContext::new("alice".into(), &Limits::default()).unwrap();
             let owner = store.acquire_mcp_owner(&actor, "cache", 1, 1000).await.unwrap();
-            let config = McpClientConfig::new(McpClientLimits::default(), BTreeMap::new(), None).unwrap()
+            let bounds = McpClientLimits { timeout_ms: 2_000, ..Default::default() };
+            let config = McpClientConfig::new(bounds, BTreeMap::new(), None).unwrap()
                 .with_persistence(McpClientPersistence::new(store.clone(), Arc::new(Clock)))
                 .with_authorizer(Arc::new(Policy));
             let client = NativeMcpClient::new(config.clone()).unwrap();
             let server = ServerIdentity::new("peer".into(), htlk_executable::McpTransport::Stdio, "peer".into(), "1".into(), &Limits::default()).unwrap();
             let session = client.open(owner.clone(), server, crate::mcp::McpEndpoint::Stdio { program: "node".into(),
                 arguments: vec!["--input-type=module".into(), "-e".into(), r#"import{createInterface}from'node:readline';for await(const line of createInterface({input:process.stdin})){const r=JSON.parse(line);if(r.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:r.id,result:{protocolVersion:'2025-11-25',serverInfo:{name:'peer',version:'1'},capabilities:{}}}));}"#.into()], environment: BTreeMap::new() }, Limits::default(), Arc::new(McpCancellation::new())).await.unwrap();
-            let record = store.receive_mcp_interaction(&owner, session.durable_identity().unwrap(), br#"{"jsonrpc":"2.0","id":1,"method":"sampling/createMessage","params":{"messages":[],"maxTokens":10}}"#.to_vec(), Default::default(), 900, 3, 8).await.unwrap();
+            let record = store.receive_mcp_interaction(&owner,crate::store::McpInteractionIngress{session: session.durable_identity().unwrap(),request: br#"{"jsonrpc":"2.0","id":1,"method":"sampling/createMessage","params":{"messages":[],"maxTokens":10}}"#.to_vec(),labels: Default::default(),deadline_ms: 900,now_ms: 3,maximum_records: 8}).await.unwrap();
             store.begin_mcp_work(&owner, record.id, 4, 8, 1).await.unwrap();
-            store.claim_mcp_host_operation(&owner, record.id, Default::default(), doc("{}"), 5).await.unwrap();
-            store.cancel_mcp_work(&owner, record.id, 6).await.unwrap();
-            let late = br#"{"jsonrpc":"2.0","id":1,"result":{"role":"assistant","model":"known","content":{"type":"text","text":"actual result"}}}"#.to_vec();
-            let evidence = store.retain_mcp_late_reply(&owner, record.id, late, Default::default(), McpWorkDelivery::Completed, None, 4).await.unwrap();
-            store.settle_mcp_work(&owner, record.id, evidence, 7).await.unwrap();
             let work = McpHostWork::new(McpInteractionHost::new(config).unwrap(), owner.clone(), record.clone(), Arc::new(McpCancellation::new()), session);
+            authority::check(&work).await;
+            authority::cancelled(&work).await;
+            let late = br#"{"jsonrpc":"2.0","id":1,"result":{"role":"assistant","model":"known","content":{"type":"text","text":"actual result"}}}"#.to_vec();
+            let evidence = store.retain_mcp_late_reply(&owner,record.id,McpLateEvidence{reply: late,labels: Default::default(),work_delivery: McpWorkDelivery::Completed,usage: None},4).await.unwrap();
+            store.settle_mcp_work(&owner, record.id, evidence, 12).await.unwrap();
             let recovered = work.run(doc("{}"), |_| async { panic!("cached settlement must not construct another model operation") }).await.unwrap();
             assert_eq!(get(as_map(recovered.result.unwrap().value()).unwrap(), "model").unwrap(), &Value::Text("known".into()));
             assert_eq!(store.mcp_owner_usage(&owner).await.unwrap().calls_spent, 1);

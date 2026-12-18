@@ -35,6 +35,9 @@ pub fn expand_uri_template(
     {
         return Err(DocumentError::McpInterfaceMismatch);
     }
+    expand(template, map, limits)
+}
+fn expand(template: &str, map: &cbor::Map, limits: &Limits) -> Result<String, DocumentError> {
     struct Args<'a>(&'a cbor::Map);
     impl Context for Args<'_> {
         fn visit<V: Visitor>(&self, visitor: V) -> V::Result {

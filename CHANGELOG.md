@@ -6,6 +6,39 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ## [Unreleased]
 
+### Security
+
+- Reject empty MCP interaction identities during run recovery and require
+  each history page to advance past the previous identity.
+- Reject checkpoint pages with repeated or non-advancing record IDs before
+  recovery can consume an ambiguous cursor.
+- Reject remote MCP task updates that would save a terminal status and a
+  contradictory tool result in the same transaction.
+- Recheck the original work generation when restoring an MCP receiver task
+  from a saved callback reply.
+- Verify checkpoint digests before artifact expiry and garbage collection so
+  corrupted records cannot shorten the saved audit window or authorize deletion.
+- Keep related MCP callbacks within the task's recorded deadline and protection
+  even when the host clock advances during admission.
+- Reject remote MCP task associations when the lookup ID disagrees with the
+  saved task or the original acceptance no longer passes creation checks.
+
+- Include reservation and commit time in the MCP dispatch timeout so that a
+  response to cancellation cannot use a fresh attempt budget.
+
+- Verify outstanding MCP callback reservations against the run, invocation and
+  scope budgets before recovery or release of concurrency.
+
+- Recheck saved MCP host claims against the admitted interaction and request
+  before native dispatch and work inspection.
+
+- Reject conflicting URL consent records for MCP callbacks. Only the saved
+  callback reply can establish consent, including after a restart.
+
+- Update the native profile to use serde 1.0.230 and serde_json 1.0.157,
+  addressing RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659.
+  Recompile native executables for the updated implementation identity.
+
 ### Added
 
 - CI aggregates library quality checks and enforces per-crate coverage, structural
@@ -26,6 +59,37 @@ User-visible changes and compatibility boundaries are recorded here, following
   targets and optional PostgreSQL wait sampling.
 
 ### Changed
+
+- Consume input labels directly in the security-label merge loop, preserving
+  canonical order and charging shared labels only once.
+- Distribute mutation testing across CI jobs and verify every planned candidate
+  exactly once before applying the workspace mutation score.
+- **Breaking (0.2.0):** `McpReceivedTaskLimits::new` takes `McpReceivedTaskTiming`.
+  Receiver creation, listing, acceptance delivery and input updates take
+  `McpReceiverSession` after the owner.
+- **Breaking (0.2.0):** Remote task claims, acceptance, updates and error records
+  take `McpRemoteTaskAddress` after the owner. `SqliteStore::claim_mcp_remote_task`
+  also takes `McpRemoteTaskIntent` followed by the observed time.
+- **Breaking (0.2.0):** `SqliteStore::track_mcp_url_callback` takes `McpUrlCallback`,
+  `record_mcp_url_required_error` takes `McpUrlFailure`, and
+  `submit_mcp_url_consent` takes `McpUrlAddress` and `McpUrlSubmission`.
+- **Breaking (0.2.0):** `SqliteStore::restore_mcp_subscription` takes
+  `McpSubscriptionRestore` for the subscription and both session identities.
+- **Breaking (0.2.0):** `SqliteStore::complete_mcp_work` and `submit_mcp_reply`
+  take `McpReplySubmission`; `retain_mcp_late_reply` takes `McpLateEvidence`.
+- **Breaking (0.2.0):** `SqliteStore::receive_mcp_interaction` and
+  `receive_run_mcp_interaction` now take `McpInteractionIngress` after the
+  owner and, for run callbacks, the operation origin.
+- **Breaking (0.2.0):** `McpInteractionHost::respond` and `respond_url` now take
+  `McpInteractionResponse` in place of the final three arguments: request digest,
+  result document and idempotency key.
+- **Breaking (0.2.0):** `Runtime::start_run_not_after` and
+  `Runtime::reconcile_run_start` take `RunStartRequest` followed by the deadline.
+  The deadline remains mandatory for absolute starts and optional for reconciliation.
+- **Breaking (0.2.0):** `htlk_analyzer::verify_scope_graph` takes a
+  `ScopeGraphRequest` instead of seven positional arguments. The request
+  names the scope, role, termination expression, libraries, templates,
+  schemas, and limits.
 
 - PostgreSQL publishes changed inspection records in ordered batches within the
   authoritative transaction, reducing SQL calls under the inspection clock.
@@ -87,6 +151,22 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Fixed
 
+- Preserve quoted literals when translating PostgreSQL aggregate queries and
+  cast each complete sum without rescanning generated SQL.
+- Retain protected late MCP replies when a runtime caller times out after
+  the client queues the reply but before the caller consumes it.
+- Reject inconsistent subscription claims so an unsent operation cannot
+  establish an acknowledged subscription or cancellation.
+- Reject contradictory MCP success and failure evidence during recovery, while
+  preserving the original failure behind an uncertain delivery.
+- Preserve the original MCP discovery failure when the coordinator renews its
+  lease during negotiation, avoiding a second lookup on a closed session.
+- Preserve the original MCP request's progress token when another creation
+  reply reuses its task ID and fails registration.
+- Preserve MCP bearer challenge parameters across repeated `WWW-Authenticate`
+  fields. Reject orphaned parameters and duplicates across field boundaries.
+- Include Rust test modules under `src/` in patch coverage evidence and combine
+  executions of the same source through different relative import paths.
 - Run extensions retry stale accounting snapshots when an in-flight MCP response
   releases a reservation, preserving spent calls and atomic wait closure.
 - MCP client shutdown waits for bounded transport cleanup even when a cancelled

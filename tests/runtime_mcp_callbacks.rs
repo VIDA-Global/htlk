@@ -117,7 +117,7 @@ impl McpClientHandler for Model {
                                 .clone(),
                                 response_limits: Limits::default(),
                                 max_response_bytes: 8192,
-                                timeout_ms: 5000,
+                                timeout_ms: support::store::io_budget_ms(5000),
                                 cancellation_grace_ms: 100,
                                 cancellation: Arc::new(htlk::runtime::mcp::McpCancellation::new()),
                                 idempotency_key: Some(receipt.claim_id().to_string()),
@@ -157,7 +157,8 @@ fn runtime_callbacks_have_real_attempt_origins_and_atomic_ancestor_budgets() {
         for (calls, concurrency, expected_models) in [(2, 2, 1), (1, 2, 0), (2, 1, 0)] {
           for (deferred,mode) in [(false,"stdio"),(true,"stdio"),(true,"json"),(true,"sse"),(false,"optional-no-cap"),(true,"retrieval-error")] {
             let limits = Limits::default();
-            let defaults = ExecutionLimits::new().with_timeout_ms(15000).unwrap().with_attempt_timeout_ms(5000).unwrap()
+            let attempt_ms = support::store::io_budget_ms(5000);
+            let defaults = ExecutionLimits::new().with_timeout_ms(3 * attempt_ms).unwrap().with_attempt_timeout_ms(attempt_ms).unwrap()
                 .with_max_mcp_calls(calls).unwrap().with_max_concurrency(concurrency).unwrap();
             let (compiler, registry) = support::native_compiler_with_defaults(defaults);
             let catalogs_json = r#"{
@@ -175,7 +176,7 @@ fn runtime_callbacks_have_real_attempt_origins_and_atomic_ancestor_budgets() {
             let store = SqliteStore::in_memory(StoreConfig::default()).await.unwrap();
             let model = Arc::new(Model { calls: AtomicUsize::new(0), origins: Mutex::new(Vec::new()), related: AtomicUsize::new(0) });
             let policy = Arc::new(Policy);
-            let config = McpClientConfig::new(McpClientLimits { timeout_ms: 5000, ..Default::default() },
+            let config = McpClientConfig::new(McpClientLimits { timeout_ms: attempt_ms, ..Default::default() },
                 BTreeMap::from([(McpClientService::Sampling, model.clone() as Arc<dyn McpClientHandler>)]), None).unwrap()
                 .with_persistence(McpClientPersistence::new(store.clone(), Arc::new(SystemClock))).with_authorizer(policy.clone());
             let config=if deferred {config.with_graph_tasks(McpGraphTaskPolicy::Required{ttl_ms:60_000}).unwrap()}else{config};
@@ -230,12 +231,12 @@ fn runtime_callbacks_have_real_attempt_origins_and_atomic_ancestor_budgets() {
             runtime.register_graph(&caller, &compiled.executable_bytes, &[]).await.unwrap();
             let engine = ExecutionEngine::launch(runtime.clone(), ExecutionConfig { workers: 1, poll_interval: Duration::from_millis(1), ..Default::default() }).unwrap();
             let run = runtime.start_run(&caller, compiled.fingerprint, &BTreeMap::new(), "start", None).await.unwrap();
-            let view = tokio::time::timeout(Duration::from_secs(10), async {
-                loop {
-                    if let Ok(view) = runtime.inspect_run(&caller, &run.run_id).await && view.header.status.is_terminal() { break view; }
-                    tokio::time::sleep(Duration::from_millis(2)).await;
+            tokio::time::timeout(Duration::from_millis(2 * attempt_ms), async {
+                while !store.run_header(&run.run_id).await.unwrap().status.is_terminal() {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
                 }
-             }).await.unwrap();
+             }).await.unwrap_or_else(|_|panic!("callback stalled: {mode}, deferred={deferred}, calls={calls}, concurrency={concurrency}, dispatched={}",model.calls.load(Ordering::SeqCst)));
+            let view = runtime.inspect_run(&caller, &run.run_id).await.unwrap();
              if mode=="retrieval-error" {
                  assert_eq!(view.header.status, RunStatus::Failed);
                  assert_eq!(view.failure.as_ref().unwrap().code(), FailureCode::Dependency);
@@ -287,9 +288,10 @@ fn runtime_callbacks_have_real_attempt_origins_and_atomic_ancestor_budgets() {
 fn runtime_timeout_keeps_a_late_native_reply_after_its_caller_future_is_dropped() {
     actix::System::new().block_on(async {
         let limits = Limits::default();
-        let attempt_ms = support::store::io_budget_ms(500);
-        let late_ms = attempt_ms + support::store::io_budget_ms(50);
-        let defaults = ExecutionLimits::new().with_timeout_ms(support::store::io_budget_ms(5000)).unwrap()
+        // Include cold process startup and catalog admission before the provider
+        // can observe the call. The peer answers only on correlated cancellation.
+        let attempt_ms = support::store::io_budget_ms(2000);
+        let defaults = ExecutionLimits::new().with_timeout_ms(3 * attempt_ms).unwrap()
             .with_attempt_timeout_ms(attempt_ms).unwrap().with_max_mcp_calls(1).unwrap().with_max_concurrency(2).unwrap();
         let (compiler, registry) = support::native_compiler_with_defaults(defaults);
         let catalogs = MCPCatalogInputs::from_json(br#"{
@@ -300,23 +302,29 @@ fn runtime_timeout_keeps_a_late_native_reply_after_its_caller_future_is_dropped(
         let compiled = compiler.compile_source(r#"ir_version="0.1"
             graph test.late{inputs={}outputs={value=McpToolResult}nodes{args=eval(json,{})work=call(mcp.tool("server","tool"))}edges{edge args{from=args.outputs.value to=work.inputs.arguments}edge value{from=work.outputs.value to=outputs.value}}}"#, &catalogs).unwrap();
         let path = std::env::temp_dir().join(format!("htlk-late-native-{}.sqlite", std::process::id()));
+        let dispatched = path.with_extension("dispatch");
+        std::fs::write(&dispatched, []).unwrap();
         let store = SqliteStore::open(&path, StoreConfig::default()).await.unwrap();
         let policy = Arc::new(Policy);
-        let config = McpClientConfig::new(McpClientLimits { timeout_ms: 5000, cancellation_grace_ms: support::store::io_budget_ms(100), ..Default::default() }, BTreeMap::new(), None).unwrap()
+        let config = McpClientConfig::new(McpClientLimits { timeout_ms: 2 * attempt_ms, cancellation_grace_ms: support::store::io_budget_ms(100), ..Default::default() }, BTreeMap::new(), None).unwrap()
             .with_persistence(McpClientPersistence::new(store.clone(), Arc::new(SystemClock)));
         let script = r#"
             import {createInterface} from 'node:readline';
-            const send=v=>process.stdout.write(JSON.stringify(v)+'\n');let calls=0;
+            import {appendFileSync} from 'node:fs';
+            const send=v=>process.stdout.write(JSON.stringify(v)+'\n');let pending;
             for await(const line of createInterface({input:process.stdin})) {
               const r=JSON.parse(line);
               if(r.method==='initialize')send({jsonrpc:'2.0',id:r.id,result:{protocolVersion:'2025-11-25',serverInfo:{name:'peer',version:'1'},capabilities:{tools:{}}}});
               else if(r.method==='tools/list')send({jsonrpc:'2.0',id:r.id,result:{tools:[{name:'tool',inputSchema:{type:'object'}}]}});
-              else if(r.method==='tools/call') {if(++calls!==1)process.exit(41);setTimeout(()=>send({jsonrpc:'2.0',id:r.id,result:{content:[{type:'text',text:'late-provider-result'}]}}),Number(process.argv[1]));}
-              else if(!['notifications/cancelled','notifications/initialized'].includes(r.method))process.exit(42);
+              else if(r.method==='tools/call') {if(pending!==undefined)process.exit(41);pending=r.id;appendFileSync(process.argv[1],'sent\n');}
+              // Wait for cancellation of this exact call, independent of dispatch latency.
+              else if(r.method==='notifications/cancelled' && pending!==undefined && r.params.requestId===pending)
+                send({jsonrpc:'2.0',id:pending,result:{content:[{type:'text',text:'late-provider-result'}]}});
+              else if(r.method!=='notifications/initialized')process.exit(42);
             }
         "#;
         let adapter = Arc::new(NativeMcpAdapter::with_client_config(BTreeMap::from([("test".into(), McpEndpoint::Stdio {
-            program:"node".into(), arguments:vec!["--input-type=module".into(),"-e".into(),script.into(),late_ms.to_string()], environment:BTreeMap::new(),
+            program:"node".into(), arguments:vec!["--input-type=module".into(),"-e".into(),script.into(),dispatched.to_str().unwrap().into()], environment:BTreeMap::new(),
         })]), config).unwrap());
         let runtime = Arc::new(Runtime::new(store.clone(), Arc::new(registry), policy, RuntimeConfig { cancellation_grace_ms: support::store::io_budget_ms(100), ..Default::default() }).unwrap().with_mcp(adapter.clone()));
         let actor = HostContext::new("alice".into(), &limits).unwrap();
@@ -330,6 +338,8 @@ fn runtime_timeout_keeps_a_late_native_reply_after_its_caller_future_is_dropped(
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
         }).await.unwrap();
+        assert_eq!(std::fs::read_to_string(&dispatched).unwrap(), "sent\n", "expected one provider dispatch before timeout");
+        std::fs::remove_file(dispatched).unwrap();
         // Independent native SQL readers check bytes/protection, not an in-process
         // dispatch counter or the runtime's already-recorded timeout response.
         let inspector = r#"

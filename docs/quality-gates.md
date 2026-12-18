@@ -10,7 +10,7 @@ matrix, PostgreSQL qualification, coverage toolchains and fixture checks.
 ## Reproduce a candidate
 
 Use a full checkout with the proposed merge committed at HEAD. Install Node 24,
-Python 3.12, stable Rust, cargo-machete 0.10.1, cargo-semver-checks 0.52.0 and
+Python 3.12, jq, stable Rust, cargo-machete 0.10.1, cargo-semver-checks 0.52.0 and
 cargo-mutants 27.1.0. From the repository root:
 
 ```console
@@ -23,7 +23,8 @@ python tools/quality/structure.py
 node --test tools/quality/*.test.mjs
 node tools/quality/history.mjs
 cargo machete
-cargo semver-checks --workspace --all-features --baseline-rev "$base"
+rustup toolchain install nightly-2026-10-20 --profile minimal
+bash tools/quality/compatibility.sh "$base"
 ```
 
 For changes under `src/` or `crates/*/src/`, set up the disposable test database
@@ -31,7 +32,7 @@ and run the primary instrumented suite from [testing](testing.md#running-locally
 Before cleaning its profiles, run:
 
 ```console
-cargo +1.98.0 llvm-cov report --workspace --lcov --output-path target/coverage/lcov.info
+cargo +1.98.0 llvm-cov report --workspace --no-default-ignore-filename-regex --lcov --output-path target/coverage/lcov.info
 node tools/quality/patch.mjs "$base" target/coverage/lcov.info
 git diff "$base" HEAD -- 'crates/*/src/*.rs' 'src/*.rs' > target/quality.patch
 node tools/quality/mutation.mjs target/quality.patch
@@ -43,12 +44,19 @@ node tools/quality/mutation.mjs target/quality.patch
   Each crate requires 95% lines, 95% functions and 90% branches, except
   `htlk-executable` (98%, 97%, 95% respectively) and the facade (100% for
   applicable metrics). Changed lines with LCOV counts require 95%
-  coverage on PRs. Missing file evidence fails; inspect the report for sources
+  coverage on PRs. The LCOV export includes `tests.rs` and `tests/` modules
+  under `src/` because the patch check covers those files too. The per-crate
+  thresholds use the standard JSON report. Missing file evidence fails; inspect the report for sources
   containing only declarations. Unmapped lines don't count toward the percentage.
 - Mutation testing runs all-feature workspace library tests for candidates found
   in the diff. Catch at least 85% of viable mutants; timeouts and incomplete runs
-  fail. No candidates or only unbuildable mutants yield no score. Inspect missed
-  mutations and test independent observable outcomes.
+  fail. CI distributes the full candidate list round-robin across up to 256 jobs
+  and verifies each planned mutation appears exactly once in the results.
+  The gate uses one score across all viable candidates. The local command above
+  runs the same checks in one process. To reproduce a single CI job, pass its
+  zero-based index and count, for example `node tools/quality/mutation.mjs shard
+  target/quality.patch 0/3`. No candidates or only unbuildable mutants yield
+  no score. Inspect missed mutations and test independent observable outcomes.
 - [Limits](../tools/quality/policy.json) apply to Rust source trees including
   inline tests. Every function must meet the same ceilings: 10 cyclomatic,
   15 cognitive, 60 lines, 4 nesting levels and 6 arguments. Workspace duplication
@@ -60,7 +68,9 @@ node tools/quality/mutation.mjs target/quality.patch
   Duplication counts lines in both copies of exact 70-token spans, ignoring comments.
 - Token vocabulary volume, the derived maintainability estimate, comment lines,
   and 30/90-day churn are diagnostic. They do not determine merge eligibility.
-- Check breaking API changes against the base, remove unused dependencies and
+- Compare all-feature rustdoc JSON for each base crate using each revision's
+  locked dependencies, so yanked historical pins remain reproducible.
+  Check breaking API changes against the base, remove unused dependencies and
   reproduce default library builds on macOS and Windows. Linux checks the full
   backend matrix. Resolve secret findings and CodeQL Rust findings rated 7 or
   higher. The workflow runs Gitleaks with redaction and checks local SARIF.

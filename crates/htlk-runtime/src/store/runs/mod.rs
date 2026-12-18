@@ -1,0 +1,311 @@
+//! Durable host receipt and initial run publication transactions.
+mod publication;
+use super::*;
+use crate::{identity::ArtifactId, records::ManifestEntry, run::PreparedRun};
+use publication::Publication;
+use std::sync::Arc;
+
+pub(crate) struct HostRequest {
+    pub principal: String,
+    pub method: String,
+    pub target: String,
+    pub key: String,
+    pub digest: Digest,
+}
+pub(crate) enum AdmissionTime {
+    Relative(i64),
+    Absolute {
+        not_after_ms: i64,
+        observed: i64,
+        clock: Arc<dyn crate::clock::CoordinatorClock>,
+    },
+}
+pub(crate) struct RunIdBlock {
+    namespace: String,
+    remaining: std::ops::RangeInclusive<i64>,
+}
+impl RunIdBlock {
+    fn allocate(db: &mut rusqlite::Connection) -> Result<Self, StoreError> {
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (namespace, previous) = tx.query_row(
+            "SELECT namespace,next_run FROM runtime_identity WHERE singleton=1",
+            [],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
+        )?;
+        Self::validate(&namespace, previous)?;
+        let next = previous.checked_add(1).ok_or(StoreError::Invalid)?;
+        let end = previous.saturating_add(64);
+        tx.execute(
+            "UPDATE runtime_identity SET next_run=?1 WHERE singleton=1",
+            [end],
+        )?;
+        tx.commit()?;
+        Ok(RunIdBlock {
+            namespace,
+            remaining: next..=end,
+        })
+    }
+    fn validate(namespace: &str, previous: i64) -> Result<(), StoreError> {
+        if namespace.len() != 32
+            || !namespace
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            || previous < 0
+        {
+            return Err(StoreError::Corrupt);
+        }
+        Ok(())
+    }
+}
+impl SqliteStore {
+    pub(crate) async fn coordinator_time(&self, observed: i64) -> Result<i64, StoreError> {
+        timestamp(observed)?;
+        self.connection
+            .read(move |db| observed_time(db, observed))
+            .await
+            .map_err(StoreError::from_worker)
+    }
+    pub(crate) async fn reserve_run_id(&self) -> Result<RunId, StoreError> {
+        let mut block = self.run_ids.lock().await;
+        if block
+            .as_ref()
+            .is_none_or(|block| block.remaining.is_empty())
+        {
+            *block = Some(
+                self.connection
+                    .call(RunIdBlock::allocate)
+                    .await
+                    .map_err(StoreError::from_worker)?,
+            );
+        }
+        let block = block.as_mut().ok_or(StoreError::Corrupt)?;
+        let next = block.remaining.next().ok_or(StoreError::Corrupt)?;
+        RunId::new(
+            format!("run:{}:{next}", block.namespace),
+            &self.config.limits,
+        )
+        .map_err(StoreError::invalid)
+    }
+    pub(crate) async fn host_receipt(
+        &self,
+        request: &HostRequest,
+        observed: i64,
+    ) -> Result<Option<RunId>, StoreError> {
+        request.check(&self.config.limits)?;
+        let request = request.owned();
+        let limits = self.config.limits.clone();
+        self.connection
+            .read(move |db| -> Result<Option<RunId>, StoreError> {
+                let tx = db.transaction()?;
+                let now = observed_time(&tx, observed)?;
+                let receipt = receipt(&tx, &request, now, &limits, false)?;
+                tx.commit()?;
+                Ok(receipt)
+            })
+            .await
+            .map_err(StoreError::from_worker)
+    }
+    pub(crate) async fn initialize_run(
+        &self,
+        mut prepared: PreparedRun,
+        request: HostRequest,
+        time: AdmissionTime,
+        retention: i64,
+    ) -> Result<RunId, StoreError> {
+        request.check(&self.config.limits)?;
+        let limits = self.config.limits.clone();
+        artifacts::prepare_blobs(&mut prepared.artifacts, &limits)?;
+        let publication = Publication {
+            prepared,
+            request,
+            limits,
+            retention,
+        };
+        self.connection
+            .call(move |db| publication.apply(db, time))
+            .await
+            .map_err(StoreError::from_worker)
+    }
+}
+impl HostRequest {
+    fn owned(&self) -> Self {
+        Self {
+            principal: self.principal.clone(),
+            method: self.method.clone(),
+            target: self.target.clone(),
+            key: self.key.clone(),
+            digest: self.digest,
+        }
+    }
+    pub(crate) fn check(&self, limits: &Limits) -> Result<(), StoreError> {
+        let mut accounting = htlk_executable::record_accounting::RecordAccounting::new(limits)?;
+        accounting.collection(5, 0).map_err(StoreError::invalid)?;
+        for text in [
+            &self.principal,
+            &self.method,
+            &self.target,
+            &self.key,
+            &self.digest.to_string(),
+        ] {
+            accounting.text(text, 1).map_err(StoreError::invalid)?;
+        }
+        if self.key.is_empty() {
+            return Err(StoreError::Invalid);
+        }
+        Ok(())
+    }
+}
+pub(super) fn observed_time(db: &rusqlite::Connection, observed: i64) -> Result<i64, StoreError> {
+    timestamp(observed)?;
+    let (watermark, committed): (i64, i64) = db.query_row(
+        "SELECT last_time_ms,(SELECT coalesce(max(last_time_ms),0) FROM runs) FROM runtime_identity WHERE singleton=1",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    Ok(observed.max(watermark).max(committed))
+}
+fn receipt(
+    tx: &rusqlite::Transaction<'_>,
+    request: &HostRequest,
+    now: i64,
+    limits: &Limits,
+    refuse_reuse: bool,
+) -> Result<Option<RunId>, StoreError> {
+    let old=tx.query_row("SELECT request_digest,run_id,expires_at_ms FROM host_receipts WHERE principal=?1 AND method=?2 AND target=?3 AND idempotency_key=?4",params![request.principal,request.method,request.target,request.key],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,i64>(2)?))).optional()?;
+    let Some((digest, run, expiry)) = old else {
+        return Ok(None);
+    };
+    if now >= expiry && !refuse_reuse {
+        return Ok(None);
+    }
+    if digest != request.digest.to_string() {
+        return Err(StoreError::IdempotencyConflict);
+    }
+    if now >= expiry {
+        return Err(StoreError::Expired);
+    }
+    Ok(Some(RunId::new(run, limits).map_err(StoreError::corrupt)?))
+}
+#[cfg(all(test, feature = "sqlite"))]
+mod tests {
+    use super::*;
+    use crate::records::InputManifest;
+    use htlk_executable::PortTable;
+
+    async fn setup() -> (SqliteStore, PreparedRun, HostRequest) {
+        let (admitted, bytes) = registration::tests::executable();
+        let store = SqliteStore::in_memory(StoreConfig::default())
+            .await
+            .unwrap();
+        store
+            .store_graph(&admitted, &bytes, &Value::Null)
+            .await
+            .unwrap();
+        let run = store.reserve_run_id().await.unwrap();
+        let request = HostRequest {
+            principal: "host".into(),
+            method: "start_run".into(),
+            target: admitted.fingerprint().to_string(),
+            key: "request".into(),
+            digest: Digest::from_bytes([7; 32]),
+        };
+        let prepared = PreparedRun {
+            audit_retention_ms: 1000,
+            run_id: run,
+            fingerprint: admitted.fingerprint(),
+            definition: admitted.document().fields().root_scope,
+            principal: "host".into(),
+            inputs: InputManifest::freeze(
+                &PortTable::default(),
+                vec![],
+                crate::records::SecurityLabels::default(),
+                &Limits::default(),
+            )
+            .unwrap(),
+            artifacts: vec![],
+            failure: None,
+            run_limits: admitted.policy().fields().defaults.clone(),
+            scope_limits: admitted.policy().fields().defaults.clone(),
+            requested_limits: Default::default(),
+            limits: Limits::default(),
+        };
+        (store, prepared, request)
+    }
+    #[test]
+    fn failed_host_receipt_commit_rolls_back_run_scope_timers_and_all_notices() {
+        actix::System::new().block_on(async{
+            let (store,prepared,request)=setup().await;
+            let run=prepared.run_id.clone();
+            store.connection.call(|db|db.execute_batch("CREATE TRIGGER fail_receipt BEFORE INSERT ON host_receipts BEGIN SELECT RAISE(ABORT,'injected'); END;")).await.unwrap();
+            assert_eq!(store.initialize_run(prepared,request.owned(),AdmissionTime::Relative(1000),100).await,Err(StoreError::Database));
+            assert_eq!(store.run_header(&run).await,Err(StoreError::Missing));
+            assert!(store.pending_outbox(100).await.unwrap().is_empty());
+            assert!(store.host_receipt(&request,1000).await.unwrap().is_none());
+            let counts=store.connection.call(|db|->Result<_,StoreError>{Ok((db.query_row("SELECT count(*) FROM records",[],|r|r.get::<_,i64>(0))?,db.query_row("SELECT count(*) FROM journal",[],|r|r.get::<_,i64>(0))?))}).await.unwrap();
+            assert_eq!(counts,(0,0));
+        });
+    }
+    #[test]
+    fn allocator_is_unique_and_clock_includes_known_committed_run_timestamps() {
+        actix::System::new().block_on(async {
+            let (store, prepared, request) = setup().await;
+            let original = prepared.run_id.clone();
+            store
+                .initialize_run(prepared, request, AdmissionTime::Relative(1000), 100)
+                .await
+                .unwrap();
+            let a = store.clone();
+            let b = store.clone();
+            let before = store.write_metrics();
+            let a = actix::spawn(async move { a.reserve_run_id().await });
+            let b = actix::spawn(async move { b.reserve_run_id().await });
+            let a = a.await.unwrap().unwrap();
+            let b = b.await.unwrap().unwrap();
+            assert_ne!(a, b);
+            assert_ne!(a, original);
+            assert_ne!(b, original);
+            assert_eq!(store.write_metrics(), before);
+            assert_eq!(store.coordinator_time(2100).await.unwrap(), 2100);
+            assert_eq!(store.write_metrics(), before);
+            assert_eq!(store.coordinator_time(500).await.unwrap(), 1000);
+            store
+                .acquire(&original, "owner".into(), 2000, 3000)
+                .await
+                .unwrap();
+            assert_eq!(store.coordinator_time(500).await.unwrap(), 2000);
+        });
+    }
+    #[test]
+    fn replay_initialization_matches_authority_root_and_host_retention_receipt() {
+        actix::System::new().block_on(async {
+            let (store, prepared, request) = setup().await;
+            let expected = request.digest;
+            let run = store
+                .initialize_run(prepared, request, AdmissionTime::Relative(1000), 100)
+                .await
+                .unwrap();
+            let events = store.journal(&run, 0, 100).await.unwrap();
+            let mut replay = ReplayState::begin(&events[0], &Limits::default()).unwrap();
+            replay.apply(&events[1], &Limits::default()).unwrap();
+            assert_eq!(replay.header(), &store.run_header(&run).await.unwrap());
+            let receipt = replay.start_receipt().unwrap();
+            assert_eq!(receipt.request_digest, expected);
+            assert_eq!(receipt.expires_at_ms, 1100);
+            let key = RecordKey {
+                family: RecordFamily::Scope,
+                id: replay.header().root_scope.to_string(),
+            };
+            assert_eq!(
+                replay.record(&key).unwrap(),
+                &store.record(&run, &key).await.unwrap()
+            );
+            let mut invalid = events[1].clone();
+            invalid.actor = "other".into();
+            let mut replay = ReplayState::begin(&events[0], &Limits::default()).unwrap();
+            assert_eq!(
+                replay.apply(&invalid, &Limits::default()),
+                Err(StoreError::Corrupt)
+            );
+        });
+    }
+}

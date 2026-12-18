@@ -27,33 +27,43 @@ pub(super) struct InvocationCheckpoint<'a> {
     influence: SecurityLabels,
 }
 
-impl<'a> InvocationCheckpoint<'a> {
-    pub fn parse(record: &'a StoredRecord, limits: &Limits) -> Result<Self, RuntimeError> {
-        let state = match text(field(&record.payload, "status")?)? {
-            "pending" => InvocationState::Pending,
-            "active" => InvocationState::Active,
-            "succeeded" => InvocationState::Succeeded(map(field(&record.payload, "outputs")?)?),
-            "failed" => InvocationState::Failed(failure(&record.payload, limits)?),
-            "skipped" => InvocationState::Skipped,
-            "cancelled" => InvocationState::Cancelled,
-            _ => return Err(err()),
-        };
-        let terminal = !matches!(state, InvocationState::Pending | InvocationState::Active);
+impl<'a> InvocationState<'a> {
+    fn decode(status: &str, payload: &'a Value, limits: &Limits) -> Result<Self, RuntimeError> {
+        match status {
+            "pending" => Ok(Self::Pending),
+            "active" => Ok(Self::Active),
+            "succeeded" => map(field(payload, "outputs")?).map(Self::Succeeded),
+            "failed" => failure(payload, limits).map(Self::Failed),
+            "skipped" => Ok(Self::Skipped),
+            "cancelled" => Ok(Self::Cancelled),
+            _ => Err(err()),
+        }
+    }
+    fn check(&self, record: &StoredRecord) -> Result<(), RuntimeError> {
+        let terminal = !matches!(self, InvocationState::Pending | InvocationState::Active);
         if record.final_record != terminal {
             return Err(err());
         }
         if matches!(
-            state,
+            self,
             InvocationState::Active | InvocationState::Succeeded(_)
         ) && !matches!(field(&record.payload, "input_checkpoint")?, Value::Bytes(_))
         {
             return Err(err());
         }
-        if !matches!(state, InvocationState::Failed(_))
+        if !matches!(self, InvocationState::Failed(_))
             && !matches!(field(&record.payload, "failure")?, Value::Null)
         {
             return Err(err());
         }
+        Ok(())
+    }
+}
+impl<'a> InvocationCheckpoint<'a> {
+    pub fn parse(record: &'a StoredRecord, limits: &Limits) -> Result<Self, RuntimeError> {
+        let status = text(field(&record.payload, "status")?)?;
+        let state = InvocationState::decode(status, &record.payload, limits)?;
+        state.check(record)?;
         Ok(Self {
             record,
             state,
@@ -116,11 +126,16 @@ impl<'a> InvocationCheckpoint<'a> {
             _ => return Ok(None),
         };
         Ok(Some(FailureCause {
-            invocation: self.record.key.id.parse().map_err(|_| err())?,
+            invocation: self
+                .record
+                .key
+                .id
+                .parse()
+                .map_err(RuntimeError::invariant)?,
             code,
             location: Some(
                 JsonPointer::new(&format!("/scopes/{scope}/nodes/{index}"), limits)
-                    .map_err(|_| err())?,
+                    .map_err(RuntimeError::invariant)?,
             ),
         }))
     }
@@ -142,7 +157,7 @@ impl NodeCompletion {
     pub fn failure_value(&self, limits: &Limits) -> Result<Value, RuntimeError> {
         match self {
             Self::Skipped => Ok(Value::Null),
-            Self::Failed(error) => error.to_value(limits).map_err(|_| err()),
+            Self::Failed(error) => error.to_value(limits).map_err(RuntimeError::invariant),
         }
     }
 }

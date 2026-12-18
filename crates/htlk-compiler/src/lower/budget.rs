@@ -54,3 +54,49 @@ impl<'a> FrontendBudget<'a> {
         self.depth -= 1;
     }
 }
+
+#[test]
+fn work_and_storage_reject_overflow_even_at_the_largest_ceiling() {
+    let limits = FrontendLimits {
+        max_work: usize::MAX,
+        max_intermediate_bytes: usize::MAX,
+        ..Default::default()
+    };
+    let mut budget = FrontendBudget::new(&limits);
+    budget.account(usize::MAX - 1).unwrap();
+    budget.charge(1).unwrap();
+    budget.account(1).unwrap();
+    budget.charge(usize::MAX - 1).unwrap();
+    assert_eq!(
+        budget.charge(1).unwrap_err().diagnostics[0].code,
+        "C_SOURCE_LIMIT"
+    );
+    assert_eq!(
+        budget.account(1).unwrap_err().diagnostics[0].code,
+        "C_SOURCE_LIMIT"
+    );
+}
+
+#[test]
+fn leaving_a_scope_restores_depth_but_does_not_refund_work() {
+    let limits = FrontendLimits {
+        max_depth: 1,
+        max_work: 2,
+        ..Default::default()
+    };
+    let mut budget = FrontendBudget::new(&limits);
+    budget.enter().unwrap();
+    budget.leave();
+    budget.enter().unwrap();
+    budget.leave();
+    assert_eq!(
+        budget.enter().unwrap_err().diagnostics[0].code,
+        "C_SOURCE_LIMIT"
+    );
+    let mut nested = FrontendBudget::new(&limits);
+    nested.enter().unwrap();
+    assert_eq!(
+        nested.enter().unwrap_err().diagnostics[0].code,
+        "C_SOURCE_LIMIT"
+    );
+}

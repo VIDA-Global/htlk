@@ -79,15 +79,15 @@ fn verify(
         &limits,
     )
     .unwrap();
-    verify_scope_graph(
-        &scope,
-        Role::Ordinary,
-        None,
-        &Default::default(),
-        &Default::default(),
-        &schemas,
-        &limits,
-    )
+    verify_scope_graph(htlk_analyzer::ScopeGraphRequest {
+        scope: &scope,
+        role: Role::Ordinary,
+        until: None,
+        libraries: &Default::default(),
+        templates: &Default::default(),
+        schemas: &schemas,
+        limits: &limits,
+    })
 }
 fn chain() -> ScopeFields {
     ScopeFields {
@@ -242,26 +242,26 @@ fn loop_body_observability_is_checked_for_each_until_use() {
     )
     .unwrap();
     let observed = succeeded("body", C::LoopUntil);
-    verify_scope_graph(
-        &scope,
-        Role::LoopBody,
-        Some(&observed),
-        &Default::default(),
-        &Default::default(),
-        &schemas,
-        &limits,
-    )
+    verify_scope_graph(htlk_analyzer::ScopeGraphRequest {
+        scope: &scope,
+        role: Role::LoopBody,
+        until: Some(&observed),
+        libraries: &Default::default(),
+        templates: &Default::default(),
+        schemas: &schemas,
+        limits: &limits,
+    })
     .unwrap();
     assert!(matches!(
-        verify_scope_graph(
-            &scope,
-            Role::LoopBody,
-            Some(&truth()),
-            &Default::default(),
-            &Default::default(),
-            &schemas,
-            &limits
-        )
+        verify_scope_graph(htlk_analyzer::ScopeGraphRequest {
+            scope: &scope,
+            role: Role::LoopBody,
+            until: Some(&truth()),
+            libraries: &Default::default(),
+            templates: &Default::default(),
+            schemas: &schemas,
+            limits: &limits
+        })
         .unwrap_err()
         .kind,
         Error::Unobservable(_)
@@ -467,26 +467,26 @@ fn derived_plan_limits_count_projection_types_not_only_result_types() {
         &limits,
     )
     .unwrap();
-    verify_scope_graph(
-        &scope,
-        Role::Ordinary,
-        None,
-        &Default::default(),
-        &Default::default(),
-        &schemas,
-        &limits,
-    )
+    verify_scope_graph(htlk_analyzer::ScopeGraphRequest {
+        scope: &scope,
+        role: Role::Ordinary,
+        until: None,
+        libraries: &Default::default(),
+        templates: &Default::default(),
+        schemas: &schemas,
+        limits: &limits,
+    })
     .unwrap();
     assert!(
-        verify_scope_graph(
-            &scope,
-            Role::Ordinary,
-            None,
-            &Default::default(),
-            &Default::default(),
-            &schemas,
-            &tight
-        )
+        verify_scope_graph(htlk_analyzer::ScopeGraphRequest {
+            scope: &scope,
+            role: Role::Ordinary,
+            until: None,
+            libraries: &Default::default(),
+            templates: &Default::default(),
+            schemas: &schemas,
+            limits: &tight
+        })
         .is_err()
     );
 }

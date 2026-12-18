@@ -246,7 +246,7 @@ fn known_unsent_can_retry_unsafe_operations_but_ambiguous_protocol_failures_reta
 }
 struct Ignoring {
     descriptors: BTreeMap<Digest, JsonDocument>,
-    started: AtomicBool,
+    started: tokio::sync::Notify,
     dropped: AtomicBool,
 }
 struct ScopedPolicy;
@@ -392,7 +392,7 @@ impl McpAdapter for Ignoring {
                 }
             }
             let _finished = Finished(&self.dropped);
-            self.started.store(true, Ordering::SeqCst);
+            self.started.notify_one();
             std::future::pending().await
         })
     }
@@ -418,7 +418,7 @@ fn cancellation_and_shutdown_bound_an_ignoring_adapter_without_refunding_ambigui
                         )
                     })
                     .collect(),
-                started: AtomicBool::new(false),
+                started: tokio::sync::Notify::new(),
                 dropped: AtomicBool::new(false),
             });
             let runtime = Arc::new(
@@ -454,13 +454,14 @@ fn cancellation_and_shutdown_bound_an_ignoring_adapter_without_refunding_ambigui
                 .start_run(&caller, graph.fingerprint, &BTreeMap::new(), "start", None)
                 .await
                 .unwrap();
-            for _ in 0..1000 {
-                if adapter.started.load(Ordering::SeqCst) {
-                    break;
-                }
-                actix::clock::sleep(Duration::from_millis(2)).await;
-            }
-            assert!(adapter.started.load(Ordering::SeqCst));
+            // Start the cancellation measurement only once the adapter is in flight.
+            tokio::time::timeout(
+                Duration::from_millis(support::store::io_budget_ms(5_000)),
+                adapter.started.notified(),
+            )
+            .await
+            .expect("adapter did not receive the committed dispatch");
+            assert!(!adapter.dropped.load(Ordering::SeqCst));
             let started = Instant::now();
             if shutdown {
                 engine.shutdown().await.unwrap();

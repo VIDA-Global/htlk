@@ -1,4 +1,6 @@
 //! Static expression names, presence, inference and callback constraints.
+#[path = "type_check/operands.rs"]
+mod operands;
 use htlk_analyzer::{
     ExpressionTypeEnvironment as Env, ExpressionTypeError as Error, RuntimeTypeCheckKind as Check,
     check_condition, check_expression,

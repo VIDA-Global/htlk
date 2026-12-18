@@ -314,15 +314,22 @@ fn denial_is_terminal_in_the_disposition_transaction_despite_policy_replacement(
 
 #[test]
 fn classification_crossing_expiry_cannot_accept_a_reply_or_approval() {
+    // Expire the approval before the enclosing run's deadline. A run timeout
+    // cancels its children and tests a different disposition.
+    let tool = TOOL.replace("retry{", "limits{timeout_ms=50} retry{");
     actix::System::new().block_on(async {
         for approval in [false, true] {
-            let source = if approval { TOOL } else { r#"ir_version="0.1" graph test.wait{inputs={request=json}outputs={value=string}nodes{work=wait(string){topic="reply" timeout_ms=50}}edges{edge request{from=inputs.request to=work.inputs.request}edge value{from=work.outputs.value to=outputs.value}}}"# };
+            let source = if approval { tool.as_str() } else { r#"ir_version="0.1" graph test.wait{inputs={request=json}outputs={value=string}nodes{work=wait(string){topic="reply" timeout_ms=50}}edges{edge request{from=inputs.request to=work.inputs.request}edge value{from=work.outputs.value to=outputs.value}}}"# };
             let h = Harness::new(source, 100000, vec![]).await;
             h.policy.mode.store(usize::from(approval), Ordering::SeqCst);
             let engine = h.launch();
             let inputs = if approval { BTreeMap::new() } else { BTreeMap::from([("request".parse().unwrap(), InputValue::Inline(Value::Null))]) };
             let run = h.start(inputs).await;
-            let view = h.observe(&run, |v| !v.waits.is_empty()).await; let wait = &view.waits[0];
+            // Wait for quiescence before classification advances the clock.
+            // An MCP attempt can retain its owner even when blocked.
+            let view = h.observe(&run, |v| v.blocked && !v.waits.is_empty()).await;
+            let wait = &view.waits[0];
+            assert_eq!(wait.expires_at - h.policy.clock.0.load(Ordering::SeqCst), 50);
             let error = if approval {
                 h.policy.approval_at.store(wait.expires_at, Ordering::SeqCst);
                 h.runtime.submit_approval(&h.caller, wait.wait_id, wait.request_digest.unwrap(), true, "late").await.unwrap_err()
@@ -330,7 +337,12 @@ fn classification_crossing_expiry_cannot_accept_a_reply_or_approval() {
                 h.policy.reply_at.store(wait.expires_at, Ordering::SeqCst);
                 h.runtime.submit_reply(&h.caller, wait.wait_id, Value::Text("answer".into()), "late").await.unwrap_err()
             };
-            assert_eq!(error.code(), if approval { FailureCode::ApprovalDenied } else { FailureCode::WaitExpired });
+            let expected = if approval { FailureCode::ApprovalDenied } else { FailureCode::WaitExpired };
+            assert_eq!(h.policy.clock.0.load(Ordering::SeqCst), wait.expires_at);
+            assert_eq!(error.code(), expected, "{error:?}");
+            h.observe(&run, |v| v.header.status.is_terminal()).await;
+            let node = h.runtime.inspect_node(&h.caller, &run, wait.invocation_id).await.unwrap();
+            assert_eq!(node.failure.unwrap().code(), expected);
             let record = h.store.record(&run, &RecordKey{family:RecordFamily::Wait,id:wait.wait_id.to_string()}).await.unwrap();
             assert!(!matches!(record.payload, Value::Map(m) if m.get("state")==Some(&Value::Text("accepted".into()))));
             assert_eq!(h.adapter.calls.load(Ordering::SeqCst), 0);

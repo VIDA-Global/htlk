@@ -417,6 +417,10 @@ the durable journal records both epochs and the gap count. Old uncertainty remai
 historical evidence. Stable consumer keys and intent survive process restart; remote
 replay or uninterrupted delivery is not implied.
 
+For direct store calls use `restore_mcp_subscription(owner, restore, budget, now_ms)`.
+Set `McpSubscriptionRestore` fields `id`, `previous_session` and `session` from
+the selected record and the newly authorized session.
+
 `McpSubscriptionLimits` bounds resource rows, consumer tombstones, retained operation
 claims, accounted key/row bytes, and transitions per command. Inspection and mutation
 are trusted embedding-host APIs: authenticate frontends before granting access to
@@ -467,8 +471,20 @@ idle GET after the creation RPC ended, and retain ordinary ancestor budget check
 Automatic cross-epoch graph-task recovery is not implemented; retained identities
 support explicit host reconciliation without permitting another create.
 
+For direct store access, pass `McpRemoteTaskAddress { session, server, key }`
+after the owner when claiming, accepting or updating a task, or recording a
+creation or retrieval error. Use the original logical key. The store scopes it to
+the owner and server. `claim_mcp_remote_task(owner, address, intent, now_ms)`
+uses `McpRemoteTaskIntent` for the descriptor, augmented parameters, attempt
+context, deadline and record ceiling. Only a fresh claim permits a send.
+
 For incoming sampling/elicitation tasks, install ordinary handlers, persistence and
 authorization, then call `with_task_receiver` with checked `McpTaskReceiverSettings`.
+Construct `McpReceivedTaskLimits::new(records, active, timing, result_bytes, retained_bytes)`
+with `McpReceivedTaskTiming` for the default TTL, maximum TTL and poll interval
+in milliseconds. At the store boundary, pass `McpReceiverSession { session, server }`
+after the owner to `create_mcp_received_task`, `mcp_received_tasks`,
+`record_mcp_received_task_acceptance_delivery` and `set_mcp_received_task_input`.
 Set request-type flags explicitly; derived capabilities include only those installed
 methods. The receiver saves acceptance before dispatching work, while get/list/result/
 cancel use separate bounded control capacity. `tasks/cancel` persists cancellation
@@ -496,6 +512,18 @@ for persistence, isolation and terminal-state guarantees.
 
 ### Addressed host interactions
 
+At the storage boundary, pass `McpInteractionIngress` to
+`receive_mcp_interaction(owner, ingress)` or
+`receive_run_mcp_interaction(owner, origin, ingress)`. Supply the durable session
+ID, original request bytes, labels, deadline, observed time and owner record limit.
+The transaction checks the owner and epoch before reusing an existing request.
+
+Use `McpReplySubmission` for the responder, idempotency key, original reply bytes,
+labels and observed time. Call `submit_mcp_reply(owner, id, submission)` for a
+human reply or `complete_mcp_work(owner, id, submission, usage, delivery)` for
+service work. `retain_mcp_late_reply(owner, id, evidence, maximum_replies)` stores
+`McpLateEvidence` separately without selecting it as the result.
+
 Install `McpClientHandler` implementations for sampling and other services, link
 `McpClientPersistence` and current authorization with `with_authorizer`, and create
 `McpInteractionHost` from that same configuration. Host work and event consumers use
@@ -507,7 +535,9 @@ nesting allowance conservatively bounds active callbacks, including parallel one
 The `htlk/interaction` event identifies the interaction, request digest, and kind;
 it contains no question/answer values. A polling/headless frontend can enumerate the
 same identities with `list`. An authenticated frontend calls `inspect`,
-then `respond` with the exact digest and an idempotency key. Responses are validated
+then `respond(actor, owner, id, decision)`. Build `McpInteractionResponse` with
+the inspected `request_digest`, the `result` document, and an owner-scoped
+`idempotency_key` reused only for retries of that decision. Responses are validated
 against the original request schema and mode. The same API is used by terminal,
 API, and CLI frontends. New human replies require a live original session; saved
 receipts remain historical facts. `cancel` and `reconcile` have distinct grants.
@@ -529,11 +559,18 @@ client never fetches the URL or its metadata as part of elicitation.
 
 Install `ElicitationUrl` with bound persistence and authorization for URL lifecycle
 tracking. The callback event adds `url_interaction_id` to its usual callback identity.
+At the store boundary, `track_mcp_url_callback` takes `McpUrlCallback` to bind
+the callback to its server and epoch. Pass `McpUrlFailure` to
+`record_mcp_url_required_error` to retain the original error and attribution.
+For independent consent, `submit_mcp_url_consent` takes the owner, `McpUrlAddress`,
+`McpUrlSubmission` and observed time.
+
 `McpInteractionHost::list_urls` supplies the same `McpUrlAddress` values to polling
 hosts. Call `inspect_url` to authorize and inspect the full URL, server/session
 identity, request digest, protection, consent, deadline, session closure and optional
-server completion timestamp. Submit `respond_url` with that parameter digest and an
-idempotency key. Callback-originated responses still use the existing callback
+server completion timestamp. Pass `respond_url(actor, owner, address, decision)`
+an `McpInteractionResponse` whose `request_digest` is the URL parameter digest.
+Callback-originated responses still use the existing callback
 ledger; error-originated consent saves a local receipt without fabricating a reply
 to the original outgoing request. Decline and cancel are valid decisions too.
 

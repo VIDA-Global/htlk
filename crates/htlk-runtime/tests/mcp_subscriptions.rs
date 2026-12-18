@@ -1,5 +1,7 @@
 //! Durable lifecycle evidence from independent Node peers and competing database
 //! connections. Notifications never authorize resource acquisition or tool calls.
+#[path = "mcp_subscriptions/ledger.rs"]
+mod ledger;
 #[path = "support/store.rs"]
 mod test_store;
 use htlk_executable::{
@@ -14,7 +16,8 @@ use htlk_runtime::{
     mcp::{McpCancellation, McpEndpoint, client::*},
     store::{
         McpSubscriptionClaim, McpSubscriptionIntent, McpSubscriptionLimits,
-        McpSubscriptionOperation, McpSubscriptionOutcome, McpSubscriptionState, StoreError,
+        McpSubscriptionOperation, McpSubscriptionOutcome, McpSubscriptionRestore,
+        McpSubscriptionState, StoreError,
     },
 };
 use std::{
@@ -519,7 +522,16 @@ fn transactional_claims_coordinate_connections_and_fence_closed_or_superseded_ac
         let next = f.store.open_mcp_epoch(&f.owner, server, 10).await.unwrap();
         let new_operation = dispatched(
             f.store
-                .restore_mcp_subscription(&f.owner, record.id(), epoch.id, next.id, budget(), 10)
+                .restore_mcp_subscription(
+                    &f.owner,
+                    McpSubscriptionRestore {
+                        id: record.id(),
+                        previous_session: epoch.id,
+                        session: next.id,
+                    },
+                    budget(),
+                    10,
+                )
                 .await
                 .unwrap(),
         );
@@ -578,9 +590,11 @@ fn transactional_claims_coordinate_connections_and_fence_closed_or_superseded_ac
             f.store
                 .restore_mcp_subscription(
                     &successor,
-                    record.id(),
-                    next.id,
-                    takeover_epoch.id,
+                    McpSubscriptionRestore {
+                        id: record.id(),
+                        previous_session: next.id,
+                        session: takeover_epoch.id,
+                    },
                     budget(),
                     10_011,
                 )
@@ -698,9 +712,11 @@ fn independent_authority_checks_reject_cross_owner_server_and_corrupt_epoch_bind
             f.store
                 .restore_mcp_subscription(
                     &f.owner,
-                    alice_record.id(),
-                    epoch.id,
-                    other_live.id,
+                    McpSubscriptionRestore {
+                        id: alice_record.id(),
+                        previous_session: epoch.id,
+                        session: other_live.id
+                    },
                     budget(),
                     10
                 )

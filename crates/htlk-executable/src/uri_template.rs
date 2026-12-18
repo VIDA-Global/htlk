@@ -24,51 +24,47 @@ pub fn variables<'a>(
     let mut pos = 0;
     while pos < template.len() {
         let c = template[pos..].chars().next().expect("remaining character");
-        if c == '{' {
-            let start = pos + 1;
-            let end = template[start..]
-                .find('}')
-                .map(|n| start + n)
-                .ok_or_else(|| invalid(pos))?;
-            let mut expr = &template[start..end];
-            let mut offset = start;
-            if expr.starts_with(['+', '#', '.', '/', ';', '?', '&']) {
-                expr = &expr[1..];
-                offset += 1;
-            }
-            for spec in expr.split(',') {
-                let name = if let Some((name, prefix)) = spec.split_once(':') {
-                    if prefix.is_empty()
-                        || prefix.len() > 4
-                        || !matches!(prefix.as_bytes()[0], b'1'..=b'9')
-                        || !prefix.bytes().all(|b| b.is_ascii_digit())
-                    {
-                        return Err(invalid(offset));
-                    }
-                    name
-                } else {
-                    spec.strip_suffix('*').unwrap_or(spec)
-                };
-                if !valid_name(name) {
-                    return Err(invalid(offset));
-                }
-                names.insert(name);
-                offset += spec.len() + 1;
-            }
-            pos = end + 1;
-        } else if c == '%' {
-            if !percent(template.as_bytes(), pos) {
-                return Err(invalid(pos));
-            }
-            pos += 3;
-        } else {
-            if !literal(c) {
-                return Err(invalid(pos));
-            }
-            pos += c.len_utf8();
+        let next = match c {
+            '{' => expression(template, pos, &mut names)?,
+            '%' if percent(template.as_bytes(), pos) => pos + 3,
+            _ if literal(c) => pos + c.len_utf8(),
+            _ => return Err(invalid(pos)),
+        };
+        if template.get(pos..next).is_none_or(str::is_empty) {
+            return Err(invalid(pos));
         }
+        pos = next;
     }
     Ok(names)
+}
+fn expression<'a>(
+    template: &'a str,
+    open: usize,
+    names: &mut BTreeSet<&'a str>,
+) -> Result<usize, DocumentError> {
+    let mut offset = open + 1;
+    let end = offset + template[offset..].find('}').ok_or_else(|| invalid(open))?;
+    if template[offset..end].starts_with(['+', '#', '.', '/', ';', '?', '&']) {
+        offset += 1;
+    }
+    for spec in template[offset..end].split(',') {
+        names.insert(variable_name(spec).ok_or_else(|| invalid(offset))?);
+        offset += spec.len() + 1;
+    }
+    Ok(end + 1)
+}
+fn variable_name(spec: &str) -> Option<&str> {
+    let name = if let Some((name, prefix)) = spec.split_once(':') {
+        if !matches!(prefix.as_bytes(), [b'1'..=b'9', rest @ ..]
+            if rest.len() <= 3 && rest.iter().all(u8::is_ascii_digit))
+        {
+            return None;
+        }
+        name
+    } else {
+        spec.strip_suffix('*').unwrap_or(spec)
+    };
+    valid_name(name).then_some(name)
 }
 fn invalid(offset: usize) -> DocumentError {
     DocumentError::InvalidUriTemplate { offset }
@@ -83,18 +79,12 @@ fn valid_name(name: &str) -> bool {
         if part.is_empty() {
             return false;
         }
-        let b = part.as_bytes();
-        let mut pos = 0;
-        while pos < b.len() {
-            if b[pos].is_ascii_alphanumeric() || b[pos] == b'_' {
-                pos += 1;
-            } else if b[pos] == b'%' && percent(b, pos) {
-                pos += 3;
-            } else {
-                return false;
-            }
-        }
-        true
+        // The two digits of each valid percent triplet are themselves alphanumeric.
+        part.bytes().enumerate().all(|(pos, byte)| {
+            byte.is_ascii_alphanumeric()
+                || byte == b'_'
+                || byte == b'%' && percent(part.as_bytes(), pos)
+        })
     })
 }
 fn literal(c: char) -> bool {
@@ -109,6 +99,26 @@ fn literal(c: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn adjacent_expressions_keep_encoded_names_and_exact_utf8_fault_offsets() {
+        let limits = Limits::default();
+        let prefix = "雪%20{a}{?b,%2F._0}";
+        assert_eq!(
+            variables(prefix, &limits).unwrap(),
+            BTreeSet::from(["a", "b", "%2F._0"])
+        );
+        for bad in ["a%", "%f", "%GG", "%fg", "%gF", "x.%2", "a..b"] {
+            let start = format!("{prefix}{{+first,x:3,");
+            let template = format!("{start}{bad}}}");
+            assert!(
+                matches!(
+                    variables(&template, &limits),
+                    Err(DocumentError::InvalidUriTemplate { offset }) if offset == start.len()
+                ),
+                "{template}"
+            );
+        }
+    }
     #[test]
     fn rfc_operators_modifiers_and_exact_names() {
         for op in ["", "+", "#", ".", "/", ";", "?", "&"] {

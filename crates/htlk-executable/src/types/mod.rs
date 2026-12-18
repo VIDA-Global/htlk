@@ -1,5 +1,11 @@
 //! Canonical type descriptions and port presence metadata.
 
+mod builtin;
+mod error;
+#[cfg(test)]
+mod tests;
+pub use builtin::builtin_record_type;
+pub use error::TypeError;
 mod wire;
 
 use std::fmt;
@@ -9,8 +15,6 @@ use htlk_cbor::{Limits, Value};
 
 use crate::Identifier;
 use crate::digest::Digest;
-
-pub use wire::TypeError;
 
 /// The context in which a type description is used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,43 +58,42 @@ pub enum BuiltinType {
 }
 
 impl BuiltinType {
+    // Keep both directions of the wire mapping together. BuiltinType is a
+    // fieldless enum with consecutive discriminants starting at zero.
+    const NAMES: [(Self, &'static str); 12] = [
+        (Self::String, "string"),
+        (Self::Integer, "integer"),
+        (Self::Float, "float"),
+        (Self::Boolean, "boolean"),
+        (Self::Null, "null"),
+        (Self::Bytes, "bytes"),
+        (Self::Json, "json"),
+        (Self::Regex, "regex"),
+        (Self::McpResourceResult, "McpResourceResult"),
+        (Self::McpPromptResult, "McpPromptResult"),
+        (Self::McpToolResult, "McpToolResult"),
+        (Self::Error, "Error"),
+    ];
     /// Returns the exact canonical wire spelling, without source aliases.
     pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::String => "string",
-            Self::Integer => "integer",
-            Self::Float => "float",
-            Self::Boolean => "boolean",
-            Self::Null => "null",
-            Self::Bytes => "bytes",
-            Self::Json => "json",
-            Self::Regex => "regex",
-            Self::McpResourceResult => "McpResourceResult",
-            Self::McpPromptResult => "McpPromptResult",
-            Self::McpToolResult => "McpToolResult",
-            Self::Error => "Error",
-        }
+        Self::NAMES[self as usize].1
     }
-
-    // Accept only the canonical wire spellings from as_str.
     fn parse(text: &str) -> Result<Self, TypeError> {
-        match text {
-            "string" => Ok(Self::String),
-            "integer" => Ok(Self::Integer),
-            "float" => Ok(Self::Float),
-            "boolean" => Ok(Self::Boolean),
-            "null" => Ok(Self::Null),
-            "bytes" => Ok(Self::Bytes),
-            "json" => Ok(Self::Json),
-            "regex" => Ok(Self::Regex),
-            "McpResourceResult" => Ok(Self::McpResourceResult),
-            "McpPromptResult" => Ok(Self::McpPromptResult),
-            "McpToolResult" => Ok(Self::McpToolResult),
-            "Error" => Ok(Self::Error),
-            _ => Err(TypeError::UnknownBuiltin),
-        }
+        Self::NAMES
+            .iter()
+            .find(|(_, name)| *name == text)
+            .map(|(ty, _)| *ty)
+            .ok_or(TypeError::UnknownBuiltin)
     }
 }
+
+const _: () = {
+    let mut i = 0;
+    while i < BuiltinType::NAMES.len() {
+        assert!(BuiltinType::NAMES[i].0 as usize == i);
+        i += 1;
+    }
+};
 
 impl fmt::Display for BuiltinType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -227,156 +230,6 @@ impl ValueType {
 pub struct Port {
     value_type: ValueType,
     required: bool,
-}
-
-/// Returns the canonical record shape of a structured built-in type.
-///
-/// # Errors
-/// Returns type construction or codec limits for the expanded declaration.
-pub fn builtin_record_type(
-    builtin: BuiltinType,
-    limits: &Limits,
-) -> Result<Option<ValueType>, TypeError> {
-    use BuiltinType as P;
-    use ValueTypeKind as K;
-    let make = |kind| ValueType::new(kind, TypeContext::Value, limits);
-    let string = || Port::new(ValueType::builtin(P::String), true);
-    let fields = match builtin {
-        P::McpToolResult => return Ok(Some(tool_result_type(limits)?)),
-        P::Error => vec![("code".into(), string()), ("message".into(), string())],
-        P::Regex => vec![("pattern".into(), string()), ("flags".into(), string())],
-        P::McpResourceResult => {
-            let mut variants = Vec::new();
-            for (kind, field, ty) in [("text", "text", P::String), ("bytes", "data", P::Bytes)] {
-                let tag = make(K::Enum(vec![kind.into()]))?;
-                variants.push(make(K::Record(vec![
-                    ("kind".into(), Port::new(tag, true)),
-                    ("uri".into(), string()),
-                    (
-                        "mime_type".into(),
-                        Port::new(ValueType::builtin(P::String), false),
-                    ),
-                    (field.into(), Port::new(ValueType::builtin(ty), true)),
-                ]))?);
-            }
-            let contents = make(K::List(Box::new(make(K::Union(variants))?)))?;
-            vec![
-                ("server_identity".into(), string()),
-                ("descriptor_digest".into(), string()),
-                ("requested_uri".into(), string()),
-                ("contents".into(), Port::new(contents, true)),
-            ]
-        }
-        P::McpPromptResult => {
-            let role = make(K::Enum(vec!["user".into(), "assistant".into()]))?;
-            let message = make(K::Record(vec![
-                ("role".into(), Port::new(role, true)),
-                (
-                    "content".into(),
-                    Port::new(ValueType::builtin(P::Json), true),
-                ),
-            ]))?;
-            let messages = make(K::List(Box::new(message)))?;
-            let meta = make(K::Map(Box::new(ValueType::builtin(P::Json))))?;
-            vec![
-                ("messages".into(), Port::new(messages, true)),
-                (
-                    "description".into(),
-                    Port::new(ValueType::builtin(P::String), false),
-                ),
-                ("_meta".into(), Port::new(meta, false)),
-            ]
-        }
-        _ => return Ok(None),
-    };
-    Ok(Some(make(K::Record(fields))?))
-}
-
-fn tool_result_type(limits: &Limits) -> Result<ValueType, TypeError> {
-    use ValueTypeKind as K;
-    let make = |kind| ValueType::new(kind, TypeContext::Value, limits);
-    let string = |required| Port::new(ValueType::builtin(BuiltinType::String), required);
-    let integer = || Port::new(ValueType::builtin(BuiltinType::Integer), false);
-    let json = |required| Port::new(ValueType::builtin(BuiltinType::Json), required);
-    let enumeration = |values: &[&str]| {
-        make(K::Enum(
-            values.iter().map(|value| (*value).into()).collect(),
-        ))
-    };
-    let source = make(K::Record(vec![
-        (
-            "origin".into(),
-            Port::new(enumeration(&["structured_content", "text"])?, true),
-        ),
-        (
-            "method".into(),
-            Port::new(
-                enumeration(&["structured_content", "whole_block", "fence", "embedded"])?,
-                true,
-            ),
-        ),
-        ("content_block_index".into(), integer()),
-        ("byte_start".into(), integer()),
-        ("byte_end".into(), integer()),
-    ]))?;
-    let candidate = make(K::Record(vec![
-        ("id".into(), string(true)),
-        ("value".into(), json(true)),
-        (
-            "sources".into(),
-            Port::new(make(K::List(Box::new(source)))?, true),
-        ),
-        (
-            "validation".into(),
-            Port::new(enumeration(&["parsed"])?, true),
-        ),
-    ]))?;
-    let extraction = make(K::Record(vec![
-        (
-            "status".into(),
-            Port::new(
-                enumeration(&["selected", "none", "ambiguous", "exhausted"])?,
-                true,
-            ),
-        ),
-        (
-            "candidates".into(),
-            Port::new(make(K::List(Box::new(candidate)))?, true),
-        ),
-        ("selected_candidate_id".into(), string(false)),
-        ("exhausted_limit".into(), string(false)),
-    ]))?;
-    let assessment = make(K::Record(vec![
-        (
-            "status".into(),
-            Port::new(
-                enumeration(&["not_configured", "valid", "missing", "invalid"])?,
-                true,
-            ),
-        ),
-        ("schema".into(), string(false)),
-        (
-            "mode".into(),
-            Port::new(enumeration(&["enforce", "report", "observe"])?, false),
-        ),
-    ]))?;
-    let validation = make(K::Record(vec![
-        (
-            "declared_schema".into(),
-            Port::new(assessment.clone(), true),
-        ),
-        (
-            "inferred_schema".into(),
-            Port::new(assessment.clone(), true),
-        ),
-        ("application_schema".into(), Port::new(assessment, true)),
-    ]))?;
-    make(K::Record(vec![
-        ("protocol_result".into(), json(true)),
-        ("extraction".into(), Port::new(extraction, true)),
-        ("data".into(), json(false)),
-        ("validation".into(), Port::new(validation, true)),
-    ]))
 }
 
 impl Port {

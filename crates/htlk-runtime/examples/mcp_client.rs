@@ -399,9 +399,11 @@ async fn consume_events(
                     event.owner.host(),
                     &event.owner,
                     id,
-                    view.record.request_digest,
-                    JsonDocument::new(br#"{"action":"decline"}"#, &Limits::default())?,
-                    &format!("headless-decline-v1:{id}"),
+                    McpInteractionResponse {
+                        request_digest: view.record.request_digest,
+                        result: JsonDocument::new(br#"{"action":"decline"}"#, &Limits::default())?,
+                        idempotency_key: &format!("headless-decline-v1:{id}"),
+                    },
                 )
                 .await?;
             eprintln!("elicitation declined: {}", receipt.interaction_id);

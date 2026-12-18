@@ -91,65 +91,10 @@ impl CanonicalDocument {
             return Err(DocumentError::InvalidGraphId);
         }
         let mut b = Builder::new(limits)?;
-        b.text("ir_version", "0.1")?;
-        b.text("graph_id", &f.graph_id)?;
-        b.child("profile", f.profile.to_value(limits)?)?;
-        b.text("root_scope", &f.root_scope.to_string())?;
-        b.table(
-            "scopes",
-            f.scopes.len(),
-            f.scopes
-                .iter()
-                .map(|(id, v)| Ok((id.to_string(), v.to_value(limits)?))),
-        )?;
-        b.table(
-            "templates",
-            f.templates.len(),
-            f.templates
-                .iter()
-                .map(|(id, v)| Ok((id.to_string(), v.to_value(limits)?))),
-        )?;
-        b.table(
-            "bindings",
-            f.bindings.len(),
-            f.bindings
-                .iter()
-                .map(|(id, v)| Ok((id.to_string(), v.to_value(limits)?))),
-        )?;
-        b.table(
-            "libraries",
-            f.libraries.len(),
-            f.libraries
-                .iter()
-                .map(|(id, v)| Ok((id.to_string(), v.to_value(limits)?))),
-        )?;
-        b.table(
-            "schema_uris",
-            f.schema_uris.len(),
-            f.schema_uris.iter().map(|(uri, id)| {
-                RecordAccounting::new(limits)?.text(uri, 0)?;
-                validate_uri(uri)?;
-                Ok((owned(uri)?, Value::Text(id.to_string())))
-            }),
-        )?;
-        b.table(
-            "documents",
-            f.documents.len(),
-            f.documents.iter().map(|(id, doc)| {
-                check(
-                    doc.as_bytes().len(),
-                    limits.max_document_bytes,
-                    LimitKind::DocumentBytes,
-                )?;
-                JsonDocument::decode(doc.as_bytes(), limits)?;
-                let mut bytes = Vec::new();
-                bytes
-                    .try_reserve_exact(doc.as_bytes().len())
-                    .map_err(allocation)?;
-                bytes.extend_from_slice(doc.as_bytes());
-                Ok((id.to_string(), Value::Bytes(bytes)))
-            }),
-        )?;
+        b.header(f, limits)?;
+
+        b.definitions(f, limits)?;
+        b.external_data(f, limits)?;
         b.finish()
     }
     /// Encodes one complete canonical document.
@@ -192,89 +137,106 @@ impl CanonicalDocument {
         Self::decode(envelope.payload(), limits)
     }
     fn parse(value: &Value, l: &Limits) -> Result<Self, DocumentError> {
-        const FIELDS: [&str; 10] = [
-            "bindings",
-            "documents",
-            "graph_id",
-            "ir_version",
-            "libraries",
-            "profile",
-            "root_scope",
-            "schema_uris",
-            "scopes",
-            "templates",
-        ];
-        let m = map(value)?;
-        if m.iter().any(|(key, _)| !FIELDS.contains(&key)) {
-            return Err(DocumentError::UnknownField);
-        }
-        for key in FIELDS {
-            if m.get(key).is_none() {
-                return Err(DocumentError::MissingField(key));
-            }
-        }
+        let m = checked_document(value)?;
         let get = |key| m.get(key).expect("closed required fields checked");
-        if text(get("ir_version"))? != "0.1" {
-            return Err(DocumentError::UnsupportedVersion);
-        }
         let mut f = DocumentFields::new(
             owned(text(get("graph_id"))?)?,
             ExecutionProfile::from_value(get("profile"), l)?,
             digest(get("root_scope"))?,
         );
-        for (key, v) in map(get("scopes"))?.iter() {
-            f.scopes.insert(key.parse()?, Scope::from_value(v, l)?);
+
+        f.parse_definitions(m, l)?;
+        f.parse_external_data(m, l)?;
+        Self::new(f, l)
+    }
+    fn validate_keys(&self, l: &Limits) -> Result<(), DocumentError> {
+        let f = &self.fields;
+
+        check_keys(&f.scopes, "scope", |v| Ok(v.digest(l)?))?;
+        check_keys(&f.templates, "template", |v| Ok(v.digest(l)?))?;
+        check_keys(&f.bindings, "binding", |v| Ok(v.digest(l)?))?;
+        check_keys(&f.libraries, "library key", |v| {
+            Ok(v.implementation_digest())
+        })?;
+        check_keys(&f.documents, "JSON document", |v| Ok(v.digest()))
+    }
+}
+fn check_keys<T>(
+    entries: &BTreeMap<Digest, T>,
+    site: &'static str,
+    identity: impl Fn(&T) -> Result<Digest, DocumentError>,
+) -> Result<(), DocumentError> {
+    for (id, record) in entries {
+        if identity(record)? != *id {
+            return Err(DocumentError::DigestMismatch(site));
         }
-        for (key, v) in map(get("templates"))?.iter() {
-            f.templates
-                .insert(key.parse()?, PromptTemplate::from_value(v, l)?);
+    }
+    Ok(())
+}
+fn checked_document(value: &Value) -> Result<&Map, DocumentError> {
+    const FIELDS: [&str; 10] = [
+        "bindings",
+        "documents",
+        "graph_id",
+        "ir_version",
+        "libraries",
+        "profile",
+        "root_scope",
+        "schema_uris",
+        "scopes",
+        "templates",
+    ];
+    let m = map(value)?;
+    if m.iter().any(|(key, _)| !FIELDS.contains(&key)) {
+        return Err(DocumentError::UnknownField);
+    }
+    for key in FIELDS {
+        if m.get(key).is_none() {
+            return Err(DocumentError::MissingField(key));
         }
-        for (key, v) in map(get("bindings"))?.iter() {
-            f.bindings
-                .insert(key.parse()?, McpBinding::from_value(v, l)?);
-        }
-        for (key, v) in map(get("libraries"))?.iter() {
-            f.libraries.insert(key.parse()?, Library::from_value(v, l)?);
-        }
+    }
+    let get = |key| m.get(key).expect("closed required fields checked");
+    if text(get("ir_version"))? != "0.1" {
+        return Err(DocumentError::UnsupportedVersion);
+    }
+    Ok(m)
+}
+fn definitions<T, E>(
+    m: &Map,
+    name: &str,
+    l: &Limits,
+    parse: fn(&Value, &Limits) -> Result<T, E>,
+) -> Result<BTreeMap<Digest, T>, DocumentError>
+where
+    DocumentError: From<E>,
+{
+    let mut result = BTreeMap::new();
+    for (key, v) in map(m.get(name).expect("closed required fields checked"))?.iter() {
+        result.insert(key.parse::<Digest>()?, parse(v, l)?);
+    }
+    Ok(result)
+}
+impl DocumentFields {
+    fn parse_definitions(&mut self, m: &Map, l: &Limits) -> Result<(), DocumentError> {
+        self.scopes = definitions(m, "scopes", l, Scope::from_value)?;
+        self.templates = definitions(m, "templates", l, PromptTemplate::from_value)?;
+        self.bindings = definitions(m, "bindings", l, McpBinding::from_value)?;
+        self.libraries = definitions(m, "libraries", l, Library::from_value)?;
+        Ok(())
+    }
+    fn parse_external_data(&mut self, m: &Map, l: &Limits) -> Result<(), DocumentError> {
+        let get = |key| m.get(key).expect("closed required fields checked");
         for (key, v) in map(get("schema_uris"))?.iter() {
-            f.schema_uris.insert(owned(key)?, digest(v)?);
+            self.schema_uris.insert(owned(key)?, digest(v)?);
         }
         for (key, v) in map(get("documents"))?.iter() {
             let Value::Bytes(bytes) = v else {
                 return Err(DocumentError::InvalidShape("document bytes"));
             };
-            f.documents
+            self.documents
                 .insert(key.parse()?, JsonDocument::decode(bytes, l)?);
         }
-        Self::new(f, l)
-    }
-    fn validate_keys(&self, l: &Limits) -> Result<(), DocumentError> {
-        let f = &self.fields;
-        for (id, v) in &f.scopes {
-            if v.digest(l)? != *id {
-                return Err(DocumentError::DigestMismatch("scope"));
-            }
-        }
-        for (id, v) in &f.templates {
-            if v.digest(l)? != *id {
-                return Err(DocumentError::DigestMismatch("template"));
-            }
-        }
-        for (id, v) in &f.bindings {
-            if v.digest(l)? != *id {
-                return Err(DocumentError::DigestMismatch("binding"));
-            }
-        }
-        for (id, v) in &f.libraries {
-            if v.implementation_digest() != *id {
-                return Err(DocumentError::DigestMismatch("library key"));
-            }
-        }
-        for (id, v) in &f.documents {
-            if v.digest() != *id {
-                return Err(DocumentError::DigestMismatch("JSON document"));
-            }
-        }
+
         Ok(())
     }
 }
@@ -307,6 +269,75 @@ struct Builder<'a> {
     fields: Vec<(String, Value)>,
 }
 impl<'a> Builder<'a> {
+    fn header(&mut self, f: &DocumentFields, limits: &Limits) -> Result<(), DocumentError> {
+        self.text("ir_version", "0.1")?;
+        self.text("graph_id", &f.graph_id)?;
+        self.child("profile", f.profile.to_value(limits)?)?;
+        self.text("root_scope", &f.root_scope.to_string())
+    }
+    fn definitions(&mut self, f: &DocumentFields, limits: &Limits) -> Result<(), DocumentError> {
+        self.table(
+            "scopes",
+            f.scopes.len(),
+            f.scopes
+                .iter()
+                .map(|(id, v)| Ok((id.to_string(), v.to_value(limits)?))),
+        )?;
+        self.table(
+            "templates",
+            f.templates.len(),
+            f.templates
+                .iter()
+                .map(|(id, v)| Ok((id.to_string(), v.to_value(limits)?))),
+        )?;
+        self.table(
+            "bindings",
+            f.bindings.len(),
+            f.bindings
+                .iter()
+                .map(|(id, v)| Ok((id.to_string(), v.to_value(limits)?))),
+        )?;
+        self.table(
+            "libraries",
+            f.libraries.len(),
+            f.libraries
+                .iter()
+                .map(|(id, v)| Ok((id.to_string(), v.to_value(limits)?))),
+        )?;
+
+        Ok(())
+    }
+    fn external_data(&mut self, f: &DocumentFields, limits: &Limits) -> Result<(), DocumentError> {
+        self.table(
+            "schema_uris",
+            f.schema_uris.len(),
+            f.schema_uris.iter().map(|(uri, id)| {
+                RecordAccounting::new(limits)?.text(uri, 0)?;
+                validate_uri(uri)?;
+                Ok((owned(uri)?, Value::Text(id.to_string())))
+            }),
+        )?;
+        self.table(
+            "documents",
+            f.documents.len(),
+            f.documents.iter().map(|(id, doc)| {
+                check(
+                    doc.as_bytes().len(),
+                    limits.max_document_bytes,
+                    LimitKind::DocumentBytes,
+                )?;
+                JsonDocument::decode(doc.as_bytes(), limits)?;
+                let mut bytes = Vec::new();
+                bytes
+                    .try_reserve_exact(doc.as_bytes().len())
+                    .map_err(allocation)?;
+                bytes.extend_from_slice(doc.as_bytes());
+                Ok((id.to_string(), Value::Bytes(bytes)))
+            }),
+        )?;
+
+        Ok(())
+    }
     fn new(l: &'a Limits) -> Result<Self, DocumentError> {
         let mut accounting = RecordAccounting::new(l)?;
         accounting.collection(10, 0)?;

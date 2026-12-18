@@ -328,15 +328,15 @@ fn whole_schema_roots_reject_disjoint_eval_and_edge_boundaries() {
         &l,
     )
     .unwrap();
-    let error = verify_scope_graph(
-        &scope,
-        ScopeContext::Ordinary,
-        None,
-        &Default::default(),
-        &Default::default(),
-        &schemas,
-        &l,
-    )
+    let error = verify_scope_graph(htlk_analyzer::ScopeGraphRequest {
+        scope: &scope,
+        role: ScopeContext::Ordinary,
+        until: None,
+        libraries: &Default::default(),
+        templates: &Default::default(),
+        schemas: &schemas,
+        limits: &l,
+    })
     .unwrap_err();
     assert_eq!(
         error.site,

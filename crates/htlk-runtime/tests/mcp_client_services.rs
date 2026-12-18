@@ -298,6 +298,44 @@ fn explicit_page_apis_preserve_resume_cursor_and_validate_every_category() {
     });
 }
 
+#[actix::test]
+async fn exact_item_and_byte_limits_do_not_dispatch_a_resume_request() {
+    let (client, session) = open("normal", McpClientLimits::default(), None).await;
+    let first = session
+        .list_tools(None, service_limits(), cancellation())
+        .await
+        .unwrap();
+    let size = first.response_bytes();
+    for (items, bytes, stop) in [
+        (1, 65536, McpCatalogStop::ItemLimit),
+        (2, size, McpCatalogStop::ByteLimit),
+    ] {
+        let limits = McpCatalogLimits::new(2, items, 16384, bytes, 2000).unwrap();
+        assert_eq!(
+            (limits.pages(), limits.items(), limits.total_bytes()),
+            (2, items, bytes)
+        );
+        assert_eq!(limits.page_limits().response_bytes(), 16384);
+        let catalog = session
+            .enumerate_tools(limits, cancellation())
+            .await
+            .unwrap();
+        assert!(matches!(
+            (incomplete(&catalog), stop),
+            (McpCatalogStop::ItemLimit, McpCatalogStop::ItemLimit)
+                | (McpCatalogStop::ByteLimit, McpCatalogStop::ByteLimit)
+        ));
+        assert_eq!(catalog.next_cursor(), first.next_cursor());
+        assert_eq!(catalog.response_bytes(), size);
+        assert_eq!(
+            catalog.descriptors()[0].as_bytes(),
+            first.descriptors()[0].as_bytes()
+        );
+    }
+    assert_eq!(count(&stats(&session).await, "pages"), 3);
+    client.shutdown().await.unwrap();
+}
+
 #[test]
 fn page_item_and_byte_budgets_stop_at_complete_page_boundaries() {
     actix::System::new().block_on(async {
@@ -499,6 +537,22 @@ fn completion(reference: McpCompletionReference) -> McpCompletionRequest {
 }
 #[test]
 fn completion_and_logging_are_capability_gated_and_preserve_structured_results() {
+    let bare = McpCompletionRequest::new(
+        McpCompletionReference::Prompt("prompt".into()),
+        "arg".into(),
+        "a".into(),
+        None,
+        &Limits::default(),
+    )
+    .unwrap();
+    let Value::Map(params) = bare.params().value() else {
+        panic!()
+    };
+    assert!(params.get("context").is_none());
+    assert!(matches!(
+        McpServiceLimits::new(usize::MAX, 1),
+        Err(McpServiceError::InvalidInput)
+    ));
     actix::System::new().block_on(async {
         let (client, session) = open("normal", McpClientLimits::default(), None).await;
         for reference in [
@@ -510,6 +564,11 @@ fn completion_and_logging_are_capability_gated_and_preserve_structured_results()
                 .await
                 .unwrap();
             assert_eq!(result.values(), &["alpha", "beta"]);
+            assert_eq!(
+                result.document().value(),
+                document(r#"{"completion":{"values":["alpha","beta"],"total":3,"hasMore":true}}"#)
+                    .value()
+            );
             assert_eq!(result.total(), Some(3));
             assert_eq!(result.has_more(), Some(true));
         }
@@ -699,6 +758,7 @@ fn idle_notifications_and_unsubscribe_races_never_read_resources_or_invoke_tools
         );
         assert_eq!(subscribed.uri(), "test://resource");
         assert_eq!(subscribed.epoch(), session.epoch());
+        assert_eq!(subscribed.result().value(), document("{}").value());
         let unsubscribed = session
             .unsubscribe_resource("test://resource", service_limits(), cancellation())
             .await

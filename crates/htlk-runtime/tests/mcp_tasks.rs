@@ -1,10 +1,15 @@
 //! Independent stdio/HTTP peers exercise protocol tasks without SDKs or hooks.
+#[path = "mcp_tasks/boundaries.rs"]
+mod boundaries;
 #[path = "support/store.rs"]
 mod test_store;
+#[path = "mcp_tasks/timestamps.rs"]
+mod timestamps;
 use htlk_executable::{
     JsonDocument, McpTransport, ServerIdentity,
     cbor::{Limits, Value},
 };
+use htlk_runtime::store::McpRemoteTaskAddress;
 use htlk_runtime::{
     HostContext,
     mcp::{McpCancellation, McpDelivery, McpEndpoint, client::*},
@@ -245,6 +250,9 @@ fn invalid_acceptance_and_task_lifecycle_are_rejected_with_original_wire_evidenc
     actix::System::new().block_on(async {
         for scenario in [
             "bad-initial",
+            "mixed-content",
+            "mixed-error",
+            "accept-unrelated",
             "negative-ttl",
             "fractional-ttl",
             "negative-poll",
@@ -682,9 +690,11 @@ fn retrieval_rpc_errors_are_retained_without_installing_an_underlying_final_resu
                 store
                     .update_mcp_remote_task(
                         &owner,
-                        session.durable_identity().unwrap(),
-                        server,
-                        key,
+                        McpRemoteTaskAddress {
+                            session: session.durable_identity().unwrap(),
+                            server,
+                            key
+                        },
                         None,
                         Some((true, error.as_bytes().to_vec())),
                         htlk_runtime::clock::CoordinatorClock::now_ms(&SystemClock).unwrap()

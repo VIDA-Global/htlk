@@ -1,5 +1,7 @@
 //! Real process death between the trusted host's COMMIT and graph response acceptance.
 use super::*;
+#[path = "graph_recovery/integrity.rs"]
+mod integrity;
 use htlk::runtime::{
     execution::{ExecutionConfig, ExecutionEngine, ExecutionScope},
     identity::{AttemptId, InvocationId},
@@ -183,11 +185,13 @@ fn worker() {
         .unwrap();
         let run = runtime
             .start_run_not_after(
-                &caller(),
-                graph.fingerprint,
-                &BTreeMap::new(),
-                "managed",
-                None,
+                RunStartRequest {
+                    context: &caller(),
+                    fingerprint: graph.fingerprint,
+                    inputs: &BTreeMap::new(),
+                    idempotency_key: "managed",
+                    limits: None,
+                },
                 40_000,
             )
             .await

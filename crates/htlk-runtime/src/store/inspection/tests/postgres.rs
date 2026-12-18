@@ -1,0 +1,332 @@
+use super::*;
+async fn postgres_projection_batches(store: &Store) {
+    let run = seed("bulk-projection");
+    store.create_run(run.clone()).await.unwrap();
+    let lease = store
+        .acquire(&run.run_id, "owner".into(), 20, 100)
+        .await
+        .unwrap();
+    let existing = "key-032\0é";
+    store
+        .commit(
+            &lease,
+            transition("initial-key", vec![write(existing, None, 1)], 21),
+        )
+        .await
+        .unwrap();
+    let pinned = store
+        .open_inspection_snapshot(&run.run_id, None)
+        .await
+        .unwrap();
+    let mut ids: Vec<_> = (0..130).map(|n| format!("key-{n:03}")).collect();
+    ids[32] = existing.into();
+    let writes = ids
+        .iter()
+        .rev()
+        .map(|id| write(id, (id == existing).then_some(1), 2))
+        .collect();
+    let offer = store.publication_metrics();
+    store
+        .commit(&lease, transition("wide-projection", writes, 22))
+        .await
+        .unwrap();
+    let measured = store.publication_metrics();
+    assert_eq!(measured.commits - offer.commits, 1);
+    assert!(measured.statements - offer.statements < 20);
+    let now = store
+        .open_inspection_snapshot(&run.run_id, None)
+        .await
+        .unwrap();
+    assert_eq!(now.position().number(), pinned.position().number() + 1);
+    assert_eq!(
+        store
+            .inspection_record(&pinned, &write(existing, None, 0).key)
+            .await
+            .unwrap()
+            .payload,
+        Value::Integer(1)
+    );
+    assert_eq!(
+        store
+            .inspection_record(&pinned, &write(&ids[129], None, 0).key)
+            .await,
+        Err(StoreError::Missing)
+    );
+    check_changes(store, &run, &pinned, &now, &ids).await;
+}
+async fn check_changes(
+    store: &Store,
+    run: &RunSeed,
+    pinned: &InspectionSnapshot,
+    now: &InspectionSnapshot,
+    ids: &[String],
+) {
+    let mut cursor = store
+        .inspection_changes(0, Some(pinned.position()), 100)
+        .await
+        .unwrap()
+        .last()
+        .unwrap()
+        .cursor;
+    let mut projected = Vec::new();
+    let mut headers = 0;
+    loop {
+        let page = store
+            .inspection_changes(cursor, Some(now.position()), 17)
+            .await
+            .unwrap();
+        if page.is_empty() {
+            break;
+        }
+        for change in page {
+            assert!(change.cursor > cursor);
+            cursor = change.cursor;
+            assert_eq!(change.position, *now.position());
+            assert_eq!(change.sequence, now.header().sequence);
+            assert_eq!(change.run_id, run.run_id);
+            match change.key {
+                None => {
+                    assert!(projected.is_empty());
+                    headers += 1;
+                }
+                Some(key) => projected.push(key.id),
+            }
+        }
+    }
+    assert_eq!(headers, 1);
+    assert_eq!(projected, ids);
+}
+async fn uncertain_commit(store: &Store, settings: &PostgresConfig) {
+    let uncertain_run = seed("pure-commit-unknown");
+    store.create_run(uncertain_run.clone()).await.unwrap();
+    let lease = store
+        .acquire(&uncertain_run.run_id, "owner".into(), 20, 100)
+        .await
+        .unwrap();
+    let seq = store
+        .run_header(&uncertain_run.run_id)
+        .await
+        .unwrap()
+        .sequence;
+    let proxy = commit_proxy::CommitProxy::start();
+    let mut proxied = PostgresConfig::new(proxy.connection());
+    proxied.schema.clone_from(&settings.schema);
+    let uncertain = PostgresStore::open(proxied, StoreConfig::default())
+        .await
+        .unwrap();
+    let first = || transition("lost-first", vec![write("value", None, 1)], 21);
+    let second = || transition("lost-second", vec![write("value", Some(1), 2)], 21);
+    proxy.arm();
+    assert_eq!(
+        uncertain
+            .commit_pure_batch(
+                &lease,
+                PureBatch {
+                    sequence: seq,
+                    observed: 21,
+                    deadline: 80,
+                    steps: vec![first(), second()],
+                    blobs: vec![]
+                }
+            )
+            .await,
+        Err(StoreError::CommitUnknown)
+    );
+    assert!(proxy.observed_commit());
+    uncertain.close().await.unwrap();
+    assert_eq!(
+        store.commit(&lease, first()).await.unwrap().sequence,
+        seq + 1
+    );
+    assert_eq!(
+        store.commit(&lease, second()).await.unwrap().sequence,
+        seq + 2
+    );
+    assert_eq!(
+        store
+            .journal(&uncertain_run.run_id, seq, 10)
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
+}
+async fn rollback(store: &Store) {
+    let run = seed("rollback");
+    store.create_run(run.clone()).await.unwrap();
+    let lease = store
+        .acquire(&run.run_id, "owner".into(), 0, 100)
+        .await
+        .unwrap();
+    let original = store
+        .open_inspection_snapshot(&run.run_id, None)
+        .await
+        .unwrap();
+    store.connection.call(|db| db.execute_batch("CREATE FUNCTION reject_inspection() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected projection failure'; END $$; CREATE TRIGGER reject_projection BEFORE INSERT ON inspection_changes FOR EACH ROW WHEN (new.record_number IS NOT NULL) EXECUTE FUNCTION reject_inspection()")).await.unwrap();
+    let before_failed_publication = store.publication_metrics();
+    assert_eq!(
+        store
+            .commit(&lease, transition("failed", vec![write("a", None, 1)], 1))
+            .await,
+        Err(StoreError::Database)
+    );
+    assert_eq!(store.publication_metrics(), before_failed_publication);
+    assert_eq!(
+        store
+            .open_inspection_snapshot(&run.run_id, None)
+            .await
+            .unwrap(),
+        original
+    );
+    assert_eq!(
+        store.inspection_position().await.unwrap(),
+        *original.position()
+    );
+    assert_eq!(
+        store.record(&run.run_id, &write("a", None, 0).key).await,
+        Err(StoreError::Missing)
+    );
+    store.connection.call(|db| db.execute_batch("DROP TRIGGER reject_projection ON inspection_changes; DROP FUNCTION reject_inspection()")).await.unwrap();
+    savepoints(store, run, lease, original).await;
+}
+async fn savepoints(
+    store: &Store,
+    run: RunSeed,
+    batch_lease: RunLease,
+    original: InspectionSnapshot,
+) {
+    let prior = store.inspection_position().await.unwrap();
+    store
+        .connection
+        .call(move |db| -> Result<(), StoreError> {
+            // Rolled-back and released domain savepoints all belong to this one
+            // physical PostgreSQL commit, never separate historical positions.
+            for (command, id, revision, value, commit) in [
+                ("discard", "discard", None, 0, false),
+                ("one", "a", None, 1, true),
+                ("two", "a", Some(1), 2, true),
+            ] {
+                let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                transitions::PreparedTransition::new(
+                    &batch_lease,
+                    transition(command, vec![write(id, revision, value)], 1),
+                    &Limits::default(),
+                )?
+                .apply(&tx, &batch_lease, &Limits::default())?;
+                if commit {
+                    tx.commit()?;
+                }
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let batched = store
+        .open_inspection_snapshot(&run.run_id, None)
+        .await
+        .unwrap();
+    assert_eq!(batched.position().number(), prior.number() + 1);
+    assert_eq!(batched.header().sequence, original.header().sequence + 2);
+    assert_eq!(
+        store
+            .inspection_record(&batched, &write("a", None, 0).key)
+            .await
+            .unwrap()
+            .payload,
+        Value::Integer(2)
+    );
+    assert_eq!(
+        store
+            .inspection_record(&batched, &write("discard", None, 0).key)
+            .await,
+        Err(StoreError::Missing)
+    );
+    let batch_changes = store
+        .inspection_changes(0, Some(batched.position()), 100)
+        .await
+        .unwrap();
+    assert!(
+        batch_changes
+            .iter()
+            .filter(|c| c.position == *batched.position())
+            .all(|c| c.sequence == batched.header().sequence)
+    );
+}
+#[test]
+fn postgres_historical_storage_contract() {
+    let url = std::env::var("HTLK_TEST_POSTGRES_URL")
+        .expect("postgres tests require HTLK_TEST_POSTGRES_URL");
+    let mut settings = PostgresConfig::new(url.clone());
+    settings.schema = format!(
+        "htlk_inspection_{}_{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+    let schemas = actix::System::new().block_on(async {
+        let store = PostgresStore::initialize(settings.clone(), StoreConfig::default())
+            .await
+            .unwrap();
+        frozen_contract(&store).await;
+        batch_abort_contract(&store).await;
+        postgres_projection_batches(&store).await;
+        uncertain_commit(&store, &settings).await;
+        rollback(&store).await;
+        let before = store.inspection_position().await.unwrap();
+        store.clone().close().await.unwrap();
+        let reopened = PostgresStore::open(settings.clone(), StoreConfig::default())
+            .await
+            .unwrap();
+        assert_eq!(reopened.inspection_position().await.unwrap(), before);
+        reopened.close().await.unwrap();
+        #[allow(unused_mut)]
+        let mut schemas = vec![settings.schema.clone()];
+        #[cfg(feature = "sqlite")]
+        {
+            settings.schema.push_str("_expiry");
+            let store = PostgresStore::initialize(settings.clone(), StoreConfig::default())
+                .await
+                .unwrap();
+            initialization_and_expiry(&store).await;
+            store.close().await.unwrap();
+            schemas.push(settings.schema);
+        }
+        schemas
+    });
+    cleanup(&url, schemas);
+}
+fn cleanup(url: &str, schemas: Vec<String>) {
+    let mut client = ::postgres::Client::connect(url, ::postgres::NoTls).unwrap();
+    for schema in schemas {
+        client
+            .batch_execute(&format!("UPDATE \"{schema}\".htlk_metadata SET version=1"))
+            .unwrap();
+        let mut obsolete = PostgresConfig::new(url.to_owned());
+        obsolete.schema = schema.clone();
+        actix::System::new().block_on(async {
+            assert!(matches!(
+                PostgresStore::open(obsolete.clone(), StoreConfig::default()).await,
+                Err(StoreError::Schema)
+            ));
+            assert!(matches!(
+                PostgresStore::initialize(obsolete, StoreConfig::default()).await,
+                Err(StoreError::Schema)
+            ));
+        });
+        assert_eq!(
+            client
+                .query_one(
+                    &format!("SELECT version FROM \"{schema}\".htlk_metadata"),
+                    &[]
+                )
+                .unwrap()
+                .get::<_, i64>(0),
+            1
+        );
+        client
+            .batch_execute(&format!("DROP SCHEMA \"{schema}\" CASCADE"))
+            .unwrap();
+    }
+}

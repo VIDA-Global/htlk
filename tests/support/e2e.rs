@@ -208,15 +208,16 @@ pub fn caller() -> HostContext {
     HostContext::new("alice".into(), &Limits::default()).unwrap()
 }
 
+pub fn observation_deadline() -> Instant {
+    Instant::now() + Duration::from_millis(crate::support::store::io_budget_ms(20000))
+}
+
 pub async fn inspect(runtime: &Runtime, run: &RunId) -> RunView {
-    let deadline =
-        Instant::now() + Duration::from_millis(crate::support::store::io_budget_ms(20000));
-    inspection_poll::inspect_when_stable(runtime, &caller(), run, deadline).await
+    inspection_poll::inspect_when_stable(runtime, &caller(), run, observation_deadline()).await
 }
 
 pub async fn terminal(runtime: &Runtime, run: &RunId) -> RunView {
-    let deadline =
-        Instant::now() + Duration::from_millis(crate::support::store::io_budget_ms(20000));
+    let deadline = observation_deadline();
     loop {
         let view = inspect(runtime, run).await;
         if view.header.status.is_terminal() {
@@ -310,6 +311,16 @@ pub struct Harness {
     _directory: TempDir,
 }
 impl Harness {
+    /// For scenarios that count peer calls across one uninterrupted ownership epoch.
+    pub async fn continuous(adapter: Arc<NativeMcpAdapter>, workers: usize) -> Self {
+        Self::launch(
+            Some(adapter),
+            workers,
+            Arc::new(Policy),
+            ExecutionConfig::default().lease_ms,
+        )
+        .await
+    }
     pub async fn new(peer: Option<&Peer>, workers: usize) -> Self {
         Self::with_adapter(peer.map(Peer::adapter), workers).await
     }
@@ -320,6 +331,20 @@ impl Harness {
         adapter: Option<Arc<NativeMcpAdapter>>,
         workers: usize,
         policy: Arc<dyn RuntimePolicy>,
+    ) -> Self {
+        Self::launch(
+            adapter,
+            workers,
+            policy,
+            crate::support::store::lease_ms(1000),
+        )
+        .await
+    }
+    pub async fn launch(
+        adapter: Option<Arc<NativeMcpAdapter>>,
+        workers: usize,
+        policy: Arc<dyn RuntimePolicy>,
+        lease_ms: i64,
     ) -> Self {
         let directory = TempDir::new();
         let (compiler, registry) = crate::support::native_compiler_with_timeouts(
@@ -349,7 +374,7 @@ impl Harness {
             ExecutionConfig {
                 workers,
                 max_runs: 3,
-                lease_ms: crate::support::store::lease_ms(1000),
+                lease_ms,
                 poll_interval: Duration::from_millis(2),
                 ..Default::default()
             },

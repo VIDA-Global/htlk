@@ -62,6 +62,26 @@ pub(crate) fn scope_at(
 ) -> Result<(), GraphRecordError> {
     *path = Some(base.to_owned());
     let f = scope.fields();
+
+    check_role(f, c)?;
+    let nodes: BTreeMap<_, _> = f
+        .nodes
+        .iter()
+        .map(|n| (n.id().as_str(), n.fields()))
+        .collect();
+
+    check_initializers(f, base, path)?;
+    for (index, edge) in f.edges.iter().enumerate() {
+        *path = Some(format!("{base}/edges/{index}/source"));
+
+        source(edge.source(), f, c, &nodes)?;
+        *path = Some(format!("{base}/edges/{index}/destination"));
+
+        destination(edge.destination(), f, c, &nodes)?;
+    }
+    Ok(())
+}
+fn check_role(f: &ScopeFields, c: ScopeContext) -> Result<(), GraphRecordError> {
     if c == ScopeContext::Ordinary && !f.carried.is_empty() {
         return Err(GraphRecordError::InvalidScopeRole);
     }
@@ -72,11 +92,13 @@ pub(crate) fn scope_at(
     {
         return Err(GraphRecordError::InvalidScopeRole);
     }
-    let nodes: BTreeMap<_, _> = f
-        .nodes
-        .iter()
-        .map(|n| (n.id().as_str(), n.fields()))
-        .collect();
+    Ok(())
+}
+fn check_initializers(
+    f: &ScopeFields,
+    base: &str,
+    path: &mut Option<String>,
+) -> Result<(), GraphRecordError> {
     for (index, node) in f.nodes.iter().enumerate() {
         *path = Some(format!("{base}/nodes/{index}/operation"));
         let n = node.fields();
@@ -86,43 +108,55 @@ pub(crate) fn scope_at(
             }
         }
     }
-    for (index, edge) in f.edges.iter().enumerate() {
-        *path = Some(format!("{base}/edges/{index}/source"));
-        match edge.source() {
-            EdgeSource::Input(n) => require_port(&f.inputs, n, "scope input")?,
-            EdgeSource::Carried(n) => {
-                if c != ScopeContext::LoopBody {
-                    return Err(GraphRecordError::InvalidScopeRole);
-                }
-                require_port(&f.carried, n, "carried source")?;
+    Ok(())
+}
+fn source(
+    endpoint: &EdgeSource,
+    f: &ScopeFields,
+    c: ScopeContext,
+    nodes: &BTreeMap<&str, &NodeFields>,
+) -> Result<(), GraphRecordError> {
+    match endpoint {
+        EdgeSource::Input(n) => require_port(&f.inputs, n, "scope input")?,
+        EdgeSource::Carried(n) => {
+            if c != ScopeContext::LoopBody {
+                return Err(GraphRecordError::InvalidScopeRole);
             }
-            EdgeSource::Output { node, port } => require_port(
-                &nodes
-                    .get(node.as_str())
-                    .ok_or(GraphRecordError::UnknownEndpoint("source node"))?
-                    .outputs,
-                port,
-                "source output",
-            )?,
+            require_port(&f.carried, n, "carried source")?;
         }
-        *path = Some(format!("{base}/edges/{index}/destination"));
-        match edge.destination() {
-            EdgeDestination::Output(n) => require_port(&f.outputs, n, "scope output")?,
-            EdgeDestination::Next(n) => {
-                if c != ScopeContext::LoopBody {
-                    return Err(GraphRecordError::InvalidScopeRole);
-                }
-                require_port(&f.carried, n, "next destination")?;
+        EdgeSource::Output { node, port } => require_port(
+            &nodes
+                .get(node.as_str())
+                .ok_or(GraphRecordError::UnknownEndpoint("source node"))?
+                .outputs,
+            port,
+            "source output",
+        )?,
+    }
+    Ok(())
+}
+fn destination(
+    endpoint: &EdgeDestination,
+    f: &ScopeFields,
+    c: ScopeContext,
+    nodes: &BTreeMap<&str, &NodeFields>,
+) -> Result<(), GraphRecordError> {
+    match endpoint {
+        EdgeDestination::Output(n) => require_port(&f.outputs, n, "scope output")?,
+        EdgeDestination::Next(n) => {
+            if c != ScopeContext::LoopBody {
+                return Err(GraphRecordError::InvalidScopeRole);
             }
-            EdgeDestination::Input { node, port } => require_port(
-                &nodes
-                    .get(node.as_str())
-                    .ok_or(GraphRecordError::UnknownEndpoint("destination node"))?
-                    .inputs,
-                port,
-                "destination input",
-            )?,
+            require_port(&f.carried, n, "next destination")?;
         }
+        EdgeDestination::Input { node, port } => require_port(
+            &nodes
+                .get(node.as_str())
+                .ok_or(GraphRecordError::UnknownEndpoint("destination node"))?
+                .inputs,
+            port,
+            "destination input",
+        )?,
     }
     Ok(())
 }
@@ -232,42 +266,42 @@ pub(crate) fn template(value: &PromptTemplate) -> Result<(), ExpressionError> {
 }
 
 pub(crate) fn signature(signature: &FunctionSignature) -> Result<(), MetadataError> {
-    fn variables(ty: &ValueType, declared: &[Identifier]) -> Result<(), MetadataError> {
-        match ty.kind() {
-            ValueTypeKind::Var(n) => {
-                if !declared.contains(n) {
-                    return Err(MetadataError::UndeclaredTypeVariable);
-                }
-            }
-            ValueTypeKind::List(t) | ValueTypeKind::Map(t) => variables(t, declared)?,
-            ValueTypeKind::Record(fields) => {
-                for (_, p) in fields {
-                    variables(p.value_type(), declared)?;
-                }
-            }
-            ValueTypeKind::Union(types) => {
-                for t in types {
-                    variables(t, declared)?;
-                }
-            }
-            ValueTypeKind::Function {
-                parameters,
-                returns,
-            } => {
-                for p in parameters.iter().chain(std::iter::once(returns.as_ref())) {
-                    variables(p.value_type(), declared)?;
-                }
-            }
-            _ => (),
-        }
-        Ok(())
-    }
-    for p in signature
+    for port in signature
         .parameters()
         .iter()
         .chain(std::iter::once(signature.returns()))
     {
-        variables(p.value_type(), signature.type_parameters())?;
+        visit_type(port.value_type(), &|kind| {
+            if let ValueTypeKind::Var(name) = kind
+                && !signature.type_parameters().contains(name)
+            {
+                return Err(MetadataError::UndeclaredTypeVariable);
+            }
+            Ok(())
+        })?;
     }
     Ok(())
+}
+
+/// Visit nested types in declaration order without copying their members.
+pub(crate) fn visit_type<E>(
+    ty: &ValueType,
+    check: &impl Fn(&ValueTypeKind) -> Result<(), E>,
+) -> Result<(), E> {
+    use ValueTypeKind as K;
+    check(ty.kind())?;
+    let visit_port = |port: &Port| visit_type(port.value_type(), check);
+    match ty.kind() {
+        K::List(child) | K::Map(child) => visit_type(child, check),
+        K::Record(fields) => fields.iter().try_for_each(|(_, p)| visit_port(p)),
+        K::Union(types) => types.iter().try_for_each(|t| visit_type(t, check)),
+        K::Function {
+            parameters,
+            returns,
+        } => parameters
+            .iter()
+            .chain(std::iter::once(returns.as_ref()))
+            .try_for_each(visit_port),
+        _ => Ok(()),
+    }
 }

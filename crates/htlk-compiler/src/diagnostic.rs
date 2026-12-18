@@ -179,6 +179,31 @@ pub struct SourceMapEntry {
 }
 
 pub(crate) type Result<T> = std::result::Result<T, CompilationFailure>;
+
+// Preserve the underlying diagnostic text while classifying the failure by
+// the compiler boundary that was checking the value.
+pub(crate) fn serialization(error: impl ToString) -> CompilationFailure {
+    fail("C_SERIALIZATION", error)
+}
+pub(crate) fn mcp(error: impl ToString) -> CompilationFailure {
+    fail("C_MCP", error)
+}
+pub(crate) fn schema(error: impl ToString) -> CompilationFailure {
+    fail("C_SCHEMA", error)
+}
+pub(crate) fn join(error: impl ToString) -> CompilationFailure {
+    fail("C_JOIN", error)
+}
+pub(crate) fn policy(error: impl ToString) -> CompilationFailure {
+    fail("C_POLICY", error)
+}
+pub(crate) fn package_pin(error: impl ToString) -> CompilationFailure {
+    fail("C_PACKAGE_PIN", error)
+}
+pub(crate) fn library(error: impl ToString) -> CompilationFailure {
+    fail("C_LIBRARY", error)
+}
+
 pub(crate) fn fail(code: &str, message: impl ToString) -> CompilationFailure {
     CompilationFailure {
         diagnostics: vec![Diagnostic {

@@ -115,55 +115,61 @@ const rawDigest = value => Buffer.from(value.slice(7), 'hex');
 const model = implementation('htlk.model-implementation/0.1\n', [
   ...sources('htlk-executable', [
     'implementation.rs', 'lib.rs', 'document.rs', 'envelope.rs', 'digest.rs',
-    'identifier.rs', 'json.rs', 'json_pointer.rs', 'metadata.rs', 'mcp_policy.rs', 'mcp_result.rs', 'options.rs', 'policy.rs',
+    'identifier.rs', 'json/mod.rs', 'json/pointer.rs', 'metadata.rs', 'mcp/mod.rs', 'mcp/policy.rs', 'mcp/result.rs', 'options.rs', 'policy.rs',
     'record_accounting.rs', 'uri_template.rs',
-    'expression/mod.rs', 'expression/wire.rs', 'expression/template.rs',
-    'graph/mod.rs', 'graph/wire.rs', 'types/mod.rs', 'types/wire.rs',
+    'expression/mod.rs', 'expression/error.rs', 'expression/wire.rs', 'expression/template.rs',
+    'graph/mod.rs', 'graph/error.rs', 'graph/wire.rs',
+    'types/mod.rs', 'types/builtin.rs', 'types/error.rs', 'types/wire.rs',
     'cbor/mod.rs', 'cbor/accounting.rs', 'cbor/decode.rs', 'cbor/encode.rs',
     'cbor/error.rs', 'cbor/limits.rs', 'cbor/value.rs',
   ]),
-  Buffer.from('cbor2=1.2.0;half=2.7.1;ryu-js=1.0.3;serde_json=1.0.154;url=2.5.9;sha2=0.11.1'),
+  Buffer.from('cbor2=1.2.0;half=2.7.1;ryu-js=1.0.3;serde_json=1.0.157;url=2.5.9;sha2=0.11.1'),
 ]);
 const analyzer = implementation('htlk.analyzer-implementation/0.1\n', [
   rawDigest(model),
   ...sources('htlk-analyzer', [
-    'implementation.rs', 'lib.rs', 'analyzed.rs', 'error.rs', 'context.rs', 'diagnostic.rs', 'regex.rs', 'linkage.rs', 'linked.rs',
-    'binding_validation.rs', 'graph_verify.rs', 'structure.rs', 'type_check.rs',
-    'native_schema.rs', 'schema_catalog.rs', 'schema_hints.rs', 'schema_locations.rs',
-    'schema_resources.rs', 'schema_projection.rs',
-    'schema_inference.rs', 'schema_inference/merge.rs', 'schema_inference/wire.rs', 'mcp_protocol.rs',
+    'implementation.rs', 'lib.rs', 'analyzed.rs', 'error.rs', 'context.rs', 'diagnostic.rs', 'regex.rs', 'linkage/mod.rs', 'linked.rs',
+    'linkage/binding.rs', 'graph/mod.rs', 'graph/bindings.rs', 'graph/waits.rs',
+    'structure.rs', 'type_check/mod.rs',
+    'type_check/compatibility.rs', 'type_check/unification.rs', 'type_check/projection.rs',
+    'type_check/accounting.rs', 'type_check/resolution.rs',
+    'type_check/inference.rs', 'type_check/calls.rs',
+    'schema/mod.rs', 'schema/native.rs', 'schema/catalog.rs', 'schema/hints.rs', 'schema/locations.rs',
+    'schema/resources.rs', 'schema/projection.rs',
+    'schema/inference/mod.rs', 'schema/inference/merge.rs', 'schema/inference/wire.rs', 'mcp_protocol.rs',
     '../assets/mcp-2025-11-25.schema.json',
   ]),
-  Buffer.from('jsonschema=0.62.0;regex=1.13.2;regex-automata=0.4.19;regex-syntax=0.8.12;iri-string=0.7.14;serde=1.0.229;serde_json=1.0.154'),
+  Buffer.from('jsonschema=0.62.0;regex=1.13.2;regex-automata=0.4.19;regex-syntax=0.8.12;iri-string=0.7.14;serde=1.0.230;serde_json=1.0.157'),
 ]);
 const native = parts => implementation('htlk.native-implementation/0.1\n', parts);
 assert.equal(get(profile, 'core_digest').value, native([
   rawDigest(model), rawDigest(analyzer),
   ...sources('htlk-runtime', [
-    'lib.rs', 'native_profile.rs', 'evaluate.rs', 'checked_evaluate.rs', 'runtime_type.rs',
-    'schema_projection.rs', 'native_registry.rs', 'verified.rs', 'identity.rs', 'failure.rs', 'records.rs', 'store.rs', 'sqlite_worker.rs',
-    'store_db.rs', 'store_postgres.rs', 'store_postgres_client.rs', 'store_postgres.sql',
-    'store_transitions.rs', 'store_replay.rs',
-    'store_inspection.rs', 'store_inspection.sql', 'store_partitions.rs', 'inspection.rs', 'inspection_navigation.rs', 'inspection_tokens.rs',
-    'store.sql', 'runtime.rs', 'store_registration.rs', 'store_registration.sql', 'artifact.rs', 'store_artifacts.rs', 'store_artifacts.sql', 'clock.rs', 'run.rs', 'store_runs.rs', 'store_runs.sql', 'binding.rs', 'influence.rs', 'store_execution.rs', 'execution/mod.rs', 'execution/model.rs', 'execution/checkpoint.rs', 'execution/frame.rs', 'execution/step.rs', 'execution/working.rs', 'execution/composite.rs', 'execution/control.rs', 'execution/waits.rs', 'execution/host.rs', 'execution/inspection.rs', 'execution/mcp_evidence.rs', 'execution/mcp_samples.rs',
-    'mcp.rs', 'mcp/client.rs', 'mcp/client/auth.rs', 'mcp/client/protocol.rs', 'mcp/client/notifications.rs', 'mcp/client/services.rs', 'mcp/client/tasks.rs', 'mcp/client/task_receiver.rs', 'mcp/client/subscriptions.rs', 'mcp/client/interactions.rs', 'mcp/client/url_interactions.rs', 'mcp/client/workers.rs', 'mcp/client/work.rs',
-    'mcp/client/session.rs', 'mcp/client/session/wire.rs', 'mcp/client/session/wire/callbacks.rs',
-    'mcp/client/session/wire/tasks.rs', 'mcp/client/session/wire/notifications.rs',
-    'mcp/client/session/wire/http.rs', 'mcp/client/session/wire/payload.rs', 'mcp/client/session/wire/sse.rs',
-    'mcp/native_sessions.rs', 'mcp_control.rs', 'execution/mcp.rs', 'execution/mcp_recovery.rs', 'execution/approval.rs', 'execution/extension.rs', 'store_late.sql', 'retention.rs', 'source.rs', 'store_retention.rs', 'execution/recovery.rs', 'mcp_protocol.rs', 'mcp_extract.rs', 'mcp_normalize.rs', 'uri_template.rs',
-    'artifact_access.rs', 'execution/artifacts.rs', 'execution/boundary.rs', 'execution/retry.rs',
-    'store_mcp.rs', 'store_mcp_run.rs', 'store_mcp.sql',
-    'store_mcp_tasks.rs', 'store_mcp_tasks.sql', 'store_mcp_remote_tasks.rs', 'store_mcp_remote_tasks.sql',
-    'store_mcp_subscriptions.rs', 'store_mcp_subscriptions.sql',
-    'store_mcp_url.rs', 'store_mcp_url_state.rs', 'store_mcp_url.sql',
+    'lib.rs', 'native/mod.rs', 'evaluate/mod.rs', 'evaluate/binary.rs', 'evaluate/call.rs', 'evaluate/collection.rs', 'evaluate/projection.rs', 'evaluate/checked/mod.rs', 'evaluate/checked/callback.rs', 'runtime_type/mod.rs', 'runtime_type/builtin.rs', 'runtime_type/projection.rs',
+    'runtime_type/schema.rs', 'native/registry.rs', 'verified.rs', 'identity.rs', 'failure.rs', 'records/mod.rs', 'records/labels.rs', 'records/manifest.rs', 'store/mod.rs', 'store/schema.rs', 'store/ownership.rs', 'store/tests.rs', 'store/worker/mod.rs',
+    'store/db.rs', 'store/postgres/mod.rs', 'store/postgres/schema.rs', 'store/postgres/values.rs', 'store/postgres/sql.rs', 'store/postgres/tests.rs', 'store/postgres/client.rs', 'store_postgres.sql',
+    'store/transitions/mod.rs', 'store/transitions/batch.rs', 'store/transitions/response.rs', 'store/transitions/delivery.rs',  'store/replay/mod.rs', 'store/replay/initialization.rs', 'store/replay/records.rs', 'store/replay/ownership.rs', 'store/replay/terminal.rs',
+    'store/inspection/mod.rs', 'store/inspection/pages.rs', 'store/inspection/projection.rs', 'store/inspection/publication.rs', 'store/inspection/schema.sql', 'store/partitions.rs', 'inspection/mod.rs', 'inspection/pages.rs', 'inspection/content.rs', 'inspection/history.rs', 'inspection/navigation/mod.rs', 'inspection/navigation/selection.rs', 'inspection/navigation/relations.rs', 'inspection/navigation/authored.rs', 'inspection/navigation/recorded.rs', 'inspection/tokens.rs',
+    'store.sql', 'runtime.rs', 'store/registration.rs', 'store_registration.sql', 'artifact/mod.rs', 'store/artifacts/mod.rs', 'store/artifacts/publication.rs', 'store/artifacts/recovery.rs', 'store/artifacts/tests.rs', 'store_artifacts.sql', 'clock.rs', 'run/mod.rs', 'run/inputs.rs', 'run/initial.rs', 'store/runs/mod.rs', 'store/runs/publication.rs', 'store_runs.sql', 'binding/mod.rs', 'binding/admission.rs', 'influence.rs', 'store/execution/mod.rs', 'store/execution/checkpoints.rs', 'store/execution/deadlines.rs', 'store/execution/receipts.rs',  'execution/mod.rs', 'execution/discovery.rs', 'execution/coordinator.rs', 'execution/model.rs', 'execution/checkpoint.rs', 'execution/frame.rs', 'execution/step/mod.rs', 'execution/step/operation.rs', 'execution/step/accept.rs', 'execution/step/close.rs', 'execution/step/admission.rs', 'execution/step/diagnostics.rs', 'execution/step/schedule.rs', 'execution/step/batch.rs', 'execution/step/selection.rs', 'execution/working.rs', 'execution/composite/mod.rs', 'execution/composite/child.rs', 'execution/composite/iteration.rs', 'execution/control/mod.rs', 'execution/control/stop.rs', 'execution/waits.rs', 'execution/host/mod.rs', 'execution/host/wake.rs', 'execution/host/approval.rs', 'execution/host/reply.rs', 'execution/host/cancel.rs', 'execution/inspection/mod.rs', 'execution/inspection/run.rs', 'execution/inspection/node.rs', 'execution/inspection/attempts.rs', 'execution/inspection/waits.rs', 'execution/inspection/history.rs', 'execution/mcp/evidence/mod.rs', 'execution/mcp/evidence/inspect.rs', 'execution/mcp/evidence/record.rs', 'execution/mcp/samples.rs',
+    'mcp/mod.rs', 'mcp/client/mod.rs', 'mcp/client/auth/mod.rs', 'mcp/client/auth/challenge.rs', 'mcp/client/auth/discovery.rs', 'mcp/client/auth/exchange.rs', 'mcp/client/protocol/mod.rs', 'mcp/client/protocol/sampling.rs', 'mcp/client/notifications.rs', 'mcp/client/services/mod.rs', 'mcp/client/services/catalog.rs', 'mcp/client/tasks/mod.rs', 'mcp/client/tasks/dispatch.rs', 'mcp/client/tasks/result.rs', 'mcp/client/tasks/wait.rs', 'mcp/client/tasks/time.rs', 'mcp/client/tasks/inventory.rs', 'mcp/client/tasks/negotiation.rs', 'mcp/client/receiver/mod.rs', 'mcp/client/receiver/control.rs', 'mcp/client/receiver/list.rs', 'mcp/client/subscriptions.rs', 'mcp/client/interactions/mod.rs', 'mcp/client/interactions/admission.rs', 'mcp/client/interactions/completion.rs', 'mcp/client/interactions/urls.rs', 'mcp/client/interactions/url.rs', 'mcp/client/workers.rs', 'mcp/client/work.rs',
+    'mcp/client/session/mod.rs', 'mcp/client/session/lifecycle.rs', 'mcp/client/session/wire/startup.rs', 'mcp/client/session/wire/mod.rs', 'mcp/client/session/wire/routing/mod.rs', 'mcp/client/session/wire/routing/events.rs', 'mcp/client/session/wire/routing/replies.rs', 'mcp/client/session/wire/routing/registration.rs', 'mcp/client/session/wire/admission.rs', 'mcp/client/session/wire/exchange.rs', 'mcp/client/session/wire/callbacks/mod.rs', 'mcp/client/session/wire/callbacks/attribution.rs', 'mcp/client/session/wire/callbacks/execution.rs', 'mcp/client/session/wire/callbacks/delivery.rs',
+    'mcp/client/session/wire/tasks/mod.rs', 'mcp/client/session/wire/tasks/control.rs', 'mcp/client/session/wire/tasks/acceptance.rs', 'mcp/client/session/wire/notifications/mod.rs', 'mcp/client/session/wire/notifications/progress.rs', 'mcp/client/session/wire/notifications/control.rs', 'mcp/client/session/wire/notifications/subscription.rs',
+    'mcp/client/session/wire/http/mod.rs', 'mcp/client/session/wire/http/receive.rs', 'mcp/client/session/wire/payload.rs', 'mcp/client/session/wire/sse.rs',
+    'mcp/native_sessions.rs', 'mcp/control.rs', 'execution/mcp/mod.rs', 'execution/mcp/prepare.rs', 'execution/mcp/dispatch.rs', 'execution/mcp/recorded.rs', 'execution/mcp/normalize.rs', 'execution/mcp/capacity.rs', 'execution/mcp/outcome.rs', 'execution/mcp/failure.rs', 'execution/mcp/recovery.rs', 'execution/approval.rs', 'execution/extension/mod.rs', 'execution/extension/shape.rs', 'execution/extension/selection.rs', 'execution/extension/inputs.rs', 'execution/extension/mount.rs', 'execution/extension/transaction.rs', 'store_late.sql', 'retention.rs', 'source/mod.rs', 'source/attachments.rs', 'source/encode.rs', 'source/decode.rs', 'store/retention/mod.rs', 'store/retention/protection.rs', 'store/retention/expiry.rs', 'store/retention/collection.rs', 'execution/recovery/mod.rs', 'execution/recovery/origins.rs', 'execution/recovery/artifacts.rs', 'execution/recovery/attempts.rs', 'execution/recovery/waits.rs', 'mcp/protocol.rs', 'mcp/extract/mod.rs', 'mcp/extract/scan.rs', 'mcp/extract/parse.rs', 'mcp/extract/selection.rs', 'mcp/normalize.rs', 'uri_template.rs',
+    'artifact/access.rs', 'execution/artifacts.rs', 'execution/boundary.rs', 'execution/retry.rs',
+    'store/mcp/mod.rs', 'store/mcp/work/mod.rs', 'store/mcp/work/claims.rs', 'store/mcp/work/delivery.rs', 'store/mcp/work/settlement.rs', 'store/mcp/leases.rs', 'store/mcp/history.rs', 'store/mcp/ingress.rs', 'store/mcp/decode.rs', 'store/mcp/journal.rs', 'store/mcp/replies/mod.rs', 'store/mcp/replies/late.rs', 'store/mcp/run/mod.rs', 'store/mcp/run/admission.rs', 'store/mcp/run/accounting.rs', 'store/mcp/run/recovery.rs', 'store/mcp/schema.sql',
+    'store/mcp/tasks/mod.rs', 'store/mcp/tasks/admission.rs', 'store/mcp/tasks/control.rs', 'store/mcp/tasks/cancellation.rs', 'store/mcp/tasks/lifecycle.rs', 'store/mcp/tasks/records.rs', 'store/mcp/tasks/schema.sql', 'store/mcp/remote/mod.rs', 'store/mcp/remote/intent.rs', 'store/mcp/remote/outcomes.rs', 'store/mcp/remote/errors.rs', 'store/mcp/remote/records.rs', 'store/mcp/remote/schema.sql',
+    'store/mcp/subscriptions/mod.rs', 'store/mcp/subscriptions/records.rs', 'store/mcp/subscriptions/intent.rs', 'store/mcp/subscriptions/settlement.rs', 'store/mcp/subscriptions/schema.sql',
+    'store/mcp/url/mod.rs', 'store/mcp/url/state/mod.rs', 'store/mcp/url/state/inspection.rs', 'store/mcp/url/state/errors.rs', 'store/mcp/url/state/registration.rs', 'store/mcp/url/state/consent.rs', 'store/mcp/url/schema.sql',
   ]),
   Buffer.from('rusqlite=0.43.0;features=bundled,cache,fallible_uint'),
   Buffer.from('postgres=0.19.14;tokio-postgres=0.7.18;postgres-native-tls=0.5.3;native-tls=0.2.18'),
 ]));
 assert.equal(get(get(profile, 'regex_engine'), 'implementation_digest').value,
-  native([...sources('htlk-runtime', ['native_profile.rs', 'evaluate.rs']), rawDigest(analyzer)]));
+  native([...sources('htlk-runtime', ['native/mod.rs', 'evaluate/mod.rs', 'evaluate/binary.rs',
+    'evaluate/call.rs', 'evaluate/collection.rs', 'evaluate/projection.rs']), rawDigest(analyzer)]));
 assert.equal(get(get(profile, 'uri_template_engine'), 'implementation_digest').value,
-  native([...sources('htlk-runtime', ['native_profile.rs', 'uri_template.rs']), rawDigest(model)]));
+  native([...sources('htlk-runtime', ['native/mod.rs', 'uri_template.rs']), rawDigest(model)]));
 assert.equal(get(get(profile, 'schema_validator'), 'implementation_digest').value, analyzer);
 // Runtime identity goldens use an independent encoder, not the Rust helpers.
 // This corpus needs only small arrays, nonnegative small counters and short text.

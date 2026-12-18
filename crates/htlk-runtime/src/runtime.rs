@@ -1,4 +1,6 @@
 //! Authenticated host-facing registration over immutable native admission.
+#[cfg(test)]
+mod tests;
 
 use crate::{
     ExecutableVerificationError, NativeRegistry, VerifiedExecutable,
@@ -36,7 +38,7 @@ impl HostContext {
     pub fn new(principal: String, limits: &Limits) -> Result<Self, RuntimeError> {
         RecordAccounting::new(limits)?
             .text(&principal, 0)
-            .map_err(|_| RuntimeError::failure(FailureCode::Input))?;
+            .map_err(RuntimeError::invalid_input)?;
         Ok(Self { principal })
     }
     /// Exact authenticated user/service identity supplied by the host.
@@ -396,10 +398,35 @@ pub struct Runtime {
     cache: Mutex<BTreeMap<Digest, Arc<VerifiedExecutable<'static>>>>,
     pub(crate) execution: Mutex<Option<actix::WeakAddr<crate::execution::Supervisor>>>,
     pub(crate) mcp: Option<Arc<dyn crate::mcp::McpAdapter>>,
-    pub(crate) mcp_control: crate::mcp_control::McpControl,
+    pub(crate) mcp_control: crate::mcp::control::McpControl,
     // Rebuildable scheduler observation: valid only at this exact journal sequence
     // and before the earliest timer. Never serialized or used to execute work.
     pub(crate) quiescent: Mutex<BTreeMap<crate::identity::RunId, (i64, i64)>>,
+}
+impl RuntimeConfig {
+    fn validate(&self) -> Result<(), RuntimeError> {
+        self.limits.validate()?;
+        self.execution_limits
+            .to_value(&self.limits)
+            .map_err(|_| RuntimeError::failure(FailureCode::Profile))?;
+        if self.max_cached_executables > 1024 || !self.valid_retention() || !self.valid_grace() {
+            return Err(RuntimeError::failure(FailureCode::Profile));
+        }
+        Ok(())
+    }
+    fn valid_retention(&self) -> bool {
+        self.idempotency_retention_ms > 0
+            && self.idempotency_retention_ms <= i64::MAX as u64
+            && self.audit_retention_ms >= self.idempotency_retention_ms
+            && self.audit_retention_ms <= i64::MAX as u64
+    }
+    fn valid_grace(&self) -> bool {
+        self.cancellation_grace_ms > 0
+            && self.cancellation_grace_ms <= i64::MAX as u64
+            && std::time::Instant::now()
+                .checked_add(std::time::Duration::from_millis(self.cancellation_grace_ms))
+                .is_some()
+    }
 }
 impl Runtime {
     /// Constructs a service from trusted store, immutable registry and host policy.
@@ -412,26 +439,7 @@ impl Runtime {
         policy: Arc<dyn RuntimePolicy>,
         config: RuntimeConfig,
     ) -> Result<Self, RuntimeError> {
-        config.limits.validate()?;
-        config
-            .execution_limits
-            .to_value(&config.limits)
-            .map_err(|_| RuntimeError::failure(FailureCode::Profile))?;
-        if config.max_cached_executables > 1024
-            || config.idempotency_retention_ms == 0
-            || config.idempotency_retention_ms > i64::MAX as u64
-            || config.audit_retention_ms < config.idempotency_retention_ms
-            || config.audit_retention_ms > i64::MAX as u64
-            || config.cancellation_grace_ms == 0
-            || config.cancellation_grace_ms > i64::MAX as u64
-            || std::time::Instant::now()
-                .checked_add(std::time::Duration::from_millis(
-                    config.cancellation_grace_ms,
-                ))
-                .is_none()
-        {
-            return Err(RuntimeError::failure(FailureCode::Profile));
-        }
+        config.validate()?;
         Ok(Self {
             store: store.into(),
             registry,
@@ -521,7 +529,7 @@ impl Runtime {
         if let Some(cached) = self
             .cache
             .lock()
-            .map_err(|_| RuntimeError::failure(FailureCode::Invariant))?
+            .map_err(RuntimeError::invariant)?
             .get(&fingerprint)
             .cloned()
         {
@@ -558,8 +566,8 @@ impl Runtime {
     ) -> Result<AuthorizedValue, RuntimeError> {
         self.artifact_reader().read(context, id).await
     }
-    pub(crate) fn artifact_reader(&self) -> crate::artifact_access::ArtifactReader {
-        crate::artifact_access::ArtifactReader::new(
+    pub(crate) fn artifact_reader(&self) -> crate::artifact::access::ArtifactReader {
+        crate::artifact::access::ArtifactReader::new(
             self.store.clone(),
             Arc::clone(&self.policy),
             self.config.limits.clone(),
@@ -569,10 +577,7 @@ impl Runtime {
         if self.config.max_cached_executables == 0 {
             return Ok(());
         }
-        let mut cache = self
-            .cache
-            .lock()
-            .map_err(|_| RuntimeError::failure(FailureCode::Invariant))?;
+        let mut cache = self.cache.lock().map_err(RuntimeError::invariant)?;
         if !cache.contains_key(&executable.fingerprint())
             && cache.len() >= self.config.max_cached_executables
         {
@@ -593,13 +598,13 @@ fn attestation_value(
     let mut accounting = RecordAccounting::new(limits)?;
     accounting
         .collection(2, 0)
-        .map_err(|_| RuntimeError::failure(FailureCode::Input))?;
+        .map_err(RuntimeError::invalid_input)?;
     accounting
         .text(context.principal(), 1)
-        .map_err(|_| RuntimeError::failure(FailureCode::Input))?;
+        .map_err(RuntimeError::invalid_input)?;
     accounting
         .collection(attestations.len(), 1)
-        .map_err(|_| RuntimeError::failure(FailureCode::Input))?;
+        .map_err(RuntimeError::invalid_input)?;
     let mut values = Vec::new();
     for attestation in attestations {
         if attestation.evidence.len() > limits.max_document_bytes
@@ -616,7 +621,7 @@ fn attestation_value(
         ])?);
         accounting
             .value(&value, 2)
-            .map_err(|_| RuntimeError::failure(FailureCode::Input))?;
+            .map_err(RuntimeError::invalid_input)?;
         values.push(value);
     }
     Ok(Value::Array(vec![
@@ -646,6 +651,17 @@ pub enum RuntimeError {
     Inference(Box<htlk_analyzer::InferenceError>),
 }
 impl RuntimeError {
+    // A decoding error has different authority depending on where its bytes
+    // came from. Classify at the call site without retaining the source data.
+    pub(crate) fn invalid_input<E>(_: E) -> Self {
+        Self::failure(FailureCode::Input)
+    }
+    pub(crate) fn corrupt<E>(_: E) -> Self {
+        Self::failure(FailureCode::Digest)
+    }
+    pub(crate) fn invariant<E>(_: E) -> Self {
+        Self::failure(FailureCode::Invariant)
+    }
     pub(crate) fn failure(code: FailureCode) -> Self {
         Self::Failure(RuntimeFailure::new(code))
     }
@@ -658,32 +674,39 @@ impl RuntimeError {
             Self::Record(_) => FailureCode::Input,
             Self::Artifact(error) => error.code(FailureBoundary::Input),
             Self::ToolNormalization(error) => error.code(),
-            Self::Inference(error) => match error.as_ref() {
-                htlk_analyzer::InferenceError::Limit { .. }
-                | htlk_analyzer::InferenceError::AllocationFailed => FailureCode::Budget,
-                htlk_analyzer::InferenceError::Json(
-                    htlk_executable::JsonError::LimitExceeded { .. }
-                    | htlk_executable::JsonError::AllocationFailed,
-                ) => FailureCode::Budget,
-                _ => FailureCode::Input,
-            },
-            Self::Verification(error) => match error.as_ref() {
-                ExecutableVerificationError::Envelope(
-                    htlk_executable::EnvelopeError::FingerprintMismatch,
-                ) => FailureCode::Digest,
-                ExecutableVerificationError::Document(error)
-                    if matches!(
-                        error.as_ref(),
-                        htlk_executable::DocumentError::DigestMismatch(_)
-                    ) =>
-                {
-                    FailureCode::Digest
-                }
-                ExecutableVerificationError::Registry(_)
-                | ExecutableVerificationError::Policy(_) => FailureCode::Profile,
-                _ => FailureCode::Executable,
-            },
+            Self::Inference(e) => inference_code(e),
+            Self::Verification(e) => verification_code(e),
         }
+    }
+}
+fn inference_code(error: &htlk_analyzer::InferenceError) -> FailureCode {
+    match error {
+        htlk_analyzer::InferenceError::Limit { .. }
+        | htlk_analyzer::InferenceError::AllocationFailed => FailureCode::Budget,
+        htlk_analyzer::InferenceError::Json(
+            htlk_executable::JsonError::LimitExceeded { .. }
+            | htlk_executable::JsonError::AllocationFailed,
+        ) => FailureCode::Budget,
+        _ => FailureCode::Input,
+    }
+}
+fn verification_code(error: &ExecutableVerificationError) -> FailureCode {
+    match error {
+        ExecutableVerificationError::Envelope(
+            htlk_executable::EnvelopeError::FingerprintMismatch,
+        ) => FailureCode::Digest,
+        ExecutableVerificationError::Document(error)
+            if matches!(
+                error.as_ref(),
+                htlk_executable::DocumentError::DigestMismatch(_)
+            ) =>
+        {
+            FailureCode::Digest
+        }
+        ExecutableVerificationError::Registry(_) | ExecutableVerificationError::Policy(_) => {
+            FailureCode::Profile
+        }
+        _ => FailureCode::Executable,
     }
 }
 impl fmt::Display for RuntimeError {

@@ -1,6 +1,8 @@
 //! Extract an exact top-level value only after complete strict JSON admission.
 //! This scanner establishes a byte span, never salvages malformed protocol ingress.
 use super::*;
+#[cfg(test)]
+mod tests;
 
 pub(super) fn member<'a>(
     bytes: &'a [u8],
@@ -27,8 +29,14 @@ pub(super) fn member<'a>(
         }
         at = whitespace(bytes, at + 1);
         let end = value_end(bytes, at)?;
+        // Both the selected slice and the next member require a nonempty,
+        // forward span inside the admitted frame.
+        let span = bytes
+            .get(at..end)
+            .filter(|span| !span.is_empty())
+            .ok_or_else(invalid)?;
         if selected {
-            return Ok(&bytes[at..end]);
+            return Ok(span);
         }
         at = whitespace(bytes, end);
         if bytes.get(at) != Some(&b',') {
@@ -63,30 +71,7 @@ fn string_end(bytes: &[u8], start: usize) -> Result<usize, RuntimeFailure> {
 fn value_end(bytes: &[u8], start: usize) -> Result<usize, RuntimeFailure> {
     match bytes.get(start) {
         Some(b'"') => string_end(bytes, start),
-        Some(b'{' | b'[') => {
-            let mut depth = 0usize;
-            let mut at = start;
-            while let Some(byte) = bytes.get(at) {
-                match byte {
-                    b'"' => {
-                        at = string_end(bytes, at)?;
-                        continue;
-                    }
-                    b'{' | b'[' => depth += 1,
-                    b'}' | b']' => {
-                        depth = depth
-                            .checked_sub(1)
-                            .ok_or_else(|| fail(FailureCode::McpProtocol))?;
-                        if depth == 0 {
-                            return Ok(at + 1);
-                        }
-                    }
-                    _ => {}
-                }
-                at += 1;
-            }
-            Err(fail(FailureCode::McpProtocol))
-        }
+        Some(b'{' | b'[') => container_end(bytes, start),
         Some(_) => {
             let mut at = start;
             while bytes
@@ -103,4 +88,29 @@ fn value_end(bytes: &[u8], start: usize) -> Result<usize, RuntimeFailure> {
         }
         None => Err(fail(FailureCode::McpProtocol)),
     }
+}
+fn container_end(bytes: &[u8], start: usize) -> Result<usize, RuntimeFailure> {
+    let mut depth = 0usize;
+    let scan = |offset| bytes.iter().enumerate().skip(offset);
+    let mut cursor = scan(start);
+    while let Some((at, &byte)) = cursor.next() {
+        match byte {
+            b'"' => cursor = scan(string_end(bytes, at)?),
+            b'{' | b'[' => {
+                depth = depth
+                    .checked_add(1)
+                    .ok_or_else(FailureCode::McpProtocol.on_missing())?;
+            }
+            b'}' | b']' => {
+                depth = depth
+                    .checked_sub(1)
+                    .ok_or_else(FailureCode::McpProtocol.on_missing())?;
+                if depth == 0 {
+                    return Ok(at + 1);
+                }
+            }
+            _ => {}
+        }
+    }
+    Err(fail(FailureCode::McpProtocol))
 }

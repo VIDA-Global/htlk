@@ -1,0 +1,202 @@
+use super::*;
+use crate::artifact::ArtifactError;
+use crate::records::{InputValue, RuntimeRecordError};
+
+#[actix::test]
+async fn proposed_run_inputs_have_no_parents_and_require_nonnegative_acceptance_time() {
+    let (_, artifact, _) = setup().await;
+    let (executable, _) = registration::tests::executable();
+    let limits = &Limits::default();
+    let original = artifact.metadata();
+    let prepare = |accepted_at, input_artifact_ids| {
+        PreparedArtifact::new(
+            &executable,
+            ArtifactInput {
+                producer: original.producer().clone(),
+                value_type: original.value_type(),
+                value: &Value::Text("protected".into()),
+                security_labels: original.security_labels().clone(),
+                accepted_at,
+                input_artifact_ids,
+            },
+            limits,
+        )
+    };
+    assert!(matches!(prepare(-1, vec![]), Err(ArtifactError::Shape)));
+    assert!(matches!(
+        prepare(0, vec![original.artifact_id()]),
+        Err(ArtifactError::Shape)
+    ));
+    assert!(matches!(
+        artifact.metadata_at(-1),
+        Err(ArtifactError::Shape)
+    ));
+    assert_eq!(
+        prepare(0, vec![]).unwrap().metadata(),
+        &artifact.metadata_at(0).unwrap()
+    );
+    assert!(matches!(
+        ArtifactMetadata::from_value(&Value::Null, limits),
+        Err(ArtifactError::Shape)
+    ));
+    let bytes = artifact.bytes();
+    let mut bounded = limits.clone();
+    bounded.max_document_bytes = bytes.len() - 1;
+    assert!(matches!(
+        original.verify_value(bytes, &bounded),
+        Err(ArtifactError::Limit)
+    ));
+    bounded.max_document_bytes += 1;
+    // The blob fits, but the typed digest also includes its type envelope.
+    assert!(matches!(
+        original.verify_value(bytes, &bounded),
+        Err(ArtifactError::Identity(_))
+    ));
+    assert_eq!(
+        original.verify_value(bytes, limits).unwrap(),
+        Value::Text("protected".into())
+    );
+}
+
+#[test]
+fn an_inline_artifact_shaped_object_never_becomes_a_handle_or_a_protection_grant() {
+    let limits = &Limits::default();
+    let id = Digest::from_bytes([7; 32]).to_string().parse().unwrap();
+    let handle = InputValue::Artifact(id);
+    let raw = handle.to_value(limits).unwrap();
+    let inline = InputValue::Inline(raw.clone());
+    assert_eq!(InputValue::from_value(&raw, limits).unwrap(), handle);
+    assert_eq!(
+        InputValue::from_value(&inline.to_value(limits).unwrap(), limits).unwrap(),
+        inline
+    );
+    for json in [
+        "null",
+        r#"{"kind":"artifact","artifact_id":null}"#,
+        r#"{"kind":"artifact","artifact_id":"bad"}"#,
+        r#"{"kind":"inline","artifact_id":"x"}"#,
+        r#"{"kind":"unknown","value":null}"#,
+        r#"{"kind":"inline","value":null,"security_labels":[]}"#,
+    ] {
+        let doc = htlk_executable::JsonDocument::new(json.as_bytes(), limits).unwrap();
+        assert!(matches!(
+            InputValue::from_value(doc.value(), limits),
+            Err(RuntimeRecordError::Input)
+        ));
+    }
+    assert!(matches!(
+        SecurityLabels::from_value(&Value::Array(vec![raw]), limits),
+        Err(RuntimeRecordError::Manifest)
+    ));
+}
+
+#[actix::test]
+async fn stored_bytes_distinguish_missing_content_over_budget_and_inspection_truncation() {
+    let (store, mut artifact, _) = setup().await;
+    let id = artifact.metadata().artifact_id();
+    let digest = artifact.metadata().storage_reference();
+    let size = artifact.bytes().len();
+    assert_eq!(
+        store.artifact_bytes(id, digest).await,
+        Err(StoreError::Corrupt)
+    );
+    let mut bounded = store.clone();
+    bounded.config.limits.max_document_bytes = size - 1;
+    assert_eq!(
+        bounded.stage_artifact(&artifact).await,
+        Err(StoreError::Invalid)
+    );
+    assert_eq!(
+        prepare_blobs(std::slice::from_mut(&mut artifact), &bounded.config.limits),
+        Err(StoreError::Invalid)
+    );
+    assert_eq!(
+        store.artifact_bytes_limited(id, digest, size).await,
+        Err(StoreError::Missing)
+    );
+    store.stage_artifact(&artifact).await.unwrap();
+    assert_eq!(
+        bounded.artifact_bytes(id, digest).await,
+        Err(StoreError::Invalid)
+    );
+    bounded.config.limits.max_document_bytes = size;
+    assert_eq!(
+        bounded
+            .artifact_bytes_limited(id, digest, size - 1)
+            .await
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        bounded.artifact_bytes(id, digest).await.unwrap(),
+        artifact.bytes()
+    );
+    store
+        .connection
+        .call(move |db| -> Result<_, StoreError> {
+            let tx = db.transaction()?;
+            let limits = Limits {
+                max_document_bytes: size - 1,
+                ..Default::default()
+            };
+            assert_eq!(read_blob(&tx, digest, &limits), Err(StoreError::Invalid));
+            Ok(())
+        })
+        .await
+        .unwrap();
+    assert_eq!(store.artifact_metadata(id).await, Err(StoreError::Missing));
+}
+
+#[actix::test]
+async fn recovery_and_point_reads_require_final_metadata_under_its_exact_identity() {
+    let (store, artifact, lease) = setup().await;
+    store.stage_artifact(&artifact).await.unwrap();
+    store
+        .commit(&lease, transition("accept", vec![write(&artifact)]))
+        .await
+        .unwrap();
+    let before = store.run_header(lease.run_id()).await.unwrap();
+    // Simulate a lost derived index; only valid canonical heads may rebuild it.
+    store
+        .connection
+        .call(|db| db.execute("DELETE FROM artifact_producers", []))
+        .await
+        .unwrap();
+    let id = artifact.metadata().artifact_id();
+    let other = Digest::from_bytes([7; 32])
+        .to_string()
+        .parse::<ArtifactId>()
+        .unwrap();
+    for (key, final_record) in [(id, false), (other, true), (id, true)] {
+        store
+            .connection
+            .call(move |db| {
+                db.execute(
+                    "UPDATE record_heads SET record_id=?1,final=?2 WHERE family='artifact'",
+                    params![key.to_string(), final_record],
+                )
+            })
+            .await
+            .unwrap();
+        let read = store.artifact_metadata(key).await;
+        let recovered = store.recover_artifacts(&lease, vec![], 1).await;
+        if key == id && final_record {
+            assert_eq!(&read.unwrap(), artifact.metadata());
+            recovered.unwrap();
+        } else {
+            assert_eq!(read, Err(StoreError::Corrupt));
+            assert_eq!(recovered, Err(StoreError::Corrupt));
+        }
+        assert_eq!(store.run_header(lease.run_id()).await.unwrap(), before);
+        let slots = store
+            .connection
+            .call(|db| {
+                db.query_row("SELECT count(*) FROM artifact_producers", [], |row| {
+                    row.get::<_, i64>(0)
+                })
+            })
+            .await
+            .unwrap();
+        assert_eq!(slots, i64::from(key == id && final_record));
+    }
+}

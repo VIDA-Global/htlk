@@ -61,7 +61,7 @@ impl Workers {
                     }
                     jobs.abort_all();
                 });
-            }).map_err(|_| fail(FailureCode::McpTransport))?;
+            }).map_err(FailureCode::McpTransport.redact())?;
             senders.push(sender);
         }
         Ok(Arc::new(Self {
@@ -78,7 +78,7 @@ impl Workers {
             .slots
             .clone()
             .try_acquire_owned()
-            .map_err(|_| fail(FailureCode::Budget))?;
+            .map_err(FailureCode::Budget.redact())?;
         let (reply, receive) = oneshot::channel();
         let job = Box::pin(async move {
             let _slot = slot;
@@ -87,7 +87,7 @@ impl Workers {
         let index = self.next.fetch_add(1, Ordering::Relaxed) % self.senders.len();
         self.senders[index]
             .try_send(job)
-            .map_err(|_| fail(FailureCode::McpTransport))?;
+            .map_err(FailureCode::McpTransport.redact())?;
         Ok(receive)
     }
 }

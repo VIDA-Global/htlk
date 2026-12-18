@@ -1,4 +1,6 @@
 //! Schema projections preserve original roots, dynamic context, and native values.
+#[path = "schema_projection/boundaries.rs"]
+mod boundaries;
 use htlk_analyzer::{ExpressionTypeEnvironment, ExpressionTypeError};
 use htlk_analyzer::{NativeSchemaOptions, NativeSchemas, SchemaCatalog, embedded_schema_base};
 use htlk_cbor::{Limits, Map, Value};
@@ -467,7 +469,8 @@ fn schema_context_survives_record_materialization_without_reinvoking_native_func
         &limits,
     )
     .unwrap();
-    let record = Expression::new(E::Record(vec![("wrapped".into(), part)]), &limits).unwrap();
+    let record =
+        Expression::new(E::Record(vec![("wrapped".into(), part.clone())]), &limits).unwrap();
     let expression = Expression::new(
         E::Get {
             value: Box::new(record),
@@ -491,4 +494,24 @@ fn schema_context_survives_record_materialization_without_reinvoking_native_func
         V::Absent
     );
     assert_eq!(context.calls.get(), 1);
+    let list = Expression::new(E::List(vec![part.clone(), part]), &limits).unwrap();
+    let indexed = Expression::new(
+        E::Get {
+            value: Box::new(list),
+            path: vec![PathStep::Index(1), PathStep::Field("optional".into())],
+        },
+        &limits,
+    )
+    .unwrap();
+    let checked =
+        CheckedExpression::with_schemas(&indexed, C::Eval, &env, None, &schemas, &limits).unwrap();
+    assert_eq!(
+        checked.evaluate(&context, None, &policy()).unwrap().value,
+        V::Absent
+    );
+    assert_eq!(
+        context.calls.get(),
+        3,
+        "projection must not repeat either call"
+    );
 }

@@ -1,5 +1,5 @@
 use super::accounting::{add, check};
-use super::{Error, ErrorKind, LimitKind, Limits, Value};
+use super::{Error, ErrorKind, LimitKind, Limits, Map, Value};
 use cbor2::core::{Encoder as HeaderEncoder, Header, simple};
 
 /// Encodes exactly one value using the HTLK deterministic CBOR profile.
@@ -39,42 +39,50 @@ impl Encoder<'_> {
         check(depth, self.limits.max_depth, LimitKind::Depth)?;
         match value {
             Value::Null => self.scalar(Header::Simple(simple::NULL)),
-            Value::Bool(value) => self.scalar(Header::Simple(if *value {
-                simple::TRUE
-            } else {
-                simple::FALSE
-            })),
-            Value::Integer(value) => {
-                self.scalar(if *value < 0 {
-                    // CBOR's negative argument is -1 - value. Complementing
-                    // the bits avoids negation overflow even for i64::MIN.
-                    Header::Negative(!(*value as u64))
-                } else {
-                    Header::Positive(*value as u64)
-                })
-            }
+            Value::Bool(value) => self.boolean(*value),
+            Value::Integer(value) => self.integer(*value),
             Value::Float(value) => self.scalar(Header::Float(f64::from(*value))),
             Value::Text(value) => self.string(value.as_bytes(), true),
             Value::Bytes(value) => self.string(value, false),
-            Value::Array(values) => {
-                let child_depth = self.child_depth(depth, !values.is_empty())?;
-                self.header(4, values.len() as u64)?;
-                for value in values {
-                    self.value(value, child_depth)?;
-                }
-                Ok(())
-            }
-            Value::Map(values) => {
-                let child_depth = self.child_depth(depth, !values.is_empty())?;
-                self.header(5, values.len() as u64)?;
-                for (key, value) in values.iter() {
-                    check(child_depth, self.limits.max_depth, LimitKind::Depth)?;
-                    self.string(key.as_bytes(), true)?;
-                    self.value(value, child_depth)?;
-                }
-                Ok(())
-            }
+            Value::Array(values) => self.array(values, depth),
+            Value::Map(values) => self.map(values, depth),
         }
+    }
+
+    fn boolean(&mut self, value: bool) -> Result<(), Error> {
+        self.scalar(Header::Simple(if value {
+            simple::TRUE
+        } else {
+            simple::FALSE
+        }))
+    }
+
+    fn integer(&mut self, value: i64) -> Result<(), Error> {
+        // Complementing gives -1 - value without overflowing at i64::MIN.
+        self.scalar(if value < 0 {
+            Header::Negative(!(value as u64))
+        } else {
+            Header::Positive(value as u64)
+        })
+    }
+
+    fn array(&mut self, values: &[Value], depth: usize) -> Result<(), Error> {
+        let child_depth = self.child_depth(depth, !values.is_empty())?;
+        self.header(4, values.len() as u64)?;
+        for value in values {
+            self.value(value, child_depth)?;
+        }
+        Ok(())
+    }
+
+    fn map(&mut self, values: &Map, depth: usize) -> Result<(), Error> {
+        let child_depth = self.child_depth(depth, !values.is_empty())?;
+        self.header(5, values.len() as u64)?;
+        for (key, value) in values.iter() {
+            self.string(key.as_bytes(), true)?;
+            self.value(value, child_depth)?;
+        }
+        Ok(())
     }
 
     fn child_depth(&self, depth: usize, has_children: bool) -> Result<usize, Error> {

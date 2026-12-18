@@ -46,7 +46,7 @@ impl Decoder {
             .bytes
             .checked_add(1)
             .filter(|n| *n <= self.maximum)
-            .ok_or_else(|| fail(FailureCode::McpProtocol))?;
+            .ok_or_else(FailureCode::McpProtocol.on_missing())?;
         if byte != b'\r' && byte != b'\n' {
             self.line.push(byte);
             return Ok(None);
@@ -62,7 +62,11 @@ impl Decoder {
                 retry: self.retry.take(),
             }));
         }
-        let line = std::str::from_utf8(&self.line).map_err(|_| fail(FailureCode::McpProtocol))?;
+        self.field()?;
+        Ok(None)
+    }
+    fn field(&mut self) -> Result<(), RuntimeFailure> {
+        let line = std::str::from_utf8(&self.line).map_err(FailureCode::McpProtocol.redact())?;
         let line = if self.first {
             self.first = false;
             line.strip_prefix('\u{feff}').unwrap_or(line)
@@ -78,11 +82,11 @@ impl Decoder {
             }
             "id" if !value.contains('\0') => self.id = Some(value.into()),
             "retry" if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) => {
-                self.retry = Some(value.parse().map_err(|_| fail(FailureCode::McpProtocol))?);
+                self.retry = Some(value.parse().map_err(FailureCode::McpProtocol.redact())?);
             }
             _ => {}
         }
         self.line.clear();
-        Ok(None)
+        Ok(())
     }
 }

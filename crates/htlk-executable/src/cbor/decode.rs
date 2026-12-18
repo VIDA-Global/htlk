@@ -69,24 +69,28 @@ impl<'a> Decoder<'a> {
             return Err(Error::new(ErrorKind::UnsupportedType));
         }
         let argument = self.argument(additional)?;
+        self.definite(major, argument, depth)
+    }
+
+    fn definite(&mut self, major: u8, argument: u64, depth: usize) -> Result<Value, Error> {
         match major {
-            0 | 1 => {
-                let integer = i64::try_from(argument)
-                    .map_err(|_| Error::new(ErrorKind::IntegerOutOfRange))?;
-                Ok(Value::Integer(if major == 0 { integer } else { !integer }))
-            }
-            2 => {
-                let bytes = self.payload(argument)?;
-                let mut owned = Vec::new();
-                owned.try_reserve_exact(bytes.len()).map_err(allocation)?;
-                owned.extend_from_slice(bytes);
-                Ok(Value::Bytes(owned))
-            }
-            3 => Ok(Value::Text(own_text(self.text(argument)?)?)),
+            0 | 1 => i64::try_from(argument)
+                .map(|n| Value::Integer(if major == 0 { n } else { !n }))
+                .map_err(|_| Error::new(ErrorKind::IntegerOutOfRange)),
+            2 => self.byte_string(argument),
+            3 => self.text(argument).and_then(own_text).map(Value::Text),
             4 => self.array(argument, depth),
             5 => self.map(argument, depth),
             _ => unreachable!("major type is three bits; tags and simple values handled above"),
         }
+    }
+
+    fn byte_string(&mut self, argument: u64) -> Result<Value, Error> {
+        let bytes = self.payload(argument)?;
+        let mut owned = Vec::new();
+        owned.try_reserve_exact(bytes.len()).map_err(allocation)?;
+        owned.extend_from_slice(bytes);
+        Ok(Value::Bytes(owned))
     }
 
     fn take(&mut self, count: usize) -> Result<&'a [u8], Error> {
@@ -203,15 +207,7 @@ impl<'a> Decoder<'a> {
             let key = self.key(child_depth).map_err(|error| error.at(key_start))?;
             let encoded_key = &self.input[key_start..self.position];
             if let Some(previous) = previous {
-                match previous.cmp(encoded_key) {
-                    Ordering::Less => (),
-                    Ordering::Equal => {
-                        return Err(Error::new(ErrorKind::DuplicateMapKey).at(key_start));
-                    }
-                    Ordering::Greater => {
-                        return Err(Error::new(ErrorKind::MapKeyOutOfOrder).at(key_start));
-                    }
-                }
+                key_order(previous, encoded_key).map_err(|error| error.at(key_start))?;
             }
             previous = Some(encoded_key);
             // Validate order before allocating an owned key. The input slice
@@ -234,35 +230,34 @@ impl<'a> Decoder<'a> {
     }
 
     fn simple(&mut self, additional: u8) -> Result<Value, Error> {
-        let value = match additional {
-            20 => return Ok(Value::Bool(false)),
-            21 => return Ok(Value::Bool(true)),
-            22 => return Ok(Value::Null),
+        match additional {
+            20 => Ok(Value::Bool(false)),
+            21 => Ok(Value::Bool(true)),
+            22 => Ok(Value::Null),
             24 => {
                 let simple = self.take(1)?[0];
-                return Err(if (20..=22).contains(&simple) {
+                Err(if (20..=22).contains(&simple) {
                     Error::noncanonical(CanonicalityReason::WideSimple)
                 } else {
                     Error::new(ErrorKind::UnsupportedType)
-                });
+                })
             }
-            25..=27 => {
-                let start = self.position - 1;
-                let mut decoder = HeaderDecoder::from(&self.input[start..]);
-                let Header::Float(value) = decoder
-                    .pull()
-                    .map_err(|_| Error::new(ErrorKind::UnexpectedEnd).at(self.input.len()))?
-                else {
-                    unreachable!("float prefix")
-                };
-                self.position = start + decoder.offset();
-                value
-            }
-            _ => return Err(Error::new(ErrorKind::UnsupportedType)),
-        };
-        if !value.is_finite() {
-            return Err(Error::new(ErrorKind::NonFiniteFloat));
+            25..=27 => self.float(additional),
+            _ => Err(Error::new(ErrorKind::UnsupportedType)),
         }
+    }
+
+    fn float(&mut self, additional: u8) -> Result<Value, Error> {
+        let start = self.position - 1;
+        let mut decoder = HeaderDecoder::from(&self.input[start..]);
+        let Header::Float(value) = decoder
+            .pull()
+            .map_err(|_| Error::new(ErrorKind::UnexpectedEnd).at(self.input.len()))?
+        else {
+            unreachable!("float prefix")
+        };
+        self.position = start + decoder.offset();
+        let finite = FiniteFloat::new(value)?;
         if value == 0.0 && value.is_sign_negative() {
             return Err(Error::noncanonical(CanonicalityReason::NegativeZero));
         }
@@ -272,7 +267,15 @@ impl<'a> Decoder<'a> {
         if additional == 27 && cbor2::core::f64_to_f32(value).is_some() {
             return Err(Error::noncanonical(CanonicalityReason::WideFloat));
         }
-        Ok(Value::Float(FiniteFloat::new(value)?))
+        Ok(Value::Float(finite))
+    }
+}
+
+fn key_order(previous: &[u8], current: &[u8]) -> Result<(), Error> {
+    match previous.cmp(current) {
+        Ordering::Less => Ok(()),
+        Ordering::Equal => Err(Error::new(ErrorKind::DuplicateMapKey)),
+        Ordering::Greater => Err(Error::new(ErrorKind::MapKeyOutOfOrder)),
     }
 }
 

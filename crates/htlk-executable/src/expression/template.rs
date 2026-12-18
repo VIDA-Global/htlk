@@ -61,14 +61,25 @@ impl PromptTemplate {
         let mut b = wire::Builder::new(limits)?;
         b.accounting.collection(2, 0)?;
         let parameters_key = b.string("parameters", 1)?;
+
+        let parameters = self.parameter_value(&mut b)?;
+        let parts_key = b.string("parts", 1)?;
+        let parts = self.parts_value(&mut b)?;
+        Ok(Value::Map(Map::try_from_entries([
+            (parameters_key, parameters),
+            (parts_key, parts),
+        ])?))
+    }
+    fn parameter_value(&self, b: &mut wire::Builder<'_>) -> Result<Value, ExpressionError> {
         b.accounting.collection(self.parameters.len(), 1)?;
         let mut parameters = Vec::new();
         for (name, port) in &self.parameters {
             let key = b.string(name.as_str(), 2)?;
             wire::push(&mut parameters, (key, b.parameter(port, 2)?))?;
         }
-        let parameters = Value::Map(Map::try_from_entries(parameters)?);
-        let parts_key = b.string("parts", 1)?;
+        Ok(Value::Map(Map::try_from_entries(parameters)?))
+    }
+    fn parts_value(&self, b: &mut wire::Builder<'_>) -> Result<Value, ExpressionError> {
         b.accounting.collection(self.parts.len(), 1)?;
         let mut parts = Vec::new();
         for part in &self.parts {
@@ -82,10 +93,7 @@ impl PromptTemplate {
             };
             wire::push(&mut parts, value)?;
         }
-        Ok(Value::Map(Map::try_from_entries([
-            (parameters_key, parameters),
-            (parts_key, Value::Array(parts)),
-        ])?))
+        Ok(Value::Array(parts))
     }
 
     /// Reads canonical template data without repairing parts.
@@ -133,6 +141,15 @@ impl PromptTemplate {
         let Some(Value::Map(params)) = map.get("parameters") else {
             return Err(ExpressionError::InvalidShape("template parameters"));
         };
+
+        let parameters = Self::parse_parameters(params, limits)?;
+        let parts = Self::parse_parts(map.get("parts").expect("field checked"), limits, normalize)?;
+        Ok(Self { parameters, parts })
+    }
+    fn parse_parameters(
+        params: &Map,
+        limits: &Limits,
+    ) -> Result<Vec<(Identifier, Port)>, ExpressionError> {
         let mut parameters = Vec::new();
         for (key, value) in params.iter() {
             wire::push(
@@ -144,40 +161,17 @@ impl PromptTemplate {
             )?;
         }
         parameters.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        Ok(parameters)
+    }
+    fn parse_parts(
+        value: &Value,
+        limits: &Limits,
+        normalize: bool,
+    ) -> Result<Vec<TemplatePart>, ExpressionError> {
         let mut parts = Vec::new();
-        for value in wire::array(map.get("parts").expect("field checked"), "template parts")? {
+        for value in wire::array(value, "template parts")? {
             match value {
-                Value::Text(s) => {
-                    if !normalize
-                        && (s.is_empty() || matches!(parts.last(), Some(TemplatePart::Text(_))))
-                    {
-                        return Err(ExpressionError::NonCanonical("template literal segments"));
-                    }
-                    if s.is_empty() {
-                        continue;
-                    }
-                    if let Some(TemplatePart::Text(previous)) = parts.last_mut() {
-                        let maximum = limits.max_document_bytes;
-                        let len = previous.len().checked_add(s.len()).ok_or(
-                            ExpressionError::LimitExceeded {
-                                limit: LimitKind::DocumentBytes,
-                                maximum,
-                            },
-                        )?;
-                        if len > maximum {
-                            return Err(ExpressionError::LimitExceeded {
-                                limit: LimitKind::DocumentBytes,
-                                maximum,
-                            });
-                        }
-                        previous
-                            .try_reserve_exact(s.len())
-                            .map_err(wire::allocation)?;
-                        previous.push_str(s);
-                    } else {
-                        wire::push(&mut parts, TemplatePart::Text(wire::owned(s)?))?;
-                    }
-                }
+                Value::Text(s) => append_text(&mut parts, s, limits.max_document_bytes, normalize)?,
                 Value::Array(v)
                     if v.len() == 2 && matches!(&v[0], Value::Text(tag) if tag == "slot") =>
                 {
@@ -186,6 +180,56 @@ impl PromptTemplate {
                 _ => return Err(ExpressionError::InvalidShape("template part")),
             }
         }
-        Ok(Self { parameters, parts })
+        Ok(parts)
+    }
+}
+fn append_text(
+    parts: &mut Vec<TemplatePart>,
+    s: &str,
+    maximum: usize,
+    normalize: bool,
+) -> Result<(), ExpressionError> {
+    if !normalize && (s.is_empty() || matches!(parts.last(), Some(TemplatePart::Text(_)))) {
+        return Err(ExpressionError::NonCanonical("template literal segments"));
+    }
+    if s.is_empty() {
+        return Ok(());
+    }
+    if let Some(TemplatePart::Text(previous)) = parts.last_mut() {
+        if s.len() > maximum.saturating_sub(previous.len()) {
+            return Err(ExpressionError::LimitExceeded {
+                limit: LimitKind::DocumentBytes,
+                maximum,
+            });
+        }
+        previous
+            .try_reserve_exact(s.len())
+            .map_err(wire::allocation)?;
+        previous.push_str(s);
+        Ok(())
+    } else {
+        wire::push(parts, TemplatePart::Text(wire::owned(s)?))
+    }
+}
+#[test]
+fn malformed_template_diagnostics_identify_the_invalid_component() {
+    let limits = Limits::default();
+    for (source, expected) in [
+        (
+            r#"{"parameters":{},"parts":false}"#,
+            "Template parts must be an array.",
+        ),
+        (
+            r#"{"parameters":[],"parts":[]}"#,
+            "Template parameters must be a map of names to port declarations.",
+        ),
+        (
+            r#"{"parts":[]}"#,
+            "A template record must contain exactly the parameters and parts fields.",
+        ),
+    ] {
+        let document = crate::JsonDocument::new(source.as_bytes(), &limits).unwrap();
+        let error = PromptTemplate::from_value(document.value(), &limits).unwrap_err();
+        assert_eq!(error.to_string(), expected);
     }
 }
