@@ -5,6 +5,7 @@ point, use the [user guide](../docs/user-guide.md).
 
 | Authority | Owns |
 |---|---|
+| [Function libraries](function-library-spec.md) | Standard category contracts, selection and evaluation. |
 | [Language reference](htlk-ir-syntax-reference.md) | Source syntax, types, scope, binding, completion, loops, and expression semantics. |
 | [Compiler specification](compiler-spec.md) | Catalogs, source packages/modules, interface reports, static verification, composition, canonical representation, and identity. |
 | [Runtime specification](runtime-spec.md) | Execution, effects, authorization, persistence, recovery, extension, and stable failures. |
