@@ -66,16 +66,20 @@ fn normal(s: &str) -> String {
 fn glob(a: &[Arg], _: &Context<'_>, m: &mut Meter<'_>) -> Output {
     let (s, p) = (text(a, 0, m)?, text(a, 1, m)?);
     m.charge((s.len() as u64 + 1).saturating_mul(p.len() as u64 + 1))?;
+    let pattern = glob_pattern(p, m)?;
+    boolean(crate::evaluate::compile_regex_for_match(&pattern, "s", m)?.is_match(s))
+}
+fn glob_pattern(p: &str, m: &mut Meter<'_>) -> Result<String, E> {
     let mut pattern = String::from(r"\A");
     let mut chars = p.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
-            '*' if chars.next_if_eq(&'*').is_some() => push(&mut pattern, ".*", m)?,
-            '*' => push(&mut pattern, "[^/]*", m)?,
-            '?' => push(&mut pattern, "[^/]", m)?,
-            _ => push(&mut pattern, &regex::escape(&c.to_string()), m)?,
-        }
+            '*' if chars.next_if_eq(&'*').is_some() => push(&mut pattern, ".*", m),
+            '*' => push(&mut pattern, "[^/]*", m),
+            '?' => push(&mut pattern, "[^/]", m),
+            _ => push(&mut pattern, &regex::escape(&c.to_string()), m),
+        }?;
     }
     push(&mut pattern, r"\z", m)?;
-    boolean(crate::evaluate::compile_regex_for_match(&pattern, "s", m)?.is_match(s))
+    Ok(pattern)
 }

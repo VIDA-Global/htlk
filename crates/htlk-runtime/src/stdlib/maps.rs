@@ -65,13 +65,16 @@ fn build(xs: Entries<'_>, m: &mut Meter<'_>) -> Output {
         xs.into_iter().map(|(k, v)| (k.into(), v.clone())),
     )?)))
 }
+pub(super) fn lookup(a: &[Arg]) -> Result<Option<&Value>, E> {
+    Ok(object(value(a, 0)?)?.get(as_text(value(a, 1)?)?))
+}
+fn key_set<'a>(a: &'a [Arg], m: &mut Meter<'_>) -> Result<BTreeSet<&'a str>, E> {
+    m.inspect(value(a, 1)?)?;
+    array(a, 1, m)?.iter().map(as_text).collect()
+}
 fn selection(a: &[Arg], m: &mut Meter<'_>, op: &str) -> Output {
     let mut map = entries(a, 0, m)?;
-    m.inspect(value(a, 1)?)?;
-    let keys = array(a, 1, m)?
-        .iter()
-        .map(as_text)
-        .collect::<Result<BTreeSet<_>, _>>()?;
+    let keys = key_set(a, m)?;
     match op {
         "all" => boolean(keys.iter().all(|k| map.contains_key(k))),
         "any" => boolean(keys.iter().any(|k| map.contains_key(k))),

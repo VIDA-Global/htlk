@@ -79,8 +79,7 @@ fn unique(a: &[Arg], m: &mut Meter<'_>, op: &str) -> Output {
     let mut seen = std::collections::BTreeMap::new();
     let mut out = Items::default();
     for x in xs {
-        let key = htlk_executable::cbor::encode(x, m.codec_limits())?;
-        m.charge((key.len() as u64).saturating_mul(u64::from(xs.len().ilog2()) + 1))?;
+        let key = member_key(x, xs.len(), m)?;
         let count = seen.entry(key).or_insert(0usize);
         *count += 1;
         match (op, *count) {
@@ -90,6 +89,14 @@ fn unique(a: &[Arg], m: &mut Meter<'_>, op: &str) -> Output {
             _ => {}
         }
     }
+    finish_unique(op, out)
+}
+fn member_key(x: &Value, n: usize, m: &mut Meter<'_>) -> Result<Vec<u8>, E> {
+    let key = htlk_executable::cbor::encode(x, m.codec_limits())?;
+    m.charge((key.len() as u64).saturating_mul(u64::from(n.ilog2()) + 1))?;
+    Ok(key)
+}
+fn finish_unique(op: &str, out: Items) -> Output {
     match op {
         "unique" => boolean(true),
         "repeated" => boolean(false),
@@ -132,34 +139,63 @@ fn higher(a: &[Arg], c: &Context<'_>, m: &mut Meter<'_>, op: &str) -> Output {
             return Err(E::OperandType);
         };
         count += i64::from(matches);
-        match (op, matches) {
-            ("any", true) => return boolean(true),
-            ("all", false) | ("none", true) => return boolean(false),
-            ("one", true) if count > 1 => return boolean(false),
-            ("find", true) => return optional(Some(x), m),
-            ("index", true) => return position(Some(i)),
-            ("filter" | "partition", true) | ("reject", false) => out.push(x, m)?,
-            ("partition", false) => other.push(x, m)?,
-            _ => {}
+        if let Some(answer) = short_circuit(op, matches, count, i, x, m) {
+            return answer;
         }
+        accumulate(op, matches, x, &mut out, &mut other, m)?;
     }
+    finish_higher(op, count, out, other)
+}
+fn short_circuit(
+    op: &str,
+    matched: bool,
+    count: i64,
+    i: usize,
+    x: &Value,
+    m: &mut Meter<'_>,
+) -> Option<Output> {
+    Some(match (op, matched) {
+        ("any", true) => boolean(true),
+        ("all", false) | ("none", true) => boolean(false),
+        ("one", true) if count > 1 => boolean(false),
+        ("find", true) => optional(Some(x), m),
+        ("index", true) => position(Some(i)),
+        _ => return None,
+    })
+}
+fn accumulate(
+    op: &str,
+    matched: bool,
+    x: &Value,
+    out: &mut Items,
+    other: &mut Items,
+    m: &mut Meter<'_>,
+) -> Result<(), E> {
+    match (op, matched) {
+        ("filter" | "partition", true) | ("reject", false) => out.push(x, m),
+        ("partition", false) => other.push(x, m),
+        _ => Ok(()),
+    }
+}
+fn finish_higher(op: &str, count: i64, out: Items, other: Items) -> Output {
     match op {
         "all" | "none" => boolean(true),
         "any" => boolean(false),
         "one" => boolean(count == 1),
         "count" => number(count),
         "find" | "index" => Ok(V::Absent),
-        "partition" => {
-            let (V::Present(left), V::Present(right)) = (out.finish()?, other.finish()?) else {
-                return Err(E::OperandType);
-            };
-            Ok(V::Present(Value::Map(Map::try_from_entries([
-                ("matching".into(), left),
-                ("other".into(), right),
-            ])?)))
-        }
+        "partition" => partition(out, other),
         _ => out.finish(),
     }
+}
+fn partition(out: Items, other: Items) -> Output {
+    let (V::Present(left), V::Present(right)) = (out.finish()?, other.finish()?) else {
+        return Err(E::OperandType);
+    };
+    Ok(V::Present(Value::Map(Map::try_from_entries([
+        ("matching".into(), left),
+        ("other".into(), right),
+    ])?)))
 }
 fn range(a: &[Arg], _: &Context<'_>, m: &mut Meter<'_>) -> Output {
     let (mut x, end, step) = (integer(a, 0)?, integer(a, 1)?, integer(a, 2)?);
@@ -167,7 +203,7 @@ fn range(a: &[Arg], _: &Context<'_>, m: &mut Meter<'_>) -> Output {
         return Err(E::InvalidProjection);
     }
     let mut out = Items::default();
-    while (step > 0 && x < end) || (step < 0 && x > end) {
+    while x.cmp(&end) == 0.cmp(&step) {
         m.visit(1)?;
         out.push(&Value::Integer(x), m)?;
         let Some(next) = x.checked_add(step) else {

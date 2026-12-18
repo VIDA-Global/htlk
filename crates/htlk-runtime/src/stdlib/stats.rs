@@ -86,7 +86,10 @@ fn modes(a: &[Arg], _: &Context<'_>, m: &mut Meter<'_>) -> Output {
     collect(ids.into_iter().map(|i| &xs[i]), m)
 }
 fn aggregate(a: &[Arg], m: &mut Meter<'_>, mode: &str) -> Output {
-    let mut xs = samples(a, 0, m)?;
+    let xs = samples(a, 0, m)?;
+    if mode == "weighted" {
+        return weighted(&xs, samples(a, 1, m)?);
+    }
     if xs.is_empty() {
         return if mode == "tolerance" {
             boolean(true)
@@ -97,48 +100,52 @@ fn aggregate(a: &[Arg], m: &mut Meter<'_>, mode: &str) -> Output {
     let n = xs.len() as f64;
     match mode {
         "mean" => float(xs.iter().sum::<f64>() / n),
-        "weighted" => {
-            let weights = samples(a, 1, m)?;
-            if xs.len() != weights.len() || weights.iter().any(|w| *w < 0.0) {
-                return Err(E::OperandType);
-            }
-            let total = weights.iter().sum::<f64>();
-            if total == 0.0 {
-                return Ok(V::Absent);
-            }
-            if !total.is_finite() {
-                return Err(E::OperandType);
-            }
-            float(xs.iter().zip(weights).map(|(x, w)| x * w).sum::<f64>() / total)
-        }
-        "variance" | "stddev" => {
-            let mean = xs.iter().sum::<f64>() / n;
-            let variance = xs.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / n;
-            float(if mode == "variance" {
-                variance
-            } else {
-                variance.sqrt()
-            })
-        }
-        "range" | "tolerance" => {
-            let lo = xs.iter().copied().fold(xs[0], f64::min);
-            let hi = xs.iter().copied().fold(xs[0], f64::max);
-            if mode == "range" {
-                float(hi - lo)
-            } else {
-                boolean(hi - lo <= real(a, 1)?)
-            }
-        }
-        _ => {
-            let p = if mode == "median" { 50.0 } else { real(a, 1)? };
-            if !(0.0..=100.0).contains(&p) {
-                return Err(E::OperandType);
-            }
-            m.charge((xs.len() as u64).saturating_mul(u64::from(xs.len().ilog2())))?;
-            xs.sort_unstable_by(f64::total_cmp);
-            let pos = p / 100.0 * (n - 1.0);
-            let frac = pos.fract();
-            float(xs[pos.floor() as usize] * (1.0 - frac) + xs[pos.ceil() as usize] * frac)
-        }
+        "variance" | "stddev" => dispersion(&xs, mode),
+        "range" | "tolerance" => spread(&xs, a, mode),
+        _ => percentile(xs, a, m, mode),
     }
+}
+fn weighted(xs: &[f64], weights: Vec<f64>) -> Output {
+    if xs.len() != weights.len() || weights.iter().any(|w| *w < 0.0) {
+        return Err(E::OperandType);
+    }
+    let total = weights.iter().sum::<f64>();
+    if total == 0.0 {
+        return Ok(V::Absent);
+    }
+    if !total.is_finite() {
+        return Err(E::OperandType);
+    }
+    float(xs.iter().zip(weights).map(|(x, w)| x * w).sum::<f64>() / total)
+}
+fn dispersion(xs: &[f64], mode: &str) -> Output {
+    let n = xs.len() as f64;
+    let mean = xs.iter().sum::<f64>() / n;
+    let variance = xs.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / n;
+    float(if mode == "variance" {
+        variance
+    } else {
+        variance.sqrt()
+    })
+}
+fn spread(xs: &[f64], a: &[Arg], mode: &str) -> Output {
+    let lo = xs.iter().copied().fold(xs[0], f64::min);
+    let hi = xs.iter().copied().fold(xs[0], f64::max);
+    if mode == "range" {
+        float(hi - lo)
+    } else {
+        boolean(hi - lo <= real(a, 1)?)
+    }
+}
+fn percentile(mut xs: Vec<f64>, a: &[Arg], m: &mut Meter<'_>, mode: &str) -> Output {
+    let n = xs.len() as f64;
+    let p = if mode == "median" { 50.0 } else { real(a, 1)? };
+    if !(0.0..=100.0).contains(&p) {
+        return Err(E::OperandType);
+    }
+    m.charge((xs.len() as u64).saturating_mul(u64::from(xs.len().ilog2())))?;
+    xs.sort_unstable_by(f64::total_cmp);
+    let pos = p / 100.0 * (n - 1.0);
+    let frac = pos.fract();
+    float(xs[pos.floor() as usize] * (1.0 - frac) + xs[pos.ceil() as usize] * frac)
 }

@@ -42,7 +42,11 @@ fn part<'a>(a: &'a [Arg], key: &str, m: &mut Meter<'_>) -> Result<Option<&'a str
     Ok(Some(s))
 }
 fn category(a: &[Arg], m: &mut Meter<'_>) -> Result<&'static str, E> {
-    Ok(match part(a, "code", m)? {
+    let code = part(a, "code", m)?;
+    Ok(classify(code))
+}
+fn classify(code: Option<&str>) -> &'static str {
+    match code {
         None => "none",
         Some("MCP_TIMEOUT" | "E_TIMEOUT" | "E_WAIT_EXPIRED") => "timeout",
         Some("E_INPUT" | "E_OUTPUT_SCHEMA" | "MCP_APPLICATION_SCHEMA" | "MCP_INFERRED_SCHEMA") => {
@@ -54,5 +58,5 @@ fn category(a: &[Arg], m: &mut Meter<'_>) -> Result<&'static str, E> {
         Some("E_POLICY" | "E_APPROVAL_DENIED") => "authorization",
         Some(s) if s.starts_with("MCP_") => "mcp",
         _ => "other",
-    })
+    }
 }

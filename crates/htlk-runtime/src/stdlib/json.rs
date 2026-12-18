@@ -143,92 +143,129 @@ fn edit(
     match x {
         Value::Map(ref map) => {
             m.inspect(&x)?;
-            let mut xs = owned(map);
-            let old = xs.remove(key);
-            if more.is_empty() {
-                if let Some(item) = v {
-                    xs.insert(key.clone(), item);
-                } else {
-                    old.ok_or(E::InvalidProjection)?;
-                }
-            } else {
-                xs.insert(
-                    key.clone(),
-                    edit(old.ok_or(E::InvalidProjection)?, more, v, insert, m)?,
-                );
-            }
-            Ok(Value::Map(Map::try_from_entries(xs)?))
+            edit_map(map, key, more, v, insert, m)
         }
-        Value::Array(mut xs) => {
-            let i = if key == "-" && insert {
-                xs.len()
-            } else {
-                if !key.bytes().all(|b| b.is_ascii_digit())
-                    || (key.len() > 1 && key.starts_with('0'))
-                {
-                    return Err(E::InvalidProjection);
-                }
-                key.parse().map_err(|_| E::InvalidProjection)?
-            };
-            if more.is_empty() && insert && i <= xs.len() {
-                xs.insert(i, v.ok_or(E::InvalidProjection)?);
-            } else if i >= xs.len() {
-                return Err(E::InvalidProjection);
-            } else if more.is_empty() && v.is_none() {
-                xs.remove(i);
-            } else {
-                let item = std::mem::replace(&mut xs[i], Value::Null);
-                xs[i] = edit(item, more, v, insert, m)?;
-            }
-            Ok(Value::Array(xs))
-        }
+        Value::Array(xs) => edit_array(xs, key, more, v, insert, m),
         _ => Err(E::InvalidProjection),
     }
+}
+fn edit_map(
+    map: &Map,
+    key: &str,
+    more: &[String],
+    v: Option<Value>,
+    insert: bool,
+    m: &mut Meter<'_>,
+) -> Result<Value, E> {
+    let mut xs = owned(map);
+    let old = xs.remove(key);
+    if more.is_empty() {
+        if let Some(item) = v {
+            xs.insert(key.to_owned(), item);
+        } else {
+            old.ok_or(E::InvalidProjection)?;
+        }
+    } else {
+        xs.insert(
+            key.to_owned(),
+            edit(old.ok_or(E::InvalidProjection)?, more, v, insert, m)?,
+        );
+    }
+    Ok(Value::Map(Map::try_from_entries(xs)?))
+}
+fn array_index(key: &str, insert: bool, len: usize) -> Result<usize, E> {
+    if key == "-" && insert {
+        Ok(len)
+    } else {
+        if !key.bytes().all(|b| b.is_ascii_digit()) || (key.len() > 1 && key.starts_with('0')) {
+            return Err(E::InvalidProjection);
+        }
+        key.parse().map_err(|_| E::InvalidProjection)
+    }
+}
+fn edit_array(
+    mut xs: Vec<Value>,
+    key: &str,
+    more: &[String],
+    v: Option<Value>,
+    insert: bool,
+    m: &mut Meter<'_>,
+) -> Result<Value, E> {
+    let i = array_index(key, insert, xs.len())?;
+    if more.is_empty() && insert && i <= xs.len() {
+        xs.insert(i, v.ok_or(E::InvalidProjection)?);
+    } else if i >= xs.len() {
+        return Err(E::InvalidProjection);
+    } else if more.is_empty() && v.is_none() {
+        xs.remove(i);
+    } else {
+        let item = std::mem::replace(&mut xs[i], Value::Null);
+        xs[i] = edit(item, more, v, insert, m)?;
+    }
+    Ok(Value::Array(xs))
 }
 fn patch(a: &[Arg], _: &Context<'_>, m: &mut Meter<'_>) -> Output {
     let mut x = m.copy_value(value(a, 0)?)?;
     m.inspect(value(a, 1)?)?;
     for op in array(a, 1, m)? {
-        let action = as_text(field(op, "op")?)?;
-        let path = JsonPointer::new(as_text(field(op, "path")?)?, m.codec_limits())?;
-        let arg = match action {
-            "remove" => None,
-            "replace" | "add" => {
-                if action == "replace" {
-                    path.resolve_value(&x)?;
-                }
-                Some(m.copy_value(field(op, "value")?)?)
-            }
-            "test" => {
-                if path.resolve_value(&x)? != field(op, "value")? {
-                    return Err(E::InvalidProjection);
-                }
-                continue;
-            }
-            "move" | "copy" => {
-                let from = JsonPointer::new(as_text(field(op, "from")?)?, m.codec_limits())?;
-                let item = m.copy_value(from.resolve_value(&x)?)?;
-                if action == "move" {
-                    if path == from {
-                        continue;
-                    }
-                    if path.tokens().starts_with(from.tokens()) {
-                        return Err(E::InvalidProjection);
-                    }
-                    x = edit(x, from.tokens(), None, false, m)?;
-                }
-                Some(item)
-            }
-            _ => return Err(E::OperandType),
-        };
-        x = edit(
-            x,
-            path.tokens(),
-            arg,
-            action != "replace" && action != "remove",
-            m,
-        )?;
+        x = apply(x, op, m)?;
         m.inspect(&x)?;
     }
     Ok(V::Present(x))
+}
+fn location(op: &Value, key: &str, m: &Meter<'_>) -> Result<JsonPointer, E> {
+    Ok(JsonPointer::new(
+        as_text(field(op, key)?)?,
+        m.codec_limits(),
+    )?)
+}
+fn apply(x: Value, op: &Value, m: &mut Meter<'_>) -> Result<Value, E> {
+    let action = as_text(field(op, "op")?)?;
+    let path = location(op, "path", m)?;
+    match action {
+        "remove" => edit(x, path.tokens(), None, false, m),
+        "replace" | "add" => put(x, &path, op, action == "add", m),
+        "test" => test_value(x, &path, op),
+        "move" | "copy" => transfer(x, &path, op, action == "move", m),
+        _ => Err(E::OperandType),
+    }
+}
+fn put(
+    x: Value,
+    path: &JsonPointer,
+    op: &Value,
+    insert: bool,
+    m: &mut Meter<'_>,
+) -> Result<Value, E> {
+    if !insert {
+        path.resolve_value(&x)?;
+    }
+    let item = m.copy_value(field(op, "value")?)?;
+    edit(x, path.tokens(), Some(item), insert, m)
+}
+fn test_value(x: Value, path: &JsonPointer, op: &Value) -> Result<Value, E> {
+    if path.resolve_value(&x)? != field(op, "value")? {
+        return Err(E::InvalidProjection);
+    }
+    Ok(x)
+}
+fn transfer(
+    mut x: Value,
+    path: &JsonPointer,
+    op: &Value,
+    remove: bool,
+    m: &mut Meter<'_>,
+) -> Result<Value, E> {
+    let from = location(op, "from", m)?;
+    let item = m.copy_value(from.resolve_value(&x)?)?;
+    if remove {
+        if path == &from {
+            return Ok(x);
+        }
+        if path.tokens().starts_with(from.tokens()) {
+            return Err(E::InvalidProjection);
+        }
+        x = edit(x, from.tokens(), None, false, m)?;
+    }
+    edit(x, path.tokens(), Some(item), true, m)
 }

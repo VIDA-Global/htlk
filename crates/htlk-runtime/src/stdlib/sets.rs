@@ -33,11 +33,15 @@ fn operation(a: &[Arg], m: &mut Meter<'_>, op: &str) -> Output {
     let n = left.keys().filter(|k| right.contains_key(*k)).count();
     let (l, r) = (left.len(), right.len());
     match op {
-        "equals" => boolean(n == l && n == r),
-        "subset" => boolean(n == l),
-        "proper_subset" => boolean(n == l && n < r),
-        "superset" => boolean(n == r),
-        "proper_superset" => boolean(n == r && n < l),
+        "union" | "intersection" | "difference" | "symmetric" => combine(&left, &right, op, m),
+        _ => relation(op, l, r, n),
+    }
+}
+fn relation(op: &str, l: usize, r: usize, n: usize) -> Output {
+    match op {
+        "equals" => boolean((n, n) == (l, r)),
+        "subset" | "proper_subset" => subset(n, l, r, op == "proper_subset"),
+        "superset" | "proper_superset" => subset(n, r, l, op == "proper_superset"),
         "intersects" => boolean(n > 0),
         "disjoint" => boolean(n == 0),
         "jaccard" => float(if l + r == 0 {
@@ -45,23 +49,27 @@ fn operation(a: &[Arg], m: &mut Meter<'_>, op: &str) -> Output {
         } else {
             n as f64 / (l + r - n) as f64
         }),
-        _ => {
-            let mut xs = left
-                .iter()
-                .filter(|(k, _)| op == "union" || right.contains_key(*k) == (op == "intersection"))
-                .map(|(_, x)| *x)
-                .collect::<Vec<_>>();
-            if matches!(op, "union" | "symmetric") {
-                let offset = array(a, 0, m)?.len();
-                xs.extend(
-                    right
-                        .iter()
-                        .filter(|(k, _)| !left.contains_key(*k))
-                        .map(|(_, (i, x))| (i + offset, *x)),
-                );
-            }
-            xs.sort_unstable_by_key(|(i, _)| *i);
-            collect(xs.into_iter().map(|(_, x)| x), m)
-        }
+        _ => Err(E::OperandType),
     }
+}
+fn subset(common: usize, left: usize, right: usize, proper: bool) -> Output {
+    boolean(common == left && (!proper || left < right))
+}
+fn combine<'a>(left: &Members<'a>, right: &Members<'a>, op: &str, m: &mut Meter<'_>) -> Output {
+    let mut xs = left
+        .iter()
+        .filter(|(k, _)| op == "union" || right.contains_key(*k) == (op == "intersection"))
+        .map(|(_, x)| *x)
+        .collect::<Vec<_>>();
+    if matches!(op, "union" | "symmetric") {
+        let offset = left.values().map(|(i, _)| i + 1).max().unwrap_or_default();
+        xs.extend(
+            right
+                .iter()
+                .filter(|(k, _)| !left.contains_key(*k))
+                .map(|(_, (i, x))| (i + offset, *x)),
+        );
+    }
+    xs.sort_unstable_by_key(|(i, _)| *i);
+    collect(xs.into_iter().map(|(_, x)| x), m)
 }

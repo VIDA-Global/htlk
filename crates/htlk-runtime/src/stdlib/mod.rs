@@ -112,9 +112,7 @@ pub(crate) fn selected_fallback<'a>(
         }
         ("htlk.presence", "default_if_empty", 1) if !presence::empty(first) => Some(first),
         ("htlk.logic", "implies", 1) if *first == Value::Bool(false) => Some(first),
-        ("htlk.map", "get_or_default", 2) => support::object(first)
-            .ok()?
-            .get(support::as_text(support::value(args, 1).ok()?).ok()?),
+        ("htlk.map", "get_or_default", 2) => maps::lookup(args).ok().flatten(),
         _ => None,
     }
 }

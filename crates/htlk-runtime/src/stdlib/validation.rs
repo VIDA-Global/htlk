@@ -46,22 +46,25 @@ fn origin<'a>(a: &'a [Arg], m: &mut Meter<'_>) -> Result<Option<&'a str>, E> {
     m.visit(xs.len() as u64)?;
     for x in xs {
         if field(x, "id")? == id {
-            let Value::Array(sources) = field(x, "sources")? else {
-                return Err(E::OperandType);
-            };
-            m.visit(sources.len() as u64)?;
-            let mut text = false;
-            for source in sources {
-                let origin = as_text(field(source, "origin")?)?;
-                if origin == "structured_content" {
-                    return Ok(Some(origin));
-                }
-                text |= origin == "text";
-            }
-            return Ok(text.then_some("text"));
+            return source_origin(x, m);
         }
     }
     Err(E::InvalidProjection)
+}
+fn source_origin<'a>(x: &'a Value, m: &mut Meter<'_>) -> Result<Option<&'a str>, E> {
+    let Value::Array(sources) = field(x, "sources")? else {
+        return Err(E::OperandType);
+    };
+    m.visit(sources.len() as u64)?;
+    let mut text = false;
+    for source in sources {
+        let origin = as_text(field(source, "origin")?)?;
+        if origin == "structured_content" {
+            return Ok(Some(origin));
+        }
+        text |= origin == "text";
+    }
+    Ok(text.then_some("text"))
 }
 fn declared(a: &[Arg]) -> Result<&str, E> {
     as_text(field(

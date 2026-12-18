@@ -295,19 +295,7 @@ impl Parser {
         Ok(DeclKind::Prompt(params, self.template()?))
     }
     fn library(&mut self, namespace: &str) -> Result<DeclKind> {
-        for token in ["=", namespace, "."] {
-            self.expect(token)?;
-        }
-        let id = if namespace == "functions" && self.eat("standard") {
-            self.expect("(")?;
-            None
-        } else {
-            self.expect("library")?;
-            self.expect("(")?;
-            Some(self.string()?)
-        };
-        self.expect(")")?;
-        self.expect("{")?;
+        let id = self.library_target(namespace)?;
         let mut m = self.library_members()?;
         let version = m
             .remove("version")
@@ -319,6 +307,20 @@ impl Parser {
             Some(id) => DeclKind::Library(id, version, digest),
             None => DeclKind::Standard(version, digest),
         })
+    }
+    fn library_target(&mut self, namespace: &str) -> Result<Option<String>> {
+        for token in ["=", namespace, "."] {
+            self.expect(token)?;
+        }
+        let standard = namespace == "functions" && self.eat("standard");
+        if !standard {
+            self.expect("library")?;
+        }
+        self.expect("(")?;
+        let id = (!standard).then(|| self.string()).transpose()?;
+        self.expect(")")?;
+        self.expect("{")?;
+        Ok(id)
     }
     fn library_members(&mut self) -> Result<BTreeMap<String, String>> {
         let mut m = BTreeMap::new();

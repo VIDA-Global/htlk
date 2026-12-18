@@ -162,7 +162,18 @@ fn port(name: &str, vars: &mut BTreeSet<Identifier>, limits: &Limits) -> Result<
     let (required, name) = name
         .strip_prefix("opt_")
         .map_or((true, name), |n| (false, n));
-    let kind = match name {
+    let kind = signature_kind(name, vars, limits)?;
+    Ok(Port::new(
+        T::new(kind, TypeContext::Signature, limits).map_err(MetadataError::from)?,
+        required,
+    ))
+}
+fn signature_kind(
+    name: &str,
+    vars: &mut BTreeSet<Identifier>,
+    limits: &Limits,
+) -> Result<K, Error> {
+    Ok(match name {
         "t" | "u" => {
             let id: Identifier = name.parse().expect("fixed variable");
             vars.insert(id.clone());
@@ -181,50 +192,69 @@ fn port(name: &str, vars: &mut BTreeSet<Identifier>, limits: &Limits) -> Result<
                 .map(String::from)
                 .to_vec(),
         ),
-        "integer" => K::Builtin(P::Integer),
-        "boolean" => K::Builtin(P::Boolean),
-        "string" => K::Builtin(P::String),
-        "float" => K::Builtin(P::Float),
-        "bytes" => K::Builtin(P::Bytes),
-        "json" => K::Builtin(P::Json),
-        "regex" => K::Builtin(P::Regex),
-        "mcp" => K::Builtin(P::McpToolResult),
         "error" => K::Union(vec![T::builtin(P::Error), T::builtin(P::Null)]),
-        "pair" => K::Record(vec![
-            ("first".into(), port("t", vars, limits)?),
-            ("second".into(), port("u", vars, limits)?),
-        ]),
-        "entry" => K::Record(vec![
-            ("key".into(), port("string", vars, limits)?),
-            ("value".into(), port("t", vars, limits)?),
-        ]),
-        "partition" => K::Record(vec![
-            ("matching".into(), port("list_t", vars, limits)?),
-            ("other".into(), port("list_t", vars, limits)?),
-        ]),
-        other => {
-            let (container, child) = other.split_once('_').ok_or(Error::FunctionCoverage)?;
-            let child = Box::new(port(child, vars, limits)?.value_type().clone());
-            match container {
-                "list" => K::List(child),
-                "map" => K::Map(child),
-                _ => return Err(Error::FunctionCoverage),
-            }
-        }
+        _ => composite(name, vars, limits)?,
+    })
+}
+fn composite(name: &str, vars: &mut BTreeSet<Identifier>, limits: &Limits) -> Result<K, Error> {
+    let fields = match name {
+        "pair" => [("first", "t"), ("second", "u")],
+        "entry" => [("key", "string"), ("value", "t")],
+        "partition" => [("matching", "list_t"), ("other", "list_t")],
+        other => return container_type(other, vars, limits),
     };
-    Ok(Port::new(
-        T::new(kind, TypeContext::Signature, limits).map_err(MetadataError::from)?,
-        required,
+    Ok(K::Record(
+        fields
+            .into_iter()
+            .map(|(key, ty)| Ok((key.into(), port(ty, vars, limits)?)))
+            .collect::<Result<_, Error>>()?,
     ))
 }
-
-pub(super) fn install(
-    registry: &mut NativeRegistry,
+fn container_type(
+    other: &str,
+    vars: &mut BTreeSet<Identifier>,
     limits: &Limits,
-    id: &str,
-    source: &[u8],
-    definitions: &[Definition],
-) -> Result<Library, Error> {
+) -> Result<K, Error> {
+    let Some((container, child)) = other.split_once('_') else {
+        return builtin(other);
+    };
+    let child = Box::new(port(child, vars, limits)?.value_type().clone());
+    match container {
+        "list" => Ok(K::List(child)),
+        "map" => Ok(K::Map(child)),
+        _ => Err(Error::FunctionCoverage),
+    }
+}
+fn builtin(name: &str) -> Result<K, Error> {
+    Ok(K::Builtin(match name {
+        "integer" => P::Integer,
+        "boolean" => P::Boolean,
+        "string" => P::String,
+        "float" => P::Float,
+        "bytes" => P::Bytes,
+        "json" => P::Json,
+        "regex" => P::Regex,
+        "mcp" => P::McpToolResult,
+        _ => return Err(Error::FunctionCoverage),
+    }))
+}
+fn signature(def: &Definition, limits: &Limits) -> Result<FunctionSignature, Error> {
+    let mut vars = BTreeSet::new();
+    let parameters = def
+        .inputs
+        .iter()
+        .map(|p| port(p, &mut vars, limits))
+        .collect::<Result<_, _>>()?;
+    let returns = port(def.result, &mut vars, limits)?;
+    Ok(FunctionSignature::new(
+        vars.into_iter().collect(),
+        parameters,
+        returns,
+        limits,
+    )?)
+}
+
+fn implementation_hash(id: &str, source: &[u8]) -> Sha256 {
     let mut hash = Sha256::new();
     hash.update(b"htlk.function-library/1\n");
     for bytes in [
@@ -236,6 +266,19 @@ pub(super) fn install(
         hash.update((bytes.len() as u64).to_be_bytes());
         hash.update(bytes);
     }
+    if id == "htlk.mcp-validation" {
+        hash.update(include_bytes!("schema.rs"));
+    }
+    hash
+}
+pub(super) fn install(
+    registry: &mut NativeRegistry,
+    limits: &Limits,
+    id: &str,
+    source: &[u8],
+    definitions: &[Definition],
+) -> Result<Library, Error> {
+    let mut hash = implementation_hash(id, source);
     let (version, mut signatures, mut functions) = if id == "htlk.mcp-content" {
         let mut legacy = NativeRegistry::new(limits)?;
         let original = crate::link_mcp_content_library(&mut legacy, limits)?;
@@ -248,21 +291,9 @@ pub(super) fn install(
     } else {
         ("1", Vec::new(), BTreeMap::new())
     };
-    if id == "htlk.mcp-validation" {
-        hash.update(include_bytes!("schema.rs"));
-    }
     for def in definitions {
         let name: Identifier = def.name.parse().expect("fixed function name");
-        let mut vars = BTreeSet::new();
-        let parameters = def
-            .inputs
-            .iter()
-            .map(|p| port(p, &mut vars, limits))
-            .collect::<Result<_, _>>()?;
-        let returns = port(def.result, &mut vars, limits)?;
-        let signature =
-            FunctionSignature::new(vars.into_iter().collect(), parameters, returns, limits)?;
-        signatures.push((name.clone(), signature));
+        signatures.push((name.clone(), signature(def, limits)?));
         functions.insert(name, NativeFunction::new(def.implementation, 1)?);
     }
     let manifest = Library::new(

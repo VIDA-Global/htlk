@@ -32,7 +32,7 @@ pub(super) fn valid(x: &Value, uri: &str, c: &Context<'_>, m: &mut Meter<'_>) ->
 fn matches(a: &[Arg], c: &Context<'_>, m: &mut Meter<'_>, mode: &str) -> Output {
     let mut hits = 0;
     for uri in array(a, 1, m)? {
-        if valid(value(a, 0)?, as_text(uri)?, c, m)? {
+        if matches_uri(a, uri, c, m)? {
             hits += 1;
             if mode == "any" {
                 return boolean(true);
@@ -46,6 +46,9 @@ fn matches(a: &[Arg], c: &Context<'_>, m: &mut Meter<'_>, mode: &str) -> Output 
     }
     boolean(mode == "all" || hits == 1)
 }
+fn matches_uri(a: &[Arg], uri: &Value, c: &Context<'_>, m: &mut Meter<'_>) -> Result<bool, E> {
+    valid(value(a, 0)?, as_text(uri)?, c, m)
+}
 fn diagnostics(a: &[Arg], c: &Context<'_>, m: &mut Meter<'_>, mode: &str) -> Output {
     let uri = text(a, 1, m)?;
     admitted(uri, c, m)?;
@@ -55,6 +58,9 @@ fn diagnostics(a: &[Arg], c: &Context<'_>, m: &mut Meter<'_>, mode: &str) -> Out
         .admitted_schemas()?
         .validation_paths(uri, x, m.codec_limits())?;
     m.visit(paths.len() as u64)?;
+    report(paths, m, mode)
+}
+fn report(paths: Vec<(String, String)>, m: &mut Meter<'_>, mode: &str) -> Output {
     if mode == "count" {
         return number(paths.len() as i64);
     }
@@ -94,6 +100,9 @@ fn fields(a: &[Arg], c: &Context<'_>, m: &mut Meter<'_>, mode: &str) -> Output {
                 .any(|(key, _)| props.is_none_or(|p| p.get(key).is_none())),
         );
     }
+    required_fields(schema, data, m, mode)
+}
+fn required_fields(schema: &Map, data: &Map, m: &mut Meter<'_>, mode: &str) -> Output {
     let mut missing = Vec::new();
     if let Some(Value::Array(keys)) = schema.get("required") {
         m.visit(keys.len() as u64)?;
