@@ -41,6 +41,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Declare pinned function libraries with `function_library` and `functions.library`.
+  Existing `predicate_library` declarations produce the same executable.
+
 - Expose per-instance Rust settings for compiler MCP retry defaults, runtime
   and scheduling budgets, storage, inspection, MCP sessions and authentication.
   Existing defaults are preserved. Add `default_mcp_retry: Default::default()`

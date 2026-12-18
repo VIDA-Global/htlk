@@ -107,6 +107,13 @@ fn nested_task_retains_separate_callee_callback_and_render_dependencies() {
         assert_eq!(error.diagnostics[0].code, "C_LIBRARY");
     }
     let output = compiler.compile_source(&source, &catalogs()).unwrap();
+    let preferred = source
+        .replace("predicate_library", "function_library")
+        .replace("predicates.library", "functions.library");
+    let compiled = compiler.compile_source(&preferred, &catalogs()).unwrap();
+    assert_eq!(compiled.executable_bytes(), output.executable_bytes());
+    let mixed = preferred.replacen("functions.library", "predicates.library", 1);
+    assert!(compiler.compile_source(&mixed, &catalogs()).is_err());
     let fields = output.canonical_document.fields();
     assert_eq!(fields.scopes.len(), 2);
     assert_eq!(fields.libraries, compiler.config().libraries);

@@ -269,7 +269,8 @@ impl Parser {
                 self.ty().map(DeclKind::Type)
             }
             "prompt" => self.prompt(),
-            "predicate_library" => self.library(),
+            "predicate_library" => self.library("predicates"),
+            "function_library" => self.library("functions"),
             "task" => self.block("scope").map(DeclKind::Task),
             "graph" => self.block("scope").map(DeclKind::Graph),
             _ => Err(self.error("expected declaration")),
@@ -288,8 +289,8 @@ impl Parser {
         self.expect("=")?;
         Ok(DeclKind::Prompt(params, self.template()?))
     }
-    fn library(&mut self) -> Result<DeclKind> {
-        for token in ["=", "predicates", ".", "library", "("] {
+    fn library(&mut self, namespace: &str) -> Result<DeclKind> {
+        for token in ["=", namespace, ".", "library", "("] {
             self.expect(token)?;
         }
         let id = self.string()?;

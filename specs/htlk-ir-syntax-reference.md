@@ -70,7 +70,9 @@ Commas are mandatory between data-list, data-record, port-table, and call-argume
 
 A declaration defines a graph, reusable task, type name, prompt template, or selected function library. A **prompt template** is text with named insertion positions. A **library** is a collection of functions already built into the system; a **manifest** identifies the selected library and version. A **digest** is a hash—a calculated content identifier—used here to select an exact implementation.
 
-A module has any number of `type`, `prompt`, `predicate_library`, and `task` declarations and zero or one `graph`. A standalone program or selected entry module has exactly one graph; an imported module has none. **Recursive containment** would make a task contain itself, directly or through other tasks; recursive types similarly refer back to their own definitions. Both fail across files as well as within a file. Unused valid declarations are checked but omitted from the executable dependency closure.
+A module has any number of `type`, `prompt`, `function_library`, and `task` declarations and zero or one `graph`. A standalone program or selected entry module has exactly one graph; an imported module has none. **Recursive containment** would make a task contain itself, directly or through other tasks; recursive types similarly refer back to their own definitions. Both fail across files as well as within a file. Unused valid declarations are checked but omitted from the executable dependency closure.
+
+The legacy spelling `predicate_library alias = predicates.library(...)` selects the same manifest as `function_library alias = functions.library(...)`. The keywords must be paired as shown. `functions` remains contextual.
 
 ```htlk
 type Document = record {
@@ -81,7 +83,7 @@ type Document = record {
 
 prompt greeting = "Hello {name}"
 
-predicate_library strings = predicates.library("htlk.text") {
+function_library strings = functions.library("htlk.text") {
     version = "0.1"
     digest = "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
 }
@@ -379,7 +381,8 @@ prompt_decl = "prompt", qualified_name, [ prompt_parameters ], "=", template ;
 prompt_parameters = "(", [ parameter, { ",", parameter }, [ "," ] ], ")" ;
 parameter = identifier, "=", value_type ;
 template = string | triple_string ;
-library_decl = "predicate_library", identifier, "=", "predicates.library",
+library_decl = ( "function_library", identifier, "=", "functions", ".", "library"
+               | "predicate_library", identifier, "=", "predicates.library" ),
                "(", string, ")", "{", { library_member }, "}" ;
 library_member = "version", "=", string | "digest", "=", string ;
 
