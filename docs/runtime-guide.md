@@ -145,8 +145,9 @@ local connection.
 
 The checked PostgreSQL construction helper is in the
 [runtime crate README](../crates/htlk-runtime/README.md#storage-backends).
-Clones share one connection worker and at most 256 queued operations. Independently
-opened handles use independent connections and arbitrate through database
+Clones share one connection worker. `StoreOptions::queue_capacity` limits waiting
+operations to 256 by default. Independently opened handles use separate connections
+and arbitrate through database
 transactions. Independent runs can make progress concurrently on PostgreSQL, but
 journaled transactions serialize inspection publication per schema. Multi-domain
 operations also take an exclusive schema-scoped gate. These boundaries preserve

@@ -8,7 +8,7 @@ records are not an additional supported wire format.
 ## Storage compatibility
 
 The SQLite application ID is `0x48544c4b`; the private schema version is **20**.
-An empty database initializes in one immediate transaction. Versions 1–16, future
+An empty database initializes in one immediate transaction. Earlier and later schema
 versions, foreign application IDs, and nonempty unrecognized databases fail without
 relabeling or deletion. There is no automatic migration or legacy binding decoder.
 Matching `0.1` format labels do not permit changed interpretation of saved effects.
@@ -136,9 +136,11 @@ after all versions, in the same transaction. Domain write boundaries use
 savepoints inside READ COMMITTED transactions. Selected scheduling, journal,
 and historical reads use REPEATABLE READ READ ONLY transactions without an
 advisory lock.
-The PostgreSQL driver caches at most 256 prepared statements. Single-row lookups
-use their native prepared query directly; scans use server cursors with a bounded
-16-row wire buffer and incremental domain decoding/page accounting.
+
+`PostgresOptions::statement_cache_capacity` defaults to 256 prepared statements;
+zero disables caching. Single-row lookups use their native prepared query directly.
+Scans use server cursors with `PostgresOptions::fetch_rows` rows per fetch
+(16 by default) and incremental domain decoding and page accounting.
 Indexed point predicates retain exact-byte comparisons alongside generated lookup
 keys. Identity triggers recheck insertions and identity-column changes; ordinary
 revision/lease updates do not repeat unchanged preimage registration.

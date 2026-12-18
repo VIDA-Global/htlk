@@ -77,8 +77,9 @@ PostgreSQL handle directly and share its actual worker when cloned. PostgreSQL 1
 and 18 are qualified by complete backend campaigns. Use a writable UTF-8 primary
 with fsync enabled; connections require verified platform TLS unless explicitly
 configured with `sslmode=disable`. Clones share one bounded connection worker;
-independent opens create independent connections. Transactions currently serialize
-per HTLK schema across processes. Select lease/workflow timeouts for database and
+independent opens create independent connections. Independent runs can progress
+concurrently. Writers serialize per run, and journaled transactions serialize
+inspection publication per schema. Select lease/workflow timeouts for database and
 provider latency. The runtime guide covers provisioning, durability and recovery.
 
 ## Admission and enforcement
