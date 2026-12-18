@@ -54,6 +54,24 @@ fn evaluate(ty: &str, expression: &str) -> Value {
 }
 
 #[test]
+fn integer_round_trip_and_filter() {
+    assert_eq!(
+        evaluate(
+            "integer",
+            "std.convert.parse_integer(std.convert.format_integer(-255,16),16)"
+        ),
+        Value::Integer(-255)
+    );
+    assert_eq!(
+        evaluate(
+            "list(integer)",
+            "std.list.filter([1,4,2,3],&std.math.is_even)"
+        ),
+        Value::Array(vec![Value::Integer(4), Value::Integer(2)])
+    );
+}
+
+#[test]
 fn nested_callbacks_and_null_tests() {
     assert_eq!(
         evaluate(

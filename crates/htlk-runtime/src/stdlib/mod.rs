@@ -5,8 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 #[macro_use]
 mod support;
 mod compare;
+mod convert;
 mod list;
 mod logic;
+mod math;
 mod presence;
 mod types;
 
@@ -46,6 +48,8 @@ inventory! {
     Compare => ("htlk.compare", "compare", compare::link),
     Presence => ("htlk.presence", "presence", presence::link),
     Type => ("htlk.type", "types", types::link),
+    Math => ("htlk.math", "math", math::link),
+    Convert => ("htlk.convert", "convert", convert::link),
 }
 
 impl StandardLibrary {

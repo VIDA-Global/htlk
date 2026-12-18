@@ -11,6 +11,8 @@ const CATEGORIES: &[(&str, &str)] = &[
     ("compare", "htlk.compare"),
     ("presence", "htlk.presence"),
     ("types", "htlk.type"),
+    ("math", "htlk.math"),
+    ("convert", "htlk.convert"),
 ];
 
 pub(crate) struct Bundle {

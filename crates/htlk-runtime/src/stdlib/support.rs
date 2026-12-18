@@ -13,6 +13,26 @@ use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) type Output = Result<V, E>;
+pub(super) fn float(x: f64) -> Output {
+    Ok(V::Present(Value::Float(
+        htlk_executable::cbor::FiniteFloat::new(x).map_err(|_| E::OperandType)?,
+    )))
+}
+pub(super) fn bytes<'a>(a: &'a [Arg], i: usize, m: &mut Meter<'_>) -> Result<&'a [u8], E> {
+    match value(a, i)? {
+        Value::Bytes(x) => {
+            m.charge(x.len() as u64)?;
+            Ok(x)
+        }
+        _ => Err(E::OperandType),
+    }
+}
+pub(super) fn bounded(n: usize, m: &mut Meter<'_>) -> Result<(), E> {
+    if n >= m.codec_limits().max_document_bytes {
+        return Err(E::Limit("result bytes"));
+    }
+    m.charge(n as u64)
+}
 pub(super) fn truth(a: &[Arg], i: usize) -> Result<bool, E> {
     match value(a, i)? {
         Value::Bool(x) => Ok(*x),

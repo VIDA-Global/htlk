@@ -41,6 +41,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Evaluate checked arithmetic and explicit scalar conversions with `htlk.math`
+  and `htlk.convert`.
+
 - Combine Boolean thresholds, structural comparisons, presence and representation
   checks through `htlk.logic`, `htlk.compare`, `htlk.presence` and `htlk.type`.
 
