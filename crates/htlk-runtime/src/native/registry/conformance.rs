@@ -611,6 +611,210 @@ fn schema_results_are_limited_to_admitted_roots() {
 }
 
 #[test]
+fn bytes_and_external_encodings_preserve_octets() {
+    let cases = Cases::new();
+    let data = Value::Bytes(vec![0xfb, 0xff]);
+    let text = |s: &str| Value::Text(s.into());
+    for (format, representation) in [("base64", "+/8="), ("base64url", "-_8"), ("hex", "fbff")] {
+        let encode = format!("encoding.{format}_encode");
+        let decode = format!("encoding.{format}_decode");
+        assert_eq!(
+            cases
+                .invoke(&encode, std::slice::from_ref(&data), &budget())
+                .unwrap(),
+            V::Present(text(representation))
+        );
+        assert_eq!(
+            cases
+                .invoke(&decode, &[text(representation)], &budget())
+                .unwrap(),
+            V::Present(data.clone())
+        );
+    }
+}
+#[test]
+fn byte_offsets_and_conversions() {
+    let cases = Cases::new();
+    let data = Value::Bytes(vec![0xfb, 0xff]);
+    let tail = Value::Bytes(vec![0xff]);
+    let first = Value::Bytes(vec![0xfb]);
+    for (name, args, expected) in [
+        (
+            "bytes.get",
+            vec![data.clone(), Value::Integer(1)],
+            Value::Integer(255),
+        ),
+        (
+            "bytes.contains",
+            vec![data.clone(), tail.clone()],
+            Value::Bool(true),
+        ),
+        (
+            "bytes.starts_with",
+            vec![data.clone(), tail.clone()],
+            Value::Bool(false),
+        ),
+        (
+            "bytes.ends_with",
+            vec![data.clone(), tail.clone()],
+            Value::Bool(true),
+        ),
+        (
+            "bytes.index_of",
+            vec![data.clone(), tail.clone()],
+            Value::Integer(1),
+        ),
+        (
+            "bytes.slice",
+            vec![data.clone(), Value::Integer(1), Value::Integer(2)],
+            tail.clone(),
+        ),
+        ("bytes.concat", vec![first, tail], data.clone()),
+        ("bytes.to_list", vec![data.clone()], json("[251,255]")),
+        ("bytes.from_list", vec![json("[251,255]")], data),
+    ] {
+        assert_eq!(
+            cases.invoke(name, &args, &budget()).unwrap(),
+            V::Present(expected),
+            "{name}"
+        );
+    }
+}
+#[test]
+fn utf8_and_empty_digest_vectors() {
+    let cases = Cases::new();
+    let data = Value::Bytes(vec![0xfb, 0xff]);
+    let text = |s: &str| Value::Text(s.into());
+    for (name, args, expected) in [
+        ("encoding.is_utf8", vec![data], Value::Bool(false)),
+        (
+            "encoding.utf8_decode",
+            vec![Value::Bytes(vec![0xc3, 0xa9])],
+            text("é"),
+        ),
+        (
+            "encoding.utf8_encode",
+            vec![text("é")],
+            Value::Bytes(vec![0xc3, 0xa9]),
+        ),
+        (
+            "digest.sha512",
+            vec![Value::Bytes(vec![])],
+            text(
+                "sha512:cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e",
+            ),
+        ),
+    ] {
+        assert_eq!(
+            cases.invoke(name, &args, &budget()).unwrap(),
+            V::Present(expected),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn original_blocks_and_selected_evidence_are_distinct() {
+    let cases = Cases::new();
+    let envelope = json(
+        r#"{
+        "protocol_result":{"content":[{"type":"text","text":"one"},{"type":"text","text":"two"}],"structuredContent":{"x":null}},
+        "data":{"x":null},
+        "extraction":{"status":"selected","selected_candidate_id":"candidate_0","candidates":[{"id":"candidate_0","sources":[{"origin":"text"},{"origin":"structured_content"}]}]},
+        "validation":{"declared_schema":{"status":"invalid"},"inferred_schema":{"status":"valid"},"application_schema":{"status":"not_configured"}}
+    }"#,
+    );
+    for (name, expected) in [
+        ("content.has_content", "true"),
+        ("content.has_text", "true"),
+        ("content.has_image", "false"),
+        ("content.has_audio", "false"),
+        ("content.has_resource", "false"),
+        ("content.has_resource_link", "false"),
+        ("content.has_structured_content", "true"),
+        ("content.has_data", "true"),
+        ("content.has_candidates", "true"),
+        ("content.content_count", "2"),
+        ("content.text_count", "2"),
+        ("content.candidate_count", "1"),
+        ("content.first_text", "\"one\""),
+        ("content.last_text", "\"two\""),
+        ("validation.is_tool_error", "false"),
+        ("validation.has_declared_schema", "true"),
+        ("validation.declared_schema_valid", "false"),
+        ("validation.declared_schema_invalid", "true"),
+        ("validation.has_validation_errors", "true"),
+        ("validation.validation_error_count", "1"),
+        ("validation.has_selected_candidate", "true"),
+        ("validation.selected_candidate_id", "\"candidate_0\""),
+        ("validation.has_multiple_candidates", "false"),
+        ("validation.has_unique_candidate", "true"),
+        ("validation.is_ambiguous", "false"),
+        ("validation.is_recovered", "false"),
+        ("validation.is_structured_source", "true"),
+        ("validation.is_text_source", "false"),
+        ("validation.selection_source", "\"structured_content\""),
+    ] {
+        assert_eq!(
+            cases
+                .invoke(name, std::slice::from_ref(&envelope), &budget())
+                .unwrap(),
+            V::Present(json(expected)),
+            "{name}"
+        );
+    }
+    for (pointer, expected) in [("/x", V::Present(Value::Null)), ("/missing", V::Absent)] {
+        assert_eq!(
+            cases
+                .invoke(
+                    "content.data_at",
+                    &[envelope.clone(), Value::Text(pointer.into())],
+                    &budget()
+                )
+                .unwrap(),
+            expected
+        );
+    }
+}
+
+#[test]
+fn outcome_classes_preserve_distinctions() {
+    Cases::new().cases(
+        r#"
+        execution.succeeded ["succeeded",true]
+        execution.failed ["skipped",false]
+        execution.skipped ["skipped",true]
+        execution.cancelled ["cancelled",true]
+        execution.all_succeeded [["succeeded","skipped"],false]
+        execution.any_succeeded [["succeeded","skipped"],true]
+        execution.all_failed [["failed","cancelled"],false]
+        execution.any_failed [["failed","cancelled"],true]
+        execution.none_failed [["skipped","cancelled"],true]
+        execution.success_count [["succeeded","skipped"],1]
+        execution.failure_count [["failed","skipped"],1]
+        execution.quorum [["succeeded","skipped"],2,false]
+        execution.success_ratio [["succeeded","skipped"],0.5]
+        errors.exists [null,false]
+        errors.has_code [{"code":"E_TIMEOUT"},"E_TIMEOUT",true]
+        errors.has_any_code [{"code":"E_TIMEOUT"},["E_INPUT","E_TIMEOUT"],true]
+        errors.has_prefix [{"code":"E_INPUT"},"E_",true]
+        errors.message_contains [{"message":"test"},"es",true]
+        errors.is_timeout [{"code":"MCP_TIMEOUT"},true]
+        errors.is_validation_error [{"code":"E_INPUT"},true]
+        errors.is_contract_error [{"code":"E_PRECONDITIONS"},true]
+        errors.is_expression_error [{"code":"E_EXPRESSION_LIMIT"},true]
+        errors.is_limit_error [{"code":"E_EXPRESSION_LIMIT"},true]
+        errors.is_authorization_error [{"code":"E_POLICY"},true]
+        errors.is_mcp_error [{"code":"MCP_TIMEOUT"},true]
+        errors.category [null,"none"]
+        errors.category [{"code":"MCP_OTHER"},"mcp"]
+        errors.category [{"code":"E_EXPRESSION"},"expression"]
+        errors.category [{"code":"UNKNOWN"},"other"]
+    "#,
+    );
+}
+
+#[test]
 fn growth_invalid_inputs_and_absence_are_distinct() {
     let cases = Cases::new();
     for (name, args) in [

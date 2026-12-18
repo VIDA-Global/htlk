@@ -15,6 +15,16 @@ fn selective_then_all_is_idempotent_and_matches_compiler_discovery() {
     let single = category.manifest(&limits).unwrap();
     assert!(registry.verify_library(&single).is_err());
     assert_eq!(registry.link_standard_library(category).unwrap(), single);
+    let selected = registry
+        .link_standard_libraries([category, StandardLibrary::List, category])
+        .unwrap();
+    assert_eq!(selected.iter().len(), 2);
+    assert_eq!(selected.bundle_digest(), None);
+    assert!(
+        registry
+            .verify_library(&StandardLibrary::Text.manifest(&limits).unwrap())
+            .is_err()
+    );
     for _ in 0..2 {
         let linked = registry.link_all_standard_libraries().unwrap();
         assert!(linked.by_digest().eq(expected.by_digest()));
@@ -29,10 +39,13 @@ fn matching_manifest_from_low_level_registration_does_not_grant_provenance() {
     let limits = Limits::default();
     let mut registry = NativeRegistry::new(&limits).unwrap();
     let legacy = link_mcp_content_library(&mut registry, &limits).unwrap();
-    let existing = StandardLibrary::McpContent.manifest(&limits).unwrap();
+    let extended = StandardLibrary::McpContent.manifest(&limits).unwrap();
     for (name, signature) in legacy.functions() {
-        assert_eq!(existing.function(name.as_str()), Some(signature));
+        assert_eq!(extended.function(name.as_str()), Some(signature));
     }
+    // Force a conflict at the end of staging to catch partial registrations.
+    let conflict = *StandardLibrary::all().last().unwrap();
+    let existing = conflict.manifest(&limits).unwrap();
     let functions = existing
         .functions()
         .iter()
@@ -54,7 +67,7 @@ fn matching_manifest_from_low_level_registration_does_not_grant_provenance() {
     ));
     registry.verify_library(&existing).unwrap();
     for &category in StandardLibrary::all() {
-        if category != StandardLibrary::McpContent {
+        if category != conflict {
             assert!(
                 registry
                     .verify_library(&category.manifest(&limits).unwrap())

@@ -1,5 +1,8 @@
 //! Bundle pins select a source namespace, not a new executable dependency.
 #[allow(dead_code)]
+#[path = "support/e2e.rs"]
+mod e2e;
+#[allow(dead_code)]
 mod support;
 use htlk::{compiler::Compiler, runtime::StandardLibrary};
 use htlk_executable::{ExpressionContext, Operation, cbor::Value};
@@ -224,7 +227,13 @@ fn append_preserves_prefix_and_distinct_keeps_encounter_order() {
 
 #[test]
 fn loop_carries_the_new_list_and_terminates_on_its_length() {
-    let (base, mut registry) = support::native_compiler();
+    use htlk_runtime::{
+        Runtime,
+        execution::{ExecutionConfig, ExecutionEngine},
+        records::{InputValue, RunStatus},
+    };
+    use std::{collections::BTreeMap, sync::Arc};
+    let (base, mut registry) = support::native_compiler_with_timeouts(30000, 10000);
     let mut config = base.config().clone();
     let list = registry
         .link_standard_library(StandardLibrary::List)
@@ -272,6 +281,48 @@ fn loop_carries_the_new_list_and_terminates_on_its_length() {
         &base.config().limits,
     )
     .unwrap();
+    actix::System::new().block_on(async {
+        let store = support::store::TestStore::in_memory(Default::default())
+            .await
+            .unwrap();
+        let runtime = Arc::new(
+            Runtime::new(
+                store.clone(),
+                Arc::new(registry),
+                Arc::new(e2e::Policy),
+                Default::default(),
+            )
+            .unwrap(),
+        );
+        let owner = e2e::caller();
+        runtime
+            .register_graph(&owner, compiled.executable_bytes(), &[])
+            .await
+            .unwrap();
+        let engine = ExecutionEngine::launch(runtime.clone(), ExecutionConfig::default()).unwrap();
+        let inputs = BTreeMap::from([(
+            "seed".parse().unwrap(),
+            InputValue::Inline(Value::Array(vec![])),
+        )]);
+        let run = runtime
+            .start_run(&owner, compiled.fingerprint, &inputs, "accumulate", None)
+            .await
+            .unwrap();
+        let view = e2e::terminal(&runtime, &run.run_id).await;
+        assert_eq!(view.header.status, RunStatus::Succeeded, "{view:#?}");
+        assert_eq!(
+            e2e::output(&runtime, &view, "items").await,
+            Value::Array((0..3).map(Value::Integer).collect())
+        );
+        engine.shutdown().await.unwrap();
+        e2e::assert_replay(&store, &run.run_id).await;
+        let retried = runtime
+            .start_run(&owner, compiled.fingerprint, &inputs, "accumulate", None)
+            .await
+            .unwrap();
+        assert_eq!(run.run_id, retried.run_id);
+        store.close().await.unwrap();
+    });
 }
 
 #[test]
