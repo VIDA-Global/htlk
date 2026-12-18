@@ -26,6 +26,61 @@ fn subscription_keys_are_independently_bounded_in_utf8_bytes_and_preserved_exact
 }
 
 #[test]
+fn task_wait_pages_and_reply_capacity_are_admitted_before_dispatch() {
+    let wait = |timeout, poll, page, bytes| {
+        McpTaskReceiverWait::with_page_ceiling(timeout, poll, page, bytes, 5)
+    };
+    wait(10, 10, 5, 256).unwrap();
+    for (timeout, poll, page, bytes) in [
+        (0, 1, 1, 256),
+        (10, 0, 1, 256),
+        (10, 11, 1, 256),
+        (10, 1, 0, 256),
+        (10, 1, 6, 256),
+        (10, 1, 5, 255),
+        (10, 1, 5, usize::MAX),
+    ] {
+        assert!(wait(timeout, poll, page, bytes).is_err());
+    }
+}
+
+#[test]
+fn transport_reserves_cover_every_cancel_slot_and_deadlines_fit_their_parent() {
+    let options = McpClientOptions {
+        cancel_slots: 3,
+        cancel_request_bytes: 100,
+        cancel_reply_bytes: 200,
+        cancel_reserve_bytes: 900,
+        timing: McpTiming {
+            shutdown: Duration::from_secs(1),
+            drain: Duration::from_secs(1),
+            stdin_close: Duration::from_millis(100),
+            transport_close: Duration::from_millis(100),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let create =
+        |options| McpClientConfig::with_options(Default::default(), BTreeMap::new(), None, options);
+    assert_eq!(create(options.clone()).unwrap().options().cancel_slots, 3);
+    for change in [
+        |o: &mut McpClientOptions| o.cancel_reserve_bytes -= 1,
+        |o: &mut McpClientOptions| o.cancel_slots = usize::MAX,
+        |o: &mut McpClientOptions| o.cancel_request_bytes = isize::MAX as usize,
+        |o: &mut McpClientOptions| o.timing.stdin_close += Duration::from_millis(1),
+        |o: &mut McpClientOptions| o.timing.drain += Duration::from_millis(1),
+        |o: &mut McpClientOptions| o.timing.task_poll = Duration::MAX,
+        |o: &mut McpClientOptions| o.graph_task_poll_ms = 0,
+        |o: &mut McpClientOptions| o.host_threads = 0,
+        |o: &mut McpClientOptions| o.oauth.bytes = 0,
+    ] {
+        let mut invalid = options.clone();
+        change(&mut invalid);
+        assert!(create(invalid).is_err());
+    }
+}
+
+#[test]
 fn client_capacity_is_admitted_before_channel_or_transport_allocation() {
     let exact = McpClientLimits {
         owner_identities: 65536,

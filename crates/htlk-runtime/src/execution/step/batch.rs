@@ -11,7 +11,7 @@ impl Tick<'_> {
         let mut plan = Box::pin(
             PURE_DRAFT.scope(
                 PureDraft {
-                    max_bytes: self.runtime.config.max_draft_bytes,
+                    max_bytes: self.runtime.options.max_draft_bytes,
                     ..Default::default()
                 }
                 .into(),

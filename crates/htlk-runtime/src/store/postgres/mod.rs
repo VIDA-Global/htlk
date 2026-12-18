@@ -7,7 +7,7 @@ mod values;
 use crate::{
     store::db::{self as store_db, Error, OperationMode, Value},
     store::worker,
-    store::{RecordKey, Store, StoreConfig, StoreError},
+    store::{RecordKey, Store, StoreConfig, StoreError, StoreOptions},
 };
 use client::{Client, Error as ClientError};
 use postgres::types::{ToSql, Type};
@@ -32,12 +32,7 @@ pub struct PostgresConfig {
     connection: String,
     /// Dedicated HTLK schema; an ASCII identifier of at most 63 bytes.
     pub schema: String,
-    /// Deployment ceiling for each database timeout.
-    pub max_timeout: Duration,
-    /// Prepared statement cache capacity. Zero disables caching.
-    pub statement_cache_capacity: usize,
-    /// Positive row count for each cursor fetch.
-    pub fetch_rows: usize,
+    options: PostgresOptions,
     /// Maximum time establishing a server connection.
     pub connect_timeout: Duration,
     /// Maximum time waiting for competing database authority.
@@ -47,16 +42,39 @@ pub struct PostgresConfig {
     /// Maximum duration of an admitted storage operation, excluding queue wait.
     pub operation_timeout: Duration,
 }
+/// Additional deployment budgets for PostgreSQL connections.
+#[derive(Clone, Debug)]
+pub struct PostgresOptions {
+    /// Deployment ceiling for each database timeout.
+    pub max_timeout: Duration,
+    /// Prepared statement cache capacity. Zero disables caching.
+    pub statement_cache_capacity: usize,
+    /// Positive row count for each cursor fetch.
+    pub fetch_rows: usize,
+}
+impl Default for PostgresOptions {
+    fn default() -> Self {
+        Self {
+            max_timeout: Duration::from_secs(300),
+            statement_cache_capacity: 256,
+            fetch_rows: 16,
+        }
+    }
+}
 impl PostgresConfig {
+    /// Selects connection budgets checked by store initialization and opening.
+    pub fn with_options(mut self, options: PostgresOptions) -> Self {
+        self.options = options;
+        self
+    }
+
     /// Creates explicit connection settings. Use `sslmode=disable` only for an
     /// intentionally unencrypted connection; the default requires verified TLS.
     pub fn new(connection: impl Into<String>) -> Self {
         Self {
             connection: connection.into(),
             schema: "htlk".into(),
-            max_timeout: Duration::from_secs(300),
-            statement_cache_capacity: 256,
-            fetch_rows: 16,
+            options: PostgresOptions::default(),
             connect_timeout: Duration::from_secs(5),
             lock_timeout: Duration::from_secs(5),
             statement_timeout: Duration::from_secs(30),
@@ -64,8 +82,8 @@ impl PostgresConfig {
         }
     }
     fn validate(&self) -> Result<(), StoreError> {
-        if self.fetch_rows == 0
-            || self.fetch_rows > i64::MAX as usize
+        if self.options.fetch_rows == 0
+            || self.options.fetch_rows > i64::MAX as usize
             || self.schema.is_empty()
             || self.schema.len() > 63
             || !self
@@ -73,20 +91,23 @@ impl PostgresConfig {
                 .bytes()
                 .enumerate()
                 .all(|(i, b)| b == b'_' || b.is_ascii_alphabetic() || (i > 0 && b.is_ascii_digit()))
-            || [
-                self.connect_timeout,
-                self.lock_timeout,
-                self.statement_timeout,
-                self.operation_timeout,
-            ]
-            .iter()
-            .any(|d| {
-                d.as_millis() == 0 || *d > self.max_timeout || d.as_millis() > i32::MAX as u128
-            })
+            || !self.valid_timeouts()
         {
             return Err(StoreError::Invalid);
         }
         Ok(())
+    }
+    fn valid_timeouts(&self) -> bool {
+        ![
+            self.connect_timeout,
+            self.lock_timeout,
+            self.statement_timeout,
+            self.operation_timeout,
+        ]
+        .iter()
+        .any(|d| {
+            d.as_millis() == 0 || *d > self.options.max_timeout || d.as_millis() > i32::MAX as u128
+        })
     }
 }
 impl fmt::Debug for PostgresConfig {
@@ -117,7 +138,18 @@ impl PostgresStore {
         settings: PostgresConfig,
         config: StoreConfig,
     ) -> Result<Self, StoreError> {
-        Self::connect(settings, config, true).await
+        Self::initialize_with_options(settings, config, StoreOptions::default()).await
+    }
+    /// Uses explicit store budgets when calling [`Self::initialize`].
+    ///
+    /// # Errors
+    /// Returns configuration, connection or schema errors.
+    pub async fn initialize_with_options(
+        settings: PostgresConfig,
+        config: StoreConfig,
+        options: StoreOptions,
+    ) -> Result<Self, StoreError> {
+        Self::connect(settings, config, options, true).await
     }
     /// Opens an existing recognized schema without creating database objects.
     ///
@@ -125,23 +157,35 @@ impl PostgresStore {
     /// Returns invalid settings, missing/incompatible schema, or database failure,
     /// including [`StoreError::CommitUnknown`] during the opening transaction.
     pub async fn open(settings: PostgresConfig, config: StoreConfig) -> Result<Self, StoreError> {
-        Self::connect(settings, config, false).await
+        Self::open_with_options(settings, config, StoreOptions::default()).await
+    }
+    /// Uses explicit store budgets when calling [`Self::open`].
+    ///
+    /// # Errors
+    /// Returns configuration, connection or schema errors.
+    pub async fn open_with_options(
+        settings: PostgresConfig,
+        config: StoreConfig,
+        options: StoreOptions,
+    ) -> Result<Self, StoreError> {
+        Self::connect(settings, config, options, false).await
     }
     async fn connect(
         settings: PostgresConfig,
         config: StoreConfig,
+        options: StoreOptions,
         initialize: bool,
     ) -> Result<Self, StoreError> {
         settings.validate()?;
-        super::validate_config(&config)?;
+        super::validate_config(&config, &options)?;
         let maximum =
             i64::try_from(config.limits.max_document_bytes).map_err(StoreError::invalid)?;
-        let connection = worker::Connection::start(config.queue_capacity, move || {
+        let connection = worker::Connection::start(options.queue_capacity, move || {
             Database::connect(settings, initialize, maximum)
                 .map(|db| store_db::Connection::Postgres(Box::new(db)))
         })
         .await?;
-        Ok(Self(Store::from_connection(connection, config)))
+        Ok(Self(Store::from_connection(connection, config, options)))
     }
     /// Drains queued work and closes this connection and its clones.
     ///
@@ -387,10 +431,10 @@ impl Database {
         }
         let statement = client.prepare(sql).map_err(pg_error)?;
         let mut statements = self.statements.borrow_mut();
-        if self.settings.statement_cache_capacity == 0 {
+        if self.settings.options.statement_cache_capacity == 0 {
             return Ok(statement);
         }
-        if statements.len() >= self.settings.statement_cache_capacity {
+        if statements.len() >= self.settings.options.statement_cache_capacity {
             statements.clear();
         }
         statements.insert(sql.into(), statement.clone());
@@ -457,7 +501,7 @@ impl Cursor<'_> {
                     .query(
                         &format!(
                             "FETCH FORWARD {} FROM {}",
-                            self.db.settings.fetch_rows, self.name
+                            self.db.settings.options.fetch_rows, self.name
                         ),
                         &[],
                     )

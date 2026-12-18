@@ -217,8 +217,11 @@ fn configuration_validation_and_debug_output_do_not_disclose_credentials() {
     assert_eq!(config.validate(), Err(StoreError::Invalid));
     config.operation_timeout = Duration::from_secs(301);
     assert_eq!(config.validate(), Err(StoreError::Invalid));
-    config.max_timeout = config.operation_timeout;
+    config = config.with_options(PostgresOptions {
+        max_timeout: Duration::from_secs(301),
+        ..Default::default()
+    });
     config.validate().unwrap();
-    config.fetch_rows = 0;
+    config.options.fetch_rows = 0;
     assert_eq!(config.validate(), Err(StoreError::Invalid));
 }

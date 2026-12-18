@@ -39,7 +39,9 @@ impl Wire {
             memory,
             _task_cancel_memory: task_cancel_memory,
             task_controls: Arc::new(tokio::sync::Semaphore::new(config.limits.pending_requests)),
-            task_cancel_controls: Arc::new(tokio::sync::Semaphore::new(config.limits.cancel_slots)),
+            task_cancel_controls: Arc::new(tokio::sync::Semaphore::new(
+                config.options.cancel_slots,
+            )),
             accepted_callbacks: Mutex::new(Default::default()),
             task_waits: Mutex::new(Default::default()),
             config,
@@ -112,7 +114,7 @@ impl Wire {
                     }
                     tokio::select! {
                         _ = watcher.stop.cancelled() => break,
-                        _ = tokio::time::sleep(watcher.config.limits.timing.owner_poll) => {}
+                        _ = tokio::time::sleep(watcher.config.options.timing.owner_poll) => {}
                     }
                 }
             });
@@ -129,7 +131,7 @@ fn reserve(
         Some(
             memory
                 .clone()
-                .try_acquire_many_owned(config.limits.cancel_reserve_bytes as u32)
+                .try_acquire_many_owned(config.options.cancel_reserve_bytes as u32)
                 .map_err(FailureCode::Budget.redact())?,
         )
     } else {

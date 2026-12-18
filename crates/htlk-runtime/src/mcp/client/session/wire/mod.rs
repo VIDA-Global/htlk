@@ -243,6 +243,9 @@ impl Wire {
     pub fn representation_limits(&self) -> &Limits {
         &self.limits
     }
+    pub fn client_options(&self) -> &McpClientOptions {
+        self.config.options()
+    }
     pub fn client_limits(&self) -> &McpClientLimits {
         &self.config.limits
     }
@@ -586,10 +589,10 @@ impl Wire {
         }
         self.end(McpSessionEnd::Cancelled);
         self.fail_pending(FailureCode::McpTransport);
-        let _ = tokio::time::timeout(self.config.limits.timing.transport_close, async {
+        let _ = tokio::time::timeout(self.config.options.timing.transport_close, async {
             match &self.transport {
                 Transport::Stdio { input, child } => {
-                    let _ = tokio::time::timeout(self.config.limits.timing.stdin_close, async {
+                    let _ = tokio::time::timeout(self.config.options.timing.stdin_close, async {
                         let _ = input.lock().await.shutdown().await;
                     })
                     .await;
@@ -603,7 +606,7 @@ impl Wire {
             && let Ok(now) = persistence.clock.now_ms()
         {
             let _ = tokio::time::timeout(
-                self.config.limits.timing.epoch_close,
+                self.config.options.timing.epoch_close,
                 persistence
                     .store
                     .close_mcp_epoch(&self.owner, session.id, now),

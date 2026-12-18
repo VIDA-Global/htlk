@@ -116,7 +116,6 @@ fn compiler() -> Result<(Compiler, Arc<NativeRegistry>)> {
         profile,
         policy,
         libraries: BTreeMap::new(),
-        default_mcp_retry: Default::default(),
         mcp_result_policies: BTreeMap::new(),
         mcp_result_documents: BTreeMap::new(),
         limits,

@@ -37,33 +37,39 @@ Configure each instance before opening its store or launching its engine. Start
 with Rust defaults and override only the fields your host owns. For example:
 
 ```rust
-use htlk_runtime::{RuntimeConfig, execution::ExecutionConfig, store::StoreConfig};
+use htlk_runtime::{RuntimeConfig, execution::{ExecutionConfig, ExecutionOptions}, store::StoreOptions};
 use std::time::Duration;
 
-let store = StoreConfig { queue_capacity: 64, ..Default::default() };
+let store_options = StoreOptions { queue_capacity: 64, ..Default::default() };
 let runtime = RuntimeConfig { max_cached_executables: 32, ..Default::default() };
 let engine = ExecutionConfig {
     workers: 4,
+    ..Default::default()
+};
+let scheduling = ExecutionOptions {
     reconciliation_interval: Duration::from_millis(500),
     ..Default::default()
 };
 ```
 
-`RuntimeConfig` controls cache admission, retention, cancellation, quiescent
-observations and speculative batch bytes. `ExecutionConfig` checks worker, run,
-attachment, lease and polling settings against host ceilings. Its `working`
+Pass `StoreOptions` to `Store::open_with_options` or `Store::in_memory_with_options`.
+Use `Runtime::with_options` to supply `RuntimeOptions` for the cache ceiling,
+quiescent observations and speculative batch bytes. `RuntimeConfig` retains
+cache size, retention and cancellation settings. `ExecutionEngine::launch_with_options`
+checks `ExecutionConfig` against the worker, run, attachment, lease and polling
+ceilings in `ExecutionOptions`. Its `working`
 budgets limit rebuildable records, dependencies and bytes per coordinator.
 Idle reconciliation uses the longer of the active poll and reconciliation intervals.
 
-`StoreConfig` checks `max_page_size` against `page_ceiling` and SQLite's
+Storage checks `StoreConfig::max_page_size` against `StoreOptions::page_ceiling` and SQLite's
 `busy_timeout` against `max_busy_timeout`. `checkpoint_group_size` limits grouped
-reads. PostgreSQL uses `PostgresConfig::max_timeout` for its four deadlines;
+reads. Pass `PostgresOptions` to `PostgresConfig::with_options` to set `max_timeout` for all four deadlines;
 `fetch_rows` and `statement_cache_capacity` control cursor and cache usage.
 Use `StorePartitions::with_limit` for a custom partition count.
 
 Compiler `FrontendLimits`, native schema and regex options, `InferenceLimits`,
 codec `Limits`, evaluator policy and `ExtractionLimits` are independent budgets.
-Set `CompilerConfig::default_mcp_retry` to `Default::default()` for one attempt.
+`Compiler::new` uses one attempt. Use `Compiler::with_default_mcp_retry` to override it.
 A custom `RetryPolicy` is emitted only where source omits `retry`; it changes
 the compiled fingerprint. Runtime admission checks the emitted policy independently.
 
@@ -385,7 +391,7 @@ checks the producing run. Keep original protection when presenting selected cont
 `ContentResult::Unavailable` distinguishes `Expired`, `NotRetained` and `TooLarge`.
 An old pin does not hold bytes: current expiry still applies, and content is never
 truncated or regenerated. A policy refusal is `InspectionError::Denied`, not missing
-content. `StoreConfig::inspection_page_size` defaults to 256 entries and
+content. `StoreOptions::inspection_page_size` defaults to 256 entries and
 `inspection_content_bytes` to 1 MiB, subject to the store page and codec ceilings.
 Token conversion defaults to 16 KiB within caller limits. Use `encode_with_limits`
 and `decode_with_limits` with an explicit token codec budget to override that cap.

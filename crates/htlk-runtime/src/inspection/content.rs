@@ -20,7 +20,7 @@ impl Inspector {
                 > self
                     .limits()
                     .max_document_bytes
-                    .min(self.store.config().inspection_content_bytes)
+                    .min(self.store.options().inspection_content_bytes)
         {
             return Err(InspectionError::InvalidRequest);
         }

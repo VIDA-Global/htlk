@@ -4,6 +4,7 @@ impl Store {
     pub(super) async fn initialize(
         connection: Connection,
         config: StoreConfig,
+        options: StoreOptions,
         memory: bool,
     ) -> Result<Self, StoreError> {
         let busy = config.busy_timeout;
@@ -22,7 +23,7 @@ impl Store {
             })
             .await
             .map_err(StoreError::from_worker)?;
-        Ok(Self::from_connection(connection, config))
+        Ok(Self::from_connection(connection, config, options))
     }
 }
 fn schema(db: &mut rusqlite::Connection) -> Result<(), StoreError> {

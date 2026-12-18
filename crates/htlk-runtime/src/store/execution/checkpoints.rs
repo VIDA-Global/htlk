@@ -20,7 +20,7 @@ impl SqliteStore {
                 > self
                     .config
                     .max_page_size
-                    .min(self.config.checkpoint_group_size)
+                    .min(self.options.checkpoint_group_size)
         {
             return Err(StoreError::Invalid);
         }

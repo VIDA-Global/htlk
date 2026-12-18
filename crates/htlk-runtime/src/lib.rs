@@ -50,7 +50,7 @@ pub use native::{
 pub use run::{RunStartRequest, RunStarted};
 pub use runtime::{
     Attestation, Authorization, GraphRegistration, HostContext, Runtime, RuntimeConfig,
-    RuntimeError, RuntimePolicy,
+    RuntimeError, RuntimeOptions, RuntimePolicy,
 };
 pub use runtime_type::schema::SchemaProjection;
 pub use runtime_type::{project_typed_value, validate_typed_value};

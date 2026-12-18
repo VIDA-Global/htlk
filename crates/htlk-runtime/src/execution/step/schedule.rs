@@ -327,7 +327,7 @@ impl Tick<'_> {
         }
         if external {
             let mut observations = runtime.quiescent.lock().map_err(RuntimeError::invariant)?;
-            if observations.len() >= runtime.config.max_quiescent_runs
+            if observations.len() >= runtime.options.max_quiescent_runs
                 && !observations.contains_key(lease.run_id())
             {
                 observations.pop_first();
@@ -407,7 +407,7 @@ async fn scheduling_invocations(
             .store
             .config()
             .max_page_size
-            .min(runtime.store.config().checkpoint_group_size),
+            .min(runtime.store.options().checkpoint_group_size),
     ) {
         let mut cold = BTreeMap::new();
         for node in group {

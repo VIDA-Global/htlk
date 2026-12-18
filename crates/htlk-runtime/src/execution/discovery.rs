@@ -92,7 +92,7 @@ impl Supervisor {
                 self.next_eligible = Some(self.next_eligible.map_or(next, |old| old.min(next)));
             }
             if ready.len() < room {
-                delay = delay.max(self.config.reconciliation_interval);
+                delay = delay.max(self.options.reconciliation_interval);
             }
             self.start_ready(ctx, ready);
         } else {
@@ -109,6 +109,7 @@ impl Supervisor {
                 stop: Arc::new(crate::mcp::McpCancellation::linked(&self.stop)),
                 runtime: self.runtime.clone(),
                 config: self.config.clone(),
+                options: self.options.clone(),
                 run: run.clone(),
                 owner,
                 state: CoordinationState::Acquiring,
@@ -122,7 +123,7 @@ impl Supervisor {
                 deadlines: None,
                 deadline_wake: None,
                 deadline_hint: None,
-                working: Some(working::WorkingSet::new(self.config.working)),
+                working: Some(working::WorkingSet::new(self.options.working)),
             }
             .start();
             self.active.insert(run, address);
