@@ -1,0 +1,108 @@
+//! Trusted standard function libraries. Discovery never installs native code.
+use crate::{NativeRegistry, NativeRegistryError as Error, link_mcp_content_library};
+use htlk_executable::{Library, cbor::Limits, digest::Digest};
+use std::collections::{BTreeMap, BTreeSet};
+
+macro_rules! inventory {
+    ($($variant:ident => ($id:literal, $alias:literal, $link:path)),+ $(,)?) => {
+        /// Individually pinnable shipped function libraries.
+        #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
+        pub enum StandardLibrary {
+            $(#[doc = $id] $variant,)+
+        }
+
+        impl StandardLibrary {
+            /// Every shipped category, in catalog order.
+            pub const fn all() -> &'static [Self] {
+                &[$(Self::$variant,)+]
+            }
+            /// Canonical manifest identifier.
+            pub const fn id(self) -> &'static str {
+                match self { $(Self::$variant => $id,)+ }
+            }
+            /// Canonical source namespace within the standard bundle.
+            pub const fn alias(self) -> &'static str {
+                match self { $(Self::$variant => $alias,)+ }
+            }
+            pub(crate) fn stage(self, registry: &mut NativeRegistry, limits: &Limits)
+                -> Result<Library, Error> {
+                match self { $(Self::$variant => $link(registry, limits),)+ }
+            }
+        }
+    }
+}
+
+inventory! {
+    McpContent => ("htlk.mcp-content", "content", link_mcp_content_library),
+}
+
+impl StandardLibrary {
+    /// Build and validate the exact manifest without modifying a host registry.
+    ///
+    /// # Errors
+    /// Returns metadata or admission limit errors.
+    pub fn manifest(self, limits: &Limits) -> Result<Library, Error> {
+        self.stage(&mut NativeRegistry::new(limits)?, limits)
+    }
+}
+
+/// Explicit host selection. The default leaves only the evaluator core.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum StandardLibrarySelection {
+    /// No standard implementations.
+    #[default]
+    None,
+    /// The specified subset.
+    Only(BTreeSet<StandardLibrary>),
+    /// All categories shipped by this build.
+    All,
+}
+
+/// Validated manifest set for compiler configuration and source pins.
+#[derive(Debug, Default)]
+pub struct StandardLibraryCatalog(pub(crate) BTreeMap<StandardLibrary, Library>);
+
+impl StandardLibraryCatalog {
+    /// Discover selected manifests without requiring a runtime host.
+    ///
+    /// # Errors
+    /// Returns metadata or cumulative admission limit errors.
+    pub fn discover(selection: StandardLibrarySelection, limits: &Limits) -> Result<Self, Error> {
+        Self::stage(selection, limits).map(|(catalog, _)| catalog)
+    }
+
+    pub(crate) fn stage(
+        selection: StandardLibrarySelection,
+        limits: &Limits,
+    ) -> Result<(Self, NativeRegistry), Error> {
+        let selected = match selection {
+            StandardLibrarySelection::None => BTreeSet::new(),
+            StandardLibrarySelection::All => StandardLibrary::all().iter().copied().collect(),
+            StandardLibrarySelection::Only(categories) => categories,
+        };
+        let mut staging = NativeRegistry::new(limits)?;
+        let mut catalog = Self::default();
+        for category in selected {
+            let library = category.stage(&mut staging, limits)?;
+            if library.library_id() != category.id() {
+                return Err(Error::ManifestMismatch);
+            }
+            catalog.0.insert(category, library);
+        }
+        Ok((catalog, staging))
+    }
+
+    /// Iterate over the category and exact manifest in stable order.
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = (StandardLibrary, &Library)> {
+        self.0
+            .iter()
+            .map(|(category, library)| (*category, library))
+    }
+
+    /// Export the selected manifests for the compiler's library map.
+    pub fn by_digest(&self) -> impl Iterator<Item = (Digest, Library)> + '_ {
+        self.0
+            .values()
+            .map(|library| (library.implementation_digest(), library.clone()))
+    }
+}

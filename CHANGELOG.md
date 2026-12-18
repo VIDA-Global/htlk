@@ -41,6 +41,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Discover exact shipped manifests through `StandardLibraryCatalog` for compiler configuration.
+
 - Declare pinned function libraries with `function_library` and `functions.library`.
   Existing `predicate_library` declarations produce the same executable.
 

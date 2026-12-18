@@ -21,6 +21,8 @@ mod run;
 mod runtime;
 mod runtime_type;
 pub mod source;
+pub mod stdlib;
+pub use stdlib::{StandardLibrary, StandardLibraryCatalog, StandardLibrarySelection};
 pub mod store;
 mod uri_template;
 mod verified;
