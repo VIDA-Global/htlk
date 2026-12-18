@@ -4,6 +4,22 @@ Use [CONTRIBUTING.md](../CONTRIBUTING.md#development) for the complete required
 repository checks. This guide explains what those checks establish, the behavioral
 coverage map, instrumented measurements, and intentional fixture updates.
 
+## Test reliability
+
+Name a test for the behavior it proves. Separate setup, action and assertions,
+and check an observable result rather than duplicating implementation logic.
+Use isolated stores and controlled local peers. Prefer bounded waits on events
+to arbitrary sleeps; clean up processes, threads and temporary data on failure.
+For generated inputs record the seed and retain a minimized regression case.
+Preserve first-attempt failures when retrying. Review recurring failures and
+duration changes against the same backend and environment before diagnosing
+flakiness. Do not silence failures with `#[ignore]`.
+
+Run `bash tools/quality.sh policy "$base"` from the
+[quality environment](quality-gates.md#reproduce-a-candidate) to exercise the
+quality checks themselves. Negative cases cover rejected dependencies, transferred
+lint suppressions, malformed files, workflow failures and weakened limits.
+
 ## Goals and measurement
 
 CI and release validation enforce per-crate coverage thresholds from

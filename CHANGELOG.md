@@ -41,6 +41,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Share local and CI checks for crate boundaries, tracked file hygiene and
+  Rust lint exceptions. Report design and churn hotspots for review.
+
 - Inspect prompt placeholders through `htlk.template`. Standard fallback calls
   skip unselected expressions, including their input reads.
 
