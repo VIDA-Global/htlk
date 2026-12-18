@@ -1,10 +1,11 @@
 //! Trusted standard function libraries. Discovery never installs native code.
-use crate::{NativeRegistry, NativeRegistryError as Error, link_mcp_content_library};
+use crate::{NativeRegistry, NativeRegistryError as Error};
 use htlk_executable::{Library, cbor::Limits, digest::Digest};
 use std::collections::{BTreeMap, BTreeSet};
 #[macro_use]
 mod support;
 mod compare;
+mod content;
 mod convert;
 mod json;
 mod list;
@@ -17,6 +18,7 @@ mod schema;
 mod sets;
 mod strings;
 mod types;
+mod validation;
 
 macro_rules! inventory {
     ($($variant:ident => ($id:literal, $alias:literal, $link:path)),+ $(,)?) => {
@@ -48,7 +50,8 @@ macro_rules! inventory {
 }
 
 inventory! {
-    McpContent => ("htlk.mcp-content", "content", link_mcp_content_library),
+    McpContent => ("htlk.mcp-content", "content", content::link),
+    McpValidation => ("htlk.mcp-validation", "validation", validation::link),
     List => ("htlk.list", "list", list::link),
     Logic => ("htlk.logic", "logic", logic::link),
     Compare => ("htlk.compare", "compare", compare::link),

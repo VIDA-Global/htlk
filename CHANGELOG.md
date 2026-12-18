@@ -41,6 +41,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Select extended `htlk.mcp-content` version 2 and `htlk.mcp-validation` through
+  the standard catalog. The original version 1 entry point remains available.
+
 - Use `htlk.json` for strict parsing, pointers and patches, and `htlk.schema`
   for validation and diagnostics at already admitted retrieval roots.
 

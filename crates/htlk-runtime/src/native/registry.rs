@@ -66,6 +66,15 @@ pub struct NativeRegistry {
     policies: BTreeSet<Digest>,
 }
 impl NativeRegistry {
+    pub(crate) fn into_functions(
+        mut self,
+        id: Digest,
+    ) -> Result<BTreeMap<Identifier, NativeFunction>, NativeRegistryError> {
+        self.libraries
+            .remove(&id)
+            .map(|entry| entry.functions)
+            .ok_or(NativeRegistryError::UnknownLibrary)
+    }
     /// Creates an empty registry under validated host admission limits.
     ///
     /// # Errors

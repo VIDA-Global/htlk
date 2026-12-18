@@ -201,8 +201,21 @@ pub(super) fn install(
         hash.update((bytes.len() as u64).to_be_bytes());
         hash.update(bytes);
     }
-    let mut signatures = Vec::new();
-    let mut functions = BTreeMap::new();
+    let (version, mut signatures, mut functions) = if id == "htlk.mcp-content" {
+        let mut legacy = NativeRegistry::new(limits)?;
+        let original = crate::link_mcp_content_library(&mut legacy, limits)?;
+        hash.update(original.implementation_digest().as_bytes());
+        (
+            "2",
+            original.functions().to_vec(),
+            legacy.into_functions(original.implementation_digest())?,
+        )
+    } else {
+        ("1", Vec::new(), BTreeMap::new())
+    };
+    if id == "htlk.mcp-validation" {
+        hash.update(include_bytes!("schema.rs"));
+    }
     for def in definitions {
         let name: Identifier = def.name.parse().expect("fixed function name");
         let mut vars = BTreeSet::new();
@@ -219,7 +232,7 @@ pub(super) fn install(
     }
     let manifest = Library::new(
         id.into(),
-        "1".into(),
+        version.into(),
         Digest::from_bytes(hash.finalize().into()),
         signatures,
         limits,

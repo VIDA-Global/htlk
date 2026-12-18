@@ -221,6 +221,7 @@ fn standard_bundle_lowers_to_only_the_reached_manifest() {
             "functions.library(\"htlk.mcp-content\")",
         )
         .replace(&pin.to_string(), &digest.to_string())
+        .replace("version=\"1\"", "version=\"2\"")
         .replace("std.content.", "std.");
     let compiled = compiler
         .compile_source(&source, &support::catalogs())

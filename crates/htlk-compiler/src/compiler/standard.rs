@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 // Independently check the compiler's expected category IDs and aliases.
 const CATEGORIES: &[(&str, &str)] = &[
     ("content", "htlk.mcp-content"),
+    ("validation", "htlk.mcp-validation"),
     ("list", "htlk.list"),
     ("logic", "htlk.logic"),
     ("compare", "htlk.compare"),
@@ -30,7 +31,11 @@ impl Bundle {
     pub(super) fn resolve(config: &CompilerConfig) -> Option<Self> {
         let mut members = BTreeMap::new();
         for &(alias, id) in CATEGORIES {
-            let mut candidates = config.libraries.values().filter(|l| l.library_id() == id);
+            let version = if id == "htlk.mcp-content" { "2" } else { "1" };
+            let mut candidates = config
+                .libraries
+                .values()
+                .filter(|l| l.library_id() == id && l.version() == version);
             let manifest = candidates.next()?;
             if candidates.next().is_some() {
                 return None;

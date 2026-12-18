@@ -28,7 +28,26 @@ fn selective_then_all_is_idempotent_and_matches_compiler_discovery() {
 fn matching_manifest_from_low_level_registration_does_not_grant_provenance() {
     let limits = Limits::default();
     let mut registry = NativeRegistry::new(&limits).unwrap();
-    let existing = link_mcp_content_library(&mut registry, &limits).unwrap();
+    let legacy = link_mcp_content_library(&mut registry, &limits).unwrap();
+    let existing = StandardLibrary::McpContent.manifest(&limits).unwrap();
+    for (name, signature) in legacy.functions() {
+        assert_eq!(existing.function(name.as_str()), Some(signature));
+    }
+    let functions = existing
+        .functions()
+        .iter()
+        .map(|(name, _)| {
+            (
+                name.clone(),
+                htlk_runtime::NativeFunction::new(
+                    |_, _, _| Err(htlk_runtime::EvaluationError::OperandType),
+                    1,
+                )
+                .unwrap(),
+            )
+        })
+        .collect();
+    registry.register(existing.clone(), functions).unwrap();
     assert!(matches!(
         registry.link_all_standard_libraries(),
         Err(NativeRegistryError::DuplicateLibrary)
