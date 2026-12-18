@@ -770,7 +770,14 @@ impl Inspector {
         Ok(())
     }
     fn limit(&self, limit: usize) -> Result<()> {
-        if limit == 0 || limit > self.store.config().max_page_size.min(256) {
+        if limit == 0
+            || limit
+                > self
+                    .store
+                    .config()
+                    .max_page_size
+                    .min(self.store.config().inspection_page_size)
+        {
             return Err(InspectionError::InvalidRequest);
         }
         Ok(())

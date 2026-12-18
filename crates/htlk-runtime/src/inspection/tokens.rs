@@ -9,10 +9,10 @@ fn limits(limits: &Limits) -> Limits {
     limits
 }
 fn encode(value: &Value, l: &Limits) -> Result<Vec<u8>> {
-    cbor::encode(value, &limits(l)).map_err(|_| InspectionError::InvalidReference)
+    cbor::encode(value, l).map_err(|_| InspectionError::InvalidReference)
 }
 fn decode(bytes: &[u8], l: &Limits) -> Result<Value> {
-    cbor::decode(bytes, &limits(l)).map_err(|_| InspectionError::InvalidReference)
+    cbor::decode(bytes, l).map_err(|_| InspectionError::InvalidReference)
 }
 fn text(s: impl ToString) -> Value {
     Value::Text(s.to_string())
@@ -170,7 +170,14 @@ impl Reference {
     ///
     /// # Errors
     /// Returns representation/codec limits.
-    pub fn encode(&self, limits: &Limits) -> Result<Vec<u8>> {
+    pub fn encode(&self, codec: &Limits) -> Result<Vec<u8>> {
+        self.encode_with_limits(&limits(codec))
+    }
+    /// Encode using the supplied token budget instead of the default 16 KiB cap.
+    ///
+    /// # Errors
+    /// Returns representation or codec errors.
+    pub fn encode_with_limits(&self, limits: &Limits) -> Result<Vec<u8>> {
         encode(&reference_value(self), limits)
     }
     /// Decode bounded identity fields without granting access or trusting their
@@ -178,7 +185,14 @@ impl Reference {
     ///
     /// # Errors
     /// Returns malformed/version/identifier/codec failures.
-    pub fn decode(bytes: &[u8], limits: &Limits) -> Result<Self> {
+    pub fn decode(bytes: &[u8], codec: &Limits) -> Result<Self> {
+        Self::decode_with_limits(bytes, &limits(codec))
+    }
+    /// Decode using the supplied token budget instead of the default 16 KiB cap.
+    ///
+    /// # Errors
+    /// Returns malformed token or codec errors.
+    pub fn decode_with_limits(bytes: &[u8], limits: &Limits) -> Result<Self> {
         let value = decode(bytes, limits)?;
         let a = fields(&value, 6)?;
         let namespace = reference_namespace(a)?;
@@ -207,7 +221,14 @@ impl Cursor {
     ///
     /// # Errors
     /// Returns codec/representation limits.
-    pub fn encode(&self, limits: &Limits) -> Result<Vec<u8>> {
+    pub fn encode(&self, codec: &Limits) -> Result<Vec<u8>> {
+        self.encode_with_limits(&limits(codec))
+    }
+    /// Encode using the supplied token budget instead of the default 16 KiB cap.
+    ///
+    /// # Errors
+    /// Returns representation or codec errors.
+    pub fn encode_with_limits(&self, limits: &Limits) -> Result<Vec<u8>> {
         encode(
             &array(vec![
                 text("htlk.inspection.cursor.1"),
@@ -223,7 +244,14 @@ impl Cursor {
     ///
     /// # Errors
     /// Returns invalid shape/version/cursor/codec limits.
-    pub fn decode(bytes: &[u8], limits: &Limits) -> Result<Self> {
+    pub fn decode(bytes: &[u8], codec: &Limits) -> Result<Self> {
+        Self::decode_with_limits(bytes, &limits(codec))
+    }
+    /// Decode using the supplied token budget instead of the default 16 KiB cap.
+    ///
+    /// # Errors
+    /// Returns malformed token or codec errors.
+    pub fn decode_with_limits(bytes: &[u8], limits: &Limits) -> Result<Self> {
         let parse = || {
             let value = decode(bytes, limits)?;
             let a = fields(&value, 5)?;
@@ -245,7 +273,14 @@ impl ChangeCursor {
     ///
     /// # Errors
     /// Returns codec/representation limits.
-    pub fn encode(&self, limits: &Limits) -> Result<Vec<u8>> {
+    pub fn encode(&self, codec: &Limits) -> Result<Vec<u8>> {
+        self.encode_with_limits(&limits(codec))
+    }
+    /// Encode using the supplied token budget instead of the default 16 KiB cap.
+    ///
+    /// # Errors
+    /// Returns representation or codec errors.
+    pub fn encode_with_limits(&self, limits: &Limits) -> Result<Vec<u8>> {
         encode(
             &array(vec![
                 text("htlk.inspection.changes.1"),
@@ -259,7 +294,14 @@ impl ChangeCursor {
     ///
     /// # Errors
     /// Returns invalid shape/version/offset/codec limits.
-    pub fn decode(bytes: &[u8], limits: &Limits) -> Result<Self> {
+    pub fn decode(bytes: &[u8], codec: &Limits) -> Result<Self> {
+        Self::decode_with_limits(bytes, &limits(codec))
+    }
+    /// Decode using the supplied token budget instead of the default 16 KiB cap.
+    ///
+    /// # Errors
+    /// Returns malformed token or codec errors.
+    pub fn decode_with_limits(bytes: &[u8], limits: &Limits) -> Result<Self> {
         let parse = || {
             let value = decode(bytes, limits)?;
             let a = fields(&value, 3)?;

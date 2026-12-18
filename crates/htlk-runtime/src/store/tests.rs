@@ -710,7 +710,7 @@ fn failed_fence_commit_rolls_back_owner_sequence_and_timestamp_together() {
 fn foreign_and_future_databases_are_rejected_without_relabeling() {
     actix::System::new().block_on(async {
         let temporary = TempDb::new();
-        let raw = Connection::open(temporary.path()).await.unwrap();
+        let raw = Connection::open(temporary.path(), 1).await.unwrap();
         raw.call(|db| {
             db.execute_batch(
                 "CREATE TABLE unrelated(value TEXT); INSERT INTO unrelated VALUES('keep');",
@@ -750,7 +750,7 @@ fn incompatible_development_versions_are_rejected_without_migrating_run_authorit
     actix::System::new().block_on(async {
         for version in 1..SCHEMA_VERSION {
             let temporary = TempDb::new();
-            let raw = Connection::open(temporary.path()).await.unwrap();
+            let raw = Connection::open(temporary.path(), 1).await.unwrap();
             let run = seed("legacy");
             let legacy = run.clone();
             raw.call(move |db| legacy_database(db, version, legacy))

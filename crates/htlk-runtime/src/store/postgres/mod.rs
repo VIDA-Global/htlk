@@ -32,6 +32,12 @@ pub struct PostgresConfig {
     connection: String,
     /// Dedicated HTLK schema; an ASCII identifier of at most 63 bytes.
     pub schema: String,
+    /// Deployment ceiling for each database timeout.
+    pub max_timeout: Duration,
+    /// Prepared statement cache capacity. Zero disables caching.
+    pub statement_cache_capacity: usize,
+    /// Positive row count for each cursor fetch.
+    pub fetch_rows: usize,
     /// Maximum time establishing a server connection.
     pub connect_timeout: Duration,
     /// Maximum time waiting for competing database authority.
@@ -48,6 +54,9 @@ impl PostgresConfig {
         Self {
             connection: connection.into(),
             schema: "htlk".into(),
+            max_timeout: Duration::from_secs(300),
+            statement_cache_capacity: 256,
+            fetch_rows: 16,
             connect_timeout: Duration::from_secs(5),
             lock_timeout: Duration::from_secs(5),
             statement_timeout: Duration::from_secs(30),
@@ -55,7 +64,9 @@ impl PostgresConfig {
         }
     }
     fn validate(&self) -> Result<(), StoreError> {
-        if self.schema.is_empty()
+        if self.fetch_rows == 0
+            || self.fetch_rows > i64::MAX as usize
+            || self.schema.is_empty()
             || self.schema.len() > 63
             || !self
                 .schema
@@ -69,7 +80,9 @@ impl PostgresConfig {
                 self.operation_timeout,
             ]
             .iter()
-            .any(|d| d.is_zero() || *d > Duration::from_secs(300))
+            .any(|d| {
+                d.as_millis() == 0 || *d > self.max_timeout || d.as_millis() > i32::MAX as u128
+            })
         {
             return Err(StoreError::Invalid);
         }
@@ -123,7 +136,7 @@ impl PostgresStore {
         super::validate_config(&config)?;
         let maximum =
             i64::try_from(config.limits.max_document_bytes).map_err(StoreError::invalid)?;
-        let connection = worker::Connection::start(move || {
+        let connection = worker::Connection::start(config.queue_capacity, move || {
             Database::connect(settings, initialize, maximum)
                 .map(|db| store_db::Connection::Postgres(Box::new(db)))
         })
@@ -374,7 +387,10 @@ impl Database {
         }
         let statement = client.prepare(sql).map_err(pg_error)?;
         let mut statements = self.statements.borrow_mut();
-        if statements.len() >= 256 {
+        if self.settings.statement_cache_capacity == 0 {
+            return Ok(statement);
+        }
+        if statements.len() >= self.settings.statement_cache_capacity {
             statements.clear();
         }
         statements.insert(sql.into(), statement.clone());
@@ -438,7 +454,13 @@ impl Cursor<'_> {
                 self.db
                     .client
                     .borrow_mut()
-                    .query(&format!("FETCH FORWARD 16 FROM {}", self.name), &[])
+                    .query(
+                        &format!(
+                            "FETCH FORWARD {} FROM {}",
+                            self.db.settings.fetch_rows, self.name
+                        ),
+                        &[],
+                    )
                     .map_err(pg_error)?,
             );
         }

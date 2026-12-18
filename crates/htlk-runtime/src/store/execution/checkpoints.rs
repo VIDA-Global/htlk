@@ -15,7 +15,13 @@ impl SqliteStore {
         run: &RunId,
         ids: Vec<String>,
     ) -> Result<Option<Vec<StoredRecord>>, StoreError> {
-        if ids.len() < 2 || ids.len() > self.config.max_page_size.min(16) {
+        if ids.len() < 2
+            || ids.len()
+                > self
+                    .config
+                    .max_page_size
+                    .min(self.config.checkpoint_group_size)
+        {
             return Err(StoreError::Invalid);
         }
         let run = run.clone();

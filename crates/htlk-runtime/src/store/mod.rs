@@ -83,6 +83,16 @@ pub struct StoreConfig {
     /// How long a competing SQLite writer may delay an operation. PostgreSQL uses
     /// its separate `PostgresConfig::lock_timeout` setting.
     pub busy_timeout: Duration,
+    /// Deployment ceiling for the SQLite writer wait.
+    pub max_busy_timeout: Duration,
+    /// Waiting operations per shared connection, excluding the active operation.
+    pub queue_capacity: usize,
+    /// Deployment page ceiling. Canonical page accounting supports up to 65535 rows.
+    pub page_ceiling: usize,
+    /// Additional limit on inspection page requests.
+    pub inspection_page_size: usize,
+    /// Maximum grouped invocation reads, also bounded by the page size.
+    pub checkpoint_group_size: usize,
     /// Maximum rows returned by a journal, outbox or inspection read; filtered
     /// inspection run pages also bound the number of candidate headers examined.
     pub max_page_size: usize,
@@ -92,6 +102,11 @@ impl Default for StoreConfig {
         Self {
             limits: Limits::default(),
             busy_timeout: Duration::from_secs(5),
+            max_busy_timeout: Duration::from_secs(60),
+            queue_capacity: 256,
+            page_ceiling: 4096,
+            inspection_page_size: 256,
+            checkpoint_group_size: 16,
             max_page_size: 256,
         }
     }
@@ -150,7 +165,7 @@ impl Store {
     /// Returns invalid configuration, database identity/version or SQLite failures.
     pub async fn open(path: impl AsRef<Path>, config: StoreConfig) -> Result<Self, StoreError> {
         validate_config(&config)?;
-        let connection = Connection::open(path).await?;
+        let connection = Connection::open(path, config.queue_capacity).await?;
         Self::initialize(connection, config, false).await
     }
     /// Opens an isolated ephemeral store with the same transactional semantics.
@@ -160,7 +175,12 @@ impl Store {
     /// Returns invalid configuration or SQLite failures.
     pub async fn in_memory(config: StoreConfig) -> Result<Self, StoreError> {
         validate_config(&config)?;
-        Self::initialize(Connection::open_in_memory().await?, config, true).await
+        Self::initialize(
+            Connection::open_in_memory(config.queue_capacity).await?,
+            config,
+            true,
+        )
+        .await
     }
     pub(crate) fn from_connection(connection: Connection, config: StoreConfig) -> Self {
         Self {
@@ -393,8 +413,14 @@ fn check_lease_times(now: i64, expiry: i64) -> Result<(), StoreError> {
 pub(crate) fn validate_config(config: &StoreConfig) -> Result<(), StoreError> {
     config.limits.validate()?;
     if config.max_page_size == 0
-        || config.max_page_size > 4096
-        || config.busy_timeout > Duration::from_secs(60)
+        || config.max_page_size > config.page_ceiling
+        || config.max_page_size > u16::MAX as usize
+        || config.busy_timeout > config.max_busy_timeout
+        || config.busy_timeout.as_millis() > i32::MAX as u128
+        || !(1..=tokio::sync::Semaphore::MAX_PERMITS).contains(&config.queue_capacity)
+        || config.inspection_page_size == 0
+        || config.checkpoint_group_size == 0
+        || config.checkpoint_group_size > 32765
     {
         return Err(StoreError::Invalid);
     }

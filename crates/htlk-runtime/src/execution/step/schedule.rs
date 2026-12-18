@@ -402,7 +402,13 @@ async fn scheduling_invocations(
     nodes: &[Node],
 ) -> Result<BTreeMap<Identifier, StoredRecord>, RuntimeError> {
     let mut records = BTreeMap::new();
-    for group in nodes.chunks(runtime.store.config().max_page_size.min(16)) {
+    for group in nodes.chunks(
+        runtime
+            .store
+            .config()
+            .max_page_size
+            .min(runtime.store.config().checkpoint_group_size),
+    ) {
         let mut cold = BTreeMap::new();
         for node in group {
             let invocation = InvocationId::new(scope, node.id(), &runtime.config.limits)
