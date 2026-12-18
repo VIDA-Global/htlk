@@ -161,18 +161,20 @@ def violations(measurements):
 
 
 def sources(ref):
-    paths = subprocess.check_output(["git", "ls-tree", "-rz", "--name-only", ref, "src", "crates"]).decode()
+    command = ["ls-tree", "-rz", "--name-only", ref] if ref else ["ls-files", "-z"]
+    paths = subprocess.check_output(["git", *command, "src", "crates"]).decode()
     for path in paths.split("\0"):
         if path.endswith(".rs") and (path.startswith("src/") or path.split("/")[2:3] == ["src"]):
-            yield path, subprocess.check_output(["git", "show", f"{ref}:{path}"])
+            yield path, subprocess.check_output(["git", "show", f"{ref}:{path}"]) if ref else Path(path).read_bytes()
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--working-tree", action="store_true", help="read tracked files including local edits")
     parser.add_argument("--complexity", type=Path, help="write per-file complexity for history.mjs")
     args = parser.parse_args()
     complexity = {}
-    measurements, current = analyze(sources("HEAD"), complexity)
+    measurements, current = analyze(sources(None if args.working_tree else "HEAD"), complexity)
     if args.complexity:
         args.complexity.write_text(json.dumps(complexity))
     failures = list(violations(measurements))
