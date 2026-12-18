@@ -4,7 +4,11 @@ use htlk_executable::{Library, cbor::Limits, digest::Digest};
 use std::collections::{BTreeMap, BTreeSet};
 #[macro_use]
 mod support;
+mod compare;
 mod list;
+mod logic;
+mod presence;
+mod types;
 
 macro_rules! inventory {
     ($($variant:ident => ($id:literal, $alias:literal, $link:path)),+ $(,)?) => {
@@ -38,6 +42,10 @@ macro_rules! inventory {
 inventory! {
     McpContent => ("htlk.mcp-content", "content", link_mcp_content_library),
     List => ("htlk.list", "list", list::link),
+    Logic => ("htlk.logic", "logic", logic::link),
+    Compare => ("htlk.compare", "compare", compare::link),
+    Presence => ("htlk.presence", "presence", presence::link),
+    Type => ("htlk.type", "types", types::link),
 }
 
 impl StandardLibrary {

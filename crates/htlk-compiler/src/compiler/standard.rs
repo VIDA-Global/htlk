@@ -4,7 +4,14 @@ use htlk_executable::digest::{Digest, hash_bytes};
 use std::collections::BTreeMap;
 
 // Independently check the compiler's expected category IDs and aliases.
-const CATEGORIES: &[(&str, &str)] = &[("content", "htlk.mcp-content"), ("list", "htlk.list")];
+const CATEGORIES: &[(&str, &str)] = &[
+    ("content", "htlk.mcp-content"),
+    ("list", "htlk.list"),
+    ("logic", "htlk.logic"),
+    ("compare", "htlk.compare"),
+    ("presence", "htlk.presence"),
+    ("types", "htlk.type"),
+];
 
 pub(crate) struct Bundle {
     pin: Digest,

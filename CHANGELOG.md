@@ -41,6 +41,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Combine Boolean thresholds, structural comparisons, presence and representation
+  checks through `htlk.logic`, `htlk.compare`, `htlk.presence` and `htlk.type`.
+
 - Use `htlk.list` for immutable accumulation, indexing, sorting, filtering and
   mapping through checked static callbacks.
 

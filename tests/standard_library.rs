@@ -54,6 +54,28 @@ fn evaluate(ty: &str, expression: &str) -> Value {
 }
 
 #[test]
+fn nested_callbacks_and_null_tests() {
+    assert_eq!(
+        evaluate(
+            "list(integer)",
+            "std.list.filter([3,1,2],&std.types.is_integer)"
+        ),
+        Value::Array(vec![
+            Value::Integer(3),
+            Value::Integer(1),
+            Value::Integer(2)
+        ])
+    );
+    assert_eq!(
+        evaluate(
+            "boolean",
+            "std.logic.majority([std.presence.is_null(null),std.compare.deep_equal([2],[2]),false])"
+        ),
+        Value::Bool(true)
+    );
+}
+
+#[test]
 fn append_preserves_prefix_and_distinct_keeps_encounter_order() {
     assert_eq!(
         evaluate("list(integer)", "std.list.append([3,1],2)"),

@@ -13,6 +13,42 @@ use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) type Output = Result<V, E>;
+pub(super) fn truth(a: &[Arg], i: usize) -> Result<bool, E> {
+    match value(a, i)? {
+        Value::Bool(x) => Ok(*x),
+        _ => Err(E::OperandType),
+    }
+}
+pub(super) fn real(a: &[Arg], i: usize) -> Result<f64, E> {
+    match value(a, i)? {
+        Value::Float(x) => Ok(x.get()),
+        _ => Err(E::OperandType),
+    }
+}
+pub(super) fn text<'a>(a: &'a [Arg], i: usize, m: &mut Meter<'_>) -> Result<&'a str, E> {
+    match value(a, i)? {
+        Value::Text(x) => {
+            m.charge(x.len() as u64)?;
+            Ok(x)
+        }
+        _ => Err(E::OperandType),
+    }
+}
+pub(super) fn string(s: impl Into<String>) -> Output {
+    Ok(V::Present(Value::Text(s.into())))
+}
+pub(super) fn kind(x: &Value) -> &'static str {
+    match x {
+        Value::Bool(_) => "boolean",
+        Value::Integer(_) => "integer",
+        Value::Float(_) => "float",
+        Value::Text(_) => "string",
+        Value::Bytes(_) => "bytes",
+        Value::Array(_) => "list",
+        Value::Map(_) => "map",
+        Value::Null => "null",
+    }
+}
 pub(super) struct Definition {
     pub name: &'static str,
     pub inputs: &'static [&'static str],
