@@ -44,13 +44,14 @@ cargo run -p htlk-runtime --locked --example standard_library -- describe htlk.l
 cargo run -p htlk-runtime --locked --example standard_library -- manifest --all
 ```
 
-Copy the printed declaration after `ir_version` in each module that uses it.
+In each module that uses the library, paste the printed declaration after
+`ir_version` and any `import` statements.
 Use `declare --all` for `std.list.append` and `std.text.is_blank`. For selective
 linking use one `declare ID` per category, then call `list.append` and
 `text.is_blank` directly. `manifest ID` prints the exact JSON manifest.
 The bundle requires one unambiguous pin per category. A new implementation can
 change the bundle digest; regenerate source pins and rebuild affected modules.
-Only reached functions' libraries enter the executable.
+Only libraries reached through calls or static callback references enter the executable.
 
 ## Accumulate results
 
