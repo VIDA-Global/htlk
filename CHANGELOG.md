@@ -41,6 +41,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Compare SemVer precedence and reduce numeric samples using `htlk.version`
+  and `htlk.stats`.
+
 - Encode and inspect bytes and compute prefixed SHA-256 and SHA-512 digests
   through `htlk.encoding`, `htlk.bytes` and `htlk.digest`.
 

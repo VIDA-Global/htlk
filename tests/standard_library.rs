@@ -52,6 +52,17 @@ fn evaluate(ty: &str, expression: &str) -> Value {
 }
 
 #[test]
+fn precedence_ignores_build_and_median_interpolates() {
+    assert_eq!(
+        evaluate(
+            "boolean",
+            r#"std.version.equals("1.0.0+1","1.0.0+2") and std.stats.median([4,1,3,2]) == 2.5"#
+        ),
+        Value::Bool(true)
+    );
+}
+
+#[test]
 fn digest_of_decoded_bytes_matches_known_vector() {
     assert_eq!(
         evaluate(

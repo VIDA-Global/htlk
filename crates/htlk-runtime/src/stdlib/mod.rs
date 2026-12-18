@@ -25,11 +25,13 @@ mod patterns;
 mod presence;
 mod schema;
 mod sets;
+mod stats;
 mod strings;
 mod temporal;
 mod types;
 mod uri;
 mod validation;
+mod version;
 
 macro_rules! inventory {
     ($($variant:ident => ($id:literal, $alias:literal, $link:path)),+ $(,)?) => {
@@ -87,6 +89,8 @@ inventory! {
     Encoding => ("htlk.encoding", "encoding", encoding::link),
     Bytes => ("htlk.bytes", "bytes", binary::link),
     Digest => ("htlk.digest", "digest", digest::link),
+    Version => ("htlk.version", "version", version::link),
+    Stats => ("htlk.stats", "stats", stats::link),
 }
 
 impl StandardLibrary {
