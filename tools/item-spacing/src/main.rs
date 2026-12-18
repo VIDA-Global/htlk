@@ -1,4 +1,5 @@
 //! Apply after rustfmt, which already limits consecutive blank lines.
+use proc_macro2::Span;
 use std::error::Error;
 use std::process::Command;
 use std::{env, fs};
@@ -8,16 +9,16 @@ use syn::{ImplItem, Item, TraitItem};
 fn boundaries<T: Spanned>(
     items: &[T],
     separate: impl Fn(&T) -> bool,
-    gaps: &mut Vec<(usize, usize)>,
+    gaps: &mut Vec<(Span, Span)>,
 ) {
     for pair in items.windows(2) {
         if separate(&pair[0]) || separate(&pair[1]) {
-            gaps.push((pair[0].span().end().line, pair[1].span().start().line));
+            gaps.push((pair[0].span(), pair[1].span()));
         }
     }
 }
 
-fn collect(items: &[Item], gaps: &mut Vec<(usize, usize)>) {
+fn collect(items: &[Item], gaps: &mut Vec<(Span, Span)>) {
     boundaries(
         items,
         |item| {
@@ -54,7 +55,9 @@ fn missing(source: &str) -> syn::Result<Vec<usize>> {
     // Insert after the previous item, before leading comments and attributes.
     let mut positions: Vec<_> = gaps
         .into_iter()
-        .filter_map(|(end, start)| {
+        .filter_map(|(previous, next)| {
+            let end = previous.end().line;
+            let start = next.start().line;
             (end < start
                 && !lines[end..start - 1]
                     .iter()
