@@ -52,6 +52,17 @@ fn evaluate(ty: &str, expression: &str) -> Value {
 }
 
 #[test]
+fn timestamps_normalize_offsets_before_arithmetic() {
+    assert_eq!(
+        evaluate(
+            "string",
+            r#"std.time.add_ms("2024-03-01T00:00:00+02:00",std.duration.parse_ms("1h"))"#
+        ),
+        Value::Text("2024-02-29T23:00:00Z".into())
+    );
+}
+
+#[test]
 fn terminal_predicates_do_not_count_skips_as_failures() {
     assert_eq!(
         evaluate(

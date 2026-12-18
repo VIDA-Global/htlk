@@ -33,6 +33,13 @@ reqwest.workspace = true
 tokio.workspace = true
 unicode-normalization.workspace = true
 unicode-casefold.workspace = true
+time.workspace = true
+iso_currency.workspace = true
+isocountry.workspace = true
+language-tags.workspace = true
+email_address.workspace = true
+semver.workspace = true
+mime.workspace = true
 rusqlite = { workspace = true, optional = true }
 postgres = { workspace = true, optional = true }
 tokio-postgres = { workspace = true, optional = true }

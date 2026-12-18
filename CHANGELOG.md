@@ -41,6 +41,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Validate formats and calculate UTC timestamps and fixed durations from explicit
+  values with `htlk.format`, `htlk.time` and `htlk.duration`.
+
 - Inspect terminal outcomes and graph-visible failures with `htlk.execution`
   and `htlk.error`.
 

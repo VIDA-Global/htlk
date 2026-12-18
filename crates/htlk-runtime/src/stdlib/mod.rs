@@ -7,8 +7,10 @@ mod support;
 mod compare;
 mod content;
 mod convert;
+mod duration;
 mod errors;
 mod execution;
+mod format;
 mod json;
 mod list;
 mod logic;
@@ -19,6 +21,7 @@ mod presence;
 mod schema;
 mod sets;
 mod strings;
+mod temporal;
 mod types;
 mod validation;
 
@@ -69,6 +72,9 @@ inventory! {
     Schema => ("htlk.schema", "schema", schema::link),
     Execution => ("htlk.execution", "execution", execution::link),
     Error => ("htlk.error", "errors", errors::link),
+    Time => ("htlk.time", "time", temporal::link),
+    Duration => ("htlk.duration", "duration", duration::link),
+    Format => ("htlk.format", "format", format::link),
 }
 
 impl StandardLibrary {
