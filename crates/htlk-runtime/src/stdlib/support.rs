@@ -136,6 +136,10 @@ fn port(name: &str, vars: &mut BTreeSet<Identifier>, limits: &Limits) -> Result<
             ("first".into(), port("t", vars, limits)?),
             ("second".into(), port("u", vars, limits)?),
         ]),
+        "entry" => K::Record(vec![
+            ("key".into(), port("string", vars, limits)?),
+            ("value".into(), port("t", vars, limits)?),
+        ]),
         "partition" => K::Record(vec![
             ("matching".into(), port("list_t", vars, limits)?),
             ("other".into(), port("list_t", vars, limits)?),

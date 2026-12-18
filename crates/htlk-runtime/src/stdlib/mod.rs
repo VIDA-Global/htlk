@@ -8,9 +8,11 @@ mod compare;
 mod convert;
 mod list;
 mod logic;
+mod maps;
 mod math;
 mod patterns;
 mod presence;
+mod sets;
 mod strings;
 mod types;
 
@@ -54,6 +56,8 @@ inventory! {
     Convert => ("htlk.convert", "convert", convert::link),
     Text => ("htlk.text", "text", strings::link),
     Regex => ("htlk.regex", "regex", patterns::link),
+    Set => ("htlk.set", "set", sets::link),
+    Map => ("htlk.map", "map", maps::link),
 }
 
 impl StandardLibrary {

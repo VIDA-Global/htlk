@@ -41,6 +41,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Transform sets and maps with stable member and key order through `htlk.set`
+  and `htlk.map`.
+
 - Process Unicode text and pinned patterns with `htlk.text` and `htlk.regex`.
 
 - Evaluate checked arithmetic and explicit scalar conversions with `htlk.math`

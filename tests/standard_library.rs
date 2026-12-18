@@ -39,18 +39,28 @@ fn evaluate(ty: &str, expression: &str) -> Value {
         &config.limits,
     )
     .unwrap();
+    let mut budget = config.policy.fields().evaluator_limits.clone();
+    // Both literal admission and regex matching reserve the compiler allowance.
+    budget.max_steps = 1_000_000;
     let result = registry
-        .evaluate(
-            &checked,
-            &EvaluationFrame::default(),
-            None,
-            &config.policy.fields().evaluator_limits,
-        )
+        .evaluate(&checked, &EvaluationFrame::default(), None, &budget)
         .unwrap();
     let EvaluationValue::Present(value) = result.value else {
         panic!()
     };
     value
+}
+
+#[test]
+fn set_union_retains_first_encounters() {
+    assert_eq!(
+        evaluate("list(integer)", "std.set.union([3,3,1],[1,2])"),
+        Value::Array(vec![
+            Value::Integer(3),
+            Value::Integer(1),
+            Value::Integer(2)
+        ])
+    );
 }
 
 #[test]
