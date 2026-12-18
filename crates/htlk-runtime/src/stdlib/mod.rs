@@ -9,7 +9,9 @@ mod convert;
 mod list;
 mod logic;
 mod math;
+mod patterns;
 mod presence;
+mod strings;
 mod types;
 
 macro_rules! inventory {
@@ -50,6 +52,8 @@ inventory! {
     Type => ("htlk.type", "types", types::link),
     Math => ("htlk.math", "math", math::link),
     Convert => ("htlk.convert", "convert", convert::link),
+    Text => ("htlk.text", "text", strings::link),
+    Regex => ("htlk.regex", "regex", patterns::link),
 }
 
 impl StandardLibrary {

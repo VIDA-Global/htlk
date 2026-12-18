@@ -13,6 +13,33 @@ use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) type Output = Result<V, E>;
+pub(super) fn optional_text(x: Option<&str>) -> Output {
+    x.map_or(Ok(V::Absent), string)
+}
+pub(super) fn strings<'a>(xs: impl IntoIterator<Item = &'a str>, m: &mut Meter<'_>) -> Output {
+    let mut out = Items::default();
+    for x in xs {
+        m.visit(1)?;
+        out.push(&Value::Text(x.into()), m)?;
+    }
+    out.finish()
+}
+pub(super) fn as_text(x: &Value) -> Result<&str, E> {
+    if let Value::Text(s) = x {
+        Ok(s)
+    } else {
+        Err(E::OperandType)
+    }
+}
+pub(super) fn push(out: &mut String, s: &str, m: &mut Meter<'_>) -> Result<(), E> {
+    if out.len().saturating_add(s.len()) >= m.codec_limits().max_document_bytes {
+        return Err(E::Limit("text bytes"));
+    }
+    m.charge(s.len() as u64)?;
+    out.try_reserve(s.len()).map_err(|_| E::AllocationFailed)?;
+    out.push_str(s);
+    Ok(())
+}
 pub(super) fn float(x: f64) -> Output {
     Ok(V::Present(Value::Float(
         htlk_executable::cbor::FiniteFloat::new(x).map_err(|_| E::OperandType)?,

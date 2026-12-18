@@ -54,6 +54,18 @@ fn evaluate(ty: &str, expression: &str) -> Value {
 }
 
 #[test]
+fn scalar_indices_and_full_match_alternatives() {
+    assert_eq!(
+        evaluate("string", r#"std.text.substring("a🥭z",1,2)"#),
+        Value::Text("🥭".into())
+    );
+    assert_eq!(
+        evaluate("boolean", r#"std.regex.matches("ab",/a|ab/)"#),
+        Value::Bool(true)
+    );
+}
+
+#[test]
 fn integer_round_trip_and_filter() {
     assert_eq!(
         evaluate(

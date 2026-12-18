@@ -31,6 +31,8 @@ ryu-js.workspace = true
 sha2.workspace = true
 reqwest.workspace = true
 tokio.workspace = true
+unicode-normalization.workspace = true
+unicode-casefold.workspace = true
 rusqlite = { workspace = true, optional = true }
 postgres = { workspace = true, optional = true }
 tokio-postgres = { workspace = true, optional = true }

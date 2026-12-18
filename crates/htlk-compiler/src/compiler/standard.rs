@@ -13,6 +13,8 @@ const CATEGORIES: &[(&str, &str)] = &[
     ("types", "htlk.type"),
     ("math", "htlk.math"),
     ("convert", "htlk.convert"),
+    ("text", "htlk.text"),
+    ("regex", "htlk.regex"),
 ];
 
 pub(crate) struct Bundle {
