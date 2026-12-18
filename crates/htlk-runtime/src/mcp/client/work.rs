@@ -161,7 +161,7 @@ impl McpHostWorkReceipt {
                 self.host
                     .authorizer
                     .result_labels(self.owner.host(), &self.owner, result)?
-            }
+            },
             Ok(Err(error)) => self.host.authorizer.result_labels(
                 self.owner.host(),
                 &self.owner,

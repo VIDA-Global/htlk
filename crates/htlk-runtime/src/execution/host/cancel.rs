@@ -33,9 +33,7 @@ impl Runtime {
             target: run.to_string(),
             key: idempotency_key.into(),
             digest,
-            operation: Operation::Cancel {
-                reason: reason.into(),
-            },
+            operation: Operation::Cancel { reason: reason.into() },
         };
         self.cancel_command(&command, reason).await?;
         Ok(CancelReceipt {

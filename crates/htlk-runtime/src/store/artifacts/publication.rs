@@ -53,16 +53,13 @@ fn check_producer(
     match metadata.producer() {
         ArtifactProducer::RunInput { run_id, .. } if run_id != run => {
             return Err(StoreError::Corrupt);
-        }
+        },
         // ArtifactMetadata::from_value has already rejected run-input lineage.
-        ArtifactProducer::RunInput { .. } => {}
-        ArtifactProducer::NodeOutput {
-            invocation_id,
-            port,
-        } => {
+        ArtifactProducer::RunInput { .. } => {},
+        ArtifactProducer::NodeOutput { invocation_id, port } => {
             let invocation = load_invocation(tx, run, invocation_id, limits)?;
             verify_output(&invocation, port.as_str(), metadata)?;
-        }
+        },
     }
     Ok(())
 }
@@ -131,10 +128,9 @@ fn reserve(
             i64::try_from(*extension_number).map_err(StoreError::corrupt)?,
             port,
         ),
-        ArtifactProducer::NodeOutput {
-            invocation_id,
-            port,
-        } => ("node_output", invocation_id.to_string(), 0, port),
+        ArtifactProducer::NodeOutput { invocation_id, port } => {
+            ("node_output", invocation_id.to_string(), 0, port)
+        },
     };
     let old=tx.query_row("SELECT artifact_id FROM artifact_producers WHERE producer_kind=?1 AND producer_id=?2 AND extension_number=?3 AND port=?4",params![kind,producer,extension,port.as_str()],|r|r.get::<_,String>(0)).optional()?;
     if let Some(old) = old {

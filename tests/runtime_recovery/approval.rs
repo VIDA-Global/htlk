@@ -38,7 +38,7 @@ fn altered(wait: &StoredRecord, case: &str) -> RecordWrite {
                 panic!()
             };
             change(&wait.payload, [("generation", Value::Integer(n + 1))])
-        }
+        },
         "digest" => change(&wait.payload, [("request_digest", other)]),
         "input_hash" | "invocation_id" => {
             let key = if case == "input_hash" {
@@ -60,7 +60,7 @@ fn altered(wait: &StoredRecord, case: &str) -> RecordWrite {
                     ("request_digest", Value::Text(digest.to_string())),
                 ],
             )
-        }
+        },
         _ => panic!(),
     };
     update(wait, payload, false)

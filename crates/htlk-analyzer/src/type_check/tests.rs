@@ -92,10 +92,7 @@ fn constraints_resolve_backwards_across_multiple_generic_unions_or_report_ambigu
     let infer = |middle| {
         let call = Expression::new(
             E::Call {
-                function: FunctionId::Library {
-                    library,
-                    name: name(),
-                },
+                function: FunctionId::Library { library, name: name() },
                 arguments: [L::String("selected".into()), middle, L::Boolean(true)]
                     .map(Expression::literal)
                     .to_vec(),

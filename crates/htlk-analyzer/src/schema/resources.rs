@@ -172,9 +172,13 @@ impl SchemaResources {
         owner: usize,
         budget: &mut Accounting<'_>,
     ) -> Result<(), SchemaResourceError> {
-        let Value::Map(m) = value else { return Ok(()) };
+        let Value::Map(m) = value else {
+            return Ok(());
+        };
         for (key, dynamic) in [("$anchor", false), ("$dynamicAnchor", true)] {
-            let Some(v) = m.get(key) else { continue };
+            let Some(v) = m.get(key) else {
+                continue;
+            };
             let Value::Text(name) = v else {
                 return Err(SchemaResourceError::InvalidKeyword(key));
             };
@@ -465,15 +469,19 @@ fn consume_segment<'a>(input: &'a str, output: &mut String) -> &'a str {
         _ if input.starts_with("/./") => &input[2..],
         _ if input == "/.." || input.starts_with("/../") => {
             output.truncate(output.rfind('/').unwrap_or(0));
-            if input == "/.." { "/" } else { &input[3..] }
-        }
+            if input == "/.." {
+                "/"
+            } else {
+                &input[3..]
+            }
+        },
         _ => {
             let start = usize::from(input.starts_with('/'));
             let end = input[start..].find('/').map_or(input.len(), |p| start + p);
             output.push_str(&input[..end]);
 
             &input[end..]
-        }
+        },
     }
 }
 fn anchor_name(s: &str) -> bool {

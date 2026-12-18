@@ -184,13 +184,13 @@ impl Walker<'_> {
                     self.property(loc.pointer, name)?,
                     required.contains(name.as_str()),
                 )
-            }
+            },
             PathStep::Index(index) => {
                 let Some(child) = self.item(loc, *index)? else {
                     return Ok(None);
                 };
                 return self.shape(loc.uri, &child, rest, loc.depth + 1);
-            }
+            },
         };
         Ok(self
             .shape(loc.uri, &child, rest, loc.depth + 1)?
@@ -232,7 +232,7 @@ impl Walker<'_> {
                     return Ok(None);
                 }
                 family_type(mask, self.limits)?
-            }
+            },
         };
         self.charge_type(&ty)?;
         Ok(Some(Port::new(ty, true)))
@@ -448,7 +448,11 @@ impl Walker<'_> {
         for keyword in ["allOf", "anyOf", "oneOf"] {
             if let Some(Value::Array(children)) = schema.get(keyword) {
                 let parent = self.child(pointer, keyword)?;
-                let mut combined = if keyword == "allOf" { ANY } else { 0 };
+                let mut combined = if keyword == "allOf" {
+                    ANY
+                } else {
+                    0
+                };
                 for index in 0..children.len() {
                     let child = self.child(&parent, &index.to_string())?;
                     let mask = self.walk(uri, &child, path, depth + 1)?;

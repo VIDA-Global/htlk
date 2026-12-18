@@ -218,7 +218,9 @@ fn normalized_snapshots_bind_content_to_frozen_identity() {
         Err(E::SnapshotIdentity)
     );
     let replace = |value: &Value, key: &str, replacement: Value| {
-        let Value::Map(fields) = value else { panic!() };
+        let Value::Map(fields) = value else {
+            panic!()
+        };
         let mut entries: Vec<_> = fields
             .iter()
             .filter(|(name, _)| *name != key)

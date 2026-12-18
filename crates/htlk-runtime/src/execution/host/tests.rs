@@ -83,12 +83,12 @@ async fn queued_input_checks_terminal_run_wait_and_invocation_before_publishing(
             "invocation" => {
                 let owner = wait_invocation(&runtime, &lease, &record).await.unwrap();
                 (vec![update(&owner, owner.payload.clone(), true)], None)
-            }
+            },
             state => {
                 let payload =
                     replace(&record.payload, [("state", Value::Text(state.into()))]).unwrap();
                 (vec![update(&record, payload, true)], None)
-            }
+            },
         };
         step::commit(&runtime, &lease, target.into(), writes, status)
             .await

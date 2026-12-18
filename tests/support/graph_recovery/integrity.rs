@@ -103,7 +103,7 @@ impl Takeover {
                     matches!(error, RuntimeError::Storage(StoreError::Conflict)),
                     "{family}.{name}"
                 );
-            }
+            },
             _ => assert_eq!(error.code(), FailureCode::Digest, "{family}.{name}"),
         }
     }
@@ -133,11 +133,16 @@ fn replace(db: &mut postgres::Client, family: &str, id: &str, name: &str, value:
         panic!()
     };
     assert_ne!(fields.get(name).unwrap(), &value);
-    let updated = cbor::Map::try_from_entries(
-        fields
-            .iter()
-            .map(|(k, v)| (k.into(), if k == name { value.clone() } else { v.clone() })),
-    )
+    let updated = cbor::Map::try_from_entries(fields.iter().map(|(k, v)| {
+        (
+            k.into(),
+            if k == name {
+                value.clone()
+            } else {
+                v.clone()
+            },
+        )
+    }))
     .unwrap();
     let bytes = cbor::encode(&Value::Map(updated), &limits).unwrap();
     let digest = hash_bytes(&bytes).to_string();

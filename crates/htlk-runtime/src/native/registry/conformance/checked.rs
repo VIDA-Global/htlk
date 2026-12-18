@@ -76,7 +76,11 @@ fn callbacks_keep_source_order_and_stop_at_the_first_decisive_item() {
             r#"{"matching":[4,2],"other":[3]}"#,
         ),
     ] {
-        let name = if op == "map" { "increment" } else { "is_even" };
+        let name = if op == "map" {
+            "increment"
+        } else {
+            "is_even"
+        };
         let callback = expr(K::FunctionRef {
             library: cases.id(Math),
             name: name.parse().unwrap(),

@@ -147,7 +147,7 @@ impl VerifiedExecutable<'_> {
                     Operation::Loop { body, until, .. } => (*body, Some(until)),
                     _ => return Err(EvaluationError::UnknownExpression),
                 }
-            }
+            },
         };
         Ok((
             fields
@@ -205,7 +205,7 @@ fn node_expression<'a>(
         ExpressionSite::NodePreconditions(_) => Ok((&node.preconditions, C::Preconditions)),
         ExpressionSite::NodePostconditions(_) => {
             Ok((&node.postconditions, postconditions(&node.operation)))
-        }
+        },
         ExpressionSite::Eval(_) => match &node.operation {
             Operation::Eval(expression) => Ok((expression, C::Eval)),
             _ => Err(EvaluationError::UnknownExpression),

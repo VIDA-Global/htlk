@@ -1,0 +1,35 @@
+# Rust Style Guide, 2024 edition.
+# Compatible with stable Rust (1.85+).
+style_edition = "2024"
+
+# Line width and indentation.
+max_width = 100
+hard_tabs = false
+tab_spaces = 4
+newline_style = "Unix"
+
+# Keep simple expressions compact and expand longer ones.
+use_small_heuristics = "Default"
+fn_params_layout = "Tall"
+fn_call_width = 60
+chain_width = 60
+array_width = 60
+struct_lit_width = 24
+struct_variant_width = 35
+
+# Keep control flow easy to scan.
+single_line_if_else_max_width = 0
+single_line_let_else_max_width = 0
+match_arm_leading_pipes = "Never"
+match_block_trailing_comma = true
+
+# Keep imports and module declarations consistently ordered.
+reorder_imports = true
+reorder_modules = true
+
+# Favor concise, idiomatic Rust.
+merge_derives = true
+remove_nested_parens = true
+use_field_init_shorthand = true
+use_try_shorthand = true
+force_explicit_abi = true

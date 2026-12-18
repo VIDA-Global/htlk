@@ -170,7 +170,7 @@ fn check_selection(
                 && extraction.get("exhausted_limit").is_none() =>
         {
             Ok(())
-        }
+        },
         "none" | "ambiguous" | "exhausted" => unselected(result, extraction, count, status),
         _ => shape("extraction status or selected data"),
     }
@@ -212,7 +212,7 @@ fn assessments(value: &Value) -> Result<(), McpResultError> {
             "not_configured" if assessment.len() == 1 => (),
             "valid" | "missing" | "invalid" if assessment.len() == 3 => {
                 assessment_fields(assessment, allowed)?
-            }
+            },
             _ => return shape("assessment fields"),
         }
     }
@@ -247,7 +247,7 @@ impl<'a> Provenance<'a> {
                     return shape("structured candidate value");
                 }
                 Ok(())
-            }
+            },
             ("text", "whole_block" | "fence" | "embedded", 5) => self.check_span(source, candidate),
             _ => shape("candidate source"),
         }
@@ -293,7 +293,7 @@ fn index_value(value: &Value) -> Result<usize, McpResultError> {
     match value {
         Value::Integer(value) => {
             usize::try_from(*value).map_err(|_| McpResultError::Shape("nonnegative index"))
-        }
+        },
         _ => Err(McpResultError::Shape("nonnegative index")),
     }
 }

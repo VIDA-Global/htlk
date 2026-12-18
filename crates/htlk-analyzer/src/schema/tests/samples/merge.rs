@@ -69,10 +69,7 @@ fn revision_comparison_counts_every_schema_member_even_in_unchanged_subtrees() {
         policy.limits.depth = 2;
         assert!(matches!(
             before.difference(other, &policy, &limits),
-            Err(InferenceError::Limit {
-                resource: "depth",
-                ..
-            })
+            Err(InferenceError::Limit { resource: "depth", .. })
         ));
     }
 }

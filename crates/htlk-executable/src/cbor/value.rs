@@ -37,7 +37,11 @@ impl FiniteFloat {
         if !value.is_finite() {
             return Err(Error::new(ErrorKind::NonFiniteFloat));
         }
-        Ok(Self(if value == 0.0 { 0.0 } else { value }))
+        Ok(Self(if value == 0.0 {
+            0.0
+        } else {
+            value
+        }))
     }
 
     /// Returns the normalized binary64 value.

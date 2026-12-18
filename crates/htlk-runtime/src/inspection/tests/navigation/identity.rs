@@ -42,10 +42,7 @@ async fn only_the_loop_definition_links_to_its_reusable_body_even_before_executi
             assert_eq!(page.items.len(), 1);
             assert_eq!(
                 page.items[0].target.entity(),
-                &EntityId::ScopeDefinition {
-                    executable,
-                    scope: *body
-                }
+                &EntityId::ScopeDefinition { executable, scope: *body }
             );
         }
     }
@@ -58,7 +55,11 @@ fn alter(mut write: RecordWrite, field: &str, value: Value) -> RecordWrite {
     let changed = entries.iter().map(|(k, v)| {
         (
             k.to_owned(),
-            if k == field { value.clone() } else { v.clone() },
+            if k == field {
+                value.clone()
+            } else {
+                v.clone()
+            },
         )
     });
     write.payload = Value::Map(Map::try_from_entries(changed).unwrap());

@@ -247,23 +247,17 @@ impl<C: EvaluationContext> CheckedContext<'_, '_, C> {
     ) -> Result<Option<V>, Error> {
         use crate::ExpressionKind as E;
         match expression.kind() {
-            E::Ref {
-                source,
-                path: prefix,
-            } => {
+            E::Ref { source, path: prefix } => {
                 let path = joined_path(prefix, path, meter)?;
                 self.resolve(source, &path, meter).map(Some)
-            }
-            E::Get {
-                value,
-                path: prefix,
-            } => {
+            },
+            E::Get { value, path: prefix } => {
                 let path = joined_path(prefix, path, meter)?;
                 position.push(0);
                 let result = self.schema_origin(value, position, &path, meter);
                 position.pop();
                 result
-            }
+            },
             E::Record(fields) => self.record_origin(fields, position, path, meter),
             E::List(items) => {
                 let Some((PathStep::Index(index), rest)) = path.split_first() else {
@@ -279,7 +273,7 @@ impl<C: EvaluationContext> CheckedContext<'_, '_, C> {
                 let result = self.schema_origin(value, position, rest, meter);
                 position.pop();
                 result
-            }
+            },
             _ => Ok(None),
         }
     }
@@ -327,7 +321,7 @@ impl<C: EvaluationContext> CheckedContext<'_, '_, C> {
             match &check.kind {
                 Check::Present if matches!(value, V::Absent) => {
                     return Err(Error::AbsentOperand);
-                }
+                },
                 Check::Value(expected) => port(value, expected, self.schemas, meter)?,
                 Check::SchemaProjection { schema, .. }
                     if !self
@@ -335,7 +329,7 @@ impl<C: EvaluationContext> CheckedContext<'_, '_, C> {
                         .is_some_and(|schemas| schemas.has_schema_type(schema)) =>
                 {
                     return Err(Error::UnresolvedType);
-                }
+                },
                 // Operators enforce comparison/length; projections use the
                 // declared source types through resolve/project below.
                 _ => (),
@@ -356,7 +350,7 @@ impl<C: EvaluationContext> CheckedContext<'_, '_, C> {
                 (EvaluationArgument::Value(V::Pending), _) => return Err(Error::OperandType),
                 (EvaluationArgument::Value(value), _) => {
                     port(value, expected, self.schemas, meter)?
-                }
+                },
                 _ => return Err(Error::CallableAsValue),
             }
         }

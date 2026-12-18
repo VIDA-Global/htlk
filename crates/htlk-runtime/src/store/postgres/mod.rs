@@ -295,7 +295,7 @@ impl Database {
                 } else {
                     Err(pg_error(error))
                 }
-            }
+            },
         }
     }
     fn deadline(&self) -> store_db::Result<()> {
@@ -533,10 +533,10 @@ fn pg_error(error: impl Into<ClientError>) -> Error {
     match error.into() {
         ClientError::Protocol(error) if error.code().is_some_and(|code| code.code() == "HT001") => {
             Error::Corrupt
-        }
+        },
         ClientError::Protocol(error) if error.code().is_some_and(|code| code.code() == "22001") => {
             Error::Invalid
-        }
+        },
         _ => Error::Database,
     }
 }

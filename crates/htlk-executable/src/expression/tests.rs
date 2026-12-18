@@ -2,6 +2,14 @@ use super::*;
 use crate::cbor::LimitKind;
 
 #[test]
+fn byte_literals_preserve_nul_and_non_utf8_octets_on_the_wire() {
+    let limits = Limits::default();
+    let literal = Expression::literal(ScalarLiteral::Bytes(vec![0, 0xff, 0x80]));
+    let encoded = literal.encode(&limits).unwrap();
+    assert_eq!(Expression::decode(&encoded, &limits).unwrap(), literal);
+}
+
+#[test]
 fn expression_diagnostics_explain_reference_scope_and_preserve_conversion_causes() {
     use ExpressionError as Error;
     use std::error::Error as _;

@@ -40,10 +40,7 @@ impl Runtime {
             target: wait_id.to_string(),
             key: idempotency_key.into(),
             digest,
-            operation: Operation::Reply {
-                wait: wait_id,
-                value,
-            },
+            operation: Operation::Reply { wait: wait_id, value },
         };
         self.resolve_reply(wait_id, &wait, command).await
     }

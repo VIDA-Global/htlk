@@ -113,7 +113,9 @@ fn doc(raw: &str) -> JsonDocument {
 }
 
 fn member<'a>(value: &'a Value, key: &str) -> &'a Value {
-    let Value::Map(map) = value else { panic!() };
+    let Value::Map(map) = value else {
+        panic!()
+    };
     map.get(key).unwrap()
 }
 

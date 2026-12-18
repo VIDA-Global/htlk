@@ -89,7 +89,7 @@ impl PromptTemplate {
                     let mut v = b.tagged("slot", 2, 2)?;
                     wire::push(&mut v, b.text(name.as_str(), 3)?)?;
                     Value::Array(v)
-                }
+                },
             };
             wire::push(&mut parts, value)?;
         }
@@ -176,7 +176,7 @@ impl PromptTemplate {
                     if v.len() == 2 && matches!(&v[0], Value::Text(tag) if tag == "slot") =>
                 {
                     wire::push(&mut parts, TemplatePart::Slot(wire::name(&v[1])?))?;
-                }
+                },
                 _ => return Err(ExpressionError::InvalidShape("template part")),
             }
         }

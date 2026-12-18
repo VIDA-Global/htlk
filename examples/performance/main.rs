@@ -104,7 +104,15 @@ impl Config {
             get("--peer-delay-ms", "0").parse()?,
         )?;
         let rate = get("--rate", "0").parse()?;
-        let concurrency = get("--concurrency", if rate == 0 { "16" } else { "0" }).parse()?;
+        let concurrency = get(
+            "--concurrency",
+            if rate == 0 {
+                "16"
+            } else {
+                "0"
+            },
+        )
+        .parse()?;
         let config = Self {
             backend,
             workload,
@@ -187,7 +195,11 @@ impl Config {
     }
 
     fn graph_timeout_ms(&self) -> u64 {
-        if self.mix_nodes > 0 { 300_000 } else { 60_000 }
+        if self.mix_nodes > 0 {
+            300_000
+        } else {
+            60_000
+        }
     }
 }
 

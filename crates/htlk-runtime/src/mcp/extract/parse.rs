@@ -57,16 +57,15 @@ impl State<'_> {
     ) -> Result<bool, ExtractionError> {
         match error {
             JsonError::LimitExceeded {
-                limit: LimitKind::Depth,
-                ..
+                limit: LimitKind::Depth, ..
             } => {
                 self.exhaust("depth");
                 Ok(false)
-            }
+            },
             JsonError::LimitExceeded { .. } => {
                 self.exhaust("output_bytes");
                 Ok(false)
-            }
+            },
             JsonError::AllocationFailed => Err(ExtractionError::AllocationFailed),
             JsonError::Codec(error) => Err(error.into()),
             error @ (JsonError::Syntax { .. }
@@ -75,7 +74,7 @@ impl State<'_> {
             | JsonError::InvalidUtf8 { .. }) => {
                 self.diagnostic(error, block, start, end)?;
                 Ok(false)
-            }
+            },
             error => Err(ExtractionError::Json(error)),
         }
     }

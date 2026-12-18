@@ -252,10 +252,7 @@ impl SchemaCatalog {
                 .into_iter()
                 .map(|i| self.entries[i].retrieval.as_str()),
         );
-        Ok(SchemaClosure {
-            retrievals,
-            references,
-        })
+        Ok(SchemaClosure { retrievals, references })
     }
 
     fn resolve_pending<'a>(

@@ -50,10 +50,7 @@ impl Composite<'_> {
         influence: SecurityLabels,
     ) -> Result<bool, RuntimeError> {
         let Self {
-            runtime,
-            lease,
-            record,
-            ..
+            runtime, lease, record, ..
         } = *self;
         let timing = self.timing(child.target).await?;
         let carried = child.carried(record)?;
@@ -84,9 +81,7 @@ impl Composite<'_> {
         let invocation: InvocationId = record.key.id.parse().map_err(RuntimeError::invariant)?;
         let (definition, iteration, initializers) = match &node.fields().operation {
             Operation::Scope(definition) => (*definition, None, None),
-            Operation::Loop {
-                body, initializers, ..
-            } => (
+            Operation::Loop { body, initializers, .. } => (
                 *body,
                 Some(iteration(record)?),
                 Some(initializers.as_slice()),
@@ -197,9 +192,7 @@ impl Composite<'_> {
         Ok(true)
     }
     async fn timing(&self, target: &Scope) -> Result<Timing, RuntimeError> {
-        let Self {
-            runtime, record, ..
-        } = *self;
+        let Self { runtime, record, .. } = *self;
         let inherited = ExecutionLimits::from_value(
             field(&record.payload, "effective_limits")?,
             &runtime.config.limits,
@@ -211,11 +204,7 @@ impl Composite<'_> {
             .coordinator_time(runtime.clock.now_ms()?)
             .await?;
         let deadline = deadline(record, &effective, now)?;
-        Ok(Timing {
-            deadline,
-            effective,
-            now,
-        })
+        Ok(Timing { deadline, effective, now })
     }
     fn payload(
         &self,
@@ -225,10 +214,7 @@ impl Composite<'_> {
         influence: SecurityLabels,
     ) -> Result<Value, RuntimeError> {
         let Self {
-            runtime,
-            parent,
-            record,
-            ..
+            runtime, parent, record, ..
         } = *self;
         let mut payload = object([
             ("record_version", Value::Text("0.1".into())),
@@ -314,9 +300,7 @@ fn iteration(record: &StoredRecord) -> Result<u64, RuntimeError> {
 impl Child<'_> {
     fn carried(&self, record: &StoredRecord) -> Result<Vec<(String, Value)>, RuntimeError> {
         let Self {
-            iteration,
-            initializers,
-            ..
+            iteration, initializers, ..
         } = *self;
         let mut carried = Vec::new();
         if let Some(initializers) = initializers {

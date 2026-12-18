@@ -15,15 +15,15 @@ impl Inspector {
             expired_at_ms: None,
         };
         match &reference.entity {
-            EntityId::Run => {}
+            EntityId::Run => {},
             EntityId::Event(sequence) => {
                 return self.event(snapshot, *sequence).await;
-            }
+            },
             EntityId::Record(key) => self.select_record(snapshot, key, &mut selected).await?,
             _ => {
                 self.select_definition(snapshot, reference, &mut selected)
                     .await?
-            }
+            },
         }
         Ok(selected)
     }
@@ -115,7 +115,7 @@ impl Inspector {
         let member = match witness.key.family {
             RecordFamily::Scope | RecordFamily::Invocation => {
                 text(&witness.payload, "origin_executable") == Some(executable.to_string().as_str())
-            }
+            },
             RecordFamily::Extension => ["previous_fingerprint", "active_fingerprint"]
                 .into_iter()
                 .any(|key| text(&witness.payload, key) == Some(executable.to_string().as_str())),
@@ -148,7 +148,7 @@ impl Inspector {
                     definition.to_value(self.limits()).map_err(|_| invalid())?,
                     Some(*scope),
                 ))
-            }
+            },
             EntityId::NodeDefinition { scope, node, .. } => self.node_value(doc, scope, node),
             EntityId::EdgeDefinition { scope, edge, .. } => self.edge_value(doc, scope, edge),
             _ => Err(InspectionError::InvalidRequest),
@@ -206,10 +206,7 @@ impl Inspector {
         let executable = digest(&stored.payload, "origin_executable")?;
         let id = digest(&stored.payload, "definition_digest")?;
         let entity = if stored.key.family == RecordFamily::Scope {
-            EntityId::ScopeDefinition {
-                executable,
-                scope: id,
-            }
+            EntityId::ScopeDefinition { executable, scope: id }
         } else {
             self.invocation_definition(snapshot, stored, executable)
                 .await?
@@ -272,7 +269,7 @@ impl Inspector {
                     .position(|n| n.id() == node)
                     .ok_or(InspectionError::Unknown)?;
                 format!("/scopes/{scope}/nodes/{index}")
-            }
+            },
             EntityId::EdgeDefinition { scope, edge, .. } => {
                 let definition = doc
                     .fields()
@@ -286,7 +283,7 @@ impl Inspector {
                     .position(|e| e.id() == edge)
                     .ok_or(InspectionError::Unknown)?;
                 format!("/scopes/{scope}/edges/{index}")
-            }
+            },
             _ => return Err(InspectionError::InvalidRequest),
         };
         JsonPointer::new(&path, self.limits()).map_err(|_| InspectionError::Corrupt)

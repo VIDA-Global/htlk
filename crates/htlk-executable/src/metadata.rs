@@ -94,7 +94,7 @@ impl fmt::Display for MetadataError {
             Self::ToolResultPolicy(e) => write!(f, "tool result policy: {e}"),
             Self::LimitExceeded { limit, maximum } => {
                 write!(f, "metadata limit exceeded: {limit:?} ({maximum})")
-            }
+            },
             Self::AllocationFailed => f.write_str("metadata allocation failed"),
 
             other => other.schema_message(f),
@@ -526,11 +526,7 @@ impl McpBinding {
         kind: McpBindingKind,
         limits: &Limits,
     ) -> Result<Self, MetadataError> {
-        let result = Self {
-            server,
-            descriptor,
-            kind,
-        };
+        let result = Self { server, descriptor, kind };
         result.to_value(limits)?;
         Ok(result)
     }
@@ -965,7 +961,7 @@ impl McpBindingKind {
             Self::Resource { uri } => b.named_binding("resource", "uri", uri),
             Self::Template { uri_template } => {
                 b.named_binding("template", "uri_template", uri_template)
-            }
+            },
             Self::Prompt { name } => b.named_binding("prompt", "name", name),
         }
     }
@@ -994,7 +990,7 @@ impl McpBindingKind {
             "resource" => string(m, "uri").map(|uri| Self::Resource { uri }),
             "template" => {
                 string(m, "uri_template").map(|uri_template| Self::Template { uri_template })
-            }
+            },
             "prompt" => string(m, "name").map(|name| Self::Prompt { name }),
             _ => Err(MetadataError::UnknownBindingKind),
         }
@@ -1065,10 +1061,6 @@ impl Record for McpBinding {
         let server = ServerIdentity::parse(field(m, "server"), l)?;
         let descriptor = digest(m, "descriptor")?;
         let kind = McpBindingKind::parse(m, kind, l)?;
-        Ok(Self {
-            server,
-            descriptor,
-            kind,
-        })
+        Ok(Self { server, descriptor, kind })
     }
 }

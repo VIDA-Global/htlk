@@ -144,7 +144,7 @@ impl McpPreparedToolCall {
                 crate::validate_mcp_tool_result(document, self.session.representation_limits())
                     .map_err(|_| McpTaskError::InvalidResponse)?;
                 Ok(McpToolTaskAcceptance::Inline)
-            }
+            },
             McpToolTaskMode::Task { .. } => {
                 let state = self.creation(document)?;
                 if state.status != McpTaskStatus::Working {
@@ -160,7 +160,7 @@ impl McpPreparedToolCall {
                 Ok(McpToolTaskAcceptance::Accepted(Box::new(
                     McpRemoteTask::new(self.session.clone(), state)?,
                 )))
-            }
+            },
         }
     }
     fn creation(&self, document: &JsonDocument) -> Result<McpTaskState, McpTaskError> {

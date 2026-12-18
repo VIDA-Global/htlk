@@ -163,7 +163,7 @@ fn sqlite_byte_bounded_pages_make_progress_without_losing_rows() {
                 Some(next) => {
                     assert!(next > after);
                     after = next
-                }
+                },
                 None => break,
             }
         }

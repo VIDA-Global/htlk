@@ -204,7 +204,7 @@ fn lifecycle_peer(steps: Vec<HttpStep>) -> (String, std::thread::JoinHandle<()>)
                         if e.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < until =>
                     {
                         std::thread::sleep(Duration::from_millis(1))
-                    }
+                    },
                     Err(e) => panic!("lifecycle accept: {e}"),
                 }
             };
@@ -398,7 +398,11 @@ fn http_peer(result: String, sse: bool) -> (String, std::thread::JoinHandle<()>,
         let side = result == "ping" || result == "sampling";
         let hold = result == "hold" || side;
         let mut held = None;
-        for index in 0..if hold { 6 } else { 5 } {
+        for index in 0..if hold {
+            6
+        } else {
+            5
+        } {
             let until = Instant::now() + Duration::from_secs(5);
             let (mut socket, _) = loop {
                 match listener.accept() {
@@ -407,7 +411,7 @@ fn http_peer(result: String, sse: bool) -> (String, std::thread::JoinHandle<()>,
                         if e.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < until =>
                     {
                         std::thread::sleep(Duration::from_millis(1))
-                    }
+                    },
                     Err(e) => panic!("peer accept: {e}"),
                 }
             };
@@ -469,7 +473,7 @@ fn http_peer(result: String, sse: bool) -> (String, std::thread::JoinHandle<()>,
                         matches!(fields.get("params"), Some(Value::Map(p)) if p.get("cursor") == Some(&Value::Text("page2".into())))
                     );
                     format!(r#"{{"tools":[{DESCRIPTOR}]}}"#)
-                }
+                },
                 (4, "tools/call") => {
                     assert_eq!(fields.get("params"), Some(&request(4096).params));
                     if let Some(key) = result.strip_prefix("key:") {
@@ -500,13 +504,13 @@ fn http_peer(result: String, sse: bool) -> (String, std::thread::JoinHandle<()>,
                     } else {
                         result.clone()
                     }
-                }
+                },
                 (5, "notifications/cancelled") => {
                     assert!(
                         matches!(fields.get("params"),Some(Value::Map(p))if p.get("requestId")==Some(&Value::Integer(4)))
                     );
                     String::new()
-                }
+                },
                 (5, "client_reply") => {
                     assert_eq!(fields.get("id"), Some(&Value::Integer(4)));
                     if result == "ping" {
@@ -517,7 +521,7 @@ fn http_peer(result: String, sse: bool) -> (String, std::thread::JoinHandle<()>,
                         );
                     }
                     String::new()
-                }
+                },
                 other => panic!("unexpected {other:?}"),
             };
             let (status, mime, body) = if index == 1 || index == 5 {

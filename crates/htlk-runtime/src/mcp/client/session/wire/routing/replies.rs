@@ -127,10 +127,10 @@ fn correlate(
 }
 fn check_shape(fields: &Map) -> Result<(), RuntimeFailure> {
     match (fields.get("result"), fields.get("error")) {
-        (Some(Value::Map(_)), None) => {}
+        (Some(Value::Map(_)), None) => {},
         (None, Some(Value::Map(error)))
             if matches!(error.get("code"), Some(Value::Integer(_)))
-                && matches!(error.get("message"), Some(Value::Text(_))) => {}
+                && matches!(error.get("message"), Some(Value::Text(_))) => {},
         _ => return Err(fail(FailureCode::McpProtocol)),
     }
     Ok(())

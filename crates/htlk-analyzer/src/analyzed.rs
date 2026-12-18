@@ -232,7 +232,7 @@ impl DocumentAnalysisError {
                     crate::diagnostic::graph_location(document, e, limits)?
                 };
                 (code, location, related)
-            }
+            },
         };
         let diagnostic = crate::AnalysisDiagnostic {
             code,

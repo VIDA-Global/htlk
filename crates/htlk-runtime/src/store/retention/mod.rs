@@ -84,7 +84,9 @@ fn check_manifest(
     limits: &Limits,
 ) -> Result<(), StoreError> {
     for (_, entry) in manifest.iter() {
-        let Value::Map(entry) = entry else { continue };
+        let Value::Map(entry) = entry else {
+            continue;
+        };
         if let Some(Value::Text(id)) = entry.get("artifact_id") {
             let id: ArtifactId = id.parse().map_err(StoreError::corrupt)?;
             if expired(tx, id, limits)?.is_some() {

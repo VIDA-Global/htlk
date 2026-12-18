@@ -26,7 +26,7 @@ impl Session<'_> {
                     _ => return Err(fail("C_NAME", "invalid library namespace")),
                 };
                 linked_function(&library, name)
-            }
+            },
             _ => Err(fail("C_NAME", "invalid pure function reference")),
         }
     }
@@ -51,7 +51,7 @@ impl Session<'_> {
                     "C_NAME",
                     "node handles are legal only in status/error",
                 ));
-            }
+            },
             other => self.value(m, other)?,
         };
         Expression::new(k, self.l()).map_err(expression_error)
@@ -125,10 +125,7 @@ impl Session<'_> {
         } else {
             self.arguments(m, args)?
         };
-        Ok(ExpressionKind::Call {
-            function,
-            arguments,
-        })
+        Ok(ExpressionKind::Call { function, arguments })
     }
     fn template_arguments(
         &mut self,
@@ -169,10 +166,7 @@ impl Session<'_> {
         for (n, e) in args {
             arguments.push((identifier(n)?, self.expr(m, e)?));
         }
-        Ok(ExpressionKind::Render {
-            template,
-            arguments,
-        })
+        Ok(ExpressionKind::Render { template, arguments })
     }
 }
 fn linked_function(library: &Library, name: &str) -> Result<FunctionId> {
@@ -204,13 +198,13 @@ fn reference(parts: &[String]) -> Result<ExpressionKind> {
     let (source, rest) = match parts {
         [root, port, rest @ ..] if root == "inputs" => {
             (ValueReference::Input(identifier(port)?), rest)
-        }
+        },
         [root, port, rest @ ..] if root == "outputs" => {
             (ValueReference::ScopeOutput(identifier(port)?), rest)
-        }
+        },
         [root, port, rest @ ..] if root == "carried" => {
             (ValueReference::Carried(identifier(port)?), rest)
-        }
+        },
         _ => output(parts)?,
     };
     Ok(ExpressionKind::Ref {
@@ -222,7 +216,7 @@ fn output(parts: &[String]) -> Result<(ValueReference, &[String])> {
     Ok(match parts {
         [root, port, rest @ ..] if root == "next" => {
             (ValueReference::Next(identifier(port)?), rest)
-        }
+        },
         [node, root, port, rest @ ..] if root == "outputs" => (
             ValueReference::Output {
                 node: identifier(node)?,

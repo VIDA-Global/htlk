@@ -47,11 +47,11 @@ fn normal(s: &str) -> String {
     let mut parts = Vec::new();
     for part in s.split('/') {
         match part {
-            "" | "." => {}
+            "" | "." => {},
             ".." if parts.last().is_some_and(|p| *p != "..") => {
                 parts.pop();
-            }
-            ".." if s.starts_with('/') => {}
+            },
+            ".." if s.starts_with('/') => {},
             _ => parts.push(part),
         }
     }

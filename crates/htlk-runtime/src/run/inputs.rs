@@ -12,11 +12,7 @@ pub(super) struct BoundInput {
 impl Admission<'_> {
     pub(super) async fn bind(&self) -> Result<Vec<BoundInput>, RuntimeError> {
         let root = self.root();
-        let RunStartRequest {
-            context,
-            fingerprint,
-            ..
-        } = self.start;
+        let RunStartRequest { context, fingerprint, .. } = self.start;
         let mut bound = Vec::new();
         let mut cached = Cached::new();
         let mut values_budget = RecordAccounting::new(&self.runtime.config.limits)?;
@@ -57,12 +53,12 @@ impl Admission<'_> {
             Some(InputValue::Inline(value)) => {
                 self.validate(values_budget, name, value, port)?;
                 (Some(Arc::new(value.clone())), None)
-            }
+            },
             Some(InputValue::Artifact(id)) => {
                 let (metadata, value) = self.read(*id, cached).await?;
                 self.validate(values_budget, name, &value, port)?;
                 (Some(value), Some(metadata))
-            }
+            },
         })
     }
     async fn read(
@@ -173,7 +169,7 @@ impl Admission<'_> {
                 let entry = manifest_value(prepared.metadata());
                 artifacts.push(prepared);
                 entry
-            }
+            },
         })
     }
     fn bind_reference(
@@ -235,7 +231,7 @@ impl Admission<'_> {
                 EvaluationValue::Present(Value::Bool(true)) => None,
                 EvaluationValue::Present(Value::Bool(false)) => {
                     Some(RuntimeFailure::new(FailureCode::Preconditions))
-                }
+                },
                 _ => Some(RuntimeFailure::new(FailureCode::Invariant)),
             },
             Err(error) => Some(RuntimeFailure::new(error.code())),

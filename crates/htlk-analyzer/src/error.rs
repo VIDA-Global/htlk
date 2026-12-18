@@ -120,10 +120,10 @@ impl LinkageError {
         match e {
             model::DocumentError::InvalidUriTemplate { offset } => {
                 Self::InvalidUriTemplate { offset }
-            }
+            },
             model::DocumentError::LimitExceeded { limit, maximum } => {
                 Self::LimitExceeded { limit, maximum }
-            }
+            },
             model::DocumentError::AllocationFailed => Self::AllocationFailed,
             e => Self::Representation(Box::new(e)),
         }

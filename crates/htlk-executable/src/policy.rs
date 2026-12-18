@@ -245,7 +245,7 @@ impl fmt::Display for PolicyError {
             Self::InvalidPositive(s) => write!(f, "policy field must be positive: {s}"),
             Self::IncompleteDefaults => {
                 f.write_str("policy defaults require timeout, attempt timeout, and concurrency")
-            }
+            },
         }
     }
 }

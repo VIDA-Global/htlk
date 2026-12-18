@@ -22,7 +22,7 @@ impl Recovery<'_> {
         let limits = &self.runtime.config.limits;
         match purpose.as_str() {
             "input" => input(wait, definition, &self.scopes, scope, limits)?,
-            "approval" if matches!(definition.fields().operation, Operation::Mcp { .. }) => {}
+            "approval" if matches!(definition.fields().operation, Operation::Mcp { .. }) => {},
             _ => return Err(corrupt()),
         }
         Ok(purpose)

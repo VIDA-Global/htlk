@@ -67,9 +67,7 @@ impl Acceptance<'_> {
         mut parents: Vec<ArtifactId>,
         influence: &'a SecurityLabels,
     ) -> Result<Origin<'a>, RuntimeError> {
-        let Self {
-            runtime, record, ..
-        } = *self;
+        let Self { runtime, record, .. } = *self;
         for (_, input) in map(field(&record.payload, "inputs")?)?.iter() {
             if let Some(id) = entry(input)? {
                 parents.push(id)

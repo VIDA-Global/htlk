@@ -87,11 +87,7 @@ impl Fixture {
             .await
             .unwrap();
         let session = store.open_mcp_epoch(&owner, SERVER, 2).await.unwrap().id;
-        Self {
-            store,
-            owner,
-            session,
-        }
+        Self { store, owner, session }
     }
     async fn require(&self, deadline_ms: i64) -> Result<Digest, StoreError> {
         self.require_for(1, PARAMS, deadline_ms).await

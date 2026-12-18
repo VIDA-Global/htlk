@@ -80,13 +80,13 @@ Continue with docs/user-guide.md#where-to-go-next or revisit a lesson.")?;
             Ok(())
         }.await;
         match result {
-            Ok(()) => {}
+            Ok(()) => {},
             Err(error) => match error.downcast_ref::<Navigation>() {
                 Some(Navigation::Menu) => selected = None,
                 Some(Navigation::Quit) => {
                     terminal.say("\nGoodbye! Restart anytime with cargo run --example interactive_guide --locked")?;
                     return Ok(());
-                }
+                },
                 None => return Err(error),
             },
         }

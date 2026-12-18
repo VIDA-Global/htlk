@@ -15,7 +15,7 @@ pub(super) async fn normalize(
             crate::validate_mcp_prompt_result(&document, &runtime.config.limits)
                 .map_err(|_| RuntimeError::failure(FailureCode::McpProtocol))?;
             Ok(document.value().clone())
-        }
+        },
         _ => resources(runtime, scope, binding, &document, attempt),
     }
 }

@@ -82,10 +82,7 @@ fn options_policy_pointer_and_json_errors_preserve_source_chains_and_numeric_det
         ExecutionOptionsError::InvalidFieldType("on"),
         ExecutionOptionsError::OutOfRange("timeout_ms"),
         ExecutionOptionsError::ZeroNotAllowed("max_attempts"),
-        ExecutionOptionsError::DelayCountMismatch {
-            expected: 2,
-            actual: 1,
-        },
+        ExecutionOptionsError::DelayCountMismatch { expected: 2, actual: 1 },
         ExecutionOptionsError::NonCanonicalCodes,
         ExecutionOptionsError::LimitExceeded {
             limit: LimitKind::Depth,
@@ -125,14 +122,7 @@ fn options_policy_pointer_and_json_errors_preserve_source_chains_and_numeric_det
     let pointer = JsonPointer::new("not/a/pointer", &l).unwrap_err();
     safe(&pointer);
     assert!(pointer.source().is_none());
-    let pointer = JsonPointer::new(
-        "",
-        &Limits {
-            max_depth: 129,
-            ..l
-        },
-    )
-    .unwrap_err();
+    let pointer = JsonPointer::new("", &Limits { max_depth: 129, ..l }).unwrap_err();
     safe(&pointer);
     assert!(pointer.source().is_some());
     safe(

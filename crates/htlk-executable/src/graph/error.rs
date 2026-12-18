@@ -150,7 +150,7 @@ impl GraphRecordError {
             ),
             Self::AllocationFailed => {
                 f.write_str("Memory could not be allocated for the graph record.")
-            }
+            },
             _ => unreachable!("handled by the outer diagnostic categories"),
         }
     }
@@ -160,7 +160,7 @@ fn missing(f: &mut fmt::Formatter<'_>, field: &str) -> fmt::Result {
         "destination" | "guard" | "id" | "source" | "inputs" | "limits" | "operation"
         | "outputs" | "postconditions" | "preconditions" | "carried" | "edges" | "nodes" => {
             write!(f, "The graph record is missing the required {field} field.")
-        }
+        },
         _ => f.write_str("The graph record is missing a required field."),
     }
 }
@@ -224,10 +224,10 @@ fn bound(site: &str) -> &'static str {
     match site {
         "timeout_ms" => {
             "The wait timeout must be an integer from 1 through 9223372036854775807 milliseconds."
-        }
+        },
         "max_iterations" => {
             "The loop iteration maximum must be an integer from 1 through 9223372036854775807."
-        }
+        },
         _ => "The graph bound must be an integer from 1 through 9223372036854775807.",
     }
 }
@@ -293,13 +293,13 @@ fn ports(site: &str) -> &'static str {
     match site {
         "primitive value output" => {
             "An Eval, MCP, or wait node must have exactly one output named value; MCP and wait nodes must declare it as required."
-        }
+        },
         "wait request input" => {
             "A wait node must have exactly one input named request, declared as required JSON."
-        }
+        },
         "MCP arguments input" => {
             "An MCP node must have no inputs or exactly one required input named arguments."
-        }
+        },
         _ => "The node's ports do not match its operation's requirements.",
     }
 }

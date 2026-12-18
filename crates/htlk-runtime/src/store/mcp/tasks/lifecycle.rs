@@ -111,7 +111,11 @@ fn interrupted(
     };
     let payload = task_error(
         &task.task_id,
-        if cancelled { -32800 } else { -32000 },
+        if cancelled {
+            -32800
+        } else {
+            -32000
+        },
         if cancelled {
             "Task cancelled."
         } else {

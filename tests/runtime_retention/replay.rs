@@ -23,7 +23,9 @@ fn reject(events: &[JournalEntry], change: impl FnOnce(&mut JournalEntry)) {
 }
 
 fn array(v: &mut Value) -> &mut Vec<Value> {
-    let Value::Array(values) = v else { panic!() };
+    let Value::Array(values) = v else {
+        panic!()
+    };
     values
 }
 
@@ -33,7 +35,9 @@ fn write(e: &mut JournalEntry) -> &mut Vec<Value> {
 
 fn remove(e: &mut JournalEntry, key: &str) {
     let payload = &mut write(e)[4];
-    let Value::Map(map) = payload else { panic!() };
+    let Value::Map(map) = payload else {
+        panic!()
+    };
     assert!(map.get(key).is_some());
     let entries = map
         .iter()

@@ -359,7 +359,7 @@ impl NativeSchemas {
             Err(error) => {
                 engine_error(&error)?;
                 Ok(false)
-            }
+            },
         }
     }
     /// Applies JSON numeric semantics to a native value through a bounded temporary
@@ -702,7 +702,7 @@ fn engine_error(error: &jsonschema::ValidationError<'_>) -> Result<(), NativeSch
         // jsonschema 0.62 reports unfinished regex matches through this variant.
         K::BacktrackLimitExceeded { .. } | K::Referencing(_) => {
             Err(NativeSchemaError::EngineFailure)
-        }
+        },
         K::AnyOf { context } | K::OneOfMultipleValid { context } | K::OneOfNotValid { context } => {
             for errors in context {
                 for error in errors {
@@ -710,7 +710,7 @@ fn engine_error(error: &jsonschema::ValidationError<'_>) -> Result<(), NativeSch
                 }
             }
             Ok(())
-        }
+        },
         K::PropertyNames { error } => engine_error(error),
         _ => Ok(()),
     }

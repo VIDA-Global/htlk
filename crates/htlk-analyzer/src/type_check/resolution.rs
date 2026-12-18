@@ -70,13 +70,13 @@ impl Checker<'_> {
                 let ty = self.substitute(&ty, 0)?;
 
                 (path, length_match(&ty), RuntimeTypeCheckKind::Length)
-            }
+            },
         };
         match relation {
             Match::Never => {
                 self.mark_error(&path);
                 Err(ExpressionTypeError::OperandType)
-            }
+            },
             Match::Runtime => self.add_check(&path, kind),
             Match::Yes => Ok(()),
         }
@@ -177,11 +177,11 @@ impl Checker<'_> {
                 RuntimeTypeCheckKind::Projection { source, .. } => {
                     *source = self.substitute(source, 0)?;
                     source.to_value(TypeContext::Value, self.limits)?;
-                }
+                },
                 RuntimeTypeCheckKind::Value(port) => {
                     *port = self.substitute_port(port, 0)?;
                     port.to_value(TypeContext::Value, self.limits)?;
-                }
+                },
                 _ => (),
             }
         }

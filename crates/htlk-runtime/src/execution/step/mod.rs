@@ -298,7 +298,11 @@ pub(super) async fn scope_failure_with(
         lease,
         format!("scope-fail:{}:{}", scope.id, scope.record.revision),
         writes,
-        if root { Some(RunStatus::Failed) } else { None },
+        if root {
+            Some(RunStatus::Failed)
+        } else {
+            None
+        },
     )
     .await
 }

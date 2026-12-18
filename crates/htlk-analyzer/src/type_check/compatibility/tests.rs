@@ -26,14 +26,8 @@ fn boundary(actual: Ty, expected: Ty, admission: Admission) {
     let mut env = ExpressionTypeEnvironment::default();
     let input = Port::new(actual, true);
     env.references.insert(source.clone(), input.clone());
-    let expression = Expression::new(
-        ExpressionKind::Ref {
-            source,
-            path: vec![],
-        },
-        &limits,
-    )
-    .unwrap();
+    let expression =
+        Expression::new(ExpressionKind::Ref { source, path: vec![] }, &limits).unwrap();
     let expected = Port::new(expected, true);
     let result = check_expression(
         &expression,
@@ -46,7 +40,7 @@ fn boundary(actual: Ty, expected: Ty, admission: Admission) {
         Disjoint => {
             assert_eq!(result.unwrap_err(), ExpressionTypeError::TypeMismatch);
             return;
-        }
+        },
         Static => vec![],
         Checked => vec![RuntimeTypeCheck {
             expression_path: vec![],

@@ -276,7 +276,7 @@ impl<'a> Session<'a> {
                 let doc = self.document("compiler.validation", id)?;
                 let out = self.compiler.compile_document(doc, self.catalogs)?;
                 self.collect_diagnostics(out.diagnostics)
-            }
+            },
         }
     }
     fn collect_diagnostics(&mut self, diagnostics: Vec<Diagnostic>) -> Result<()> {
@@ -482,7 +482,7 @@ fn type_error(e: TypeError) -> crate::CompilationFailure {
         TypeError::DuplicateEnumMember => "C_DUPLICATE",
         TypeError::Codec(e) if matches!(e.kind(), cbor::ErrorKind::DuplicateMapKey) => {
             "C_DUPLICATE"
-        }
+        },
         _ => "C_TYPE",
     };
     fail(code, e)
@@ -493,10 +493,10 @@ fn expression_error(e: ExpressionError) -> crate::CompilationFailure {
         ExpressionError::InvalidRegexFlags => "C_REGEX",
         ExpressionError::InvalidTemplateParameter | ExpressionError::TemplateParameterMismatch => {
             "C_PROMPT"
-        }
+        },
         ExpressionError::Codec(e) if matches!(e.kind(), cbor::ErrorKind::DuplicateMapKey) => {
             "C_DUPLICATE"
-        }
+        },
         _ => "C_TYPE",
     };
     fail(code, e)
@@ -510,7 +510,7 @@ fn graph_error(e: GraphRecordError) -> crate::CompilationFailure {
         GraphRecordError::Options(_) => fail("C_POLICY", e),
         GraphRecordError::Codec(ref c) if matches!(c.kind(), cbor::ErrorKind::DuplicateMapKey) => {
             fail("C_DUPLICATE", e)
-        }
+        },
         _ => fail("C_SCOPE", e),
     }
 }

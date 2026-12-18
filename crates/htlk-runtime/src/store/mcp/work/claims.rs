@@ -151,9 +151,7 @@ impl Work<'_, '_> {
         Ok(receipt)
     }
     fn check_host(&self) -> Result<(), StoreError> {
-        let Self {
-            tx, owner, ref old, ..
-        } = *self;
+        let Self { tx, owner, ref old, .. } = *self;
         session_authority(tx, owner, old.session, true)?;
         if old.generation != owner.generation() {
             return Err(StoreError::Fenced);
@@ -221,9 +219,7 @@ impl Work<'_, '_> {
         Ok(())
     }
     fn check_claim(&self, claim: Digest) -> Result<(), StoreError> {
-        let Self {
-            tx, owner, limits, ..
-        } = *self;
+        let Self { tx, owner, limits, .. } = *self;
         let id = self.old.id;
         let payload: Vec<u8> = tx.query_row("SELECT payload FROM mcp_events WHERE owner_key=?1 AND interaction_id=?2 AND kind='host_operation_claim'", params![owner.key().to_string(), id.to_string()], |row| row.get(0)).optional()?.ok_or(StoreError::Missing)?;
         let (expected, _) = decode_claim(&payload, &self.old, limits)?;

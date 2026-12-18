@@ -520,7 +520,9 @@ fn codec_failures_preserve_offsets_and_errors_do_not_leak_data() {
         R::decode(&[], &bad).unwrap_err(),
         R::new(1, vec![], vec![], &bad).unwrap_err(),
     ] {
-        let Error::Codec(error) = error else { panic!() };
+        let Error::Codec(error) = error else {
+            panic!()
+        };
         assert_eq!(error.kind(), &ErrorKind::InvalidLimits);
     }
     for bytes in [

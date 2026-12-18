@@ -177,7 +177,7 @@ async fn open_store(storage: &Storage) -> Result<Store> {
                 let _ = (environment, schema, initialize);
                 Err(input())
             }
-        }
+        },
     }
 }
 
@@ -448,12 +448,12 @@ async fn browse(session: &McpClientSession) -> Result<()> {
                     println!("{}", std::str::from_utf8(descriptor.as_bytes())?);
                 }
                 incomplete |= !matches!(catalog.status(), McpCatalogStatus::Complete);
-            }
+            },
             Err(McpServiceError::Unsupported) => println!("{kind:?}: unsupported"),
             Err(error) => {
                 eprintln!("{kind:?}: {error}");
                 incomplete = true;
-            }
+            },
         }
     }
     if incomplete {
@@ -643,7 +643,7 @@ fn main() -> std::process::ExitCode {
         Ok(None) => {
             println!("{HELP}");
             return std::process::ExitCode::SUCCESS;
-        }
+        },
         Ok(Some(options)) => actix::System::new().block_on(run(options)),
         Err(error) => Err(error),
     };
@@ -657,7 +657,7 @@ fn main() -> std::process::ExitCode {
                 "mcp_client: arguments, configuration, or session failed (values redacted); use --help"
             );
             std::process::ExitCode::FAILURE
-        }
+        },
     }
 }
 
@@ -917,10 +917,7 @@ mod tests {
             let options = parse(args).unwrap().unwrap();
             assert!(matches!(
                 options.store,
-                Storage::Postgres {
-                    initialize: false,
-                    ..
-                }
+                Storage::Postgres { initialize: false, .. }
             ));
         }
     }

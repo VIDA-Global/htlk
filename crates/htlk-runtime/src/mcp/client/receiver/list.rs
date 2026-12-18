@@ -68,10 +68,7 @@ impl McpTaskReceiver {
                 .authorize(
                     owner.host(),
                     owner,
-                    Target {
-                        server,
-                        record: &record,
-                    },
+                    Target { server, record: &record },
                     McpClientAction::Inspect,
                     None,
                 )

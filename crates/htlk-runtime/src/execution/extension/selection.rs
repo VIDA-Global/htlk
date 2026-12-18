@@ -23,7 +23,7 @@ impl Attempt<'_> {
                 Err(error) => {
                     failure = error;
                     continue;
-                }
+                },
             };
             if compatible(self.root, preserved, &original_entries, &manifest) {
                 return Ok(Selection {
@@ -81,7 +81,7 @@ fn compatible(
                     if node == preserved.id() && p == port =>
                 {
                     entries.get(public)
-                }
+                },
                 _ => None,
             })
             .unwrap_or(&ManifestEntry::Absent);

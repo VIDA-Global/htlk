@@ -48,7 +48,7 @@ impl ReplayState {
                     return Err(StoreError::Corrupt);
                 }
                 Ok(())
-            }
+            },
             _ => Err(StoreError::Corrupt),
         }
     }

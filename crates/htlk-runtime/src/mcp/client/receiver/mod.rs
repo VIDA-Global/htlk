@@ -110,11 +110,7 @@ impl McpTaskReceiverSettings {
         if !methods.sampling && !methods.elicitation {
             return Err(fail(FailureCode::Profile));
         }
-        Ok(Self {
-            methods,
-            limits,
-            wait,
-        })
+        Ok(Self { methods, limits, wait })
     }
     /// Frozen request-type selection, for capability/configuration validation.
     pub fn methods(&self) -> McpTaskReceiverMethods {
@@ -255,10 +251,7 @@ impl McpTaskReceiver {
         self.host.authorize(
             owner.host(),
             owner,
-            Target {
-                server,
-                record: &record,
-            },
+            Target { server, record: &record },
             McpClientAction::Dispatch,
             None,
         )?;
@@ -308,10 +301,10 @@ impl McpTaskReceiver {
             | StoreError::Terminal
             | StoreError::Invalid => {
                 self.error_reply(request, -32602, "Invalid, expired or terminal task.")
-            }
+            },
             StoreError::Budget => {
                 self.error_reply(request, -32000, "Task service capacity exhausted.")
-            }
+            },
             _ => Err(fail(error.code())),
         }
     }

@@ -109,11 +109,7 @@ fn index_children(
     for node in nodes {
         let (child, multiplier) = match &node.fields().operation {
             Operation::Scope(child) => (*child, 1),
-            Operation::Loop {
-                body,
-                max_iterations,
-                ..
-            } => (*body, *max_iterations),
+            Operation::Loop { body, max_iterations, .. } => (*body, *max_iterations),
             _ => continue,
         };
         if !f.scopes.contains_key(&child) {

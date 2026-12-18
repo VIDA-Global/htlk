@@ -45,7 +45,7 @@ impl McpInteractionHost {
             };
             match self.inspect_url(actor, owner, address).await {
                 Ok(_) => interactions.push(address),
-                Err(error) if error.code() == FailureCode::Policy => {}
+                Err(error) if error.code() == FailureCode::Policy => {},
                 Err(error) => return Err(error),
             }
         }
@@ -247,11 +247,7 @@ impl McpInteractionHost {
         error: &McpRpcError,
         context: Option<&crate::mcp::McpAttemptContext>,
     ) -> Result<Vec<Digest>, RuntimeFailure> {
-        let Source {
-            owner,
-            server,
-            session,
-        } = source;
+        let Source { owner, server, session } = source;
         let labels = self.error_labels(owner, server, error, context)?;
         let origin = context.map(|context| context.origin.clone());
         let now = self.persistence.clock.now_ms()?;

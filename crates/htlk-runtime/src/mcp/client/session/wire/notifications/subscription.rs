@@ -42,7 +42,9 @@ impl Wire {
         result: Option<&Result<JsonDocument, McpRpcError>>,
         sent: bool,
     ) {
-        let Some(request) = request else { return };
+        let Some(request) = request else {
+            return;
+        };
         if let Ok(mut subscriptions) = self.subscriptions.lock()
             && let Some(state) = subscriptions.get_mut(&request.uri)
         {

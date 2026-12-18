@@ -273,20 +273,19 @@ impl Expression {
         match self.kind() {
             ExpressionKind::Get { value, .. } | ExpressionKind::Not(value) => {
                 (index == 0).then_some(value)
-            }
+            },
             ExpressionKind::Binary { left, right, .. } => match index {
                 0 => Some(left),
                 1 => Some(right),
                 _ => None,
             },
-            ExpressionKind::List(items)
-            | ExpressionKind::Call {
-                arguments: items, ..
-            } => items.get(index),
+            ExpressionKind::List(items) | ExpressionKind::Call { arguments: items, .. } => {
+                items.get(index)
+            },
             ExpressionKind::Record(fields) => fields.get(index).map(|(_, expression)| expression),
             ExpressionKind::Render { arguments, .. } => {
                 arguments.get(index).map(|(_, expression)| expression)
-            }
+            },
             ExpressionKind::Literal(_)
             | ExpressionKind::Regex { .. }
             | ExpressionKind::Ref { .. }
@@ -301,10 +300,9 @@ impl Expression {
         let count = match self.kind() {
             ExpressionKind::Get { .. } | ExpressionKind::Not(_) => 1,
             ExpressionKind::Binary { .. } => 2,
-            ExpressionKind::List(items)
-            | ExpressionKind::Call {
-                arguments: items, ..
-            } => items.len(),
+            ExpressionKind::List(items) | ExpressionKind::Call { arguments: items, .. } => {
+                items.len()
+            },
             ExpressionKind::Record(fields) => fields.len(),
             ExpressionKind::Render { arguments, .. } => arguments.len(),
             ExpressionKind::Literal(_)

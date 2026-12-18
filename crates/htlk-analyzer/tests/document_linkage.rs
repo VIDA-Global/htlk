@@ -57,7 +57,9 @@ fn base(l: &Limits) -> DocumentFields {
     f
 }
 fn replace(v: &Value, key: &str, replacement: Option<Value>) -> Value {
-    let Value::Map(m) = v else { panic!() };
+    let Value::Map(m) = v else {
+        panic!()
+    };
     let mut fields: Vec<_> = m
         .iter()
         .filter(|(k, _)| *k != key)
@@ -1152,9 +1154,7 @@ fn prompt_fixture(json: &[u8], fields: &[(&str, bool)], l: &Limits) -> DocumentF
     let binding = McpBinding::new(
         server,
         descriptor.digest(),
-        McpBindingKind::Prompt {
-            name: "prompt".into(),
-        },
+        McpBindingKind::Prompt { name: "prompt".into() },
         l,
     )
     .unwrap();

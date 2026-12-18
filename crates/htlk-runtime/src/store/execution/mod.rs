@@ -158,11 +158,7 @@ impl SqliteStore {
                     (now, scopes)
                 };
                 tx.commit()?;
-                Ok(SchedulingPage {
-                    header,
-                    now,
-                    scopes,
-                })
+                Ok(SchedulingPage { header, now, scopes })
             })
             .await
             .map_err(StoreError::from_worker)

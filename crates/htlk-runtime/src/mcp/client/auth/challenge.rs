@@ -87,8 +87,8 @@ fn segments(header: &str) -> Result<Vec<&str>, OAuthError> {
             b',' if !quoted => {
                 segments.push(&header[start..i]);
                 start = i + 1;
-            }
-            _ => {}
+            },
+            _ => {},
         }
     }
     if quoted || escape {

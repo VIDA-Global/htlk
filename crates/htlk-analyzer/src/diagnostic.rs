@@ -111,7 +111,7 @@ pub(crate) fn child_path(expression: &Expression, base: &str, child: usize) -> O
         E::Record(fields) if child < fields.len() => format!("{base}/1/{child}/1"),
         E::Render { arguments, .. } => {
             format!("{base}/2/{}", escape(arguments.get(child)?.0.as_str()))
-        }
+        },
         _ => return None,
     })
 }
@@ -160,10 +160,10 @@ fn expression_site<'a>(
     match site {
         ExpressionSite::Preconditions => {
             Ok((format!("{base}/preconditions"), Some(&s.preconditions)))
-        }
+        },
         ExpressionSite::Postconditions => {
             Ok((format!("{base}/postconditions"), Some(&s.postconditions)))
-        }
+        },
         ExpressionSite::NodeGuard(id)
         | ExpressionSite::NodePreconditions(id)
         | ExpressionSite::NodePostconditions(id)
@@ -171,7 +171,7 @@ fn expression_site<'a>(
 
         ExpressionSite::EdgeGuard(id) | ExpressionSite::EdgeBoundary(id) => {
             edge_site(s, base, site, id)
-        }
+        },
         ExpressionSite::Until => until_site(f, scope_use),
     }
 }
@@ -192,7 +192,7 @@ fn node_site<'a>(
                 return Err(LinkageError::MissingRecord("eval"));
             };
             ("operation/1", e)
-        }
+        },
     };
     Ok((format!("{base}/nodes/{index}/{suffix}"), Some(e)))
 }
@@ -270,7 +270,7 @@ fn graph_path(
     let path = match (kind, destination) {
         (_, Some(V::Input { node, port })) => {
             format!("{base}/nodes/{}/inputs/{port}", node_index(fields, node)?)
-        }
+        },
         (_, Some(V::Output(port))) => format!("{base}/outputs/{port}"),
         (_, Some(V::Next(port))) => format!("{base}/carried/{port}"),
         (K::Unobservable(node), _) => format!("{base}/nodes/{}", node_index(fields, node)?),

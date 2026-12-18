@@ -140,7 +140,11 @@ impl SqliteStore {
             "SELECT run_id FROM runs WHERE status='running' AND run_id>?1 ORDER BY run_id LIMIT ?2";
         self.connection
             .call(move |db| -> Result<Vec<RunId>, StoreError> {
-                let mut statement = db.prepare(if after.is_some() { next } else { first })?;
+                let mut statement = db.prepare(if after.is_some() {
+                    next
+                } else {
+                    first
+                })?;
                 let mut rows = match after {
                     Some(after) => statement.query(params![after, page_size as i64])?,
                     None => statement.query([page_size as i64])?,
@@ -214,10 +218,7 @@ fn page(
         bytes = total;
         result.push(stored(
             row,
-            RecordKey {
-                family,
-                id: id.into(),
-            },
+            RecordKey { family, id: id.into() },
             cbor::decode(raw, limits).map_err(StoreError::corrupt)?,
         )?);
     }

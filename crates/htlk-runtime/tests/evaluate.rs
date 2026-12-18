@@ -855,7 +855,7 @@ impl EvaluationContext for Functions {
             ("optional", [A::Value(V::Absent)]) => Ok(V::Present(Value::Bool(true))),
             ("callback", [A::Function { name, .. }]) => {
                 Ok(V::Present(Value::Text(name.as_str().to_owned())))
-            }
+            },
             ("pending", []) => Ok(V::Pending),
             _ => Err(Err::UnknownFunction),
         }

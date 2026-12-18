@@ -112,16 +112,8 @@ fn evaluate(
         frame
             .bind(source.clone(), vec![], Ok(V::Present(argument)), &limits)
             .unwrap();
-        operands.push(
-            Expression::new(
-                ExpressionKind::Ref {
-                    source,
-                    path: vec![],
-                },
-                &limits,
-            )
-            .unwrap(),
-        );
+        operands
+            .push(Expression::new(ExpressionKind::Ref { source, path: vec![] }, &limits).unwrap());
     }
     let expression = Expression::new(
         ExpressionKind::Call {

@@ -33,7 +33,12 @@ impl Capacity {
         }
         Ok(Some(Self {
             schema: schema.into(),
-            dir: if driver.is_empty() { engine } else { driver }.into(),
+            dir: if driver.is_empty() {
+                engine
+            } else {
+                driver
+            }
+            .into(),
             engine_only: driver.is_empty(),
         }))
     }

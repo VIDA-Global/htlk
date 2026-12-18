@@ -70,7 +70,7 @@ impl McpInteractionHost {
                     )
                     .await;
                 Err(fail(error.code()))
-            }
+            },
         }
     }
     fn check_outcome(

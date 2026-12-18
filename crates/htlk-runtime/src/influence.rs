@@ -64,7 +64,7 @@ impl InfluencedError {
         match self {
             Self::Evaluation(e) => {
                 FailureCode::for_evaluation(e, crate::failure::FailureBoundary::Expression)
-            }
+            },
             Self::Failure(f) => f.code(),
         }
     }
@@ -118,7 +118,7 @@ impl InfluenceEnvironment {
                 ValueReference::Output { node, port } => {
                     budget.text(node.as_str(), 1)?;
                     budget.text(port.as_str(), 1)?;
-                }
+                },
             }
         }
         Ok(())
@@ -197,7 +197,7 @@ impl<'a, C: EvaluationContext> InfluenceContext<'a, C> {
             Err(_) => {
                 self.fail(RuntimeFailure::new(FailureCode::ExpressionLimit));
                 return false;
-            }
+            },
         };
         if let Err(failure) = (self.authorize)(&labels) {
             self.fail(failure);

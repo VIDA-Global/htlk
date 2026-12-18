@@ -3,10 +3,7 @@ use crate::{ScopeGraphPlan, ScopeGraphRequest, ScopeVerificationErrorKind as K, 
 
 fn reference(source: ValueReference) -> Expression {
     Expression::new(
-        ExpressionKind::Ref {
-            source,
-            path: vec![],
-        },
+        ExpressionKind::Ref { source, path: vec![] },
         &Limits::default(),
     )
     .unwrap()

@@ -56,9 +56,7 @@ fn preflight_origin(
 ) -> Result<(), RuntimeError> {
     match origin {
         SourceOrigin::Module {
-            module_path,
-            source_path,
-            ..
+            module_path, source_path, ..
         } => preflight
             .text(module_path, 1)
             .and_then(|()| preflight.text(source_path, 1))
@@ -66,7 +64,7 @@ fn preflight_origin(
         SourceOrigin::Synthetic { reason } => preflight
             .text(reason, 1)
             .map_err(RuntimeError::invalid_input)?,
-        SourceOrigin::Inline => {}
+        SourceOrigin::Inline => {},
     }
     Ok(())
 }
@@ -121,7 +119,7 @@ fn encode_span(entry: &SourceEntry) -> Result<Value, RuntimeError> {
                 Value::Integer(start as i64),
                 Value::Integer(end as i64),
             ])
-        }
+        },
         _ => return Err(invalid()),
     };
     Ok(span)

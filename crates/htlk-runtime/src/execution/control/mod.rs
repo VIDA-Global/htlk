@@ -76,7 +76,7 @@ pub(super) async fn check(
         Some(DeadlineTarget::Invocation(record)) => {
             let code = node_timeout_code(&runtime, &lease, &record).await?;
             (Target::Invocation(record.key.id), code)
-        }
+        },
     };
     stop(&runtime, &lease, target, code, false, vec![]).await?;
     Ok(observation)

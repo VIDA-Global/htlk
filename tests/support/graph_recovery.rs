@@ -165,10 +165,7 @@ fn worker() {
                 &Arc::new(registry),
                 Arc::new(Clock(AtomicI64::new(1_000))),
             )
-            .with_mcp(Arc::new(SaveBeforeReturning {
-                native,
-                schema: config,
-            })),
+            .with_mcp(Arc::new(SaveBeforeReturning { native, schema: config })),
         );
         runtime
             .register_graph(&caller(), &graph.executable_bytes, &[])
@@ -415,7 +412,7 @@ fn new_owner_recovers_original_graph_response_and_its_lost_commit_ack() {
                 1 => {
                     changed.origin.run_id =
                         RunId::new("foreign".into(), &Limits::default()).unwrap()
-                }
+                },
                 2 => {
                     changed.origin.invocation_id = InvocationId::new(
                         old.root_scope,
@@ -423,11 +420,11 @@ fn new_owner_recovers_original_graph_response_and_its_lost_commit_ack() {
                         &Limits::default(),
                     )
                     .unwrap()
-                }
+                },
                 3 => {
                     changed.origin.attempt_id =
                         AttemptId::new(changed.origin.invocation_id, 2, &Limits::default()).unwrap()
-                }
+                },
                 4 => changed.binding = Digest::from_bytes([1; 32]),
                 5 => changed.request_digest = Digest::from_bytes([2; 32]),
                 6 => changed.executable = Digest::from_bytes([3; 32]),
@@ -532,7 +529,9 @@ fn new_owner_recovers_original_graph_response_and_its_lost_commit_ack() {
             completed.failure
         );
         let output = e2e::output(&healthy, &completed, "value").await;
-        let Value::Map(output) = output else { panic!() };
+        let Value::Map(output) = output else {
+            panic!()
+        };
         let Value::Map(data) = output.get("data").unwrap() else {
             panic!()
         };

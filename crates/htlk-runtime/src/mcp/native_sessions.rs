@@ -68,7 +68,7 @@ impl NativeSessions {
             Err(error) => {
                 let _ = session.close().await;
                 Err(error)
-            }
+            },
         }
     }
     async fn open(
@@ -104,7 +104,7 @@ impl NativeSessions {
             .map_err(|error| match error.code() {
                 FailureCode::Cancelled if !context.cancellation.is_cancelled() => {
                     fail(FailureCode::McpTransport)
-                }
+                },
                 FailureCode::Fenced => fail(FailureCode::Cancelled),
                 _ => error,
             })?;
@@ -146,15 +146,11 @@ impl NativeSessions {
     ) -> Result<client::McpToolTaskMode, RuntimeFailure> {
         let mode = match self.task_policy {
             client::McpGraphTaskPolicy::Required { ttl_ms } if required => {
-                client::McpToolTaskMode::Task {
-                    ttl_ms: Some(ttl_ms),
-                }
-            }
+                client::McpToolTaskMode::Task { ttl_ms: Some(ttl_ms) }
+            },
             client::McpGraphTaskPolicy::Prefer { ttl_ms } if required || optional => {
-                client::McpToolTaskMode::Task {
-                    ttl_ms: Some(ttl_ms),
-                }
-            }
+                client::McpToolTaskMode::Task { ttl_ms: Some(ttl_ms) }
+            },
             _ if required => return Err(fail(FailureCode::McpDescriptor)),
             _ => client::McpToolTaskMode::Inline,
         };
@@ -250,7 +246,7 @@ fn next_cursor(
             if seen.insert(htlk_executable::digest::hash_bytes(cursor.as_bytes())) =>
         {
             Ok(cursor.clone())
-        }
+        },
         _ => Err(fail(FailureCode::McpProtocol)),
     }
 }
@@ -328,7 +324,7 @@ impl McpConnection for NativeLease {
                             delivery,
                             result: Err(error),
                         };
-                    }
+                    },
                 }
             } else {
                 self.session
@@ -454,22 +450,22 @@ fn task_outcome(
                     reply.delivery = McpDelivery::PossiblySent;
                 }
                 Ok(reply)
-            }
+            },
             Ok(None) => {
                 // A failed result-retrieval transport is not the original
                 // operation's completion, even if this RPC was never sent.
                 let mut reply = result.reply;
                 reply.delivery = McpDelivery::PossiblySent;
                 Ok(reply)
-            }
+            },
             Err(error) => Err((McpDelivery::PossiblySent, task_failure(error).1)),
         },
         client::McpTaskWait::Cancellation { .. } => {
             Err((McpDelivery::PossiblySent, fail(FailureCode::Cancelled)))
-        }
+        },
         client::McpTaskWait::Observation(_) => {
             Err((McpDelivery::PossiblySent, fail(FailureCode::McpProtocol)))
-        }
+        },
     }
 }
 fn task_failure(error: client::McpTaskError) -> (McpDelivery, RuntimeFailure) {

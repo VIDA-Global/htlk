@@ -66,9 +66,7 @@ fn arguments(entries: &[(&str, BuiltinType, bool)]) -> ValueType {
 #[test]
 fn prompt_optional_arguments_are_not_interchangeable_with_required_template_variables() {
     use BuiltinType::{Integer, String};
-    let prompt = Kind::Prompt {
-        name: "read".into(),
-    };
+    let prompt = Kind::Prompt { name: "read".into() };
     let template = Kind::Template {
         uri_template: "file:///{path}".into(),
     };

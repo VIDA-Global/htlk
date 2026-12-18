@@ -18,7 +18,7 @@ impl AdmissionTime {
                 let current = clock.now_ms().map_err(StoreError::invalid)?;
                 timestamp(current)?;
                 (current.max(observed), Some(not_after_ms))
-            }
+            },
         };
         let now = observed_time(tx, observed)?;
         Ok((now, not_after_ms))
@@ -152,9 +152,7 @@ impl Publication {
         tx: &rusqlite::Transaction<'_>,
         transition: &Transition,
     ) -> Result<(), StoreError> {
-        let Self {
-            prepared, limits, ..
-        } = self;
+        let Self { prepared, limits, .. } = self;
         for write in &transition.writes {
             if write.expected_revision.is_some() {
                 return Err(StoreError::Invalid);
@@ -166,9 +164,7 @@ impl Publication {
         Ok(())
     }
     fn references(&self, tx: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
-        let Self {
-            prepared, limits, ..
-        } = self;
+        let Self { prepared, limits, .. } = self;
         // Existing artifact aliases must still be accepted and present when
         // the new active manifest becomes a retention root.
         for (_, entry) in prepared.inputs.entries() {
@@ -210,7 +206,11 @@ impl Publication {
             "UPDATE runs SET status=?2,sequence=2,last_time_ms=?3 WHERE run_id=?1",
             params![
                 prepared.run_id.as_str(),
-                if failed { "failed" } else { "running" },
+                if failed {
+                    "failed"
+                } else {
+                    "running"
+                },
                 now
             ],
         )?;

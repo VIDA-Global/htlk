@@ -45,7 +45,11 @@ impl Bundle {
     pub(super) fn resolve(config: &CompilerConfig) -> Option<Self> {
         let mut members = BTreeMap::new();
         for &(alias, id) in CATEGORIES {
-            let version = if id == "htlk.mcp-content" { "2" } else { "1" };
+            let version = if id == "htlk.mcp-content" {
+                "2"
+            } else {
+                "1"
+            };
             let mut candidates = config
                 .libraries
                 .values()

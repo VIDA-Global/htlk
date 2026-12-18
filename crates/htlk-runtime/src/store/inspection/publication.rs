@@ -80,7 +80,7 @@ fn ordinal(db: &Connection, position: i64, run: &str) -> rusqlite::Result<i64> {
                 params![run, position],
             )?;
             db.last_insert_rowid()
-        }
+        },
     };
     Ok(run_number)
 }
@@ -125,7 +125,7 @@ fn publish_record(
         None => {
             db.execute("INSERT INTO inspection_record_keys(run_id,family,record_id,created_position) VALUES(?1,?2,?3,?4)",params![run,family,id,position])?;
             db.last_insert_rowid()
-        }
+        },
     };
     let copied = db.execute("INSERT INTO inspection_changes(record_number,position,run_number,sequence,revision,final,payload_digest) SELECT ?1,?2,?3,?4,revision,final,payload_digest FROM record_heads WHERE run_id=?5 AND family=?6 AND record_id=?7",params![record_number,position,run_number,sequence,run,family,id])?;
     if copied != 1 {

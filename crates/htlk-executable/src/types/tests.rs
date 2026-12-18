@@ -25,6 +25,11 @@ fn nested_wire_errors_preserve_the_failed_constraint_across_both_ingress_forms()
         (r#"["private",null]"#, UnknownConstructor, "constructor"),
         (r#"["union",["null"]]"#, UnionCardinality, "two distinct"),
         (
+            r#"["union",["null",["union",["string","integer"]]]]"#,
+            NonCanonical("nested union"),
+            "flattened",
+        ),
+        (
             r#"["union",["string","string"]]"#,
             NonCanonical("union encoded-byte ordering/uniqueness"),
             "encoded bytes",

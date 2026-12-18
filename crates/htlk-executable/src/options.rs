@@ -528,11 +528,11 @@ impl fmt::Display for ExecutionOptionsError {
             Self::Codec(error) => write!(f, "execution options: {error}"),
             Self::DelayCountMismatch { expected, actual } => {
                 write!(f, "expected {expected} retry delays, got {actual}")
-            }
+            },
             Self::NonCanonicalCodes => f.write_str("retry codes must be unique and UTF-8 sorted"),
             Self::LimitExceeded { limit, maximum } => {
                 write!(f, "execution option limit exceeded: {limit:?} ({maximum})")
-            }
+            },
             Self::AllocationFailed => f.write_str("execution option allocation failed"),
 
             other => other.field_message(f),
@@ -547,10 +547,10 @@ impl ExecutionOptionsError {
             Self::MissingField(field) => write!(f, "missing execution option field: {field}"),
             Self::InvalidFieldType(field) => {
                 write!(f, "invalid execution option field type: {field}")
-            }
+            },
             Self::OutOfRange(field) => {
                 write!(f, "execution option must be in 0..=i64::MAX: {field}")
-            }
+            },
             Self::ZeroNotAllowed(field) => write!(f, "execution option must be positive: {field}"),
 
             _ => unreachable!("not a field error"),

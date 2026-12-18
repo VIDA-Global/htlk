@@ -38,11 +38,7 @@ struct Remote<'a> {
 }
 impl Remote<'_> {
     fn record(&self) -> Result<McpRemoteTaskRecord, StoreError> {
-        let McpRemoteTaskAddress {
-            session,
-            server,
-            key,
-        } = self.address;
+        let McpRemoteTaskAddress { session, server, key } = self.address;
         remote_record(self.tx, self.owner, session, server, key, self.limits)
     }
     fn log(&self, kind: &str) -> Result<(), StoreError> {

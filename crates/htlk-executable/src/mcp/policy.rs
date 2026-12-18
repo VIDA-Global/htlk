@@ -202,14 +202,14 @@ impl ExtractionPolicy {
                     Value::Text("candidate".into()),
                     Value::Text(id.clone()),
                 ])
-            }
+            },
             CandidateSelection::Block(index) => Value::Array(vec![
                 Value::Text("block".into()),
                 Value::Integer(i64::from(*index)),
             ]),
             CandidateSelection::Schema(id) => {
                 Value::Array(vec![Value::Text("schema".into()), digest_value(*id)])
-            }
+            },
         })
     }
 
@@ -241,15 +241,15 @@ impl ExtractionPolicy {
             [Value::Text(kind), Value::Text(id)] if kind == "candidate" => {
                 validate_candidate_id(id)?;
                 CandidateSelection::Candidate(id.clone())
-            }
+            },
             [Value::Text(kind), Value::Integer(index)] if kind == "block" => {
                 CandidateSelection::Block(
                     u32::try_from(*index).map_err(|_| McpResultError::Shape("block index"))?,
                 )
-            }
+            },
             [Value::Text(kind), id] if kind == "schema" => {
                 CandidateSelection::Schema(parse_digest(id)?)
-            }
+            },
             _ => return Err(McpResultError::Shape("selection")),
         };
         Ok(selection)
@@ -451,7 +451,7 @@ fn positive(value: &Value) -> Result<usize, McpResultError> {
     match value {
         Value::Integer(value) if *value > 0 => {
             usize::try_from(*value).map_err(|_| McpResultError::Shape("positive limit"))
-        }
+        },
         _ => Err(McpResultError::Shape("positive limit")),
     }
 }

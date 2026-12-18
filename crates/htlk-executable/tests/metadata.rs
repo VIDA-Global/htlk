@@ -44,7 +44,9 @@ fn signature() -> Signature {
     .unwrap()
 }
 fn replace(v: &Value, key: &str, replacement: Option<Value>) -> Value {
-    let Value::Map(m) = v else { panic!() };
+    let Value::Map(m) = v else {
+        panic!()
+    };
     let mut fields: Vec<_> = m
         .iter()
         .filter(|(k, _)| *k != key)

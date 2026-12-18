@@ -53,7 +53,9 @@ async fn definitions(inspector: &Inspector, host: &InspectionContext, snapshot: 
         };
         assert!(!definitions.contains(&item.reference));
         definitions.push(item.reference.clone());
-        let Some(cursor) = result.next else { break };
+        let Some(cursor) = result.next else {
+            break;
+        };
         page.cursor = Some(cursor);
     }
     let all = inspector

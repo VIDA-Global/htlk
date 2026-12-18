@@ -193,7 +193,11 @@ impl Wiring<'_> {
     fn nodes(&self, lf: &DocumentFields, rf: &DocumentFields, l: &Limits) -> Result<Vec<Node>> {
         let mut nodes = vec![];
         for (i, root) in self.roots.iter().enumerate() {
-            let digest = if i == 0 { lf.root_scope } else { rf.root_scope };
+            let digest = if i == 0 {
+                lf.root_scope
+            } else {
+                rf.root_scope
+            };
             let mut n = NodeFields::new(self.aliases[i].clone(), Operation::Scope(digest));
             n.inputs = root.fields().inputs.clone();
             n.outputs = root.fields().outputs.clone();

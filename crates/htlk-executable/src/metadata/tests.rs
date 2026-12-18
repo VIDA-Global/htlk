@@ -2,6 +2,61 @@ use super::*;
 use crate::{ValueType, ValueTypeKind};
 
 #[test]
+fn trailing_separator_reports_its_byte_without_echoing_the_identifier() {
+    let error = "private_".parse::<Identifier>().unwrap_err();
+    assert_eq!(error, ParseIdentifierError::InvalidSeparator { offset: 7 });
+    let message = error.to_string();
+    assert!(message.contains("byte 7"));
+    assert!(!message.contains("private"));
+}
+
+#[test]
+fn policy_default_errors_distinguish_type_and_range_without_echoing_values() {
+    use crate::{ExecutionLimits, ExecutionOptionsError, PolicyError};
+    use std::error::Error;
+
+    let map =
+        Map::try_from_entries([("max_tokens".into(), Value::Text("private".into()))]).unwrap();
+    let wrong_type = ExecutionLimits::from_value(&Value::Map(map), &Limits::default()).unwrap_err();
+    let overflow = ExecutionLimits::new()
+        .with_max_tokens(u64::MAX)
+        .unwrap_err();
+    assert_eq!(
+        wrong_type,
+        ExecutionOptionsError::InvalidFieldType("max_tokens")
+    );
+    assert_eq!(overflow, ExecutionOptionsError::OutOfRange("max_tokens"));
+    for (cause, detail) in [(wrong_type, "type"), (overflow, "i64::MAX")] {
+        let error = PolicyError::from(cause);
+        let message = error.to_string();
+        assert!(message.contains("policy defaults"));
+        assert!(message.contains("max_tokens"));
+        assert!(message.contains(detail));
+        assert!(!message.contains("private"));
+        assert!(error.source().unwrap().to_string().contains(detail));
+    }
+}
+
+#[test]
+fn envelope_preserves_noncanonical_cbor_errors_before_record_validation() {
+    use crate::{EnvelopeError, ExecutableEnvelope, cbor::ErrorKind};
+
+    let limits = Limits::default();
+    for simple in [20, 21, 22] {
+        let error = ExecutableEnvelope::decode(&[0xf8, simple], &limits).unwrap_err();
+        let EnvelopeError::Codec(ref cause) = error else {
+            panic!("expected a CBOR error");
+        };
+        assert_eq!(cause.kind(), &ErrorKind::NonCanonicalEncoding);
+        assert!(error.to_string().contains(&cause.to_string()));
+        assert_eq!(
+            ExecutableEnvelope::decode(&[0xe0 | simple], &limits).unwrap_err(),
+            EnvelopeError::ExpectedRecord
+        );
+    }
+}
+
+#[test]
 fn a_library_preserves_declared_variables_and_rejects_duplicate_parameters() {
     let l = &Limits::default();
     let name: Identifier = "element".parse().unwrap();

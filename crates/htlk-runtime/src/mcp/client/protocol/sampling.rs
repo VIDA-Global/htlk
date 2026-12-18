@@ -190,8 +190,8 @@ fn check_block<'a>(
         "tool_use" => {
             check_use(block, result, config, uses)?;
             check_input(block, params, limits)?;
-        }
-        _ => {}
+        },
+        _ => {},
     }
     Ok(())
 }

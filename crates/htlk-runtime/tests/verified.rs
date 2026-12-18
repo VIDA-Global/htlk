@@ -558,9 +558,7 @@ fn all_mcp_binding_kinds_pass_the_complete_offline_admission_boundary() {
             ValueType::builtin(P::McpResourceResult),
         ),
         (
-            K::Prompt {
-                name: "prompt".into(),
-            },
+            K::Prompt { name: "prompt".into() },
             r#"{"name":"prompt","arguments":[{"name":"text","required":true}]}"#.into(),
             Some(record("text")),
             ValueType::builtin(P::McpPromptResult),

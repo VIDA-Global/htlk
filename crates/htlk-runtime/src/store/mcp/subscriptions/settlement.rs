@@ -52,12 +52,7 @@ impl Write<'_> {
         operation: &McpSubscriptionOperation,
         outcome: McpSubscriptionOutcome,
     ) -> Result<(), StoreError> {
-        let Self {
-            tx,
-            owner,
-            now,
-            limits,
-        } = *self;
+        let Self { tx, owner, now, limits } = *self;
         let id = operation.subscription;
         if let Some(state) = transition(operation.action, outcome) {
             tx.execute("UPDATE mcp_resource_subscriptions SET state=?2,operation_id=NULL,revision=revision+1 WHERE subscription_id=?1",params![id.to_string(),state.as_str()])?;

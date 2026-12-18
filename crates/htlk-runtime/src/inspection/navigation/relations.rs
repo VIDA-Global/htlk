@@ -101,23 +101,23 @@ impl Inspector {
             | RelationKind::AuthoredDataflow(_)
             | RelationKind::DefinitionUse => {
                 targets = self.authored_targets(&source.entity, relation).await?;
-            }
+            },
             RelationKind::ExecutionChild if source.entity == EntityId::Run => {
                 targets.push(record(
                     RecordFamily::Scope,
                     snapshot.stored.header().root_scope,
                 ));
-            }
+            },
             RelationKind::InstanceOf | RelationKind::OriginExecutable => {
                 identity(&request, &mut targets, &mut witness)
-            }
+            },
             RelationKind::Provenance => recorded::provenance(selected, &mut targets),
             _ => {
                 if let Some(stored) = &selected.record {
                     self.recorded(snapshot, stored, relation, &mut targets, &mut witness)
                         .await?;
                 }
-            }
+            },
         }
         Ok(Targets {
             entities: targets,
@@ -176,16 +176,16 @@ fn reverse(family: RecordFamily, relation: RelationKind) -> Option<(RecordFamily
     match (family, relation) {
         (RecordFamily::Scope, RelationKind::ExecutionChild) => {
             Some((RecordFamily::Invocation, "scope_instance_id"))
-        }
+        },
         (RecordFamily::Invocation, RelationKind::ExecutionChild) => {
             Some((RecordFamily::Scope, "parent_invocation"))
-        }
+        },
         (RecordFamily::Invocation, RelationKind::Attempts) => {
             Some((RecordFamily::Attempt, "invocation_id"))
-        }
+        },
         (RecordFamily::Invocation, RelationKind::Waits) => {
             Some((RecordFamily::Wait, "invocation_id"))
-        }
+        },
         _ => None,
     }
 }
@@ -204,7 +204,7 @@ fn identity(request: &Traversal<'_>, targets: &mut Vec<EntityId>, witness: &mut 
                 targets.push(identity.definition.clone());
                 *witness = Some(key.clone());
             }
-        }
+        },
         RelationKind::OriginExecutable => {
             if let Some(identity) = &selected.identity {
                 targets.push(EntityId::Graph(identity.executable));
@@ -212,7 +212,7 @@ fn identity(request: &Traversal<'_>, targets: &mut Vec<EntityId>, witness: &mut 
                     *witness = Some(key.clone());
                 }
             }
-        }
-        _ => {}
+        },
+        _ => {},
     }
 }

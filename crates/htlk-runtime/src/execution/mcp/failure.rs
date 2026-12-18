@@ -33,10 +33,7 @@ impl FailedAttempt<'_> {
     }
     fn retry(&self, node: &Node) -> Result<(u64, Option<u64>), RuntimeError> {
         let Self {
-            attempt,
-            code,
-            policy,
-            ..
+            attempt, code, policy, ..
         } = *self;
         let Operation::Mcp { retry, .. } = &node.fields().operation else {
             return Err(err());

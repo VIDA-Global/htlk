@@ -58,10 +58,7 @@ impl ExecutableEnvelope {
             ("fingerprint".into(), Value::Text(fingerprint.to_string())),
             ("payload".into(), payload),
         ])?);
-        let envelope = Self {
-            record,
-            fingerprint,
-        };
+        let envelope = Self { record, fingerprint };
         // Metadata must also fit. No retained serialized copy is needed.
         envelope.encode(limits)?;
         Ok(envelope)
@@ -97,10 +94,7 @@ impl ExecutableEnvelope {
         if fingerprint != computed {
             return Err(EnvelopeError::FingerprintMismatch);
         }
-        Ok(Self {
-            record,
-            fingerprint,
-        })
+        Ok(Self { record, fingerprint })
     }
 
     /// Encodes the complete envelope in canonical CBOR without cloning payload.
@@ -236,7 +230,7 @@ impl fmt::Display for EnvelopeError {
             Self::MissingField(field) => write!(f, "missing executable envelope field: {field}"),
             Self::InvalidFieldType(field) => {
                 write!(f, "invalid executable envelope field type: {field}")
-            }
+            },
             Self::UnsupportedFormat => f.write_str("unsupported executable envelope format"),
             Self::UnsupportedVersion => f.write_str("unsupported executable envelope version"),
             Self::InvalidFingerprint(error) => write!(f, "invalid executable fingerprint: {error}"),

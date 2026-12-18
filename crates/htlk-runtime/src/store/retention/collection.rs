@@ -30,11 +30,7 @@ impl SqliteStore {
                 let (found, retained) = references(&tx, &candidates, &limits)?;
                 let removed = remove(&tx, candidates, active, &found, &retained)?;
                 tx.commit()?;
-                Ok(GarbageCollection {
-                    scanned,
-                    removed,
-                    next,
-                })
+                Ok(GarbageCollection { scanned, removed, next })
             })
             .await
             .map_err(StoreError::from_worker)

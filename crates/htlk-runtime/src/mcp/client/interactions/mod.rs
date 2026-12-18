@@ -223,15 +223,12 @@ impl McpInteractionHost {
             match self.authorize(
                 actor,
                 owner,
-                Target {
-                    server,
-                    record: &record,
-                },
+                Target { server, record: &record },
                 McpClientAction::Inspect,
                 None,
             ) {
                 Ok(()) => interactions.push(id),
-                Err(error) if error.code() == FailureCode::Policy => {}
+                Err(error) if error.code() == FailureCode::Policy => {},
                 Err(error) => return Err(error),
             }
         }
@@ -264,10 +261,7 @@ impl McpInteractionHost {
         self.authorize(
             actor,
             owner,
-            Target {
-                server,
-                record: &record,
-            },
+            Target { server, record: &record },
             McpClientAction::Inspect,
             None,
         )?;
@@ -322,10 +316,7 @@ impl McpInteractionHost {
         self.authorize(
             actor,
             owner,
-            Target {
-                server,
-                record: &record,
-            },
+            Target { server, record: &record },
             McpClientAction::Reply,
             Some(&result),
         )?;

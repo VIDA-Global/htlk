@@ -81,10 +81,7 @@ impl Wire {
         host.authorize(
             self.owner.host(),
             &self.owner,
-            Target {
-                server,
-                record: &record,
-            },
+            Target { server, record: &record },
             McpClientAction::Deliver,
             Some(&acceptance.result),
         )?;
@@ -111,11 +108,11 @@ impl Wire {
                         return self.mark_acceptance(&delivery, true).await;
                     }
                     return Ok(());
-                }
+                },
                 Err(error)
                     if attempt == 0
                         && matches!(self.transport, Transport::Http(_))
-                        && error.code() == FailureCode::McpTransport => {}
+                        && error.code() == FailureCode::McpTransport => {},
                 Err(error) => return Err(error),
             }
         }

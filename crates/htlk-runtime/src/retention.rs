@@ -36,9 +36,7 @@ impl Runtime {
         let metadata = self.store.artifact_metadata(id).await?;
         self.policy.authorize(
             context,
-            Authorization::ExpireArtifact {
-                metadata: &metadata,
-            },
+            Authorization::ExpireArtifact { metadata: &metadata },
         )?;
         let now = self.store.coordinator_time(self.clock.now_ms()?).await?;
         Ok(self

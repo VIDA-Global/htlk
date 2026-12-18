@@ -4,7 +4,11 @@ impl Parser {
         self.expect("{")?;
         let mut names = BTreeSet::new();
         self.sequence("}", |p| {
-            let k = if record { p.key()? } else { p.identifier()? };
+            let k = if record {
+                p.key()?
+            } else {
+                p.identifier()?
+            };
             if !names.insert(k.clone()) {
                 return Err(p.duplicate("duplicate decoded port/field name"));
             }
@@ -21,10 +25,7 @@ impl Parser {
         if optional {
             self.expect(")")?;
         }
-        Ok(PortTy {
-            ty,
-            required: !optional,
-        })
+        Ok(PortTy { ty, required: !optional })
     }
     pub(super) fn ty(&mut self) -> Result<Ty> {
         self.enter()?;

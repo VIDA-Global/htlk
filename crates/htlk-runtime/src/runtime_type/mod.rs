@@ -91,10 +91,10 @@ fn validate_kind(
         (K::Builtin(p), _) => builtin::matches_builtin(value, *p, schemas, meter, depth),
         (K::List(item), Value::Array(items)) => {
             collection(items.iter(), item, schemas, meter, depth)
-        }
+        },
         (K::Map(item), Value::Map(items)) => {
             collection(items.iter().map(|(_, v)| v), item, schemas, meter, depth)
-        }
+        },
         (K::List(_) | K::Map(_), _) => Ok(false),
         (K::Record(fields), _) => record(value, fields, schemas, meter, depth),
         (K::Enum(variants), _) => variant(value, variants, meter),
@@ -136,7 +136,7 @@ fn record(
                 if !matches_type(value, port.value_type(), schemas, meter, depth + 1)? {
                     return Ok(false);
                 }
-            }
+            },
             None if port.required() => return Ok(false),
             None => (),
         }
@@ -191,7 +191,7 @@ pub(crate) fn json_value(
         Ok(value) => {
             meter.charge(value.as_bytes().len() as u64)?;
             Ok(Some(value))
-        }
+        },
         Err(JsonError::UnsafeNumber | JsonError::UnsupportedValue) => Ok(None),
         Err(JsonError::Codec(e)) => Err(e.into()),
         Err(JsonError::LimitExceeded { .. }) => Err(Error::Limit("JSON value")),
@@ -212,14 +212,14 @@ pub(crate) fn inspect_collections(
                     .try_reserve(values.len())
                     .map_err(|_| Error::AllocationFailed)?;
                 pending.extend(values);
-            }
+            },
             Value::Map(values) => {
                 meter.visit(values.len() as u64)?;
                 pending
                     .try_reserve(values.len())
                     .map_err(|_| Error::AllocationFailed)?;
                 pending.extend(values.iter().map(|(_, value)| value));
-            }
+            },
             _ => (),
         }
     }

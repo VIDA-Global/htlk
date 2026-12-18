@@ -54,11 +54,7 @@ impl Runtime {
 }
 impl Inspection<'_> {
     fn selected<'a>(&self, view: &'a NodeView) -> Result<&'a AttemptView, RuntimeError> {
-        let Self {
-            attempt,
-            invocation,
-            ..
-        } = *self;
+        let Self { attempt, invocation, .. } = *self;
         let selected = view
             .attempts
             .iter()
@@ -79,10 +75,7 @@ impl Inspection<'_> {
         binding: &McpBinding,
     ) -> McpEvidenceView {
         let Self {
-            run,
-            invocation,
-            attempt,
-            ..
+            run, invocation, attempt, ..
         } = *self;
         let kind = match binding.kind() {
             McpBindingKind::Tool { .. } => McpEvidenceKind::Tool,
@@ -120,10 +113,7 @@ impl Inspection<'_> {
         origin: Digest,
     ) -> Result<McpEvidenceView, RuntimeError> {
         let Self {
-            runtime,
-            run,
-            attempt,
-            ..
+            runtime, run, attempt, ..
         } = *self;
         let response = runtime
             .store
@@ -153,10 +143,7 @@ impl Inspection<'_> {
         response: &StoredRecord,
     ) -> Result<(), RuntimeError> {
         let Self {
-            runtime,
-            context,
-            run,
-            ..
+            runtime, context, run, ..
         } = *self;
         result.labels = result.labels.union(
             &labels(&response.payload, &runtime.config.limits)?,
@@ -176,10 +163,7 @@ impl Inspection<'_> {
         result: &mut McpEvidenceView,
     ) -> Result<Option<StoredRecord>, RuntimeError> {
         let Self {
-            runtime,
-            run,
-            attempt,
-            ..
+            runtime, run, attempt, ..
         } = *self;
         let normalization = match runtime
             .store
@@ -255,7 +239,7 @@ impl Inspection<'_> {
             Err(error) => {
                 result.reconstruction_failure = Some(error.code());
                 return Ok(());
-            }
+            },
         };
         match assess(self.runtime, &executable, binding, raw) {
             Ok(normalized) => self.normalized(result, normalized, normalization)?,
@@ -269,11 +253,7 @@ impl Inspection<'_> {
         binding: &McpBinding,
         record: &StoredRecord,
     ) -> Result<(), RuntimeError> {
-        let Self {
-            invocation,
-            attempt,
-            ..
-        } = *self;
+        let Self { invocation, attempt, .. } = *self;
         let raw_digest = result.raw_digest.ok_or_else(err)?;
         validate_record(
             record,

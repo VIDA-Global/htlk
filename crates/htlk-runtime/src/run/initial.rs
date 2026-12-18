@@ -154,7 +154,14 @@ impl PreparedRun {
         Ok(vec![
             (
                 "status".into(),
-                Value::Text(if failed { "failed" } else { "active" }.into()),
+                Value::Text(
+                    if failed {
+                        "failed"
+                    } else {
+                        "active"
+                    }
+                    .into(),
+                ),
             ),
             ("precondition".into(), precondition),
             ("failure".into(), error),

@@ -34,7 +34,7 @@ impl RuntimePolicy for Policy {
                 context.principal() == "reviewer"
                     && requesting_principal == "demo"
                     && authority == "demo-tool"
-            }
+            },
             _ => context.principal() == "demo",
         };
         if allowed {
@@ -237,10 +237,7 @@ async fn planning(
         .await?;
     let window = waiting(&service, context, &run.run_id).await?;
     let next=compiler.compile_source(r#"ir_version="0.1" graph example.added{inputs={context=string}outputs={result=string}nodes{copy=eval(string,inputs.context){inputs={context=string}}}edges{edge input{from=inputs.context to=copy.inputs.context}edge result{from=copy.outputs.value to=outputs.result}}}"#,catalogs)?;
-    let endpoint = |graph, port: &str| JoinEndpoint {
-        graph,
-        port: port.into(),
-    };
+    let endpoint = |graph, port: &str| JoinEndpoint { graph, port: port.into() };
     let joined = compiler.join_graphs(
         &original.canonical_document,
         &next.canonical_document,

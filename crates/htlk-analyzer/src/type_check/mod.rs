@@ -365,7 +365,7 @@ pub fn callback_compatibility(
             Err(e) => {
                 report.result = Err(e.into());
                 return report;
-            }
+            },
         };
         report.input_work[index] = bytes.len() as u64;
         if report.input_work[index] > remaining {
@@ -705,18 +705,17 @@ impl<'a> Checker<'a> {
                     })
                     .collect::<Result<_, _>>()?;
                 K::Record(fields)
-            }
+            },
             K::Union(types) => {
                 return types
                     .iter()
                     .map(|t| map(self, t, depth + 1))
                     .collect::<Result<_, _>>()
                     .and_then(|types| self.union(types));
-            }
-            K::Function {
-                parameters,
-                returns,
-            } => return self.map_signature(parameters, returns, depth, map),
+            },
+            K::Function { parameters, returns } => {
+                return self.map_signature(parameters, returns, depth, map);
+            },
             _ => return self.copy_type(ty),
         };
         self.make(kind)
@@ -734,10 +733,7 @@ impl<'a> Checker<'a> {
             .map(|p| self.map_port(p, depth, &mut map))
             .collect::<Result<_, _>>()?;
         let returns = Box::new(self.map_port(returns, depth, &mut map)?);
-        self.make(K::Function {
-            parameters,
-            returns,
-        })
+        self.make(K::Function { parameters, returns })
     }
 
     fn map_port(
@@ -893,10 +889,7 @@ fn children(ty: &T) -> Vec<&T> {
         K::List(t) | K::Map(t) => vec![t],
         K::Record(f) => f.iter().map(|(_, p)| p.value_type()).collect(),
         K::Union(v) => v.iter().collect(),
-        K::Function {
-            parameters,
-            returns,
-        } => parameters
+        K::Function { parameters, returns } => parameters
             .iter()
             .map(Port::value_type)
             .chain(std::iter::once(returns.value_type()))
@@ -984,7 +977,7 @@ fn length_match(ty: &T) -> Match {
             } else {
                 Match::Runtime
             }
-        }
+        },
         _ => Match::Never,
     }
 }

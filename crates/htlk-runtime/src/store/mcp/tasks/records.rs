@@ -47,7 +47,7 @@ fn result(
             let payload = JsonDocument::new(bytes, limits).map_err(StoreError::corrupt)?;
             check_related(row, &payload, id)?;
             Some(evidence(row, kind, payload)?)
-        }
+        },
         _ => return Err(StoreError::Corrupt),
     };
     Ok(result)
@@ -213,7 +213,11 @@ fn verify_reply(
         .map_err(StoreError::corrupt)?;
     let original = field(
         map(reply.value())?,
-        if result.is_error { "error" } else { "result" },
+        if result.is_error {
+            "error"
+        } else {
+            "result"
+        },
     )?;
     if related_payload(original, id, limits)?.digest() != result.payload.digest() {
         return Err(StoreError::Corrupt);

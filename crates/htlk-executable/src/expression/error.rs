@@ -138,20 +138,20 @@ impl ExpressionError {
             Self::UnknownConstructor => "The expression constructor is not recognized.",
             Self::UnknownFunction => {
                 "The function identity form or core function is not recognized."
-            }
+            },
             Self::InvalidIndex => {
                 "A projection index must be an integer from 0 through 9223372036854775807."
-            }
+            },
             Self::InvalidRegexFlags => "Regex flags may contain i, m, and s, each at most once.",
             Self::DuplicateField => {
                 "Expression record fields, render arguments, and template parameters must have unique names."
-            }
+            },
             Self::InvalidTemplateParameter => {
                 "Template parameters must have type string, integer, float, or boolean."
-            }
+            },
             Self::TemplateParameterMismatch => {
                 "Template parameter declarations must exactly cover the distinct substitution slots."
-            }
+            },
 
             _ => unreachable!("contextual expression diagnostic"),
         }
@@ -162,14 +162,14 @@ fn canonicality(rule: &str) -> &'static str {
         "regex flag order" => "Regex flags must appear in i, m, s order.",
         "get on reference" => {
             "A projection of a named reference must be folded into the reference's path."
-        }
+        },
         "nested get" => "Nested projections must be combined into a single projection path.",
         "record field UTF-8 order" => {
             "Record fields must be sorted by the UTF-8 bytes of their decoded names."
-        }
+        },
         "template literal segments" => {
             "Template text segments must be nonempty, and adjacent text segments must be joined."
-        }
+        },
         _ => "The expression or template representation is not in canonical form.",
     }
 }
@@ -179,7 +179,7 @@ fn forbidden(kind: &str) -> &'static str {
         "output" => "Node output references are not permitted at this expression use site.",
         "scope_output" => {
             "Proposed output references are not permitted at this expression use site."
-        }
+        },
         "carried" => "Loop-carried value references are not permitted at this expression use site.",
         "next" => "Proposed next-value references are not permitted at this expression use site.",
         "node outcome" => "Node outcome inspection is not permitted at this expression use site.",

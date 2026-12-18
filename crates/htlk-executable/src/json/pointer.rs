@@ -73,9 +73,8 @@ impl JsonPointer {
         while pos < bytes.len() {
             decoded.push(fragment_byte(bytes, &mut pos)?);
         }
-        let text = std::str::from_utf8(&decoded).map_err(|e| JsonPointerError::InvalidUtf8 {
-            offset: e.valid_up_to(),
-        })?;
+        let text = std::str::from_utf8(&decoded)
+            .map_err(|e| JsonPointerError::InvalidUtf8 { offset: e.valid_up_to() })?;
         Self::new(text, limits)
     }
     /// Exact decoded reference tokens; an empty sequence selects the root.
@@ -118,9 +117,7 @@ fn decode_token(raw: &str, offset: usize) -> Result<String, JsonPointerError> {
     let mut length = raw.len();
     for (pos, _) in raw.match_indices('~') {
         if !matches!(raw.as_bytes().get(pos + 1), Some(b'0' | b'1')) {
-            return Err(JsonPointerError::InvalidSyntax {
-                offset: offset + pos,
-            });
+            return Err(JsonPointerError::InvalidSyntax { offset: offset + pos });
         }
         length -= 1;
     }
@@ -135,7 +132,7 @@ fn decode_token(raw: &str, offset: usize) -> Result<String, JsonPointerError> {
                 } else {
                     '/'
                 }
-            }
+            },
             other => other,
         });
     }

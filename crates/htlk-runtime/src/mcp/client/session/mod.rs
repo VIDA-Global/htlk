@@ -440,7 +440,7 @@ impl McpClientSession {
             Ok(reservation) => reservation,
             Err(error) => {
                 return McpClientReply::error(McpDelivery::NotSent, error);
-            }
+            },
         };
         let send = self.sender.send(Command::Request {
             queued_at: std::time::Instant::now(),

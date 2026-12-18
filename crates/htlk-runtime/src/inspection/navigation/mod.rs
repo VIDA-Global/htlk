@@ -110,10 +110,7 @@ impl Inspector {
             // Owner protection is selected at the same snapshot, never from the
             // independently changing latest record or MCP adjunct state.
             let record = StoredRecord {
-                key: RecordKey {
-                    family,
-                    id: id.clone(),
-                },
+                key: RecordKey { family, id: id.clone() },
                 revision: 1,
                 final_record: false,
                 payload: write[4].clone(),
@@ -127,10 +124,7 @@ impl Inspector {
             event: Some(event),
             definition: None,
             identity: None,
-            protection: Protection {
-                labels,
-                artifact: None,
-            },
+            protection: Protection { labels, artifact: None },
             expired_at_ms: None,
         })
     }
@@ -256,7 +250,7 @@ impl Inspector {
                         .collect(),
                     next,
                 ))
-            }
+            },
             EntityKind::Events => {
                 let rows = self
                     .store
@@ -269,7 +263,7 @@ impl Inspector {
                         .collect(),
                     next,
                 ))
-            }
+            },
             EntityKind::Run => Ok(slice(vec![snapshot.reference()], after, limit)),
             EntityKind::Graph => Ok(slice(
                 vec![snapshot.reference_for(EntityId::Graph(snapshot.stored.header().fingerprint))],
@@ -279,7 +273,7 @@ impl Inspector {
             EntityKind::Definitions => {
                 let entities = self.definitions(snapshot).await?;
                 Ok(slice(entities, after, limit))
-            }
+            },
         }
     }
     async fn definitions(&self, snapshot: &Snapshot) -> Result<Vec<Reference>> {
@@ -320,7 +314,7 @@ fn scope_use(payload: &Value) -> Option<htlk_analyzer::ScopeUse> {
     match field(payload, "scope_use")? {
         Value::Array(a) if a.as_slice() == [Value::Text("root".into())] => {
             Some(htlk_analyzer::ScopeUse::Root)
-        }
+        },
         Value::Array(a) if a.len() == 3 && a[0] == Value::Text("node".into()) => {
             let (Value::Text(scope), Value::Text(node)) = (&a[1], &a[2]) else {
                 return None;
@@ -329,7 +323,7 @@ fn scope_use(payload: &Value) -> Option<htlk_analyzer::ScopeUse> {
                 scope: scope.parse().ok()?,
                 node: node.parse().ok()?,
             })
-        }
+        },
         _ => None,
     }
 }

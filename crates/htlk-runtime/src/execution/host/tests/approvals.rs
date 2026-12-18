@@ -104,12 +104,12 @@ async fn queued_decisions_cannot_cross_purpose_or_outlive_their_current_invocati
                 )
                 .unwrap();
                 (update(&node, payload, false), FailureCode::Policy)
-            }
+            },
             _ => {
                 let payload =
                     replace(&wait.payload, [("state", Value::Text("expired".into()))]).unwrap();
                 (update(&wait, payload, true), FailureCode::ApprovalDenied)
-            }
+            },
         };
         step::commit(&p.runtime, &p.lease, change.into(), vec![write], None)
             .await
@@ -242,7 +242,11 @@ async fn approval_receipts_bind_the_exact_decision_even_for_a_new_command_key() 
         let accepted = p.submit(p.request, allow, "first").await.unwrap();
         assert_eq!(
             string(&accepted, "disposition").unwrap(),
-            if allow { "allow" } else { "deny" }
+            if allow {
+                "allow"
+            } else {
+                "deny"
+            }
         );
         let after = header().await.unwrap();
         assert!(after.sequence > before.sequence);

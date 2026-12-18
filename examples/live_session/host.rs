@@ -33,12 +33,7 @@ impl RuntimePolicy for Policy {
         if caller.principal() != "live-session-owner" {
             return Err(denied());
         }
-        if let Authorization::DispatchMcp {
-            binding,
-            parameters,
-            ..
-        } = action
-        {
+        if let Authorization::DispatchMcp { binding, parameters, .. } = action {
             let McpBindingKind::Tool { name, .. } = binding.kind() else {
                 return Err(denied());
             };
@@ -112,7 +107,7 @@ pub(super) fn endpoint(config: &Value) -> Result<McpEndpoint> {
                     .collect::<Result<_>>()?,
                 environment: values,
             })
-        }
+        },
         "streamable_http" => {
             let mut headers = BTreeMap::new();
             if let Ok(Value::Map(fields)) = field(config, "headers") {
@@ -133,7 +128,7 @@ pub(super) fn endpoint(config: &Value) -> Result<McpEndpoint> {
                 url: text(field(config, "url")?)?.into(),
                 headers,
             })
-        }
+        },
         _ => Err("unsupported transport".into()),
     }
 }

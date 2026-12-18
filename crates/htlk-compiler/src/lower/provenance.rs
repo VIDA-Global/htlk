@@ -15,30 +15,30 @@ pub(crate) fn expression(path: &str, e: &Expression, source: &Expr, out: &mut Ve
         (ExpressionKind::Binary { left, right, .. }, ExprKind::Binary(_, a, b)) => {
             expression(&format!("{path}/1"), left, a, out);
             expression(&format!("{path}/2"), right, b, out);
-        }
+        },
         (ExpressionKind::Not(value), ExprKind::Not(s)) => {
             expression(&format!("{path}/1"), value, s, out)
-        }
+        },
         (ExpressionKind::Get { value, .. }, ExprKind::Get(..)) => {
             let mut base = source;
             while let ExprKind::Get(s, _) = &base.value {
                 base = s;
             }
             expression(&format!("{path}/1"), value, base, out);
-        }
+        },
         (ExpressionKind::List(values), ExprKind::List(sources)) => {
             positional(path, 1, values, sources, out);
-        }
+        },
         (ExpressionKind::Record(fields), ExprKind::Record(sources)) => {
             record(path, fields, sources, out);
-        }
+        },
         (ExpressionKind::Call { arguments, .. }, ExprKind::Call(_, sources)) => {
             positional(path, 2, arguments, sources, out);
-        }
+        },
         (ExpressionKind::Render { arguments, .. }, ExprKind::Call(_, sources)) => {
             render(path, arguments, sources, out);
-        }
-        _ => {}
+        },
+        _ => {},
     }
 }
 fn positional(

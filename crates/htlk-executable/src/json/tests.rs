@@ -1,6 +1,36 @@
 use super::*;
 
 #[test]
+fn pointer_escape_errors_use_absolute_utf8_byte_offsets() {
+    let limits = Limits::default();
+    assert_eq!(
+        JsonPointer::new("/root/π~2", &limits),
+        Err(JsonPointerError::InvalidSyntax { offset: 8 })
+    );
+    let valid = JsonPointer::new("/root/π~1", &limits).unwrap();
+    assert_eq!(valid.tokens(), ["root", "π/"]);
+}
+
+#[test]
+fn document_budget_bounds_both_authored_input_and_expanded_canonical_output() {
+    let mut limits = Limits {
+        max_document_bytes: 4,
+        ..Limits::default()
+    };
+    let exhausted = JsonError::LimitExceeded {
+        limit: LimitKind::DocumentBytes,
+        maximum: 4,
+    };
+    assert_eq!(JsonDocument::new(b"null ", &limits).unwrap_err(), exhausted);
+    assert_eq!(JsonDocument::new(b"1e-5", &limits).unwrap_err(), exhausted);
+    limits.max_document_bytes = 7;
+    assert_eq!(
+        JsonDocument::new(b"1e-5", &limits).unwrap().as_bytes(),
+        b"0.00001"
+    );
+}
+
+#[test]
 fn diagnostics_distinguish_representation_failures_and_expose_only_offsets_for_invalid_keys() {
     for (error, detail) in [
         (JsonError::UnsafeNumber, "number"),

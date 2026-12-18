@@ -136,7 +136,7 @@ async fn run(config_path: &Path) -> Result<()> {
                         .collect::<Result<_>>()?,
                     environment: strings(field(endpoint, "environment")?)?,
                 }
-            }
+            },
             "streamable_http" => McpEndpoint::Http {
                 url: text(field(endpoint, "url")?)?.into(),
                 headers: strings(field(endpoint, "headers")?)?,
@@ -182,8 +182,8 @@ async fn run(config_path: &Path) -> Result<()> {
         let view = loop {
             match runtime.inspect_run(&context, &run.run_id).await {
                 Ok(view) if view.header.status.is_terminal() => break view,
-                Ok(_) => {}
-                Err(error) if error.code() == FailureCode::Fenced => {}
+                Ok(_) => {},
+                Err(error) if error.code() == FailureCode::Fenced => {},
                 Err(error) => return Err(error.into()),
             }
             if Instant::now() >= deadline {

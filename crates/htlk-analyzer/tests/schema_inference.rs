@@ -93,7 +93,7 @@ fn replace_path(value: &Value, path: &[&str], replacement: Value) -> Value {
             let index: usize = head.parse().unwrap();
             values[index] = replace_path(&values[index], tail, replacement);
             Value::Array(values)
-        }
+        },
         Value::Map(_) => change(
             value,
             head,
@@ -730,10 +730,7 @@ fn default_sample_ceiling_accepts_realistic_references_and_depth_stops_on_small_
             policy.limits.depth = 4;
             assert!(matches!(
                 infer_schema(&[value], context(), &policy, &Limits::default()),
-                Err(E::Limit {
-                    resource: "depth",
-                    ..
-                })
+                Err(E::Limit { resource: "depth", .. })
             ));
         })
         .unwrap()

@@ -72,10 +72,7 @@ fn a_late_second_true_guard_never_selects_or_dispatches_an_early_source() {
     assert_eq!(calls.get(), 0);
     assert!(matches!(
         pending,
-        BindingDecision::Pending {
-            selected_edge: None,
-            ..
-        }
+        BindingDecision::Pending { selected_edge: None, .. }
     ));
     let conflict = reduce_binding(
         &edges,
@@ -133,10 +130,7 @@ fn pending_guards_defer_errors_and_false_guards_never_wait_for_sources() {
     .unwrap();
     assert!(matches!(
         decision,
-        BindingDecision::Absent {
-            selected_edge: None,
-            ..
-        }
+        BindingDecision::Absent { selected_edge: None, .. }
     ));
     let decision = reduce_binding(
         &edges,
@@ -284,18 +278,18 @@ fn generated_candidate_states_match_an_independent_settled_state_oracle() {
             0 => {
                 assert!(matches!(result, BindingDecision::Absent { .. }));
                 assert_eq!(source_calls, 0)
-            }
+            },
             1 => {
                 assert!(matches!(result, BindingDecision::Value { .. }));
                 assert_eq!(source_calls, 1)
-            }
+            },
             _ => {
                 let BindingDecision::Failed { failures, .. } = result else {
                     panic!()
                 };
                 assert_eq!(failures.len(), trues);
                 assert_eq!(source_calls, 0)
-            }
+            },
         }
     }
 }

@@ -25,7 +25,7 @@ impl Wire {
             "sampling/createMessage" => has(McpClientService::Sampling),
             "elicitation/create" => {
                 has(McpClientService::ElicitationForm) || has(McpClientService::ElicitationUrl)
-            }
+            },
             "roots/list" => has(McpClientService::Roots),
             _ => false,
         }

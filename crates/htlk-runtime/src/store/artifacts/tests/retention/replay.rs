@@ -61,7 +61,11 @@ async fn replayed_expiry_requires_the_original_identity_labels_and_expiry_author
             Map::try_from_entries(fields.iter().map(|(k, v)| {
                 (
                     k.to_owned(),
-                    if k == name { value.clone() } else { v.clone() },
+                    if k == name {
+                        value.clone()
+                    } else {
+                        v.clone()
+                    },
                 )
             }))
             .unwrap(),

@@ -283,14 +283,7 @@ fn whole_schema_roots_reject_disjoint_eval_and_edge_boundaries() {
     let mut env = ExpressionTypeEnvironment::default();
     env.references
         .insert(source.clone(), Port::new(ty.clone(), true));
-    let expr = Expression::new(
-        ExpressionKind::Ref {
-            source,
-            path: vec![],
-        },
-        &l,
-    )
-    .unwrap();
+    let expr = Expression::new(ExpressionKind::Ref { source, path: vec![] }, &l).unwrap();
     let integer = Port::new(ValueType::builtin(BuiltinType::Integer), true);
     assert_eq!(
         check_expression_with_schemas(

@@ -72,10 +72,10 @@ impl Checker<'_> {
         match (member.kind(), result.step) {
             (K::Record(fields), PathStep::Field(key)) => {
                 return self.project_field(fields, key, *result.schema_context, result);
-            }
+            },
             (K::Map(t), PathStep::Field(_)) | (K::List(t), PathStep::Index(_)) => {
                 result.projected.push(self.copy_type(t)?)
-            }
+            },
             (
                 K::Builtin(
                     p @ (P::Error
@@ -87,11 +87,11 @@ impl Checker<'_> {
                 PathStep::Field(key),
             ) => {
                 return self.project_builtin(*p, key, result);
-            }
+            },
             (K::Builtin(P::Json), _) => {
                 result.projected.push(T::builtin(P::Json));
                 result.optional |= *result.schema_context;
-            }
+            },
             (K::Schema(id), _) => self.project_schema(*id, result)?,
             _ => (),
         }

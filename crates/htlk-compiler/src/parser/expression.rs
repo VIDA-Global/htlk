@@ -152,7 +152,7 @@ impl Parser {
         Ok(match token {
             Token::String(s) | Token::TripleString(s) => {
                 ExprKind::Literal(ScalarLiteral::String(s))
-            }
+            },
             Token::Regex(p, f) => ExprKind::Regex(p, f),
 
             Token::Number(n) => self.number(&n)?,

@@ -147,7 +147,9 @@ impl McpClientHandler for Model {
     }
 }
 fn field<'a>(value: &'a Value, key: &str) -> &'a Value {
-    let Value::Map(fields) = value else { panic!() };
+    let Value::Map(fields) = value else {
+        panic!()
+    };
     fields.get(key).unwrap()
 }
 

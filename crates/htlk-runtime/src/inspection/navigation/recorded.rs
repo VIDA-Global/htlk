@@ -15,7 +15,7 @@ impl Inspector {
             (RelationKind::SelectedEdge, RecordFamily::Binding) => {
                 self.selected_edge(snapshot, stored, targets, witness)
                     .await?
-            }
+            },
             (RelationKind::Causes, _) => causes(&stored.payload, targets),
             (RelationKind::Reuses, RecordFamily::Extension) => reuse(stored, targets, witness)?,
             _ => return artifacts(stored, relation, targets),
@@ -67,12 +67,12 @@ fn artifacts(
             if let Some(id) = text(&stored.payload, "request_artifact_id") {
                 targets.push(record(RecordFamily::Artifact, id));
             }
-        }
+        },
         (RelationKind::Produces, RecordFamily::Invocation) => return outputs(stored, targets),
         (RelationKind::SelectedArtifact, RecordFamily::Binding) => {
             return selected_artifact(stored, targets);
-        }
-        _ => {}
+        },
+        _ => {},
     }
     Ok(())
 }
@@ -82,7 +82,7 @@ fn parent(stored: &StoredRecord) -> Option<EntityId> {
             .map(|id| record(RecordFamily::Invocation, id)),
         RecordFamily::Invocation => {
             text(&stored.payload, "scope_instance_id").map(|id| record(RecordFamily::Scope, id))
-        }
+        },
         // Production responses share their attempt's key and do
         // not duplicate invocation_id. The normal target lookup
         // verifies and authorizes that attempt at this exact pin.
@@ -92,7 +92,7 @@ fn parent(stored: &StoredRecord) -> Option<EntityId> {
         | RecordFamily::Reply
         | RecordFamily::Approval => {
             text(&stored.payload, "invocation_id").map(|id| record(RecordFamily::Invocation, id))
-        }
+        },
         _ => None,
     }
 }

@@ -93,14 +93,14 @@ pub(crate) fn content_binary(content: &Map, limits: &Limits) -> Result<(), McpVa
             if let Some(Value::Text(data)) = content.get("data") {
                 base64_data(data, limits)?;
             }
-        }
+        },
         Some(Value::Text(kind)) if kind == "resource" => {
             if let Some(Value::Map(resource)) = content.get("resource")
                 && let Some(Value::Text(data)) = resource.get("blob")
             {
                 base64_data(data, limits)?;
             }
-        }
+        },
         _ => (),
     }
     Ok(())

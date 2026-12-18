@@ -48,14 +48,8 @@ fn configuration_budgets_have_inclusive_finite_bounds() {
             discovery_requests: 17,
             ..high
         },
-        OAuthLimits {
-            challenges: 0,
-            ..low
-        },
-        OAuthLimits {
-            challenges: 9,
-            ..high
-        },
+        OAuthLimits { challenges: 0, ..low },
+        OAuthLimits { challenges: 9, ..high },
         OAuthLimits {
             timeout: Duration::ZERO,
             ..low
@@ -365,13 +359,7 @@ fn authorization_urls_require_pinned_discovery_and_fresh_distinct_entropy() {
     let local = client(1024);
     for scopes in [None, Some(vec![])] {
         let pending = local
-            .begin_authorization(
-                OAuthDiscovery {
-                    scopes,
-                    ..discovery()
-                },
-                entropy(),
-            )
+            .begin_authorization(OAuthDiscovery { scopes, ..discovery() }, entropy())
             .unwrap();
         assert!(
             !pending

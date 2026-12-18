@@ -46,7 +46,7 @@ impl McpServiceError {
             Self::Local { delivery, .. } => *delivery,
             Self::Remote(_) | Self::InvalidResponse | Self::ResponseLimit => {
                 McpDelivery::ResponseReceived
-            }
+            },
         }
     }
 }

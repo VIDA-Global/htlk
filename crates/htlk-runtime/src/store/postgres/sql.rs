@@ -66,10 +66,7 @@ fn cast_sums(sql: &str) -> store_db::Result<String> {
     Ok(output)
 }
 fn copy_sum(input: &mut std::str::Chars<'_>, output: &mut String) -> store_db::Result<()> {
-    let mut nesting = Nesting {
-        depth: 1,
-        quoted: false,
-    };
+    let mut nesting = Nesting { depth: 1, quoted: false };
     for ch in input {
         output.push(ch);
         if nesting.top_level(ch)? {
@@ -94,14 +91,14 @@ fn indexed_predicates(sql: &str) -> String {
                         "(sha256({alias}origin_run)=sha256(${}) AND {})",
                         &capture[3], &capture[0]
                     );
-                }
+                },
                 "command_id" if sql.contains("FROM commands") => "command_key",
                 "command_id" if sql.contains("FROM journal WHERE pure_receipt=1") => {
                     return format!(
                         "(sha256({alias}command_id)=sha256(${}) AND {})",
                         &capture[3], &capture[0]
                     );
-                }
+                },
                 name => match lookup_key(sql, name) {
                     Some(key) => key,
                     None => return capture[0].to_owned(),
@@ -158,7 +155,7 @@ impl Nesting {
             '\'' => self.quoted = !self.quoted,
             '(' if !self.quoted => self.depth += 1,
             ')' if !self.quoted => self.depth = self.depth.checked_sub(1).ok_or(Error::Invalid)?,
-            _ => {}
+            _ => {},
         }
         Ok(!self.quoted && self.depth == 0)
     }

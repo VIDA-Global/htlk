@@ -177,7 +177,7 @@ fn binding_state(binding: &BindingDecision) -> Result<(&'static str, Value), Run
     Ok(match binding {
         BindingDecision::Value { artifact_id, .. } => {
             ("value", Value::Text(artifact_id.to_string()))
-        }
+        },
         BindingDecision::Absent { .. } => ("absent", Value::Null),
         BindingDecision::Failed { .. } => ("failed", Value::Null),
         BindingDecision::Pending { .. } => return Err(err()),

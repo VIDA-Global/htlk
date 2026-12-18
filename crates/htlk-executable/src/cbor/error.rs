@@ -133,19 +133,19 @@ impl Error {
             None => "CBOR value does not use its required canonical encoding",
             Some(CanonicalityReason::NonminimalHeader) => {
                 "CBOR integer or length header is wider than necessary"
-            }
+            },
             Some(CanonicalityReason::IndefiniteLength) => {
                 "The CBOR header uses an indefinite-length marker, which HTLK does not allow"
-            }
+            },
             Some(CanonicalityReason::WideFloat) => {
                 "CBOR floating-point encoding is wider than necessary"
-            }
+            },
             Some(CanonicalityReason::NegativeZero) => {
                 "CBOR encodes negative zero, but canonical encoding requires positive zero"
-            }
+            },
             Some(CanonicalityReason::WideSimple) => {
                 "CBOR Boolean or null encoding is wider than necessary"
-            }
+            },
         }
     }
 
@@ -172,7 +172,7 @@ impl Error {
             ),
             ErrorKind::AllocationFailed => {
                 f.write_str("Could not allocate memory to process the CBOR value")
-            }
+            },
             kind => f.write_str(kind.input_message()),
         }
     }
@@ -184,11 +184,11 @@ impl ErrorKind {
             ErrorKind::UnexpectedEnd => "CBOR input ended before the value was complete",
             ErrorKind::TrailingData => {
                 "CBOR input contains bytes after the complete top-level value"
-            }
+            },
             ErrorKind::InvalidUtf8 => "CBOR text is not valid UTF-8",
             ErrorKind::UnsupportedType => {
                 "The CBOR type is not supported by the HTLK profile in this position"
-            }
+            },
             ErrorKind::IntegerOutOfRange => "CBOR integer is outside the signed 64-bit range",
             ErrorKind::NonFiniteFloat => "CBOR floating-point value is NaN or infinite",
             ErrorKind::DuplicateMapKey => "CBOR map contains a duplicate key",

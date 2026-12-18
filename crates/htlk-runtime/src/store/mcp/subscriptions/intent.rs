@@ -77,12 +77,7 @@ impl Write<'_> {
         intent: McpSubscriptionIntent,
         budget: McpSubscriptionLimits,
     ) -> Result<McpSubscriptionClaim, StoreError> {
-        let Self {
-            tx,
-            owner,
-            now,
-            limits,
-        } = *self;
+        let Self { tx, owner, now, limits } = *self;
         check_session(tx, owner, intent.session, intent.server)?;
         let id = subscription_id(owner, intent.server, &intent.uri, limits)?;
         self.desire(id, &intent)?;
@@ -96,12 +91,7 @@ impl Write<'_> {
         Ok(claim)
     }
     fn desire(&self, id: Digest, intent: &McpSubscriptionIntent) -> Result<(), StoreError> {
-        let Self {
-            tx,
-            owner,
-            now,
-            limits,
-        } = *self;
+        let Self { tx, owner, now, limits } = *self;
         tx.execute("INSERT INTO mcp_resource_subscriptions(subscription_id,owner_key,server_digest,uri,session_id,generation,revision,state,gap_count) VALUES(?1,?2,?3,?4,?5,?6,1,'inactive',0) ON CONFLICT(subscription_id) DO NOTHING", params![id.to_string(),owner.key().to_string(),intent.server.to_string(),intent.uri,intent.session.to_string(),owner.generation()])?;
         let previous: Option<bool> = tx.query_row("SELECT desired FROM mcp_subscription_consumers WHERE subscription_id=?1 AND subscriber_key=?2", params![id.to_string(),intent.subscriber], |r| r.get(0)).optional()?;
         if previous != Some(intent.desired) {
@@ -116,12 +106,7 @@ impl Write<'_> {
         restore: McpSubscriptionRestore,
         budget: McpSubscriptionLimits,
     ) -> Result<McpSubscriptionClaim, StoreError> {
-        let Self {
-            tx,
-            owner,
-            now,
-            limits,
-        } = *self;
+        let Self { tx, owner, now, limits } = *self;
         let McpSubscriptionRestore {
             id,
             previous_session,

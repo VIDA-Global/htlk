@@ -117,15 +117,11 @@ impl Wire {
                 {
                     return Err(fail(FailureCode::Profile));
                 }
-            }
-            Control::Progress {
-                request,
-                digest,
-                update,
-            } => {
+            },
+            Control::Progress { request, digest, update } => {
                 let (context, request) = self.admit_progress(request, digest, update)?;
                 self.authorize_progress(context, request, &command.document)?;
-            }
+            },
         }
         Ok(())
     }
@@ -267,11 +263,7 @@ impl Wire {
                     )
                     .map_err(FailureCode::Input.redact())?;
                     wire.submit_control(
-                        Control::Progress {
-                            request,
-                            digest,
-                            update,
-                        },
+                        Control::Progress { request, digest, update },
                         document,
                         cancellation,
                     )

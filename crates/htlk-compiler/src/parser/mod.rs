@@ -121,8 +121,7 @@ impl Parser {
     }
     fn word(&mut self) -> Result<String> {
         if let Some(Located {
-            value: Token::Word(s),
-            ..
+            value: Token::Word(s), ..
         }) = self.tokens.get(self.pos)
         {
             let s = s.clone();
@@ -172,8 +171,7 @@ impl Parser {
     }
     fn string(&mut self) -> Result<String> {
         if let Some(Located {
-            value: Token::String(s),
-            ..
+            value: Token::String(s), ..
         }) = self.tokens.get(self.pos)
         {
             let s = s.clone();
@@ -185,8 +183,7 @@ impl Parser {
     }
     fn integer(&mut self) -> Result<i64> {
         if let Some(Located {
-            value: Token::Number(s),
-            ..
+            value: Token::Number(s), ..
         }) = self.tokens.get(self.pos)
         {
             let n = s
@@ -272,7 +269,7 @@ impl Parser {
             "type" => {
                 self.expect("=")?;
                 self.ty().map(DeclKind::Type)
-            }
+            },
             "prompt" => self.prompt(),
             "predicate_library" => self.library("predicates"),
             "function_library" => self.library("functions"),

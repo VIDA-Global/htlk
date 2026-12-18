@@ -14,7 +14,7 @@ pub(super) fn sequence(
         match run(expr, env, meter, depth + 1, Some(index))? {
             EvaluationValue::Present(value) => {
                 size = append(&mut output, value, size, meter)?;
-            }
+            },
             EvaluationValue::Pending => return Ok(EvaluationValue::Pending),
             EvaluationValue::Absent => return Err(EvaluationError::AbsentOperand),
         }
@@ -35,7 +35,7 @@ pub(super) fn record(
         match run(expr, env, meter, depth + 1, Some(index))? {
             EvaluationValue::Present(value) => {
                 payload = insert(&mut output, key, value, payload, meter)?;
-            }
+            },
             EvaluationValue::Pending => return Ok(EvaluationValue::Pending),
             EvaluationValue::Absent => (),
         }

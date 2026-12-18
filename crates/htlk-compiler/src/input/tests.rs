@@ -88,10 +88,7 @@ fn catalog_reuse_rechecks_both_canonical_bytes_and_nesting() {
             max_document_bytes: bytes - 1,
             ..exact
         },
-        Limits {
-            max_depth: 2,
-            ..exact
-        },
+        Limits { max_depth: 2, ..exact },
     ] {
         let error = catalog.check_limits(&smaller).unwrap_err();
         assert_eq!(error.diagnostics[0].code, "C_SOURCE_LIMIT");

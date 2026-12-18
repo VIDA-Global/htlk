@@ -87,7 +87,7 @@ fn blob(
         ValueRef::Null => Ok(None),
         ValueRef::Blob(bytes) if bytes.len() <= limits.max_document_bytes / 8 => {
             Ok(Some(bytes.to_vec()))
-        }
+        },
         _ => Err(StoreError::Corrupt),
     }
 }

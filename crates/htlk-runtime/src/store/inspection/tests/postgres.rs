@@ -88,7 +88,7 @@ async fn check_changes(
                 None => {
                     assert!(projected.is_empty());
                     headers += 1;
-                }
+                },
                 Some(key) => projected.push(key.id),
             }
         }

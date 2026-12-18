@@ -93,11 +93,8 @@ async fn subscribed_updates_do_not_imply_a_local_subscription_and_logs_preserve_
         Some(McpNotification::Ignored(Ignored::UnsupportedCapability))
     ));
     let params = r#"{"level":"notice","logger":"source","data":{"values":[null,false,1]}}"#;
-    let Some(McpNotification::Logging {
-        level,
-        logger,
-        data,
-    }) = event(&wire, "message", params).unwrap()
+    let Some(McpNotification::Logging { level, logger, data }) =
+        event(&wire, "message", params).unwrap()
     else {
         panic!("expected logging notification");
     };

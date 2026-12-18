@@ -93,9 +93,7 @@ impl Remote<'_> {
             owner,
             now,
             limits,
-            address: McpRemoteTaskAddress {
-                session, server, ..
-            },
+            address: McpRemoteTaskAddress { session, server, .. },
         } = *self;
         let McpRemoteTaskIntent {
             context,
@@ -158,9 +156,7 @@ impl Remote<'_> {
         Ok(false)
     }
     fn protect(&self, labels: &SecurityLabels, maximum: usize) -> Result<Vec<u8>, StoreError> {
-        let Self {
-            tx, owner, limits, ..
-        } = *self;
+        let Self { tx, owner, limits, .. } = *self;
         let count: usize = tx.query_row(
             "SELECT count(*) FROM mcp_remote_tasks WHERE owner_key=?1",
             [owner.key().to_string()],

@@ -51,7 +51,7 @@ fn classify(code: Option<&str>) -> &'static str {
         Some("MCP_TIMEOUT" | "E_TIMEOUT" | "E_WAIT_EXPIRED") => "timeout",
         Some("E_INPUT" | "E_OUTPUT_SCHEMA" | "MCP_APPLICATION_SCHEMA" | "MCP_INFERRED_SCHEMA") => {
             "validation"
-        }
+        },
         Some("E_PRECONDITIONS" | "E_POSTCONDITIONS" | "MCP_DECLARED_CONTRACT") => "contract",
         Some("E_EXPRESSION" | "E_EXPRESSION_ABSENT") => "expression",
         Some("E_LOOP_LIMIT" | "E_BUDGET" | "E_EXPRESSION_LIMIT") => "limit",

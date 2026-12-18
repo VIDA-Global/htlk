@@ -3,10 +3,7 @@ use super::*;
 impl Mount<'_> {
     pub(super) async fn install(self) -> Result<Value, RuntimeError> {
         let Attempt {
-            runtime,
-            lease,
-            request,
-            ..
+            runtime, lease, request, ..
         } = *self.attempt;
         let generation = self.previous.generation;
         let response = object([
@@ -51,10 +48,7 @@ impl Mount<'_> {
     }
     async fn reply(&self, close: &CloseWait) -> Result<Vec<RecordWrite>, RuntimeError> {
         let Attempt {
-            runtime,
-            lease,
-            command,
-            ..
+            runtime, lease, command, ..
         } = *self.attempt;
         if close.idempotency_key.is_empty() {
             return Err(RuntimeError::failure(FailureCode::Input));

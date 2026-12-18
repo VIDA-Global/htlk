@@ -108,7 +108,7 @@ impl McpClientSession {
             match &catalog.next_cursor {
                 None => return Ok(catalog),
                 Some(cursor) if !seen.insert(cursor.clone()) => break McpCatalogStop::CursorCycle,
-                Some(_) => {}
+                Some(_) => {},
             }
         };
         catalog.status = McpCatalogStatus::Incomplete(stopped);
@@ -137,7 +137,7 @@ fn stop_reason(error: McpServiceError) -> McpCatalogStop {
         match failure.code() {
             FailureCode::McpTimeout => return McpCatalogStop::Deadline,
             FailureCode::Cancelled => return McpCatalogStop::Cancelled,
-            _ => {}
+            _ => {},
         }
     }
     McpCatalogStop::Failed(error)

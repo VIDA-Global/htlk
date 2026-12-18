@@ -96,7 +96,7 @@ async fn restore(store: &Store, case: &str) {
             .call(|db| db.execute_batch("INSERT INTO value_blobs SELECT * FROM saved"))
             .await
             .unwrap(),
-        _ => {}
+        _ => {},
     }
 }
 

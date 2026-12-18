@@ -26,7 +26,11 @@ fn enclosing_depth_is_charged_once_per_operand_without_charging_siblings_twice()
             path: vec![PathStep::Field("flag".into())],
         },
     ] {
-        let height = if matches!(kind, E::Get { .. }) { 2 } else { 1 };
+        let height = if matches!(kind, E::Get { .. }) {
+            2
+        } else {
+            1
+        };
         let expr = expression(kind);
         let infer = |depth| {
             let mut checker =
@@ -50,10 +54,7 @@ fn unrelated_siblings_do_not_increase_a_subtrees_schema_origin_work() {
     let source = ValueReference::Input("optional".parse().unwrap());
     env.references
         .insert(source.clone(), Port::new(T::builtin(P::Boolean), false));
-    let optional = expression(E::Ref {
-        source,
-        path: vec![],
-    });
+    let optional = expression(E::Ref { source, path: vec![] });
     let list = expression(E::List(vec![optional.clone(), optional]));
     let limits = Limits::default();
     let mut checker = Checker::new(ExpressionContext::Eval, &env, Default::default(), &limits);
@@ -106,10 +107,7 @@ fn list_elements_keep_distinct_types_and_require_presence_only_for_optional_inpu
         .insert(source.clone(), Port::new(T::builtin(P::String), false));
     let list = expression(E::List(vec![
         Expression::literal(L::Integer(2)),
-        expression(E::Ref {
-            source,
-            path: vec![],
-        }),
+        expression(E::Ref { source, path: vec![] }),
         Expression::literal(L::Integer(3)),
     ]));
     let analysis = check_expression(

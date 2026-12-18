@@ -88,12 +88,14 @@ impl SecurityLabels {
                     std::cmp::Ordering::Equal => {
                         right.next();
                         left.next()
-                    }
+                    },
                 },
                 (Some(_), None) => left.next(),
                 _ => right.next(),
             };
-            let Some(value) = next else { break };
+            let Some(value) = next else {
+                break;
+            };
             accounting.text(value, 1)?;
             result.push(value.clone());
         }

@@ -740,10 +740,10 @@ fn verification_code(error: &ExecutableVerificationError) -> FailureCode {
             ) =>
         {
             FailureCode::Digest
-        }
+        },
         ExecutableVerificationError::Registry(_) | ExecutableVerificationError::Policy(_) => {
             FailureCode::Profile
-        }
+        },
         _ => FailureCode::Executable,
     }
 }

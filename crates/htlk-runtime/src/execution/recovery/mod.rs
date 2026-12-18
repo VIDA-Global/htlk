@@ -44,7 +44,7 @@ pub(super) async fn drive(
             // acceptance. Stop the due scope/node, preserving legal fallbacks.
             control::enforce(runtime, lease).await?;
             Ok(Progress::Changed)
-        }
+        },
         Err(
             error @ RuntimeError::Storage(
                 StoreError::Fenced
@@ -66,7 +66,7 @@ pub(super) async fn drive(
             )
             .await?;
             Ok(Progress::Terminal)
-        }
+        },
         result => result,
     }
 }

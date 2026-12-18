@@ -80,7 +80,7 @@ impl Wire {
             Ok(receive) => receive,
             Err(_) => {
                 return self.reject_overflow(host, &record).await;
-            }
+            },
         };
         tokio::pin!(receive);
         loop {
@@ -176,9 +176,7 @@ impl Wire {
         interaction: Digest,
         callback: &mut Callback,
     ) -> Result<McpReceivedTaskAcceptance, RuntimeFailure> {
-        let Callback {
-            context, request, ..
-        } = callback;
+        let Callback { context, request, .. } = callback;
         let acceptance = receiver
             .accept(&self.owner, server, session, interaction, request)
             .await?

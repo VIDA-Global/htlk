@@ -48,8 +48,8 @@ impl State<'_> {
                 Some(open) if open.closes(trimmed) => {
                     self.fenced(text, block, (open.start, offset), &mut claimed)?;
                     fence = None;
-                }
-                Some(_) => {}
+                },
+                Some(_) => {},
                 None => fence = Fence::open(trimmed, offset + line.len()),
             }
             offset += line.len();

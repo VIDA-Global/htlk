@@ -168,7 +168,11 @@ async fn stats(session: &McpClientSession, release: bool) -> JsonDocument {
     session
         .request(
             "ping",
-            document(if release { r#"{"release":true}"# } else { "{}" }),
+            document(if release {
+                r#"{"release":true}"#
+            } else {
+                "{}"
+            }),
             cancel(),
         )
         .await
@@ -494,7 +498,7 @@ fn transactional_claims_coordinate_connections_and_fence_closed_or_superseded_ac
             ) => {
                 assert_eq!(record.state(), McpSubscriptionState::Uncertain);
                 operation
-            }
+            },
             _ => panic!("only one transaction may dispatch"),
         };
         let record = f

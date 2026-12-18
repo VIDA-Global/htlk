@@ -146,9 +146,7 @@ impl Original<'_> {
             ..
         } = *self;
         let Registration {
-            request_labels,
-            maximum,
-            ..
+            request_labels, maximum, ..
         } = registration;
         let raw_digest = hash_bytes(required.error().as_bytes());
         let previous: Option<(String, Vec<u8>)> = db

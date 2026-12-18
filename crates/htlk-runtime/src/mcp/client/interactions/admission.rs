@@ -7,11 +7,7 @@ impl McpInteractionHost {
         context: &McpInteractionContext,
         raw: Vec<u8>,
     ) -> Result<McpStoredInteraction, RuntimeFailure> {
-        let Source {
-            owner,
-            server,
-            session,
-        } = source;
+        let Source { owner, server, session } = source;
         let origin = context.origin.clone();
         let parent = context.parent_interaction;
         let deadline = context.deadline_ms;
@@ -31,13 +27,13 @@ impl McpInteractionHost {
                 store
                     .receive_mcp_child_interaction(owner, origin, parent, ingress)
                     .await
-            }
+            },
             (None, McpOwnerScope::Host(_)) => store.receive_mcp_interaction(owner, ingress).await,
             (None, McpOwnerScope::Run(_)) => {
                 store
                     .receive_run_mcp_interaction(owner, origin, ingress)
                     .await
-            }
+            },
         }
         .map_err(RuntimeFailure::from_store)
     }

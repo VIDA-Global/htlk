@@ -86,10 +86,7 @@ fn an_identified_policy_still_bounds_excluded_samples_and_combined_document_byte
     reduced.limits.samples = 2;
     assert!(matches!(
         apply(&reduced),
-        Err(InferenceError::Limit {
-            resource: "samples",
-            ..
-        })
+        Err(InferenceError::Limit { resource: "samples", .. })
     ));
     reduced.limits.samples = 3;
     reduced.limits.output_bytes = original.evidence().as_bytes().len();

@@ -158,20 +158,10 @@ impl Callback {
             }
             return Ok(old);
         }
-        self.insert(Admission {
-            tx,
-            owner,
-            now,
-            limits,
-        })
+        self.insert(Admission { tx, owner, now, limits })
     }
     fn insert(self, admission: Admission<'_>) -> Result<McpStoredInteraction, StoreError> {
-        let Admission {
-            tx,
-            owner,
-            now,
-            limits,
-        } = admission;
+        let Admission { tx, owner, now, limits } = admission;
         let Self {
             ingress,
             origin,
@@ -278,12 +268,7 @@ impl Admission<'_> {
         deadline_ms: i64,
         maximum_records: usize,
     ) -> Result<Vec<u8>, StoreError> {
-        let Self {
-            tx,
-            owner,
-            now,
-            limits,
-        } = *self;
+        let Self { tx, owner, now, limits } = *self;
         let protection = encode_protection(labels, limits)?;
         if now >= deadline_ms {
             return Err(StoreError::Deadline(FailureCode::Timeout));
@@ -304,12 +289,7 @@ impl Admission<'_> {
         request_digest: Digest,
         parent: Option<(Digest, usize)>,
     ) -> Result<(), StoreError> {
-        let Self {
-            tx,
-            owner,
-            now,
-            limits,
-        } = *self;
+        let Self { tx, owner, now, limits } = *self;
         Event {
             interaction: Some(id),
             kind: "interaction_received",

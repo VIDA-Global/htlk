@@ -123,7 +123,7 @@ fn source(
                 return Err(GraphRecordError::InvalidScopeRole);
             }
             require_port(&f.carried, n, "carried source")?;
-        }
+        },
         EdgeSource::Output { node, port } => require_port(
             &nodes
                 .get(node.as_str())
@@ -148,7 +148,7 @@ fn destination(
                 return Err(GraphRecordError::InvalidScopeRole);
             }
             require_port(&f.carried, n, "next destination")?;
-        }
+        },
         EdgeDestination::Input { node, port } => require_port(
             &nodes
                 .get(node.as_str())
@@ -295,10 +295,7 @@ pub(crate) fn visit_type<E>(
         K::List(child) | K::Map(child) => visit_type(child, check),
         K::Record(fields) => fields.iter().try_for_each(|(_, p)| visit_port(p)),
         K::Union(types) => types.iter().try_for_each(|t| visit_type(t, check)),
-        K::Function {
-            parameters,
-            returns,
-        } => parameters
+        K::Function { parameters, returns } => parameters
             .iter()
             .chain(std::iter::once(returns.as_ref()))
             .try_for_each(visit_port),

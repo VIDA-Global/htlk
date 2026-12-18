@@ -59,7 +59,7 @@ impl Exchange {
                     },
                     error,
                 )
-            }
+            },
         }
     }
     async fn drive(&mut self, wire: &Arc<Wire>, request: &McpRequest, until: Instant) -> Outcome {

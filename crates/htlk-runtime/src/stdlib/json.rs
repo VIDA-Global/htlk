@@ -53,7 +53,7 @@ fn parse(a: &[Arg], m: &mut Meter<'_>, mode: &str) -> Output {
             } else {
                 Ok(V::Absent)
             }
-        }
+        },
         Err(e) => Err(e.into()),
     }
 }
@@ -144,7 +144,7 @@ fn edit(
         Value::Map(ref map) => {
             m.inspect(&x)?;
             edit_map(map, key, more, v, insert, m)
-        }
+        },
         Value::Array(xs) => edit_array(xs, key, more, v, insert, m),
         _ => Err(E::InvalidProjection),
     }

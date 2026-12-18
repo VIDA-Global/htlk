@@ -113,9 +113,7 @@ fn validate(value: &str) -> Result<(), ParseIdentifierError> {
         }
     }
     if underscore {
-        return Err(ParseIdentifierError::InvalidSeparator {
-            offset: value.len() - 1,
-        });
+        return Err(ParseIdentifierError::InvalidSeparator { offset: value.len() - 1 });
     }
     Ok(())
 }
@@ -148,22 +146,22 @@ impl fmt::Display for ParseIdentifierError {
             Self::Empty => f.write_str("Identifier must not be empty."),
             Self::InvalidStart => {
                 f.write_str("Identifier must start with a lowercase ASCII letter.")
-            }
+            },
             Self::InvalidCharacter { offset } => {
                 write!(
                     f,
                     "Invalid identifier character at byte {offset}; only lowercase ASCII letters, digits, and underscores are allowed."
                 )
-            }
+            },
             Self::InvalidSeparator { offset } => {
                 write!(
                     f,
                     "Invalid underscore at byte {offset}; identifier underscores cannot be consecutive or appear at the end."
                 )
-            }
+            },
             Self::AllocationFailed => {
                 f.write_str("Could not allocate memory to store the identifier.")
-            }
+            },
         }
     }
 }

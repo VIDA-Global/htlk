@@ -58,10 +58,10 @@ impl Inspector {
             Ok(None) => return Ok(ContentResult::Unavailable(UnavailableReason::TooLarge)),
             Err(StoreError::Expired) => {
                 return Ok(ContentResult::Unavailable(UnavailableReason::Expired));
-            }
+            },
             Err(StoreError::Missing) => {
                 return Ok(ContentResult::Unavailable(UnavailableReason::NotRetained));
-            }
+            },
             Err(error) => return Err(error.into()),
         };
         let value = metadata

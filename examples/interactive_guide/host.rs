@@ -42,9 +42,9 @@ async fn poll_snapshot<S, T>(
                     if let Some(result) = select(view)? {
                         return Ok(result);
                     }
-                }
+                },
                 // The coordinator committed during inspection. Retry only the read.
-                Err(error) if error.code() == FailureCode::Fenced => {}
+                Err(error) if error.code() == FailureCode::Fenced => {},
                 Err(error) => return Err(error.into()),
             }
             actix::clock::sleep(Duration::from_millis(20)).await;
@@ -70,7 +70,7 @@ impl RuntimePolicy for GuidePolicy {
                 context.principal() == "guide-reviewer"
                     && requesting_principal == "guide-learner"
                     && authority == "guide-tool"
-            }
+            },
             _ => context.principal() == "guide-learner",
         };
         if allowed {

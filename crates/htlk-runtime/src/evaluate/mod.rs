@@ -192,13 +192,7 @@ impl EvaluationFrame {
         value: Result<EvaluationValue, EvaluationError>,
         limits: &Limits,
     ) -> Result<(), EvaluationError> {
-        let expr = Expression::new(
-            E::Ref {
-                source: reference,
-                path,
-            },
-            limits,
-        )?;
+        let expr = Expression::new(E::Ref { source: reference, path }, limits)?;
         let E::Ref { source, path } = expr.kind() else {
             return Err(EvaluationError::InvalidProjection);
         };
@@ -297,7 +291,7 @@ fn resolve_root(
         EvaluationValue::Present(value) => {
             meter.inspect(value)?;
             project(value, path, None, meter)
-        }
+        },
         EvaluationValue::Pending => Ok(EvaluationValue::Pending),
         EvaluationValue::Absent => Err(EvaluationError::AbsentOperand),
     }
@@ -638,11 +632,9 @@ fn run_inner(
         E::Get { value, path } => projection::get(value, path, env, meter, depth),
         E::List(values) => collection::sequence(values, env, meter, depth),
         E::Record(fields) => collection::record(fields, env, meter, depth),
-        E::Binary {
-            operator,
-            left,
-            right,
-        } => binary::binary(*operator, left, right, env, meter, depth),
+        E::Binary { operator, left, right } => {
+            binary::binary(*operator, left, right, env, meter, depth)
+        },
         E::Not(value) => negate(value, env, meter, depth),
         _ => invoke(expr, env, meter, depth),
     }
@@ -654,7 +646,7 @@ fn literal(literal: &L, meter: &mut EvaluationMeter<'_>) -> Evaluated {
             meter.size(b.len() + header(b.len()))?;
             meter.charge(b.len() as u64)?;
             Value::Bytes(b.clone())
-        }
+        },
         L::Integer(n) => Value::Integer(*n),
         L::Float(n) => Value::Float(*n),
         L::Boolean(v) => Value::Bool(*v),
@@ -682,18 +674,12 @@ fn invoke(
     depth: u64,
 ) -> Evaluated {
     match expr.kind() {
-        E::Call {
-            function,
-            arguments,
-        } => call::call(expr, function, arguments, env, meter, depth),
+        E::Call { function, arguments } => call::call(expr, function, arguments, env, meter, depth),
         E::FunctionRef { .. } => Err(EvaluationError::CallableAsValue),
-        E::Render {
-            template,
-            arguments,
-        } => call::render(template, arguments, env, meter, depth),
+        E::Render { template, arguments } => call::render(template, arguments, env, meter, depth),
         E::Status(node) | E::Error(node) => {
             outcome(node, matches!(expr.kind(), E::Error(_)), env, meter)
-        }
+        },
         E::Regex { pattern, flags } => regex_literal(pattern, flags, meter),
         _ => unreachable!("ordinary value operation handled by run_inner"),
     }
@@ -877,12 +863,12 @@ impl EvaluationError {
             Self::Limit(_) => "E_EXPRESSION_LIMIT",
             Self::Codec(e) if matches!(e.kind(), htlk_cbor::ErrorKind::LimitExceeded { .. }) => {
                 "E_EXPRESSION_LIMIT"
-            }
+            },
             Self::Expression(ExpressionError::LimitExceeded { .. }) => "E_EXPRESSION_LIMIT",
             Self::Json(htlk_executable::JsonError::LimitExceeded { .. })
             | Self::JsonPointer(htlk_executable::JsonPointerError::LimitExceeded { .. }) => {
                 "E_EXPRESSION_LIMIT"
-            }
+            },
             Self::AbsentOperand => "E_EXPRESSION_ABSENT",
             _ => "E_EXPRESSION",
         }

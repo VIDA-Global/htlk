@@ -118,11 +118,11 @@ impl Client {
                     self.abort();
                 }
                 Err(error)
-            }
+            },
             Err(_) => {
                 self.abort();
                 Err(Error::Timeout)
-            }
+            },
         }
     }
     pub(crate) fn abort(&self) {
@@ -218,10 +218,10 @@ async fn ordered<T>(
                     warning |= committing && commit_warning(message);
                     // Notifications and benign notices remain ordinary
                     // asynchronous messages, never commit-failure evidence.
-                }
+                },
                 Poll::Ready(Some(Err(error))) => {
                     return Poll::Ready(Err(Error::Protocol(error)));
-                }
+                },
                 Poll::Ready(None) => return Poll::Ready(Err(Error::Disconnected)),
                 Poll::Pending => {
                     // Normal responses may have been delivered without any
@@ -230,7 +230,7 @@ async fn ordered<T>(
                         .as_mut()
                         .poll(cx)
                         .map(|result| commit_result(result, warning));
-                }
+                },
             }
         }
         cx.waker().wake_by_ref();

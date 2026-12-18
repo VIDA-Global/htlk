@@ -85,7 +85,7 @@ fn value_end(bytes: &[u8], start: usize) -> Result<usize, RuntimeFailure> {
             } else {
                 Ok(at)
             }
-        }
+        },
         None => Err(fail(FailureCode::McpProtocol)),
     }
 }
@@ -100,7 +100,7 @@ fn container_end(bytes: &[u8], start: usize) -> Result<usize, RuntimeFailure> {
                 depth = depth
                     .checked_add(1)
                     .ok_or_else(FailureCode::McpProtocol.on_missing())?;
-            }
+            },
             b'}' | b']' => {
                 depth = depth
                     .checked_sub(1)
@@ -108,8 +108,8 @@ fn container_end(bytes: &[u8], start: usize) -> Result<usize, RuntimeFailure> {
                 if depth == 0 {
                     return Ok(at + 1);
                 }
-            }
-            _ => {}
+            },
+            _ => {},
         }
     }
     Err(fail(FailureCode::McpProtocol))

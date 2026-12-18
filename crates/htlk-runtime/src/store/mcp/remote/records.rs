@@ -119,7 +119,7 @@ impl Evidence<'_, '_> {
             (Some(kind), Some(bytes)) => {
                 JsonDocument::new(&bytes, limits).map_err(StoreError::corrupt)?;
                 Some((is_execution_error(&kind, &bytes, task, limits)?, bytes))
-            }
+            },
             _ => return Err(StoreError::Corrupt),
         };
         Ok(final_payload)
@@ -164,7 +164,7 @@ fn is_execution_error(
             validate_execution_error(bytes, task.ok_or(StoreError::Corrupt)?, limits)
                 .map_err(StoreError::corrupt)?;
             Ok(true)
-        }
+        },
         _ => Err(StoreError::Corrupt),
     }
 }

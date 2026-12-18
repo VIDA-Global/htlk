@@ -78,21 +78,13 @@ fn entity_value(entity: &EntityId) -> Value {
             text(executable),
             text(scope),
         ]),
-        EntityId::NodeDefinition {
-            executable,
-            scope,
-            node,
-        } => array(vec![
+        EntityId::NodeDefinition { executable, scope, node } => array(vec![
             text("node_definition"),
             text(executable),
             text(scope),
             text(node),
         ]),
-        EntityId::EdgeDefinition {
-            executable,
-            scope,
-            edge,
-        } => array(vec![
+        EntityId::EdgeDefinition { executable, scope, edge } => array(vec![
             text("edge_definition"),
             text(executable),
             text(scope),
@@ -119,7 +111,7 @@ fn entity(v: &Value) -> Result<EntityId> {
                 return Err(InspectionError::InvalidReference);
             }
             Ok(EntityId::Event(seq))
-        }
+        },
         _ => definition(tag, a),
     }
 }
@@ -489,7 +481,7 @@ pub(super) fn inspection_value(i: &EntityInspection, limits: &Limits) -> Result<
         Some(htlk_analyzer::ScopeUse::Root) => array(vec![text("root")]),
         Some(htlk_analyzer::ScopeUse::Node { scope, node }) => {
             array(vec![text("node"), text(scope), text(node)])
-        }
+        },
         None => Value::Null,
     };
     Ok(array(vec![

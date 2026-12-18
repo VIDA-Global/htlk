@@ -82,7 +82,11 @@ impl Runtime {
     }
 }
 fn decision(allow: bool) -> &'static str {
-    if allow { "allow" } else { "deny" }
+    if allow {
+        "allow"
+    } else {
+        "deny"
+    }
 }
 fn check_decision(wait: &StoredRecord, decision: &str) -> Result<(), RuntimeError> {
     if string(&wait.payload, "decision")? != decision {

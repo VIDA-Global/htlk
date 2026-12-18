@@ -122,7 +122,11 @@ fn join(a: &[Arg], _: &Context<'_>, m: &mut Meter<'_>) -> Output {
 }
 fn find(a: &[Arg], m: &mut Meter<'_>, last: bool) -> Output {
     let (s, p) = (text(a, 0, m)?, text(a, 1, m)?);
-    let found = if last { s.rfind(p) } else { s.find(p) };
+    let found = if last {
+        s.rfind(p)
+    } else {
+        s.find(p)
+    };
     found.map_or(Ok(V::Absent), |i| number(s[..i].chars().count() as i64))
 }
 fn replace(a: &[Arg], m: &mut Meter<'_>, n: usize) -> Output {

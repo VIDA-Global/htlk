@@ -84,9 +84,7 @@ fn fragment_escapes_and_multibyte_tokens_preserve_decoded_offsets() {
     assert_eq!(pointer.tokens(), &["é/~", "~1"]);
     assert_eq!(
         P::from_fragment("#/%C3%A9~1~0/%7E2", &limits),
-        Err(E::InvalidSyntax {
-            offset: "/é~1~0/".len()
-        })
+        Err(E::InvalidSyntax { offset: "/é~1~0/".len() })
     );
 }
 

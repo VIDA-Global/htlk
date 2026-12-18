@@ -94,11 +94,11 @@ impl OAuthClient {
         match &self.registration.authentication {
             OAuthClientAuthentication::None => {
                 fields.push(("client_id", self.registration.client_id.clone()))
-            }
+            },
             OAuthClientAuthentication::ClientSecretPost(secret) => {
                 fields.push(("client_id", self.registration.client_id.clone()));
                 fields.push(("client_secret", secret.clone()));
-            }
+            },
             OAuthClientAuthentication::ClientSecretBasic(secret) => {
                 let raw = format!(
                     "{}:{}",
@@ -109,7 +109,7 @@ impl OAuthClient {
                     .map_err(|_| OAuthError::Configuration)?;
                 header.set_sensitive(true);
                 request = request.header("authorization", header);
-            }
+            },
         }
         let body = form(fields, self.limits.bytes)?;
         Ok(request

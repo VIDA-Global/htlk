@@ -33,7 +33,9 @@ fn node(id: &str) -> Node {
     Node::new(f, &Limits::default()).unwrap()
 }
 fn replace(value: &Value, key: &str, replacement: Option<Value>) -> Value {
-    let Value::Map(map) = value else { panic!() };
+    let Value::Map(map) = value else {
+        panic!()
+    };
     let mut entries: Vec<_> = map
         .iter()
         .filter(|(k, _)| *k != key)
@@ -83,7 +85,9 @@ fn node_edge_arrays_normalize_by_ascii_id_not_encoded_key_order() {
     assert_eq!(scope.fields().edges[0].id().as_str(), "aa");
     let value = scope.to_value(&l).unwrap();
     for key in ["nodes", "edges"] {
-        let Value::Map(map) = &value else { panic!() };
+        let Value::Map(map) = &value else {
+            panic!()
+        };
         let Some(Value::Array(items)) = map.get(key) else {
             panic!()
         };

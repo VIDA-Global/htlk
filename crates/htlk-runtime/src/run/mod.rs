@@ -163,13 +163,8 @@ impl Runtime {
             idempotency_key,
             ..
         } = start;
-        self.policy.authorize(
-            context,
-            Authorization::StartRun {
-                fingerprint,
-                limits,
-            },
-        )?;
+        self.policy
+            .authorize(context, Authorization::StartRun { fingerprint, limits })?;
         if idempotency_key.is_empty() {
             return Err(RuntimeError::failure(FailureCode::Input));
         }

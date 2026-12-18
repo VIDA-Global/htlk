@@ -63,10 +63,7 @@ fn declared_absence_is_distinct_from_unknown_members_and_invalid_indices() {
     frame
         .bind(source.clone(), vec![], Ok(Absent), &Limits::default())
         .unwrap();
-    let optional = expr(E::Ref {
-        source,
-        path: vec![],
-    });
+    let optional = expr(E::Ref { source, path: vec![] });
     let record = expr(E::Record(vec![
         ("a".into(), optional),
         ("b".into(), Expression::literal(L::Integer(42))),

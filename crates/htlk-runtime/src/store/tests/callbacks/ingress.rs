@@ -190,7 +190,11 @@ async fn ancestry_cycles_cannot_commit_a_callback_or_its_labels() {
             edit(
                 &mut rows[0],
                 "parent_invocation",
-                if parent == Value::Null { cycle } else { parent },
+                if parent == Value::Null {
+                    cycle
+                } else {
+                    parent
+                },
             );
         })
         .await;

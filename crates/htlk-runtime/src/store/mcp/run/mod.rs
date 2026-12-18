@@ -24,10 +24,7 @@ fn record(
     let mut rows = statement.query(params![run.as_str(), family.as_str(), id])?;
     let row = rows.next()?.ok_or(StoreError::Missing)?;
     Ok(StoredRecord {
-        key: RecordKey {
-            family,
-            id: id.into(),
-        },
+        key: RecordKey { family, id: id.into() },
         revision: row.get(0)?,
         final_record: row.get(1)?,
         payload: cbor::decode(
@@ -65,7 +62,7 @@ fn parent(
     Ok(match map(&scope.payload)?.get("parent_invocation") {
         Some(Value::Text(parent)) => {
             Some(record(db, run, RecordFamily::Invocation, parent, limits)?)
-        }
+        },
         None | Some(Value::Null) => None,
         _ => return Err(StoreError::Corrupt),
     })

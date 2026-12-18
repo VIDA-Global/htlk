@@ -477,10 +477,7 @@ fn wrapped_categories_preserve_causes_offsets_and_privacy() {
         (LimitKind::DocumentBytes, "1024 bytes"),
         (LimitKind::Depth, "depth of 1024"),
     ] {
-        let error = E::from(ExecutionOptionsError::LimitExceeded {
-            limit,
-            maximum: 1024,
-        });
+        let error = E::from(ExecutionOptionsError::LimitExceeded { limit, maximum: 1024 });
         assert!(error.to_string().contains(resource));
         assert!(error.source().unwrap().is::<ExecutionOptionsError>());
     }
@@ -511,13 +508,7 @@ fn public_resource_failures_keep_direct_and_codec_categories() {
         ),
     ] {
         let direct = scope.to_value(&limits).unwrap_err();
-        assert_eq!(
-            direct,
-            E::LimitExceeded {
-                limit: kind,
-                maximum
-            }
-        );
+        assert_eq!(direct, E::LimitExceeded { limit: kind, maximum });
         assert!(direct.to_string().contains(phrase));
         let codec = Scope::decode(&bytes, &limits).unwrap_err();
         assert!(matches!(codec, E::Codec(_)));

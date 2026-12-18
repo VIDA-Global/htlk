@@ -64,10 +64,7 @@ async fn malformed_or_over_budget_intent_does_not_reserve_the_logical_key() {
     let large = doc(&format!(r#"{{"padding":"{}"}}"#, "x".repeat(8192)));
     let unsupported = doc(r#"{"name":"work","inputSchema":{"type":"object"}}"#);
     for bad in [
-        McpRemoteTaskIntent {
-            maximum: 0,
-            ..intent()
-        },
+        McpRemoteTaskIntent { maximum: 0, ..intent() },
         McpRemoteTaskIntent {
             maximum: 65537,
             ..intent()
@@ -127,10 +124,7 @@ async fn duplicate_intents_bind_descriptor_and_arguments_while_receipts_bind_exa
     );
     let params = doc(r#"{"name":"work","arguments":{"changed":true},"task":{}}"#);
     for changed in [
-        McpRemoteTaskIntent {
-            descriptor,
-            ..intent()
-        },
+        McpRemoteTaskIntent { descriptor, ..intent() },
         McpRemoteTaskIntent { params, ..intent() },
     ] {
         assert_eq!(

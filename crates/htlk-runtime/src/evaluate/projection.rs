@@ -52,10 +52,10 @@ fn declaration<'a>(
                 .binary_search_by(|(key, _)| key.cmp(name))
                 .ok()
                 .map(|i| &fields[i].1)
-        }
+        },
         (Some(E::List(items)), PathStep::Index(i)) => {
             usize::try_from(*i).ok().and_then(|i| items.get(i))
-        }
+        },
         _ => None,
     };
     Ok(declared)
@@ -72,10 +72,10 @@ fn lookup<'a>(
                     .saturating_mul(u64::from((usize::BITS - m.len().leading_zeros()).max(1))),
             )?;
             m.get(key)
-        }
+        },
         (Value::Array(items), PathStep::Index(i)) => {
             usize::try_from(*i).ok().and_then(|i| items.get(i))
-        }
+        },
         _ => None,
     })
 }

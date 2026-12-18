@@ -133,7 +133,9 @@ impl Observation<'_> {
         saved: Option<&StoredRecord>,
         limits: &Limits,
     ) -> Result<Option<FailureCode>, RuntimeError> {
-        let Some(saved) = saved else { return Ok(None) };
+        let Some(saved) = saved else {
+            return Ok(None);
+        };
         validate_record(
             saved,
             self.identity.0,

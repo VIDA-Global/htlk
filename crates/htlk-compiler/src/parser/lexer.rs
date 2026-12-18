@@ -135,7 +135,7 @@ impl<'a> Scanner<'a> {
             b if b.is_ascii_alphabetic() => {
                 self.consume(word_byte);
                 Ok(Token::Word(self.current().into()))
-            }
+            },
             b'-' if self
                 .rest()
                 .as_bytes()
@@ -143,14 +143,18 @@ impl<'a> Scanner<'a> {
                 .is_some_and(u8::is_ascii_digit) =>
             {
                 self.number()
-            }
+            },
             b'0'..=b'9' => self.number(),
             _ => self.symbol(),
         }
     }
     fn string(&mut self) -> Result<Token> {
         let triple = self.rest().starts_with("\"\"\"");
-        let delimiter = if triple { "\"\"\"" } else { "\"" };
+        let delimiter = if triple {
+            "\"\"\""
+        } else {
+            "\""
+        };
         self.pos += delimiter.len();
         let mut encoded = String::from("\"");
         while !self.rest().starts_with(delimiter) {
@@ -182,7 +186,7 @@ impl<'a> Scanner<'a> {
                     self.bump()
                         .ok_or_else(|| self.error("unterminated escape"))?,
                 );
-            }
+            },
             '\n' if triple => encoded.push_str("\\n"),
             '\r' if triple => encoded.push_str("\\r"),
             // A plain string stops at its first unescaped quote.
@@ -204,7 +208,7 @@ impl<'a> Scanner<'a> {
                         pattern.push('\\');
                     }
                     pattern.push(escaped);
-                }
+                },
                 ch => pattern.push(ch),
             }
             self.require_progress(previous)?;

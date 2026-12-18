@@ -65,13 +65,13 @@ fn parts(text: &str) -> Result<(Vec<TemplatePart>, BTreeSet<String>)> {
                 let id = identifier(&name).map_err(|_| fail("C_PROMPT", "invalid prompt slot"))?;
                 slots.insert(name);
                 parts.push(TemplatePart::Slot(id));
-            }
+            },
             '}' => {
                 if chars.next() != Some('}') {
                     return Err(fail("C_PROMPT", "unescaped closing prompt brace"));
                 }
                 literal.push('}');
-            }
+            },
             _ => literal.push(c),
         }
     }

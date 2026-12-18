@@ -402,7 +402,14 @@ fn endpoint<'a>(
         v.first().ok_or(GraphRecordError::InvalidShape(site))?,
         tag_site,
     )?;
-    arity(v, if tag == paired { 3 } else { 2 })?;
+    arity(
+        v,
+        if tag == paired {
+            3
+        } else {
+            2
+        },
+    )?;
     Ok((tag, v))
 }
 fn parse_source(v: &Value) -> Result<EdgeSource, GraphRecordError> {
@@ -526,9 +533,7 @@ pub(super) fn parse_node(v: &Value, l: &Limits) -> Result<Node, GraphRecordError
     )?;
     let fields = node_fields(m, l)?;
     validate_node(&fields)?;
-    Ok(Node {
-        fields: Box::new(fields),
-    })
+    Ok(Node { fields: Box::new(fields) })
 }
 
 fn parse_declarations<T>(
@@ -590,9 +595,7 @@ pub(super) fn parse_scope(
     ordered(nodes.iter().map(Node::id), "node")?;
     ordered(edges.iter().map(Edge::id), "edge")?;
     let fields = scope_fields(m, nodes, edges, l)?;
-    Ok(Scope {
-        fields: Box::new(fields),
-    })
+    Ok(Scope { fields: Box::new(fields) })
 }
 
 fn ordered<'a>(

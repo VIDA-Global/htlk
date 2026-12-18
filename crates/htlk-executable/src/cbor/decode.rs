@@ -75,7 +75,13 @@ impl<'a> Decoder<'a> {
     fn definite(&mut self, major: u8, argument: u64, depth: usize) -> Result<Value, Error> {
         match major {
             0 | 1 => i64::try_from(argument)
-                .map(|n| Value::Integer(if major == 0 { n } else { !n }))
+                .map(|n| {
+                    Value::Integer(if major == 0 {
+                        n
+                    } else {
+                        !n
+                    })
+                })
                 .map_err(|_| Error::new(ErrorKind::IntegerOutOfRange)),
             2 => self.byte_string(argument),
             3 => self.text(argument).and_then(own_text).map(Value::Text),
@@ -241,7 +247,7 @@ impl<'a> Decoder<'a> {
                 } else {
                     Error::new(ErrorKind::UnsupportedType)
                 })
-            }
+            },
             25..=27 => self.float(additional),
             _ => Err(Error::new(ErrorKind::UnsupportedType)),
         }

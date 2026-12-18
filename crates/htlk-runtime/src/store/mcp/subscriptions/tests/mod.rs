@@ -23,11 +23,7 @@ impl Fixture {
             .await
             .unwrap();
         let session = store.open_mcp_epoch(&owner, SERVER, 2).await.unwrap().id;
-        Self {
-            store,
-            owner,
-            session,
-        }
+        Self { store, owner, session }
     }
     async fn set(&self, uri: &str, key: &str, desired: bool) -> McpSubscriptionClaim {
         let intent = McpSubscriptionIntent::new(
@@ -160,9 +156,7 @@ async fn only_the_last_release_can_dispatch_an_unsubscribe() {
         .unwrap();
     assert_eq!(retry.state(), McpSubscriptionState::Active);
     assert!(!retry.converged());
-    let Dispatch {
-        operation: again, ..
-    } = f
+    let Dispatch { operation: again, .. } = f
         .store
         .claim_mcp_subscription(&f.owner, f.session, retry.id(), budget(), 10)
         .await

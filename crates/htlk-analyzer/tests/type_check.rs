@@ -578,12 +578,7 @@ fn float_template_arguments_preserve_type_presence_and_coverage() {
         .unwrap();
         let id = template.digest(&l).unwrap();
         env.templates.insert(id, template);
-        let render = |arguments| {
-            expr(K::Render {
-                template: id,
-                arguments,
-            })
-        };
+        let render = |arguments| expr(K::Render { template: id, arguments });
         let expression = render(vec![("x".parse().unwrap(), input("x"))]);
         for p in [
             P::Float,
