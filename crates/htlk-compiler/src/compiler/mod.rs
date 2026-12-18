@@ -1,5 +1,6 @@
 //! Compiler configuration and common final artifact admission.
 mod admission;
+mod standard;
 use crate::executable::{cbor::Limits, digest::Digest};
 use crate::{Diagnostic, SourceMapEntry};
 use crate::{
@@ -161,6 +162,7 @@ impl CompilationSuccess {
 /// Reusable compiler with immutable trusted configuration; performs no I/O.
 pub struct Compiler {
     pub(crate) config: CompilerConfig,
+    pub(crate) standard: Option<standard::Bundle>,
 }
 
 /// The three normative compilation input forms.
@@ -213,7 +215,8 @@ impl Compiler {
     /// Rejects mismatched policy identities, invalid manifests/options or limits.
     pub fn new(config: CompilerConfig) -> Result<Self> {
         admission::config(&config)?;
-        Ok(Self { config })
+        let standard = standard::Bundle::resolve(&config);
+        Ok(Self { config, standard })
     }
     pub(crate) fn tool_result_policy(
         &self,

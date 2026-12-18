@@ -4,8 +4,23 @@ impl Session<'_> {
         match name {
             [name] if name == "length" => Ok(FunctionId::Core(CoreFunction::Length)),
             [name] if name == "present" => Ok(FunctionId::Core(CoreFunction::Present)),
-            [alias, name] => {
-                let library = self.library(module, alias)?;
+            [alias, middle @ .., name] => {
+                let library = match middle {
+                    [] => self.library(module, alias)?,
+                    [category] => {
+                        self.standard(module, alias)?;
+                        let digest = self
+                            .compiler
+                            .standard
+                            .as_ref()
+                            .and_then(|bundle| bundle.members.get(category.as_str()))
+                            .ok_or_else(|| fail("C_NAME", "unknown standard category"))?;
+                        let manifest = self.compiler.config.libraries[digest].clone();
+                        self.pool.libraries.insert(*digest, manifest.clone());
+                        manifest
+                    }
+                    _ => return Err(fail("C_NAME", "invalid library namespace")),
+                };
                 if library.function(name).is_none() {
                     return Err(fail("C_NAME", "unknown linked library function"));
                 }

@@ -252,7 +252,12 @@ impl Parser {
         let kind = self.word()?;
         let name = self.name()?;
         let value = self.declaration_kind(&kind)?;
-        if exported && matches!(value, DeclKind::Library(..) | DeclKind::Graph(..)) {
+        if exported
+            && matches!(
+                value,
+                DeclKind::Library(..) | DeclKind::Standard(..) | DeclKind::Graph(..)
+            )
+        {
             return Err(self.error("only type, prompt and task can be exported"));
         }
         Ok(Decl {
@@ -290,10 +295,17 @@ impl Parser {
         Ok(DeclKind::Prompt(params, self.template()?))
     }
     fn library(&mut self, namespace: &str) -> Result<DeclKind> {
-        for token in ["=", namespace, ".", "library", "("] {
+        for token in ["=", namespace, "."] {
             self.expect(token)?;
         }
-        let id = self.string()?;
+        let id = if namespace == "functions" && self.eat("standard") {
+            self.expect("(")?;
+            None
+        } else {
+            self.expect("library")?;
+            self.expect("(")?;
+            Some(self.string()?)
+        };
         self.expect(")")?;
         self.expect("{")?;
         let mut m = self.library_members()?;
@@ -303,7 +315,10 @@ impl Parser {
         let digest = m
             .remove("digest")
             .ok_or_else(|| self.error("missing library digest"))?;
-        Ok(DeclKind::Library(id, version, digest))
+        Ok(match id {
+            Some(id) => DeclKind::Library(id, version, digest),
+            None => DeclKind::Standard(version, digest),
+        })
     }
     fn library_members(&mut self) -> Result<BTreeMap<String, String>> {
         let mut m = BTreeMap::new();

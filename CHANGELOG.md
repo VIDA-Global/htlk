@@ -41,6 +41,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Select the pinned standard namespace with `functions.standard()` using
+  `Compiler::standard_bundle_digest()`; only reached manifests enter executables.
+
 - Link individual, selected or all shipped function libraries atomically through
   `NativeRegistry`. This changes the source-pinned native profile; recompile graphs.
 

@@ -74,6 +74,8 @@ A module has any number of `type`, `prompt`, `function_library`, and `task` decl
 
 The legacy spelling `predicate_library alias = predicates.library(...)` selects the same manifest as `function_library alias = functions.library(...)`. The keywords must be paired as shown. `functions` remains contextual.
 
+`function_library std = functions.standard() { version = "1" digest = "..." }` selects the pinned [standard bundle](function-library-spec.md). Calls and static references use the category alias, for example `std.content.data(inputs.response)` or `&std.content.data`.
+
 ```htlk
 type Document = record {
     title = string,
@@ -381,9 +383,10 @@ prompt_decl = "prompt", qualified_name, [ prompt_parameters ], "=", template ;
 prompt_parameters = "(", [ parameter, { ",", parameter }, [ "," ] ], ")" ;
 parameter = identifier, "=", value_type ;
 template = string | triple_string ;
-library_decl = ( "function_library", identifier, "=", "functions", ".", "library"
-               | "predicate_library", identifier, "=", "predicates.library" ),
-               "(", string, ")", "{", { library_member }, "}" ;
+library_decl = ( "function_library", identifier, "=", "functions", ".",
+                 ( "library", "(", string, ")" | "standard", "(", ")" )
+               | "predicate_library", identifier, "=", "predicates.library", "(", string, ")" ),
+               "{", { library_member }, "}" ;
 library_member = "version", "=", string | "digest", "=", string ;
 
 task_decl = "task", qualified_name, scope ;

@@ -62,6 +62,12 @@ libraries reached through calls or static callbacks enter the executable.
 Compiler and runtime independently check the manifests. A bundle is not a
 dispatch target. No source or executable may install implementations.
 
+The bundle digest is SHA-256 of `htlk.standard/1` followed by LF and the
+category records in ascending alias byte order. Each record contains the
+alias, ID and version (each UTF-8 preceded by its unsigned 64-bit big-endian
+byte count), then the raw 32-byte implementation digest. An absent or ambiguous
+category disables the bundle. Unrelated custom IDs do not enter the hash.
+
 Functions must charge work before scanning, copying, allocating or invoking
 callbacks. Results cannot mutate arguments. A missing optional selection yields
 absence; a present null is a value. Invalid required operands fail. Optional
