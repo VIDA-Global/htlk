@@ -1,4 +1,5 @@
 """Enforce absolute structural limits across the committed Rust source tree."""
+import argparse
 import collections
 import json
 import math
@@ -42,9 +43,26 @@ def function(node):
     return dict(scores, lines=len(lines))
 
 
-def analyze(sources):
+def advisory(node, name, notices):
+    if node.type == "function_item":
+        params = node.child_by_field_name("parameters")
+        types = (p.child_by_field_name("type") for p in params.named_children)
+        notices["bool parameters", name] = sum(t is not None and t.text == b"bool" for t in types)
+        notices["explicit returns", name] = sum(n.type == "return_expression" for n, _ in walk(node))
+    if node.type == "impl_item":
+        target = node.child_by_field_name("type").text.decode()
+        body = node.child_by_field_name("body")
+        for method in body.named_children:
+            if method.type == "function_item" and any(
+                c.type == "visibility_modifier" and c.text == b"pub" for c in method.children
+            ):
+                notices["public methods", f"{name}::{target}"] += 1
+
+
+def analyze(sources, diagnostics=None):
     functions, seen, duplicated, code, comments = {}, {}, set(), set(), set()
     vocabulary = collections.Counter()
+    notices = collections.Counter()
     for path, source in sources:
         root = PARSER.parse(source).root_node
         if root.has_error:
@@ -55,6 +73,8 @@ def analyze(sources):
         words = collections.deque(maxlen=70)
         rows = collections.deque(maxlen=70)
         unsafe = 0
+        complexity = 0
+        file_rows = set()
         for item in descendants(root):
             row = item.start_point.row
             if item.type in ("line_comment", "block_comment"):
@@ -65,11 +85,21 @@ def analyze(sources):
                 while key in functions:
                     key += "#"
                 functions[key] = function(item)
+                complexity += functions[key]["cyclomatic"]
+                advisory(item, key, notices)
+            if item.type == "impl_item":
+                advisory(item, path, notices)
+            if item.type in ("struct_item", "enum_item", "trait_item", "union_item"):
+                name = item.child_by_field_name("name").text.decode()
+                notices["type lines", f"{path}::{name}"] = len({
+                    n.start_point.row for n, _ in walk(item) if not n.child_count
+                })
             if item.child_count:
                 continue
             word = item.text
             unsafe += item.type == "unsafe"
             code.add((path, row))
+            file_rows.add(row)
             vocabulary[word] += 1
             words.append(word)
             rows.append(row)
@@ -82,6 +112,9 @@ def analyze(sources):
                 else:
                     seen[fingerprint] = path, tuple(rows)
         functions[path] = {"unsafe": unsafe}
+        notices["file lines", path] = len(file_rows)
+        if diagnostics is not None:
+            diagnostics[path] = complexity
     if not code or not any("cyclomatic" in metrics for metrics in functions.values()):
         raise ValueError("Missing Rust measurements")
     volume = vocabulary.total() * math.log2(len(vocabulary))
@@ -92,6 +125,13 @@ def analyze(sources):
                    duplication=100 * len(duplicated) / len(code), lexical_volume=round(volume),
                    maintainability=round(max(0, min(100, mi * 100 / 171)), 2))
     functions["workspace"] = {"duplication": summary["duplication"]}
+    targets = {"file lines": 500, "type lines": 300, "explicit returns": 5,
+               "bool parameters": 1, "public methods": 20}
+    summary["advisory"] = {
+        metric: sorted(((value, name) for (kind, name), value in notices.items()
+                        if kind == metric and value > limit), reverse=True)
+        for metric, limit in targets.items()
+    }
     return functions, summary
 
 
@@ -128,9 +168,20 @@ def sources(ref):
 
 
 if __name__ == "__main__":
-    measurements, current = analyze(sources("HEAD"))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--complexity", type=Path, help="write per-file complexity for history.mjs")
+    args = parser.parse_args()
+    complexity = {}
+    measurements, current = analyze(sources("HEAD"), complexity)
+    if args.complexity:
+        args.complexity.write_text(json.dumps(complexity))
     failures = list(violations(measurements))
+    advisory_results = current.pop("advisory")
     output = f"Candidate: {current}\nViolations: {len(failures)}\n" + "\n".join(failures)
+    for metric, entries in advisory_results.items():
+        output += f"\nAdvisory: {metric} ({len(entries)} above target)"
+        for value, name in entries[:5]:
+            output += f"\n  {value} {name}"
     print(output)
     if "GITHUB_STEP_SUMMARY" in os.environ:
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:

@@ -3,6 +3,7 @@
 import argparse
 from collections import Counter
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -133,6 +134,17 @@ def main():
     metadata = subprocess.check_output(["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"])
     edges = architecture(json.loads(metadata)["packages"])
     print(f"Checked {len(edges)} crate edges and tracked files against {base}")
+    lines = ["### Cargo coupling", "Crate | In | Out | Instability", "---|---:|---:|---:"]
+    for name in sorted(LAYERS):
+        incoming = sum(target == name for _, target in edges)
+        outgoing = sum(source == name for source, _ in edges)
+        total = incoming + outgoing
+        score = f"{outgoing / total:.2f}" if total else "isolated"
+        lines.append(f"{name} | {incoming} | {outgoing} | {score}")
+    print(*lines, sep="\n")
+    if "GITHUB_STEP_SUMMARY" in os.environ:
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+            print(*lines, sep="\n", file=summary)
     errors = list(check_files(base))
     if errors:
         raise SystemExit("\n".join(errors))
