@@ -51,12 +51,25 @@ impl McpTaskReceiverWait {
         page_size: usize,
         response_bytes: usize,
     ) -> Result<Self, RuntimeFailure> {
+        Self::with_page_ceiling(timeout_ms, poll_ms, page_size, response_bytes, 4096)
+    }
+    /// Selects a deployment page ceiling in addition to store limits.
+    ///
+    /// # Errors
+    /// Returns invalid configuration before task admission.
+    pub fn with_page_ceiling(
+        timeout_ms: u64,
+        poll_ms: u64,
+        page_size: usize,
+        response_bytes: usize,
+        maximum: usize,
+    ) -> Result<Self, RuntimeFailure> {
         if timeout_ms == 0
             || timeout_ms > i64::MAX as u64
             || poll_ms == 0
             || poll_ms > timeout_ms
             || page_size == 0
-            || page_size > 4096
+            || page_size > maximum
             || response_bytes < 256
             || response_bytes > isize::MAX as usize
             || tokio::time::Instant::now()
@@ -141,7 +154,7 @@ impl McpTaskReceiverSettings {
     }
     fn check_handlers(&self, config: &McpClientConfig) -> Result<(), RuntimeFailure> {
         if config.authorizer.is_none()
-            || config.limits.retained_bytes < 64 * 1024
+            || config.limits.retained_bytes < config.limits.cancel_reserve_bytes
             || (self.methods.sampling && config.handler(McpClientService::Sampling).is_none())
             || (self.methods.elicitation
                 && config.handler(McpClientService::ElicitationForm).is_none()

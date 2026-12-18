@@ -118,7 +118,7 @@ impl Receiver<'_> {
                     task.result
                         .as_ref()
                         .map_or(0, |r| r.payload.as_bytes().len())
-                        + ROW_ALLOWANCE,
+                        + self.row_bytes,
                 )
                 .ok_or(StoreError::Invalid)?;
             if bytes > limits.max_document_bytes {
@@ -135,6 +135,7 @@ impl Receiver<'_> {
     }
     fn ids(&self, cursor: Option<String>, count: i64) -> Result<Vec<String>, StoreError> {
         let Self {
+            row_bytes: _,
             tx,
             ref owner,
             source: McpReceiverSession { server, .. },
@@ -163,6 +164,7 @@ impl Receiver<'_> {
     }
     fn delivery(&self, task_id: &str, accepted: bool) -> Result<(), StoreError> {
         let Self {
+            row_bytes: _,
             tx,
             ref owner,
             source: McpReceiverSession { server, .. },

@@ -586,10 +586,10 @@ impl Wire {
         }
         self.end(McpSessionEnd::Cancelled);
         self.fail_pending(FailureCode::McpTransport);
-        let _ = tokio::time::timeout(Duration::from_millis(500), async {
+        let _ = tokio::time::timeout(self.config.limits.timing.transport_close, async {
             match &self.transport {
                 Transport::Stdio { input, child } => {
-                    let _ = tokio::time::timeout(Duration::from_millis(50), async {
+                    let _ = tokio::time::timeout(self.config.limits.timing.stdin_close, async {
                         let _ = input.lock().await.shutdown().await;
                     })
                     .await;
@@ -603,7 +603,7 @@ impl Wire {
             && let Ok(now) = persistence.clock.now_ms()
         {
             let _ = tokio::time::timeout(
-                Duration::from_millis(500),
+                self.config.limits.timing.epoch_close,
                 persistence
                     .store
                     .close_mcp_epoch(&self.owner, session.id, now),

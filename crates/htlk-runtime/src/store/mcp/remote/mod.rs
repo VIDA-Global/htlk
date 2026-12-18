@@ -29,6 +29,7 @@ impl McpRemoteTaskAddress {
     }
 }
 struct Remote<'a> {
+    row_bytes: usize,
     tx: &'a Db,
     owner: &'a McpOwner,
     address: McpRemoteTaskAddress,
@@ -45,7 +46,7 @@ impl Remote<'_> {
         remote_record(self.tx, self.owner, session, server, key, self.limits)
     }
     fn log(&self, kind: &str) -> Result<(), StoreError> {
-        remote_bytes(self.tx, self.owner, self.limits)?;
+        remote_bytes(self.tx, self.owner, self.limits, self.row_bytes)?;
         Event {
             interaction: None,
             kind,
@@ -97,6 +98,7 @@ impl SqliteStore {
         now_ms: i64,
         apply: impl FnOnce(Remote<'_>) -> Result<T, StoreError> + Send + 'static,
     ) -> Result<T, StoreError> {
+        let row_bytes = self.config.task_row_bytes;
         let (owner, limits) = (owner.clone(), self.config.limits.clone());
         self.connection
             .call(move |db| -> Result<_, StoreError> {
@@ -104,6 +106,7 @@ impl SqliteStore {
                 let now = authority(&tx, &owner, now_ms)?;
                 remote_session(&tx, &owner, address.session, address.server)?;
                 let result = apply(Remote {
+                    row_bytes,
                     tx: &tx,
                     owner: &owner,
                     address,
@@ -235,9 +238,18 @@ fn remote_key(
         limits,
     )
 }
-fn remote_bytes(db: &Db, owner: &McpOwner, limits: &Limits) -> Result<(), StoreError> {
-    let bytes:usize=db.query_row("SELECT coalesce(sum(length(descriptor)+length(params)+coalesce(length(snapshot),0)+coalesce(length(acceptance),0)+coalesce(length(final_payload),0)+coalesce(length(create_error),0)+1024),0) FROM mcp_remote_tasks WHERE owner_key=?1",[owner.key().to_string()],|r|r.get(0))?;
-    if bytes > limits.max_document_bytes {
+fn remote_bytes(
+    db: &Db,
+    owner: &McpOwner,
+    limits: &Limits,
+    row_bytes: usize,
+) -> Result<(), StoreError> {
+    let (records,bytes):(usize,usize)=db.query_row("SELECT count(*),coalesce(sum(length(descriptor)+length(params)+coalesce(length(snapshot),0)+coalesce(length(acceptance),0)+coalesce(length(final_payload),0)+coalesce(length(create_error),0)),0) FROM mcp_remote_tasks WHERE owner_key=?1",[owner.key().to_string()],|r|Ok((r.get(0)?,r.get(1)?)))?;
+    if records
+        .checked_mul(row_bytes)
+        .and_then(|n| n.checked_add(bytes))
+        .is_none_or(|n| n > limits.max_document_bytes)
+    {
         return Err(StoreError::Budget);
     }
     Ok(())

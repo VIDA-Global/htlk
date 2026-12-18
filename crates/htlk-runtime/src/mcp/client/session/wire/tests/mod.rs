@@ -138,7 +138,11 @@ async fn owner_shutdown_waits_for_an_evicted_wire() {
     .expect("lookup watcher did not retire the session");
     stop.cancel();
     let mut jobs = tokio::task::JoinSet::new();
-    let mut drain = std::pin::pin!(drain_shutdown(&registry, &mut jobs));
+    let mut drain = std::pin::pin!(drain_shutdown(
+        McpTiming::default().drain,
+        &registry,
+        &mut jobs
+    ));
     std::future::poll_fn(|context| {
         use std::future::Future as _;
         assert!(

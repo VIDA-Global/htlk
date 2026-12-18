@@ -110,10 +110,19 @@ impl CredentialBinding {
     /// Constructs a bounded exact scope. Resource URLs must not contain userinfo,
     /// fragments, or query parameters. No parent-path audience widening is inferred.
     pub fn new(server: String, principal: String, resource: Url) -> Result<Self, OAuthError> {
+        Self::with_identity_bytes(server, principal, resource, 4096)
+    }
+    /// Constructs an exact scope with a byte ceiling per identity.
+    pub fn with_identity_bytes(
+        server: String,
+        principal: String,
+        resource: Url,
+        maximum: usize,
+    ) -> Result<Self, OAuthError> {
         if server.is_empty()
             || principal.is_empty()
-            || server.len() > 4096
-            || principal.len() > 4096
+            || server.len() > maximum
+            || principal.len() > maximum
             || !http_url(&resource)
             || resource.query().is_some()
         {
@@ -170,6 +179,18 @@ pub trait OAuthEndpointPolicy: Send + Sync {
 /// is separately bounded by `authorization_lifetime`, not by the network timeout.
 #[derive(Clone, Debug)]
 pub struct OAuthLimits {
+    /// Deployment ceiling on document and header bytes.
+    pub max_bytes: usize,
+    /// Deployment ceiling on discovery requests.
+    pub max_discovery_requests: usize,
+    /// Maximum issuers examined in resource metadata.
+    pub max_issuers: usize,
+    /// Deployment ceiling on challenge count.
+    pub max_challenges: usize,
+    /// Deployment ceiling on network timeouts.
+    pub max_timeout: Duration,
+    /// Deployment ceiling on pending authorization lifetime.
+    pub max_authorization_lifetime: Duration,
     /// Maximum bytes per JSON document, callback, or challenge header collection.
     pub bytes: usize,
     /// Total network time per public operation, including body reads and fallbacks.
@@ -187,6 +208,12 @@ pub struct OAuthLimits {
 impl Default for OAuthLimits {
     fn default() -> Self {
         Self {
+            max_bytes: 1024 * 1024,
+            max_discovery_requests: 16,
+            max_issuers: 16,
+            max_challenges: 8,
+            max_timeout: Duration::from_secs(300),
+            max_authorization_lifetime: Duration::from_secs(3600),
             bytes: 64 * 1024,
             timeout: Duration::from_secs(15),
             discovery_requests: 5,
@@ -197,14 +224,19 @@ impl Default for OAuthLimits {
     }
 }
 impl OAuthLimits {
-    fn validate(&self) -> Result<(), OAuthError> {
-        if !(1..=1024 * 1024).contains(&self.bytes)
-            || !(1..=16).contains(&self.discovery_requests)
-            || !(1..=8).contains(&self.challenges)
+    pub(super) fn validate(&self) -> Result<(), OAuthError> {
+        if self.max_issuers == 0
+            || !(1..=self.max_bytes).contains(&self.bytes)
+            || !(1..=self.max_discovery_requests).contains(&self.discovery_requests)
+            || !(1..=self.max_challenges).contains(&self.challenges)
             || self.timeout.is_zero()
-            || self.timeout > Duration::from_secs(300)
+            || self.timeout > self.max_timeout
+            || Instant::now().checked_add(self.timeout).is_none()
             || self.authorization_lifetime.is_zero()
-            || self.authorization_lifetime > Duration::from_secs(3600)
+            || self.authorization_lifetime > self.max_authorization_lifetime
+            || Instant::now()
+                .checked_add(self.authorization_lifetime)
+                .is_none()
         {
             return Err(OAuthError::Configuration);
         }
@@ -253,6 +285,16 @@ impl OAuthRegistration {
         redirect: Url,
         authentication: OAuthClientAuthentication,
     ) -> Result<Self, OAuthError> {
+        Self::with_credential_bytes(issuer, client_id, redirect, authentication, 4096)
+    }
+    /// Validates a registration with a byte ceiling per credential field.
+    pub fn with_credential_bytes(
+        issuer: Url,
+        client_id: String,
+        redirect: Url,
+        authentication: OAuthClientAuthentication,
+        maximum: usize,
+    ) -> Result<Self, OAuthError> {
         Self::check_urls(&issuer, &redirect)?;
         let secret = match &authentication {
             OAuthClientAuthentication::None => None,
@@ -260,9 +302,9 @@ impl OAuthRegistration {
             | OAuthClientAuthentication::ClientSecretPost(s) => Some(s),
         };
         if client_id.is_empty()
-            || client_id.len() > 4096
+            || client_id.len() > maximum
             || client_id.chars().any(char::is_control)
-            || secret.is_some_and(|s| s.is_empty() || s.len() > 4096)
+            || secret.is_some_and(|s| s.is_empty() || s.len() > maximum)
         {
             return Err(OAuthError::Configuration);
         }

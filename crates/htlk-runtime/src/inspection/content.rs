@@ -15,7 +15,13 @@ impl Inspector {
         kind: ContentKind,
         max_bytes: usize,
     ) -> Result<ContentResult> {
-        if max_bytes == 0 || max_bytes > self.limits().max_document_bytes.min(1_048_576) {
+        if max_bytes == 0
+            || max_bytes
+                > self
+                    .limits()
+                    .max_document_bytes
+                    .min(self.store.config().inspection_content_bytes)
+        {
             return Err(InspectionError::InvalidRequest);
         }
         self.check_reference(context, snapshot, reference).await?;

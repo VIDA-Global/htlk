@@ -141,6 +141,7 @@ impl Receiver<'_> {
     }
     fn save_receipt(&self, task: &McpReceivedTask, receipt: Receipt) -> Result<(), StoreError> {
         let Self {
+            row_bytes: _,
             tx,
             ref owner,
             source: McpReceiverSession { session, .. },

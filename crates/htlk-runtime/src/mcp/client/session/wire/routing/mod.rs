@@ -32,7 +32,8 @@ impl Wire {
     fn frame(&self, bytes: &[u8]) -> Result<JsonDocument, RuntimeFailure> {
         let received = self.received.fetch_add(1, Ordering::Relaxed);
         if received >= self.config.limits.messages_per_session as u64
-            || (self.initialization.get().is_none() && received >= 1024)
+            || (self.initialization.get().is_none()
+                && received >= self.config.limits.initialization_messages as u64)
         {
             return Err(fail(FailureCode::McpProtocol));
         }

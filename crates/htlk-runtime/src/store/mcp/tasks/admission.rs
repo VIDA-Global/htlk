@@ -81,10 +81,11 @@ impl Receiver<'_> {
             tx, ref owner, now, ..
         } = *self;
         checked_usage(tx, owner)?;
-        let (records, reserved): (usize, usize) = tx.query_row("SELECT count(*),coalesce(sum(result_capacity+1024),0) FROM mcp_received_tasks WHERE owner_key=?1", [owner.key().to_string()], |r| Ok((r.get(0)?,r.get(1)?)))?;
+        let (records, reserved): (usize, usize) = tx.query_row("SELECT count(*),coalesce(sum(result_capacity),0) FROM mcp_received_tasks WHERE owner_key=?1", [owner.key().to_string()], |r| Ok((r.get(0)?,r.get(1)?)))?;
         if records >= budget.records
             || reserved
-                .checked_add(budget.result_bytes + ROW_ALLOWANCE)
+                .checked_add(budget.result_bytes)
+                .and_then(|n| n.checked_add(self.row_bytes.checked_mul(records.checked_add(1)?)?))
                 .is_none_or(|n| n > budget.retained_bytes)
         {
             return Err(StoreError::Budget);
@@ -104,6 +105,7 @@ impl Receiver<'_> {
         requested: u64,
     ) -> Result<McpReceivedTask, StoreError> {
         let Self {
+            row_bytes: _,
             tx,
             ref owner,
             source: McpReceiverSession { session, server },

@@ -83,12 +83,18 @@ pub struct StoreConfig {
     /// How long a competing SQLite writer may delay an operation. PostgreSQL uses
     /// its separate `PostgresConfig::lock_timeout` setting.
     pub busy_timeout: Duration,
+    /// Metadata allowance charged per retained MCP task and task page entry.
+    pub task_row_bytes: usize,
+    /// Deployment ceiling for remote task inventories.
+    pub remote_task_ceiling: usize,
     /// Deployment ceiling for the SQLite writer wait.
     pub max_busy_timeout: Duration,
     /// Waiting operations per shared connection, excluding the active operation.
     pub queue_capacity: usize,
     /// Deployment page ceiling. Canonical page accounting supports up to 65535 rows.
     pub page_ceiling: usize,
+    /// Additional ceiling on selected inspection content.
+    pub inspection_content_bytes: usize,
     /// Additional limit on inspection page requests.
     pub inspection_page_size: usize,
     /// Maximum grouped invocation reads, also bounded by the page size.
@@ -102,9 +108,12 @@ impl Default for StoreConfig {
         Self {
             limits: Limits::default(),
             busy_timeout: Duration::from_secs(5),
+            task_row_bytes: 1024,
+            remote_task_ceiling: 65_536,
             max_busy_timeout: Duration::from_secs(60),
             queue_capacity: 256,
             page_ceiling: 4096,
+            inspection_content_bytes: 1_048_576,
             inspection_page_size: 256,
             checkpoint_group_size: 16,
             max_page_size: 256,
@@ -412,7 +421,10 @@ fn check_lease_times(now: i64, expiry: i64) -> Result<(), StoreError> {
 }
 pub(crate) fn validate_config(config: &StoreConfig) -> Result<(), StoreError> {
     config.limits.validate()?;
-    if config.max_page_size == 0
+    if config.task_row_bytes == 0
+        || config.task_row_bytes > isize::MAX as usize
+        || config.remote_task_ceiling == 0
+        || config.max_page_size == 0
         || config.max_page_size > config.page_ceiling
         || config.max_page_size > u16::MAX as usize
         || config.busy_timeout > config.max_busy_timeout
