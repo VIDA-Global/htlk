@@ -41,6 +41,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Link individual, selected or all shipped function libraries atomically through
+  `NativeRegistry`. This changes the source-pinned native profile; recompile graphs.
+
 - Discover exact shipped manifests through `StandardLibraryCatalog` for compiler configuration.
 
 - Declare pinned function libraries with `function_library` and `functions.library`.
