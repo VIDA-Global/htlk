@@ -4,6 +4,7 @@ use super::*;
 use crate::{EvaluationFrame, EvaluationValue as V};
 use htlk_analyzer::SchemaCatalog;
 use htlk_executable::{JsonDocument, cbor::Value};
+mod boundaries;
 mod checked;
 
 fn budget() -> EvaluatorLimits {
