@@ -4,10 +4,13 @@ use htlk_executable::{Library, cbor::Limits, digest::Digest};
 use std::collections::{BTreeMap, BTreeSet};
 #[macro_use]
 mod support;
+mod binary;
 mod compare;
 mod content;
 mod convert;
+mod digest;
 mod duration;
+mod encoding;
 mod errors;
 mod execution;
 mod format;
@@ -81,6 +84,9 @@ inventory! {
     Uri => ("htlk.uri", "uri", uri::link),
     Net => ("htlk.net", "net", net::link),
     Path => ("htlk.path", "path", path::link),
+    Encoding => ("htlk.encoding", "encoding", encoding::link),
+    Bytes => ("htlk.bytes", "bytes", binary::link),
+    Digest => ("htlk.digest", "digest", digest::link),
 }
 
 impl StandardLibrary {

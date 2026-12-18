@@ -52,6 +52,19 @@ fn evaluate(ty: &str, expression: &str) -> Value {
 }
 
 #[test]
+fn digest_of_decoded_bytes_matches_known_vector() {
+    assert_eq!(
+        evaluate(
+            "string",
+            r#"std.digest.sha256(std.encoding.base64_decode("YWJj"))"#
+        ),
+        Value::Text(
+            "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".into()
+        )
+    );
+}
+
+#[test]
 fn lexical_boundaries_are_component_based() {
     assert_eq!(
         evaluate(

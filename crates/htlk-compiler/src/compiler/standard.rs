@@ -28,6 +28,9 @@ const CATEGORIES: &[(&str, &str)] = &[
     ("uri", "htlk.uri"),
     ("net", "htlk.net"),
     ("path", "htlk.path"),
+    ("encoding", "htlk.encoding"),
+    ("bytes", "htlk.bytes"),
+    ("digest", "htlk.digest"),
 ];
 
 pub(crate) struct Bundle {

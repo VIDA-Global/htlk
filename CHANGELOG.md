@@ -41,6 +41,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Encode and inspect bytes and compute prefixed SHA-256 and SHA-512 digests
+  through `htlk.encoding`, `htlk.bytes` and `htlk.digest`.
+
 - Inspect URIs, network addresses and slash-separated paths without I/O through
   `htlk.uri`, `htlk.net` and `htlk.path`.
 
