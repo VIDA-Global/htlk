@@ -1,4 +1,6 @@
 //! Exact host-linked pure-library admission and checked dispatch.
+#[cfg(test)]
+mod conformance;
 use crate::{
     CallbackInvocation, StandardLibrary, StandardLibraryCatalog, StandardLibrarySelection,
 };
