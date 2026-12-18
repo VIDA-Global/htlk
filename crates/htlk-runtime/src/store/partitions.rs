@@ -25,7 +25,17 @@ impl StorePartitions {
     /// # Errors
     /// Returns invalid count/duplicate namespace or an underlying store error.
     pub async fn new(stores: BTreeMap<Identifier, Store>) -> Result<Self, StoreError> {
-        if stores.is_empty() || stores.len() > 256 {
+        Self::with_limit(stores, 256).await
+    }
+    /// Checks the host-selected partition count and namespaces.
+    ///
+    /// # Errors
+    /// Returns invalid count/duplicate namespace or an underlying store error.
+    pub async fn with_limit(
+        stores: BTreeMap<Identifier, Store>,
+        maximum: usize,
+    ) -> Result<Self, StoreError> {
+        if stores.is_empty() || stores.len() > maximum {
             return Err(StoreError::Invalid);
         }
         let mut namespaces = BTreeMap::new();

@@ -1,5 +1,20 @@
 use super::*;
 #[test]
+fn larger_token_budget_requires_explicit_opt_in_on_both_sides() {
+    let cursor = ChangeCursor {
+        namespace: "a".repeat(16_384),
+        after: 1,
+    };
+    let codec = Limits::default();
+    assert!(cursor.encode(&codec).is_err());
+    let bytes = cursor.encode_with_limits(&codec).unwrap();
+    assert!(ChangeCursor::decode(&bytes, &codec).is_err());
+    assert_eq!(
+        ChangeCursor::decode_with_limits(&bytes, &codec).unwrap(),
+        cursor
+    );
+}
+#[test]
 fn references_cursors_and_foreign_snapshots_are_not_authority() {
     actix::System::new().block_on(async {
         let store = Store::in_memory(StoreConfig::default()).await.unwrap();

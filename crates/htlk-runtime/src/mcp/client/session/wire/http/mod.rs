@@ -168,8 +168,11 @@ impl Http {
             StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
         ) {
             let limits = auth::OAuthLimits {
-                bytes: wire.limits.max_document_bytes.min(64 * 1024),
-                ..auth::OAuthLimits::default()
+                bytes: wire
+                    .limits
+                    .max_document_bytes
+                    .min(wire.config.options.oauth.bytes),
+                ..wire.config.options.oauth.clone()
             };
             let reason = match auth::OAuthChallenge::from_headers(
                 response.status(),

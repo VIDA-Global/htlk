@@ -110,10 +110,19 @@ impl CredentialBinding {
     /// Constructs a bounded exact scope. Resource URLs must not contain userinfo,
     /// fragments, or query parameters. No parent-path audience widening is inferred.
     pub fn new(server: String, principal: String, resource: Url) -> Result<Self, OAuthError> {
+        Self::with_identity_bytes(server, principal, resource, 4096)
+    }
+    /// Constructs an exact scope with a byte ceiling per identity.
+    pub fn with_identity_bytes(
+        server: String,
+        principal: String,
+        resource: Url,
+        maximum: usize,
+    ) -> Result<Self, OAuthError> {
         if server.is_empty()
             || principal.is_empty()
-            || server.len() > 4096
-            || principal.len() > 4096
+            || server.len() > maximum
+            || principal.len() > maximum
             || !http_url(&resource)
             || resource.query().is_some()
         {
@@ -184,6 +193,34 @@ pub struct OAuthLimits {
     /// Host endpoint policy must still approve each HTTP URL.
     pub allow_http_loopback: bool,
 }
+/// Deployment bounds for OAuth discovery and authorization.
+#[derive(Clone, Debug)]
+pub struct OAuthCeilings {
+    /// Deployment ceiling on document and header bytes.
+    pub max_bytes: usize,
+    /// Deployment ceiling on discovery requests.
+    pub max_discovery_requests: usize,
+    /// Maximum issuers examined in resource metadata.
+    pub max_issuers: usize,
+    /// Deployment ceiling on challenge count.
+    pub max_challenges: usize,
+    /// Deployment ceiling on network timeouts.
+    pub max_timeout: Duration,
+    /// Deployment ceiling on pending authorization lifetime.
+    pub max_authorization_lifetime: Duration,
+}
+impl Default for OAuthCeilings {
+    fn default() -> Self {
+        Self {
+            max_bytes: 1024 * 1024,
+            max_discovery_requests: 16,
+            max_issuers: 16,
+            max_challenges: 8,
+            max_timeout: Duration::from_secs(300),
+            max_authorization_lifetime: Duration::from_secs(3600),
+        }
+    }
+}
 impl Default for OAuthLimits {
     fn default() -> Self {
         Self {
@@ -197,14 +234,24 @@ impl Default for OAuthLimits {
     }
 }
 impl OAuthLimits {
-    fn validate(&self) -> Result<(), OAuthError> {
-        if !(1..=1024 * 1024).contains(&self.bytes)
-            || !(1..=16).contains(&self.discovery_requests)
-            || !(1..=8).contains(&self.challenges)
-            || self.timeout.is_zero()
-            || self.timeout > Duration::from_secs(300)
-            || self.authorization_lifetime.is_zero()
-            || self.authorization_lifetime > Duration::from_secs(3600)
+    pub(super) fn validate(&self) -> Result<(), OAuthError> {
+        self.validate_with(&OAuthCeilings::default())
+    }
+    fn validate_with(&self, ceilings: &OAuthCeilings) -> Result<(), OAuthError> {
+        let valid_time = |duration: Duration, maximum: Duration| {
+            !duration.is_zero()
+                && duration <= maximum
+                && Instant::now().checked_add(duration).is_some()
+        };
+        if ceilings.max_issuers == 0
+            || !(1..=ceilings.max_bytes).contains(&self.bytes)
+            || !(1..=ceilings.max_discovery_requests).contains(&self.discovery_requests)
+            || !(1..=ceilings.max_challenges).contains(&self.challenges)
+            || !valid_time(self.timeout, ceilings.max_timeout)
+            || !valid_time(
+                self.authorization_lifetime,
+                ceilings.max_authorization_lifetime,
+            )
         {
             return Err(OAuthError::Configuration);
         }
@@ -253,6 +300,16 @@ impl OAuthRegistration {
         redirect: Url,
         authentication: OAuthClientAuthentication,
     ) -> Result<Self, OAuthError> {
+        Self::with_credential_bytes(issuer, client_id, redirect, authentication, 4096)
+    }
+    /// Validates a registration with a byte ceiling per credential field.
+    pub fn with_credential_bytes(
+        issuer: Url,
+        client_id: String,
+        redirect: Url,
+        authentication: OAuthClientAuthentication,
+        maximum: usize,
+    ) -> Result<Self, OAuthError> {
         Self::check_urls(&issuer, &redirect)?;
         let secret = match &authentication {
             OAuthClientAuthentication::None => None,
@@ -260,9 +317,9 @@ impl OAuthRegistration {
             | OAuthClientAuthentication::ClientSecretPost(s) => Some(s),
         };
         if client_id.is_empty()
-            || client_id.len() > 4096
+            || client_id.len() > maximum
             || client_id.chars().any(char::is_control)
-            || secret.is_some_and(|s| s.is_empty() || s.len() > 4096)
+            || secret.is_some_and(|s| s.is_empty() || s.len() > maximum)
         {
             return Err(OAuthError::Configuration);
         }
@@ -409,7 +466,14 @@ pub struct OAuthChallengeBudget {
 impl OAuthChallengeBudget {
     /// Creates a finite budget from validated limits.
     pub fn new(limits: &OAuthLimits) -> Result<Self, OAuthError> {
-        limits.validate()?;
+        Self::with_ceilings(limits, &OAuthCeilings::default())
+    }
+    /// Checks the challenge budget against explicit host ceilings.
+    pub fn with_ceilings(
+        limits: &OAuthLimits,
+        ceilings: &OAuthCeilings,
+    ) -> Result<Self, OAuthError> {
+        limits.validate_with(ceilings)?;
         Ok(Self {
             remaining: limits.challenges,
             seen: BTreeSet::new(),
@@ -625,6 +689,7 @@ pub struct OAuthClient {
     registration: OAuthRegistration,
     policy: Arc<dyn OAuthEndpointPolicy>,
     limits: OAuthLimits,
+    ceilings: OAuthCeilings,
     http: Client,
 }
 impl fmt::Debug for OAuthClient {
@@ -641,7 +706,23 @@ impl OAuthClient {
         policy: Arc<dyn OAuthEndpointPolicy>,
         limits: OAuthLimits,
     ) -> Result<Self, OAuthError> {
-        limits.validate()?;
+        Self::with_ceilings(
+            binding,
+            registration,
+            policy,
+            limits,
+            OAuthCeilings::default(),
+        )
+    }
+    /// Creates a client with explicit host ceilings for discovery and authorization.
+    pub fn with_ceilings(
+        binding: CredentialBinding,
+        registration: OAuthRegistration,
+        policy: Arc<dyn OAuthEndpointPolicy>,
+        limits: OAuthLimits,
+        ceilings: OAuthCeilings,
+    ) -> Result<Self, OAuthError> {
+        limits.validate_with(&ceilings)?;
         let http = Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never())
@@ -657,6 +738,7 @@ impl OAuthClient {
             registration,
             policy,
             limits,
+            ceilings,
             http,
         };
         client.secure(client.binding.resource())?;

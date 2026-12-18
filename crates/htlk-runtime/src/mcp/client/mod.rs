@@ -338,6 +338,63 @@ impl fmt::Debug for McpRpcError {
     }
 }
 
+/// Per-client cleanup deadlines and cancellation polling intervals.
+#[derive(Clone, Copy, Debug)]
+pub struct McpTiming {
+    /// Client shutdown acknowledgement.
+    pub shutdown: Duration,
+    /// Supervisor job drain.
+    pub drain: Duration,
+    /// Session close acknowledgement.
+    pub session_close: Duration,
+    /// Transport cleanup.
+    pub transport_close: Duration,
+    /// Stdio input shutdown.
+    pub stdin_close: Duration,
+    /// Durable epoch closure.
+    pub epoch_close: Duration,
+    /// Owner fencing poll.
+    pub owner_poll: Duration,
+    /// Callback cancellation poll.
+    pub callback_poll: Duration,
+    /// Task cancellation poll.
+    pub task_poll: Duration,
+}
+impl Default for McpTiming {
+    fn default() -> Self {
+        Self {
+            shutdown: Duration::from_millis(2000),
+            drain: Duration::from_millis(1500),
+            session_close: Duration::from_millis(2000),
+            transport_close: Duration::from_millis(500),
+            stdin_close: Duration::from_millis(50),
+            epoch_close: Duration::from_millis(500),
+            owner_poll: Duration::from_millis(100),
+            callback_poll: Duration::from_millis(20),
+            task_poll: Duration::from_millis(10),
+        }
+    }
+}
+impl McpTiming {
+    fn valid(&self) -> bool {
+        let now = std::time::Instant::now();
+        [
+            self.shutdown,
+            self.drain,
+            self.session_close,
+            self.transport_close,
+            self.stdin_close,
+            self.epoch_close,
+            self.owner_poll,
+            self.callback_poll,
+            self.task_poll,
+        ]
+        .into_iter()
+        .all(|d| !d.is_zero() && now.checked_add(d).is_some())
+            && self.stdin_close <= self.transport_close
+            && self.drain <= self.shutdown
+    }
+}
 /// Finite cumulative and instantaneous limits for one client session. Configuration
 /// validates these before allocating channels or starting processes.
 #[derive(Clone, Debug)]
@@ -376,6 +433,55 @@ pub struct McpClientLimits {
     /// Maximum local cooperative cancellation grace.
     pub cancellation_grace_ms: u64,
 }
+/// Transport, graph task and cleanup budgets for one client.
+#[derive(Clone, Debug)]
+pub struct McpClientOptions {
+    /// Inbound messages allowed before initialization completes.
+    pub initialization_messages: usize,
+    /// Descriptor lookup pages for a native graph operation.
+    pub graph_catalog_pages: usize,
+    /// Requests per graph task wait.
+    pub graph_task_requests: usize,
+    /// Items per graph task wait.
+    pub graph_task_items: usize,
+    /// Minimum interval between graph task polls.
+    pub graph_task_poll_ms: u64,
+    /// Cleanup and polling policy.
+    pub timing: McpTiming,
+    /// Deployment ceiling on owner and channel capacities.
+    pub channel_ceiling: usize,
+    /// Worker threads per installed host pool, capped by pool capacity.
+    pub host_threads: usize,
+    /// Concurrent task cancellation controls.
+    pub cancel_slots: usize,
+    /// Cancellation request byte ceiling.
+    pub cancel_request_bytes: usize,
+    /// Cancellation response byte ceiling.
+    pub cancel_reply_bytes: usize,
+    /// Reserved cancellation memory across control slots.
+    pub cancel_reserve_bytes: usize,
+    /// Bearer challenge parsing limits.
+    pub oauth: auth::OAuthLimits,
+}
+impl Default for McpClientOptions {
+    fn default() -> Self {
+        Self {
+            timing: Default::default(),
+            initialization_messages: 1024,
+            graph_catalog_pages: 1024,
+            graph_task_requests: 1024,
+            graph_task_items: 1024,
+            graph_task_poll_ms: 10,
+            channel_ceiling: 65_536,
+            host_threads: 4,
+            cancel_slots: 2,
+            cancel_request_bytes: 4096,
+            cancel_reply_bytes: 8192,
+            cancel_reserve_bytes: 64 * 1024,
+            oauth: Default::default(),
+        }
+    }
+}
 impl Default for McpClientLimits {
     fn default() -> Self {
         Self {
@@ -395,17 +501,53 @@ impl Default for McpClientLimits {
         }
     }
 }
+impl McpClientOptions {
+    fn validate(&self) -> Result<(), RuntimeFailure> {
+        let counts = [
+            self.initialization_messages,
+            self.graph_catalog_pages,
+            self.graph_task_requests,
+            self.graph_task_items,
+            self.host_threads,
+            self.cancel_slots,
+            self.cancel_request_bytes,
+            self.cancel_reply_bytes,
+        ];
+        let required = self
+            .cancel_request_bytes
+            .checked_add(self.cancel_reply_bytes)
+            .and_then(|n| n.checked_mul(self.cancel_slots));
+        if counts
+            .into_iter()
+            .any(|n| !(1..=isize::MAX as usize).contains(&n))
+            || !self.timing.valid()
+            || self.oauth.validate().is_err()
+            || self.cancel_reserve_bytes > u32::MAX as usize
+            || self.cancel_slots > tokio::sync::Semaphore::MAX_PERMITS
+            || required.is_none_or(|n| n > self.cancel_reserve_bytes)
+        {
+            return Err(fail(FailureCode::Profile));
+        }
+        Ok(())
+    }
+}
 impl McpClientLimits {
     /// Checks positive, representable bounds and consistent reservations.
     ///
     /// # Errors
     /// Returns a profile failure before any allocation or transport startup.
     pub fn validate(&self) -> Result<(), RuntimeFailure> {
-        let counts = [
+        self.validate_with(&McpClientOptions::default())
+    }
+    fn validate_with(&self, options: &McpClientOptions) -> Result<(), RuntimeFailure> {
+        options.validate()?;
+        let channels = [
             self.owner_identities,
             self.pending_requests,
             self.callbacks,
             self.events,
+        ];
+        let counts = [
             self.frame_bytes,
             self.retained_bytes,
             self.requests_per_session,
@@ -414,9 +556,14 @@ impl McpClientLimits {
             self.catalog_pages,
             self.catalog_items,
         ];
-        if counts
+        if channels.into_iter().any(|n| {
+            !(1..=options
+                .channel_ceiling
+                .min(tokio::sync::Semaphore::MAX_PERMITS))
+                .contains(&n)
+        }) || counts
             .into_iter()
-            .any(|n| n == 0 || n > isize::MAX as usize)
+            .any(|n| !(1..=isize::MAX as usize).contains(&n))
             || self
                 .frame_bytes
                 .checked_mul(3)
@@ -424,22 +571,18 @@ impl McpClientLimits {
             || self.retained_bytes > u32::MAX as usize
             || self.requests_per_session < self.pending_requests
             || self.callbacks > self.requests_per_session
-            || [
-                self.owner_identities,
-                self.pending_requests,
-                self.callbacks,
-                self.events,
-            ]
-            .into_iter()
-            .any(|n| n > 65_536)
             || self.cancellation_grace_ms > self.timeout_ms
         {
             return Err(fail(FailureCode::Profile));
         }
-        self.check_durations()
+        self.check_durations(options.graph_task_poll_ms)
     }
-    fn check_durations(&self) -> Result<(), RuntimeFailure> {
-        for ms in [self.timeout_ms, self.cancellation_grace_ms] {
+    fn check_durations(&self, graph_task_poll_ms: u64) -> Result<(), RuntimeFailure> {
+        for ms in [
+            self.timeout_ms,
+            self.cancellation_grace_ms,
+            graph_task_poll_ms,
+        ] {
             if ms == 0
                 || ms > i64::MAX as u64
                 || std::time::Instant::now()
@@ -743,6 +886,7 @@ impl McpClientPersistence {
 /// native transport with its durable interaction journal.
 #[derive(Clone)]
 pub struct McpClientConfig {
+    options: McpClientOptions,
     limits: McpClientLimits,
     handlers: BTreeMap<McpClientService, Arc<dyn McpClientHandler>>,
     events: Option<Arc<dyn McpEventHandler>>,
@@ -826,11 +970,24 @@ impl McpClientConfig {
         handlers: BTreeMap<McpClientService, Arc<dyn McpClientHandler>>,
         events: Option<Arc<dyn McpEventHandler>>,
     ) -> Result<Self, RuntimeFailure> {
-        limits.validate()?;
+        Self::with_options(limits, handlers, events, McpClientOptions::default())
+    }
+    /// Freezes a registry with explicit transport and graph task budgets.
+    ///
+    /// # Errors
+    /// Rejects invalid limits, deadlines and inconsistent services.
+    pub fn with_options(
+        limits: McpClientLimits,
+        handlers: BTreeMap<McpClientService, Arc<dyn McpClientHandler>>,
+        events: Option<Arc<dyn McpEventHandler>>,
+        options: McpClientOptions,
+    ) -> Result<Self, RuntimeFailure> {
+        limits.validate_with(&options)?;
         check_handlers(&handlers)?;
         let capabilities = capabilities(&handlers)?;
         Ok(Self {
             limits,
+            options,
             handlers,
             events,
             capabilities,
@@ -842,6 +999,10 @@ impl McpClientConfig {
             task_receiver: None,
             graph_tasks: McpGraphTaskPolicy::Reject,
         })
+    }
+    /// Checked transport and graph task budgets.
+    pub fn options(&self) -> &McpClientOptions {
+        &self.options
     }
     /// Checked immutable resource bounds.
     pub fn limits(&self) -> &McpClientLimits {

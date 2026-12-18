@@ -28,13 +28,13 @@ impl SqliteStore {
         now_ms: i64,
     ) -> Result<bool, StoreError> {
         let address = address.scoped(owner, now_ms, &self.config.limits)?;
-        intent.validate(&self.config.limits)?;
+        intent.validate(&self.config.limits, self.options.remote_task_ceiling)?;
         self.remote_write(owner, address, now_ms, move |remote| remote.claim(intent))
             .await
     }
 }
 impl McpRemoteTaskIntent {
-    fn validate(&self, limits: &Limits) -> Result<(), StoreError> {
+    fn validate(&self, limits: &Limits, ceiling: usize) -> Result<(), StoreError> {
         let Self {
             ref descriptor,
             params: ref params_doc,
@@ -42,7 +42,7 @@ impl McpRemoteTaskIntent {
             ..
         } = *self;
         if maximum == 0
-            || maximum > 65_536
+            || maximum > ceiling
             || descriptor.as_bytes().len() > limits.max_document_bytes / 8
             || params_doc.as_bytes().len() > limits.max_document_bytes / 8
         {
@@ -88,6 +88,7 @@ fn check_support(descriptor_fields: &cbor::Map, params: &cbor::Map) -> Result<()
 impl Remote<'_> {
     fn claim(&self, intent: McpRemoteTaskIntent) -> Result<bool, StoreError> {
         let Self {
+            row_bytes: _,
             tx,
             owner,
             now,

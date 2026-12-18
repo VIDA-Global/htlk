@@ -621,6 +621,24 @@ fn all_mcp_categories_waits_and_retry_options_lower_to_exact_interfaces() {
     };
     assert_eq!(retry.max_attempts(), 2);
     assert_eq!(retry.on(), ["A", "Z"]);
+    let config = compiler.config().clone();
+    let default_mcp_retry =
+        RetryPolicy::new(2, vec!["Busy".into()], vec![25], &config.limits).unwrap();
+    let selected = Compiler::with_default_mcp_retry(config, default_mcp_retry)
+        .unwrap()
+        .compile_source(source, &catalogs)
+        .unwrap();
+    assert_ne!(selected.fingerprint(), output.fingerprint());
+    let fields = selected.canonical_document.fields();
+    for node in &fields.scopes[&fields.root_scope].fields().nodes {
+        if let Operation::Mcp { retry, .. } = &node.fields().operation {
+            if node.id().as_str() == "tool" {
+                assert_eq!(retry.on(), ["A", "Z"]);
+            } else {
+                assert_eq!(retry.backoff_ms(), [25]);
+            }
+        }
+    }
     let template = root
         .fields()
         .nodes

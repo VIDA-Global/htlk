@@ -39,7 +39,7 @@ impl Wire {
                 _ = context.cancellation.cancelled() => break Err(fail(FailureCode::Cancelled)),
                 _ = tokio::time::sleep_until(deadline) => { context.cancellation.cancel(); break Err(fail(FailureCode::McpTimeout)); }
                 result = &mut receive => break result.unwrap_or_else(|_| Err(fail(FailureCode::EffectUncertain))),
-                _ = tokio::time::sleep(Duration::from_millis(20)) => {
+                _ = tokio::time::sleep(self.config.options.timing.callback_poll) => {
                     if matches!(persistence.store.mcp_interaction_state(&self.owner, context.interaction_id).await, Ok(Some(McpWorkState::Cancelled))) {
                         context.cancellation.cancel(); break Err(fail(FailureCode::Cancelled));
                     }

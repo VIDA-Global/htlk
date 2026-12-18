@@ -1,6 +1,24 @@
 use super::*;
 
 #[test]
+fn expanded_timeout_budget_still_requires_positive_signed_milliseconds() {
+    let mut config = PostgresConfig::new("");
+    config.options.max_timeout = Duration::MAX;
+    config.lock_timeout = Duration::from_millis(i32::MAX as u64);
+    config.validate().unwrap();
+    config.lock_timeout += Duration::from_millis(1);
+    assert!(config.validate().is_err());
+    config.lock_timeout = Duration::from_micros(999);
+    assert!(config.validate().is_err());
+    config.lock_timeout = Duration::from_millis(1);
+    config.validate().unwrap();
+    config.options.fetch_rows = usize::MAX;
+    if usize::BITS == 64 {
+        assert!(config.validate().is_err());
+    }
+}
+
+#[test]
 fn schema_identifiers_and_operation_budgets_have_inclusive_upper_bounds() {
     let mut config = PostgresConfig::new("");
     for name in ["", "1prefix", "a.b", "é", &"a".repeat(64)] {

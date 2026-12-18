@@ -2,6 +2,19 @@ use super::super::schedule::Tick;
 use super::*;
 
 #[test]
+fn cumulative_draft_budget_accepts_the_last_byte_then_selects_fallback() {
+    let mut draft = PureDraft {
+        max_bytes: 10,
+        ..Default::default()
+    };
+    draft.charge(8).unwrap();
+    draft.charge(2).unwrap();
+    assert!(!draft.oversize);
+    assert!(draft.charge(1).is_err());
+    assert!(draft.oversize);
+}
+
+#[test]
 fn wake_hint_uses_only_live_run_scope_and_invocation_deadlines() {
     use crate::execution::control::earliest;
     use RecordFamily::{Invocation, Observation, Scope, Usage};

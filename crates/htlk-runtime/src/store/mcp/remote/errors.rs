@@ -56,6 +56,7 @@ impl SqliteStore {
 impl Remote<'_> {
     fn retrieval_error(&self, bytes: Vec<u8>) -> Result<(), StoreError> {
         let Self {
+            row_bytes: _,
             tx,
             owner,
             now,

@@ -39,7 +39,9 @@ impl Wire {
             memory,
             _task_cancel_memory: task_cancel_memory,
             task_controls: Arc::new(tokio::sync::Semaphore::new(config.limits.pending_requests)),
-            task_cancel_controls: Arc::new(tokio::sync::Semaphore::new(2)),
+            task_cancel_controls: Arc::new(tokio::sync::Semaphore::new(
+                config.options.cancel_slots,
+            )),
             accepted_callbacks: Mutex::new(Default::default()),
             task_waits: Mutex::new(Default::default()),
             config,
@@ -112,7 +114,7 @@ impl Wire {
                     }
                     tokio::select! {
                         _ = watcher.stop.cancelled() => break,
-                        _ = tokio::time::sleep(Duration::from_millis(100)) => {}
+                        _ = tokio::time::sleep(watcher.config.options.timing.owner_poll) => {}
                     }
                 }
             });
@@ -124,13 +126,12 @@ fn reserve(
     config: &McpClientConfig,
 ) -> Result<Option<tokio::sync::OwnedSemaphorePermit>, RuntimeFailure> {
     // Reserve cancellation bytes before any application/control saturation.
-    // Wire task-cancel requests have a separate 4 KiB ingress ceiling; their
-    // generated Task/error replies fit 8 KiB, including the correlated ID.
+    // Client validation checks the request and reply budget across all slots.
     let task_cancel_memory = if config.task_receiver.is_some() {
         Some(
             memory
                 .clone()
-                .try_acquire_many_owned(64 * 1024)
+                .try_acquire_many_owned(config.options.cancel_reserve_bytes as u32)
                 .map_err(FailureCode::Budget.redact())?,
         )
     } else {

@@ -163,6 +163,7 @@ enum Command {
 pub struct NativeMcpClient {
     sender: mpsc::Sender<Command>,
     timeout_ms: u64,
+    shutdown_timeout: Duration,
     stop: Arc<McpCancellation>,
     finished: tokio::sync::watch::Receiver<Option<Result<(), FailureCode>>>,
     authentication: auth::AuthenticationMonitor,
@@ -189,6 +190,7 @@ impl NativeMcpClient {
         // idle reception begins, including catalog-only clients without handlers.
         htlk_analyzer::mcp_schema_validators().map_err(FailureCode::Profile.redact())?;
         let timeout_ms = config.limits.timeout_ms;
+        let shutdown_timeout = config.options.timing.shutdown;
         let authentication = config.authentication.clone();
         let (sender, receiver) = mpsc::channel(config.limits.pending_requests);
         let dispatcher = sender.clone();
@@ -217,6 +219,7 @@ impl NativeMcpClient {
             sender,
             timeout_ms,
             stop,
+            shutdown_timeout,
             finished: completion,
             authentication,
         })
@@ -270,7 +273,7 @@ impl NativeMcpClient {
         self.stop.cancel();
         let mut finished = self.finished.clone();
         let result =
-            tokio::time::timeout(Duration::from_secs(2), finished.wait_for(Option::is_some))
+            tokio::time::timeout(self.shutdown_timeout, finished.wait_for(Option::is_some))
                 .await
                 .map_err(FailureCode::McpTimeout.redact())?
                 .map_err(FailureCode::McpTransport.redact())?;
@@ -287,6 +290,7 @@ impl NativeMcpClient {
 }
 
 async fn drain_shutdown(
+    timeout: Duration,
     registry: &Registry,
     jobs: &mut tokio::task::JoinSet<()>,
 ) -> Result<(), FailureCode> {
@@ -294,10 +298,8 @@ async fn drain_shutdown(
     for wire in wires {
         jobs.spawn(async move { wire.close().await });
     }
-    let result = tokio::time::timeout(Duration::from_millis(1500), async {
-        while jobs.join_next().await.is_some() {}
-    })
-    .await;
+    let result =
+        tokio::time::timeout(timeout, async { while jobs.join_next().await.is_some() {} }).await;
     if result.is_err() {
         jobs.abort_all();
         return Err(FailureCode::McpTimeout);
@@ -339,6 +341,10 @@ impl McpClientSession {
     /// Immutable representation limits applied to this initialized session.
     pub fn representation_limits(&self) -> &Limits {
         self.wire.representation_limits()
+    }
+    /// Transport and graph task budgets for this session.
+    pub fn client_options(&self) -> &McpClientOptions {
+        self.wire.client_options()
     }
     /// Immutable client resource limits governing this session.
     pub fn client_limits(&self) -> &McpClientLimits {
@@ -462,11 +468,14 @@ impl McpClientSession {
     pub async fn close(&self) -> Result<(), RuntimeFailure> {
         self.wire.stop.cancel();
         let mut closed = self.wire.closed.subscribe();
-        tokio::time::timeout(Duration::from_secs(2), closed.wait_for(|done| *done))
-            .await
-            .map_err(FailureCode::McpTimeout.redact())?
-            .map(|_| ())
-            .map_err(FailureCode::McpTransport.redact())
+        tokio::time::timeout(
+            self.client_options().timing.session_close,
+            closed.wait_for(|done| *done),
+        )
+        .await
+        .map_err(FailureCode::McpTimeout.redact())?
+        .map(|_| ())
+        .map_err(FailureCode::McpTransport.redact())
     }
 }
 
@@ -519,6 +528,6 @@ impl Supervisor {
         }
         receiver.close();
         stop.cancel();
-        drain_shutdown(&self.registry, &mut jobs).await
+        drain_shutdown(config.options.timing.drain, &self.registry, &mut jobs).await
     }
 }

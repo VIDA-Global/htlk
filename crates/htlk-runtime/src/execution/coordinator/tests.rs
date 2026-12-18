@@ -10,6 +10,7 @@ async fn coordinator() -> Coordinator {
     let supervisor = Context::<Supervisor>::new();
     Coordinator {
         stop: Arc::new(crate::mcp::McpCancellation::new()),
+        options: Default::default(),
         runtime,
         config,
         run: lease.run_id().clone(),

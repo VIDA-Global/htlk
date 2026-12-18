@@ -113,6 +113,7 @@ async fn commit_with_blobs(
 
 #[derive(Default)]
 struct PureDraft {
+    max_bytes: usize,
     steps: Vec<Transition>,
     blobs: Vec<PreparedArtifact>,
     bytes: usize,
@@ -123,7 +124,7 @@ tokio::task_local! { static PURE_DRAFT: std::cell::RefCell<PureDraft>; }
 impl PureDraft {
     fn charge(&mut self, bytes: usize) -> Result<(), RuntimeError> {
         self.bytes = self.bytes.saturating_add(bytes);
-        if self.bytes > 1024 * 1024 {
+        if self.bytes > self.max_bytes {
             self.oversize = true;
             return Err(StoreError::Invalid.into());
         }

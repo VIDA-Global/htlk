@@ -153,6 +153,73 @@ async fn opening_a_store_enforces_page_and_busy_limits_at_the_inclusive_boundary
     let store = SqliteStore::in_memory(maximum).await.unwrap();
     assert!(store.pending_outbox(4096).await.unwrap().is_empty());
     assert_eq!(store.pending_outbox(4097).await, Err(StoreError::Invalid));
+    let expanded = SqliteStore::in_memory_with_options(
+        StoreConfig {
+            max_page_size: 4097,
+            busy_timeout: Duration::from_secs(61),
+            ..Default::default()
+        },
+        StoreOptions {
+            page_ceiling: 4097,
+            max_busy_timeout: Duration::from_secs(61),
+            queue_capacity: 1,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(expanded.pending_outbox(4097).await.unwrap().is_empty());
+    assert_eq!(expanded.options().queue_capacity, 1);
+    assert_eq!(store.pending_outbox(4097).await, Err(StoreError::Invalid));
+    assert!(matches!(
+        SqliteStore::in_memory_with_options(
+            StoreConfig::default(),
+            StoreOptions {
+                queue_capacity: 0,
+                ..Default::default()
+            }
+        )
+        .await,
+        Err(StoreError::Invalid)
+    ));
+}
+
+#[test]
+fn deployment_limits_cannot_exceed_sqlite_representation() {
+    let mut options = StoreOptions {
+        max_busy_timeout: Duration::MAX,
+        page_ceiling: usize::MAX,
+        ..Default::default()
+    };
+    let mut config = StoreConfig {
+        max_page_size: u16::MAX as usize,
+        busy_timeout: Duration::from_millis(i32::MAX as u64),
+        ..Default::default()
+    };
+    validate_config(&config, &options).unwrap();
+    config.max_page_size += 1;
+    assert!(validate_config(&config, &options).is_err());
+    config.max_page_size -= 1;
+    config.busy_timeout += Duration::from_millis(1);
+    assert!(validate_config(&config, &options).is_err());
+    config.busy_timeout = Duration::ZERO;
+    for field in [
+        |o: &mut StoreOptions| o.task_row_bytes = 0,
+        |o: &mut StoreOptions| o.remote_task_ceiling = 0,
+        |o: &mut StoreOptions| o.received_task_ceiling = 0,
+        |o: &mut StoreOptions| o.inspection_page_size = 0,
+        |o: &mut StoreOptions| o.checkpoint_group_size = 0,
+        |o: &mut StoreOptions| o.checkpoint_group_size = 32766,
+    ] {
+        let mut candidate = options.clone();
+        field(&mut candidate);
+        assert_eq!(
+            validate_config(&config, &candidate),
+            Err(StoreError::Invalid)
+        );
+    }
+    options.checkpoint_group_size = 32765;
+    validate_config(&config, &options).unwrap();
 }
 
 #[actix::test]

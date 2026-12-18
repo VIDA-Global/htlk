@@ -12,7 +12,7 @@ use lifecycle::{Completion, cancel_interaction, current_task, finish_task};
 use records::load_task;
 
 const RELATED_TASK: &str = "io.modelcontextprotocol/related-task";
-const ROW_ALLOWANCE: usize = 1024;
+
 const MAX_PROTOCOL_TIME: i64 = 253_402_300_799_999;
 
 /// Exact receiver session and compound server identity for a task command.
@@ -78,18 +78,43 @@ impl McpReceivedTaskLimits {
         result_bytes: usize,
         retained_bytes: usize,
     ) -> Result<Self, StoreError> {
+        Self::with_capacity(
+            records,
+            active,
+            timing,
+            result_bytes,
+            retained_bytes,
+            &StoreOptions::default(),
+        )
+    }
+    /// Validates receiver quotas against deployment-specific row and inventory budgets.
+    /// The store rechecks its own row charge at admission.
+    ///
+    /// # Errors
+    /// Rejects empty or inconsistent budgets.
+    pub fn with_capacity(
+        records: usize,
+        active: usize,
+        timing: McpReceivedTaskTiming,
+        result_bytes: usize,
+        retained_bytes: usize,
+        options: &StoreOptions,
+    ) -> Result<Self, StoreError> {
+        let row_bytes = options.task_row_bytes;
+        let ceiling = options.received_task_ceiling;
         timing.validate()?;
         let McpReceivedTaskTiming {
             default_ttl_ms,
             maximum_ttl_ms,
             poll_interval_ms,
         } = timing;
-        if [records, active].into_iter().any(|n| n == 0 || n > 65_536)
+        if row_bytes == 0
+            || [records, active].into_iter().any(|n| n == 0 || n > ceiling)
             || active > records
             || result_bytes < 256
             || retained_bytes > isize::MAX as usize
             || result_bytes
-                .checked_add(ROW_ALLOWANCE)
+                .checked_add(row_bytes)
                 .is_none_or(|n| n > retained_bytes)
         {
             return Err(StoreError::Invalid);
@@ -317,6 +342,7 @@ impl SqliteStore {
         now_ms: i64,
         apply: impl FnOnce(Receiver<'_>) -> Result<T, StoreError> + Send + 'static,
     ) -> Result<T, StoreError> {
+        let row_bytes = self.options.task_row_bytes;
         let (owner, limits) = (owner.clone(), self.config.limits.clone());
         self.connection
             .call(move |db| -> Result<_, StoreError> {
@@ -324,6 +350,7 @@ impl SqliteStore {
                 let now = authority(&tx, &owner, now_ms)?;
                 task_session(&tx, &owner, source.session, source.server)?;
                 let result = apply(Receiver {
+                    row_bytes,
                     tx: &tx,
                     owner,
                     source,
@@ -338,6 +365,7 @@ impl SqliteStore {
     }
 }
 struct Receiver<'a> {
+    row_bytes: usize,
     tx: &'a Db,
     owner: McpOwner,
     source: McpReceiverSession,

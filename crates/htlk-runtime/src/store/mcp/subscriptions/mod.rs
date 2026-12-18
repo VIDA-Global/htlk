@@ -32,9 +32,24 @@ impl McpSubscriptionLimits {
         bytes: usize,
         transitions: usize,
     ) -> Result<Self, StoreError> {
-        if [resources, consumers, operations, transitions]
-            .into_iter()
-            .any(|n| n == 0 || n > 65_536)
+        Self::with_ceiling(resources, consumers, operations, bytes, transitions, 65_536)
+    }
+    /// Selects an inventory ceiling within the durable consumer representation.
+    ///
+    /// # Errors
+    /// Returns invalid input for zero or unrepresentable bounds.
+    pub fn with_ceiling(
+        resources: usize,
+        consumers: usize,
+        operations: usize,
+        bytes: usize,
+        transitions: usize,
+        ceiling: usize,
+    ) -> Result<Self, StoreError> {
+        if consumers > 65_536
+            || [resources, consumers, operations, transitions]
+                .into_iter()
+                .any(|n| n == 0 || n > ceiling || n > isize::MAX as usize)
             || bytes == 0
             || bytes > isize::MAX as usize
         {

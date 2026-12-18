@@ -206,7 +206,7 @@ fn outbox_range(end: i64, span: i64, pending: i64) -> Result<OutboxRange, StoreE
 
 // Pure acceptance predicates are evaluated at the transaction's authoritative
 // time, even if proposal construction checked an earlier clock observation.
-// Pages are capped at 4096 rows by StoreConfig validation.
+// Pages are bounded to u16 rows by StoreConfig validation.
 fn page_header(count: usize) -> usize {
     if count < 24 {
         1

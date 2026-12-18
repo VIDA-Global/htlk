@@ -498,12 +498,27 @@ impl McpInteractionHost {
 /// Elicitation handler that waits for an addressed `McpInteractionHost::respond`
 /// command. Both interactive and headless consumers use that same public API.
 pub struct McpAwaitReply {
+    poll_interval: Duration,
     persistence: McpClientPersistence,
 }
 impl McpAwaitReply {
     /// Uses the same persistence service as the client configuration.
     pub fn new(persistence: McpClientPersistence) -> Self {
-        Self { persistence }
+        Self {
+            persistence,
+            poll_interval: Duration::from_millis(10),
+        }
+    }
+    /// Set the interval between durable reply reads.
+    ///
+    /// # Errors
+    /// Rejects zero or unrepresentable intervals.
+    pub fn with_poll_interval(mut self, interval: Duration) -> Result<Self, RuntimeFailure> {
+        if interval.is_zero() || std::time::Instant::now().checked_add(interval).is_none() {
+            return Err(fail(FailureCode::Profile));
+        }
+        self.poll_interval = interval;
+        Ok(self)
     }
 }
 impl McpClientHandler for McpAwaitReply {
@@ -551,7 +566,7 @@ impl McpClientHandler for McpAwaitReply {
                 }
                 tokio::select! {
                     _ = context.cancellation.cancelled() => return rejected(),
-                    _ = tokio::time::sleep(Duration::from_millis(10)) => {}
+                    _ = tokio::time::sleep(self.poll_interval) => {}
                 }
             }
         })

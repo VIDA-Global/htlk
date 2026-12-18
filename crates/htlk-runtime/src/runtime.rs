@@ -366,6 +366,25 @@ pub struct RuntimeConfig {
     /// Finite cooperative MCP cancellation/connection cleanup grace.
     pub cancellation_grace_ms: u64,
 }
+/// Additional runtime cache and speculative execution budgets.
+#[derive(Clone, Debug)]
+pub struct RuntimeOptions {
+    /// Deployment ceiling for cached executables.
+    pub cache_ceiling: usize,
+    /// Positive bound on rebuildable scheduler observations.
+    pub max_quiescent_runs: usize,
+    /// Speculative batch budget; overflow falls back to single steps.
+    pub max_draft_bytes: usize,
+}
+impl Default for RuntimeOptions {
+    fn default() -> Self {
+        Self {
+            cache_ceiling: 1024,
+            max_quiescent_runs: 4096,
+            max_draft_bytes: 1024 * 1024,
+        }
+    }
+}
 impl Default for RuntimeConfig {
     fn default() -> Self {
         Self {
@@ -394,6 +413,7 @@ pub struct Runtime {
     pub(crate) registry: Arc<NativeRegistry>,
     pub(crate) policy: Arc<dyn RuntimePolicy>,
     pub(crate) config: RuntimeConfig,
+    pub(crate) options: RuntimeOptions,
     pub(crate) clock: Arc<dyn CoordinatorClock>,
     cache: Mutex<BTreeMap<Digest, Arc<VerifiedExecutable<'static>>>>,
     pub(crate) execution: Mutex<Option<actix::WeakAddr<crate::execution::Supervisor>>>,
@@ -404,12 +424,16 @@ pub struct Runtime {
     pub(crate) quiescent: Mutex<BTreeMap<crate::identity::RunId, (i64, i64)>>,
 }
 impl RuntimeConfig {
-    fn validate(&self) -> Result<(), RuntimeError> {
+    fn validate(&self, options: &RuntimeOptions) -> Result<(), RuntimeError> {
         self.limits.validate()?;
         self.execution_limits
             .to_value(&self.limits)
             .map_err(|_| RuntimeError::failure(FailureCode::Profile))?;
-        if self.max_cached_executables > 1024 || !self.valid_retention() || !self.valid_grace() {
+        if self.max_cached_executables > options.cache_ceiling
+            || options.max_quiescent_runs == 0
+            || !self.valid_retention()
+            || !self.valid_grace()
+        {
             return Err(RuntimeError::failure(FailureCode::Profile));
         }
         Ok(())
@@ -439,8 +463,22 @@ impl Runtime {
         policy: Arc<dyn RuntimePolicy>,
         config: RuntimeConfig,
     ) -> Result<Self, RuntimeError> {
-        config.validate()?;
+        Self::with_options(store, registry, policy, config, RuntimeOptions::default())
+    }
+    /// Constructs a service with explicit runtime budgets.
+    ///
+    /// # Errors
+    /// Rejects unsupported limits or inconsistent cache settings.
+    pub fn with_options(
+        store: impl Into<Store>,
+        registry: Arc<NativeRegistry>,
+        policy: Arc<dyn RuntimePolicy>,
+        config: RuntimeConfig,
+        options: RuntimeOptions,
+    ) -> Result<Self, RuntimeError> {
+        config.validate(&options)?;
         Ok(Self {
+            options,
             store: store.into(),
             registry,
             policy,

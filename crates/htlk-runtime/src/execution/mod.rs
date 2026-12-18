@@ -26,6 +26,7 @@ mod waits;
 mod working;
 pub use host::{CancelReceipt, ReplyReceipt};
 pub use waits::WaitPolicy;
+pub use working::WorkingLimits;
 mod frame;
 mod model;
 mod step;
@@ -69,13 +70,44 @@ pub struct ExecutionConfig {
     /// Ownership lease duration in milliseconds.
     pub lease_ms: i64,
     /// Active scheduling and retry interval. Idle discovery uses hints and the
-    /// next known eligibility, with reconciliation at least every 250 ms or this
+    /// next known eligibility, with reconciliation at least every reconciliation interval or this
     /// interval, whichever is longer.
     pub poll_interval: Duration,
     /// Maximum ready local decisions committed together within a scope.
     /// Includes sibling guards, admission, skips and pure eval completion.
     /// One preserves independently pinnable transitions; two through eight opt in.
     pub pure_batch_steps: usize,
+}
+/// Scheduler ceilings, reconciliation and working cache settings.
+#[derive(Clone, Debug)]
+pub struct ExecutionOptions {
+    /// Idle reconciliation interval, floored by active polling.
+    pub reconciliation_interval: Duration,
+    /// Maximum active poll interval.
+    pub max_poll_interval: Duration,
+    /// Deployment worker ceiling.
+    pub worker_ceiling: usize,
+    /// Concurrent run ceiling.
+    pub run_ceiling: usize,
+    /// Lifetime attachment ceiling.
+    pub attachment_ceiling: usize,
+    /// Minimum lease; allow at least three milliseconds for renewal.
+    pub min_lease_ms: i64,
+    /// Per-coordinator scheduling cache limits.
+    pub working: WorkingLimits,
+}
+impl Default for ExecutionOptions {
+    fn default() -> Self {
+        Self {
+            reconciliation_interval: Duration::from_millis(250),
+            max_poll_interval: Duration::from_secs(10),
+            worker_ceiling: 64,
+            run_ceiling: 4096,
+            attachment_ceiling: 4096,
+            min_lease_ms: 100,
+            working: WorkingLimits::default(),
+        }
+    }
 }
 impl Default for ExecutionConfig {
     fn default() -> Self {
@@ -97,13 +129,18 @@ pub struct ExecutionEngine {
     address: Addr<Supervisor>,
 }
 impl ExecutionConfig {
-    fn valid(&self) -> bool {
-        (1..=64).contains(&self.workers)
-            && (1..=4096).contains(&self.max_runs)
-            && (1..=4096).contains(&self.max_attached_runs)
-            && self.lease_ms >= 100
+    fn valid(&self, options: &ExecutionOptions) -> bool {
+        (1..=options.worker_ceiling).contains(&self.workers)
+            && (1..=options.run_ceiling).contains(&self.max_runs)
+            && (1..=options.attachment_ceiling).contains(&self.max_attached_runs)
+            && options.min_lease_ms >= 3
+            && self.lease_ms >= options.min_lease_ms
             && !self.poll_interval.is_zero()
-            && self.poll_interval <= Duration::from_secs(10)
+            && self.poll_interval <= options.max_poll_interval
+            && !options.reconciliation_interval.is_zero()
+            && Instant::now()
+                .checked_add(self.poll_interval.max(options.reconciliation_interval))
+                .is_some()
             && (1..=8).contains(&self.pure_batch_steps)
     }
 }
@@ -115,7 +152,18 @@ impl ExecutionEngine {
     /// Returns missing Actix context, invalid finite configuration, or an already
     /// running engine attached to this runtime.
     pub fn launch(runtime: Arc<Runtime>, config: ExecutionConfig) -> Result<Self, RuntimeError> {
-        if System::try_current().is_none() || !config.valid() {
+        Self::launch_with_options(runtime, config, ExecutionOptions::default())
+    }
+    /// Launches supervision with explicit scheduling budgets.
+    ///
+    /// # Errors
+    /// Rejects invalid settings, missing Actix context or duplicate supervision.
+    pub fn launch_with_options(
+        runtime: Arc<Runtime>,
+        config: ExecutionConfig,
+        options: ExecutionOptions,
+    ) -> Result<Self, RuntimeError> {
+        if System::try_current().is_none() || !config.valid(&options) {
             return Err(RuntimeError::failure(FailureCode::Profile));
         }
         // Reserve routing before starting any workers. Concurrent launches must
@@ -133,6 +181,7 @@ impl ExecutionEngine {
             stop: Arc::new(crate::mcp::McpCancellation::new()),
             runtime: runtime.clone(),
             config,
+            options,
             workers,
             active: BTreeMap::new(),
             attached: BTreeSet::new(),
@@ -212,6 +261,7 @@ pub(crate) struct Supervisor {
     stop: Arc<crate::mcp::McpCancellation>,
     runtime: Arc<Runtime>,
     config: ExecutionConfig,
+    options: ExecutionOptions,
     workers: Addr<Worker>,
     active: BTreeMap<RunId, Addr<Coordinator>>,
     attached: BTreeSet<RunId>,
@@ -316,6 +366,7 @@ struct Coordinator {
     stop: Arc<crate::mcp::McpCancellation>,
     runtime: Arc<Runtime>,
     config: ExecutionConfig,
+    options: ExecutionOptions,
     run: RunId,
     owner: String,
     state: CoordinationState,

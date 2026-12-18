@@ -171,7 +171,7 @@ impl NativeSessions {
         let (method, collection, key, name) = catalog(binding);
         let mut cursor = None;
         let mut seen = std::collections::BTreeSet::new();
-        for _ in 0..1024 {
+        for _ in 0..session.client_options().graph_catalog_pages {
             let result = self
                 .page(session, context, limits, method, cursor.as_ref())
                 .await?;
@@ -200,7 +200,7 @@ impl NativeSessions {
             .invoke(McpRequest {
                 response_limits: limits.clone(),
                 cancellation: context.cancellation.clone(),
-                cancellation_grace_ms: 100,
+                cancellation_grace_ms: session.client_limits().cancellation_grace_ms,
                 method: method.into(),
                 params,
                 timeout_ms: self.timeout_ms,
@@ -405,10 +405,10 @@ impl NativeLease {
         client::McpTaskLimits::new(
             bytes,
             timeout,
-            1024,
-            1024,
+            self.session.client_options().graph_task_requests,
+            self.session.client_options().graph_task_items,
             self.session.client_limits().retained_bytes,
-            10,
+            self.session.client_options().graph_task_poll_ms,
         )
     }
     async fn wait_for_task(

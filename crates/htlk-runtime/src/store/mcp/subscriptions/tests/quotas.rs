@@ -1,5 +1,24 @@
 use super::*;
 
+#[test]
+fn subscription_ceilings_bound_each_inventory_independently_of_bytes() {
+    let admit = |r, c, o, b, t| McpSubscriptionLimits::with_ceiling(r, c, o, b, t, 3);
+    assert_eq!(admit(3, 3, 3, 4096, 3).unwrap().transitions(), 3);
+    for (r, c, o, b, t) in [
+        (4, 1, 1, 1, 1),
+        (1, 4, 1, 1, 1),
+        (1, 1, 4, 1, 1),
+        (1, 1, 1, 1, 4),
+        (1, 0, 1, 1, 1),
+        (1, 1, 1, 0, 1),
+        (1, 1, 1, usize::MAX, 1),
+    ] {
+        assert!(admit(r, c, o, b, t).is_err());
+    }
+    assert!(McpSubscriptionLimits::with_ceiling(1, 65537, 1, 1, 1, 65537).is_err());
+    McpSubscriptionLimits::with_ceiling(1, 65536, 1, isize::MAX as usize, 1, 65537).unwrap();
+}
+
 #[actix::test]
 async fn failed_operation_reservations_roll_back_desire_history_and_revision_together() {
     let f = Fixture::new().await;

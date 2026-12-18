@@ -327,7 +327,9 @@ impl Tick<'_> {
         }
         if external {
             let mut observations = runtime.quiescent.lock().map_err(RuntimeError::invariant)?;
-            if observations.len() >= 4096 && !observations.contains_key(lease.run_id()) {
+            if observations.len() >= runtime.options.max_quiescent_runs
+                && !observations.contains_key(lease.run_id())
+            {
                 observations.pop_first();
             }
             observations.insert(lease.run_id().clone(), (sequence, wake_at));
@@ -400,7 +402,13 @@ async fn scheduling_invocations(
     nodes: &[Node],
 ) -> Result<BTreeMap<Identifier, StoredRecord>, RuntimeError> {
     let mut records = BTreeMap::new();
-    for group in nodes.chunks(runtime.store.config().max_page_size.min(16)) {
+    for group in nodes.chunks(
+        runtime
+            .store
+            .config()
+            .max_page_size
+            .min(runtime.store.options().checkpoint_group_size),
+    ) {
         let mut cold = BTreeMap::new();
         for node in group {
             let invocation = InvocationId::new(scope, node.id(), &runtime.config.limits)

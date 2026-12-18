@@ -21,6 +21,7 @@ impl Executors {
                 None
             } else {
                 Some(Workers::launch(
+                    config.options.host_threads,
                     config.limits.callbacks.min(config.limits.callback_depth),
                     stop.clone(),
                 )?)
@@ -28,7 +29,11 @@ impl Executors {
             events: if config.events.is_none() {
                 None
             } else {
-                Some(Workers::launch(config.limits.pending_requests, stop)?)
+                Some(Workers::launch(
+                    config.options.host_threads,
+                    config.limits.pending_requests,
+                    stop,
+                )?)
             },
         })
     }
@@ -41,11 +46,12 @@ pub(super) struct Workers {
 }
 impl Workers {
     pub fn launch(
+        threads: usize,
         capacity: usize,
         stop: Arc<McpCancellation>,
     ) -> Result<Arc<Self>, RuntimeFailure> {
         let mut senders = Vec::new();
-        for index in 0..capacity.min(4) {
+        for index in 0..capacity.min(threads) {
             let (sender, mut receiver) = mpsc::channel::<Job>(capacity);
             let stop = stop.clone();
             std::thread::Builder::new().name(format!("htlk-mcp-host-{index}")).spawn(move || {

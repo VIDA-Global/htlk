@@ -3,7 +3,7 @@
 //! Each call runs to completion in FIFO order, even if its awaiting caller leaves.
 //! A close message follows already queued work and closes all cloned handles.
 //! Database transactions, not this queue, arbitrate independent store connections.
-//! The bounded queue admits at most 256 waiting operations per shared handle.
+//! The bounded queue admits by default at most 256 waiting operations per shared handle.
 
 #[cfg(all(test, feature = "sqlite"))]
 mod tests;
@@ -73,19 +73,23 @@ fn serve(mut db: rusqlite::Connection, mut receiver: mpsc::Receiver<Message>) {
     }
 }
 impl Connection {
-    pub(crate) async fn open(path: impl AsRef<Path>) -> Result<Self, Error<rusqlite::Error>> {
+    pub(crate) async fn open(
+        path: impl AsRef<Path>,
+        capacity: usize,
+    ) -> Result<Self, Error<rusqlite::Error>> {
         let path = path.as_ref().to_owned();
-        Self::start(move || rusqlite::Connection::open(path)).await
+        Self::start(capacity, move || rusqlite::Connection::open(path)).await
     }
 
-    pub(crate) async fn open_in_memory() -> Result<Self, Error<rusqlite::Error>> {
-        Self::start(rusqlite::Connection::open_in_memory).await
+    pub(crate) async fn open_in_memory(capacity: usize) -> Result<Self, Error<rusqlite::Error>> {
+        Self::start(capacity, rusqlite::Connection::open_in_memory).await
     }
 
     pub(crate) async fn start(
+        capacity: usize,
         open: impl FnOnce() -> rusqlite::Result<rusqlite::Connection> + Send + 'static,
     ) -> Result<Self, Error<rusqlite::Error>> {
-        let (sender, receiver) = mpsc::channel(256);
+        let (sender, receiver) = mpsc::channel(capacity);
         let (ready, opened) = oneshot::channel();
         thread::Builder::new()
             .name("htlk-store".into())
