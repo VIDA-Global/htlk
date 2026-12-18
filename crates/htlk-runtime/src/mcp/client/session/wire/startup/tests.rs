@@ -30,6 +30,15 @@ fn only_receivers_hold_a_full_cancellation_reserve_until_shutdown() {
     );
     drop(held);
     assert_eq!(memory.available_permits(), 65537);
+    config.limits.cancel_reserve_bytes = 32768;
+    config.limits.validate().unwrap();
+    let _held = reserve(&memory, &config).unwrap().unwrap();
+    assert_eq!(memory.available_permits(), 32769);
+    config.limits.cancel_slots = 3;
+    assert!(config.limits.validate().is_err());
+    config.limits.cancel_slots = 2;
+    config.limits.timing.owner_poll = Duration::ZERO;
+    assert!(config.limits.validate().is_err());
 }
 
 #[actix::test]

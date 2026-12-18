@@ -304,7 +304,7 @@ A **prompt** is instructions or messages prepared for a model. Fetching an MCP p
 
 ### 7.1 Dispatch safety and retry
 
-Only MCP operations have automatic retry policies. The normalized policy is `max_attempts`, an exact set of allowed failure codes, and an explicit delay vector. Omitted policy means one attempt. There are no ancestor retry handlers that can restart a completed task.
+Only MCP operations have automatic retry policies. The normalized policy is `max_attempts`, an exact set of allowed failure codes, and an explicit delay vector. The compiler materializes the selected default (initially one attempt) for omitted source policies. Runtime execution uses the admitted operation's exact policy. There are no ancestor retry handlers that can restart a completed task.
 
 The effective retry decision requires all of:
 
@@ -842,11 +842,11 @@ decode one complete codec-bounded canonical document without aggregating a run.
 Query continuations bind store namespace, exact position, run, operation and selectors;
 reusing them for a different query or refreshed snapshot MUST fail. Empty filtered or
 denied pages can carry a continuation; exhaustion is determined by continuation state,
-not item count. Rust candidate limits are 1 through the smaller of 256 and the store
+not item count. Rust candidate limits are 1 through the smaller of the inspection ceiling (default 256) and the store
 maximum. Response-metadata overflow returns a limit error rather than silently skipping
 results; callers may reduce the candidate size. Selected content is full or explicitly
-unavailable, never truncated, with a maximum of 1 MiB and the store codec ceiling.
-Versioned reference/cursor encodings are bounded at 16 KiB and caller codec limits;
+unavailable, never truncated, within the configured maximum (default 1 MiB) and the store codec ceiling.
+Versioned reference/cursor encodings use a caller-selected codec budget (default cap 16 KiB);
 decoding validates representation, while resolution rechecks existence and grants.
 
 The store-wide committed change feed has independent exclusive consumer offsets and

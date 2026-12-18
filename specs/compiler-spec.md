@@ -284,7 +284,7 @@ The canonical executable is a closed typed record defined by [htlk-executable.cd
 | `loop` | `["loop", body_scope_digest, initializers, until, max_iterations]` |
 | `wait(T)` | `["wait", topic, timeout_ms]` |
 
-Source descriptions, comments, layout, redundant type aliases, and catalog aliases are removed from canonical identity. Source maps retain their associations for diagnostics. All guards and contracts are normalized to explicit Boolean expressions; omission means the literal true. Missing input tables on pure nodes become empty tables. Missing retry policy becomes one attempt with empty code and delay lists.
+Source descriptions, comments, layout, redundant type aliases, and catalog aliases are removed from canonical identity. Source maps retain their associations for diagnostics. All guards and contracts are normalized to explicit Boolean expressions; omission means the literal true. Missing input tables on pure nodes become empty tables. Missing MCP retry policy becomes the trusted compiler's explicit default, initially one attempt with empty code and delay lists. An authored policy takes precedence. The selected policy MUST be materialized in the canonical operation.
 
 Task/loop definitions are stored once by their content digest. A task name resolves to a digest before constructing its parent. A loop body is a scope with `carried` declarations and ordinary output and next sinks. Definitions form an acyclic reference graph. Child node and edge IDs are local authored identifiers; the same task reused in two places has two distinct runtime instances.
 

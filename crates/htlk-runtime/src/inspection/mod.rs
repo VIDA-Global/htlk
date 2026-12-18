@@ -13,11 +13,11 @@
 //! Definition navigation checks canonical envelopes, but performs no native
 //! admission and makes no claim to provide analyzed dependency information.
 //!
-//! Candidate pages are capped at 256 and storage ceilings. Allowlisted response
+//! Candidate pages default to at most 256 within storage ceilings. Allowlisted response
 //! metadata is byte-accounted under the store codec ceiling; [`InspectionError::Limit`]
 //! asks the caller to reduce its candidate page size without skipping results.
-//! Selected content is capped at 1 MiB and is never truncated. Reference/cursor
-//! conversions are additionally capped at 16 KiB. A host can wrap these versioned
+//! Selected content defaults to 1 MiB and is never truncated. Reference/cursor
+//! conversions default to a 16 KiB cap. A host can wrap these versioned
 //! bytes in its own transport encoding; there are no public serde models.
 
 use crate::{
@@ -201,7 +201,7 @@ pub struct Cursor {
 /// A candidate scan bound, not a promise to return that many authorized matches.
 #[derive(Clone, Debug)]
 pub struct PageRequest {
-    /// Maximum candidates examined, between one and 256 and within store limits.
+    /// Maximum candidates examined, positive and within configured page limits.
     pub limit: usize,
     /// Previous continuation for exactly the same query and pin.
     pub cursor: Option<Cursor>,
@@ -593,7 +593,7 @@ impl Selected {
 
 impl Inspector {
     /// Use the store's validated codec/page ceilings, additionally capping public
-    /// candidate pages at 256 and selected content requests at 1 MiB.
+    /// candidate pages at 256 and selected content requests at 1 MiB by default.
     pub fn new(store: Store, policy: Arc<dyn InspectionPolicy>) -> Self {
         Self { store, policy }
     }

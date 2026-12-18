@@ -153,6 +153,26 @@ async fn opening_a_store_enforces_page_and_busy_limits_at_the_inclusive_boundary
     let store = SqliteStore::in_memory(maximum).await.unwrap();
     assert!(store.pending_outbox(4096).await.unwrap().is_empty());
     assert_eq!(store.pending_outbox(4097).await, Err(StoreError::Invalid));
+    let expanded = SqliteStore::in_memory(StoreConfig {
+        max_page_size: 4097,
+        page_ceiling: 4097,
+        busy_timeout: Duration::from_secs(61),
+        max_busy_timeout: Duration::from_secs(61),
+        queue_capacity: 1,
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    assert!(expanded.pending_outbox(4097).await.unwrap().is_empty());
+    assert_eq!(store.pending_outbox(4097).await, Err(StoreError::Invalid));
+    assert!(matches!(
+        SqliteStore::in_memory(StoreConfig {
+            queue_capacity: 0,
+            ..Default::default()
+        })
+        .await,
+        Err(StoreError::Invalid)
+    ));
 }
 
 #[actix::test]

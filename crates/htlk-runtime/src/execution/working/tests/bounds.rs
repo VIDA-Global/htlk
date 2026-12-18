@@ -14,6 +14,23 @@ fn write(family: RecordFamily, id: &str, payload: Value) -> RecordWrite {
 }
 
 #[test]
+fn coordinator_reset_preserves_independent_cache_budgets() {
+    let mut small = WorkingSet::new(WorkingLimits {
+        waiting: 1,
+        ..Default::default()
+    });
+    let mut other = WorkingSet::default();
+    for cache in [&mut small, &mut other] {
+        cache.reset(9);
+        cache.defer("first", "producer");
+        cache.defer("second", "producer");
+        assert!(cache.waiting("first"));
+    }
+    assert!(!small.waiting("second"));
+    assert!(other.waiting("second"));
+}
+
+#[test]
 fn at_capacity_replacements_still_wake_dependents_and_new_work_remains_runnable() {
     let mut set = WorkingSet::default();
     let limits = Limits::default();

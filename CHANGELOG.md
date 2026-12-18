@@ -41,6 +41,12 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Expose per-instance Rust settings for compiler MCP retry defaults, runtime
+  and scheduling budgets, storage, inspection, MCP sessions and authentication.
+  Existing defaults are preserved. Add `default_mcp_retry: Default::default()`
+  to `CompilerConfig` literals and use struct update syntax for new optional
+  fields on defaultable configurations. Native implementation identities changed.
+
 - CI aggregates library quality checks and enforces per-crate coverage, structural
   limits, compatibility checks and security analysis before release.
 - Hosts can freeze an absolute run admission deadline and reconcile an original

@@ -495,11 +495,21 @@ running. Unsupported task augmentation is ignored even when malformed.
 Configure receiver result capacity at least `store.max_document_bytes / 8 + 256`,
 control response capacity at least another 256 bytes larger, and client `frame_bytes`
 large enough for that response. Retained row quotas reserve payload capacity plus
-1 KiB per identity. For the default 16 MiB store limit, a 4 MiB client frame and
+`StoreConfig::task_row_bytes` per identity (1 KiB by default). Match this value
+when using `McpReceivedTaskLimits::with_capacity`. For the default 16 MiB store limit, a 4 MiB client frame and
 32 MiB client retained-byte budget can admit a full callback and bounded controls;
 choose task row/retained quotas independently. Expired identities remain bounded
 deduplication tombstones and continue counting toward those quotas. Expiry does not
 prove that external work stopped.
+
+Set `McpClientLimits::timing` before creating the client to control session
+shutdown, transport cleanup, ownership checks and cancellation polling.
+`McpAwaitReply::with_poll_interval` sets durable response polling separately.
+Size `cancel_reserve_bytes` for at least `cancel_slots` times the sum of
+`cancel_request_bytes` and `cancel_reply_bytes`. The reserve is held for the
+receiver's lifetime. `host_threads` caps each worker pool. Graph lookups and task
+waits use the `graph_catalog_pages`, `graph_task_requests`, `graph_task_items`
+and `graph_task_poll_ms` settings. `oauth` supplies challenge parsing limits.
 
 The live dispatcher reserves 64 KiB of that budget for cancellation independently
 of other task controls. Wire `tasks/cancel` requests are limited to 4 KiB and their

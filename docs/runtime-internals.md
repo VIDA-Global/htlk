@@ -143,7 +143,8 @@ Indexed point predicates retain exact-byte comparisons alongside generated looku
 keys. Identity triggers recheck insertions and identity-column changes; ordinary
 revision/lease updates do not repeat unchanged preimage registration.
 
-Cloned handles share a dedicated worker and a queue of at most 256 waiting calls.
+Cloned handles share a dedicated worker and a queue bounded by
+`StoreConfig::queue_capacity` (256 waiting calls by default).
 Independent opens create independent connections. Timeouts bound connection,
 authority lock, statements, and admitted operations. A dropped waiter does not
 cancel admitted work. Close drains earlier work and closes every clone of that
