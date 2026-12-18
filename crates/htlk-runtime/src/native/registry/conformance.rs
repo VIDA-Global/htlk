@@ -4,6 +4,7 @@ use super::*;
 use crate::{EvaluationFrame, EvaluationValue as V};
 use htlk_analyzer::SchemaCatalog;
 use htlk_executable::{JsonDocument, cbor::Value};
+mod checked;
 
 fn budget() -> EvaluatorLimits {
     EvaluatorLimits {
@@ -608,6 +609,99 @@ fn schema_results_are_limited_to_admitted_roots() {
             )
             .is_err()
     );
+}
+
+#[test]
+fn negative_examples_and_boundary_values() {
+    Cases::new().cases(r#"
+        compare.deep_equal [{"a":1},{"a":1},true]
+        compare.compare [1.25,1.75,-1]
+        content.candidate_count [{"extraction":{"candidates":[]}},0]
+        validation.selection_source [{"extraction":{"selected_candidate_id":"a","candidates":[{"id":"a","sources":[{"origin":"text"}]}]}},"text"]
+        convert.parse_integer ["ff",16,255]
+        convert.format_integer [-42,2,"-101010"]
+        digest.sha256_text ["abc","sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"]
+        digest.is_valid ["sha256:abc",false]
+        digest.is_valid ["sha256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",false]
+        digest.is_valid ["sha256:zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",false]
+        digest.algorithm ["sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","sha256"]
+        format.is_hex ["not-hex",false]
+        format.is_hex ["",false]
+        json.is_valid ["null",true]
+        json.contains [{"a":1},{"a":2},false]
+        json.diff [[1],[1],[]]
+        json.diff [[1],[2],[{"op":"replace","path":"","value":[2]}]]
+        list.is_unique [[2,2],false]
+        list.has_duplicates [[1,2],false]
+        net.is_hostname ["a-b.example",true]
+        path.matches_glob ["a/b","**",true]
+        path.matches_glob ["ab","*",true]
+        presence.is_empty [[],true]
+        schema.matches_one [{"name":"Ada"},["https://example.com/person"],true]
+        schema.matches_one [{},["https://example.com/person"],false]
+        schema.matches_all [{},["https://example.com/person"],false]
+        schema.matches_any [{"name":"Ada"},["https://example.com/person"],true]
+        set.equals [[1,2],[1],false]
+        set.intersects [[1],[2],false]
+        set.union [[4,2,4],[3,2,1],[4,2,3,1]]
+        stats.weighted_mean [[1,2.5],[0,0.5],2.5]
+        stats.percentile [[4,1,3,2],12.5,1.375]
+        stats.is_within_tolerance [[0.5,1.5],1.5,true]
+        text.is_lowercase ["xY",false]
+        text.starts_with_any ["abc",["b"],false]
+        text.ends_with_any ["abc",["b"],false]
+        uri.same_origin ["http://a","http://b",false]
+        uri.same_origin ["http://a","http://a:80",true]
+        uri.same_origin ["/x","/x",false]
+    "#);
+}
+
+#[test]
+fn malformed_edits_weights_and_radices_never_produce_values() {
+    let cases = Cases::new();
+    let one = Value::Float(htlk_executable::cbor::FiniteFloat::new(1.0).unwrap());
+    assert_eq!(
+        cases
+            .invoke(
+                "set.jaccard_similarity",
+                &[json("[]"), json("[]")],
+                &budget()
+            )
+            .unwrap(),
+        V::Present(one)
+    );
+    for (name, arguments) in [
+        ("json.remove", r#"[[1],"/00"]"#),
+        ("json.remove", r#"[[1],"/+0"]"#),
+        ("json.remove", r#"[[1],"/-"]"#),
+        (
+            "json.apply_patch",
+            r#"[[1],[{"op":"replace","path":"/1","value":2}]]"#,
+        ),
+        (
+            "json.apply_patch",
+            r#"[[1],[{"op":"test","path":"/0","value":2}]]"#,
+        ),
+        (
+            "json.apply_patch",
+            r#"[[1],[{"op":"move","from":"/0","path":"/0/x"}]]"#,
+        ),
+        ("stats.weighted_mean", "[[1,2],[1]]"),
+        ("stats.weighted_mean", "[[1,2],[-0.5,1.5]]"),
+        ("convert.parse_integer", r#"["12",1]"#),
+        ("convert.format_integer", "[1,37]"),
+        ("stats.percentile", "[[1],101.5]"),
+        ("template.placeholders", r#"["{unfinished"]"#),
+        ("template.placeholders", r#"["}"]"#),
+    ] {
+        let Value::Array(args) = json(arguments) else {
+            panic!()
+        };
+        assert!(
+            cases.invoke(name, &args, &budget()).is_err(),
+            "{name}: {arguments}"
+        );
+    }
 }
 
 #[test]
