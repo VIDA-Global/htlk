@@ -146,6 +146,24 @@ pub enum StandardLibrarySelection {
 pub struct StandardLibraryCatalog(pub(crate) BTreeMap<StandardLibrary, Library>);
 
 impl StandardLibraryCatalog {
+    /// Digest of the complete standard namespace. Partial selections cannot
+    /// produce a pin for `functions.standard()`.
+    pub fn bundle_digest(&self) -> Option<Digest> {
+        if self.0.len() != StandardLibrary::all().len() {
+            return None;
+        }
+        let mut ordered: Vec<_> = self.iter().collect();
+        ordered.sort_unstable_by_key(|(category, _)| category.alias());
+        let mut bytes = b"htlk.standard/1\n".to_vec();
+        for (category, manifest) in ordered {
+            for field in [category.alias(), manifest.library_id(), manifest.version()] {
+                bytes.extend_from_slice(&(field.len() as u64).to_be_bytes());
+                bytes.extend_from_slice(field.as_bytes());
+            }
+            bytes.extend_from_slice(manifest.implementation_digest().as_bytes());
+        }
+        Some(htlk_executable::digest::hash_bytes(&bytes))
+    }
     /// Discover selected manifests without requiring a runtime host.
     ///
     /// # Errors

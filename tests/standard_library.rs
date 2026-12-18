@@ -287,6 +287,8 @@ fn standard_bundle_lowers_to_only_the_reached_manifest() {
         .find(|(k, _)| *k == StandardLibrary::McpContent)
         .unwrap()
         .1;
+    assert_eq!(all.bundle_digest(), Some(pin));
+    assert_eq!(all.iter().len(), 29);
     let digest = content.implementation_digest();
     let source = format!(
         r#"ir_version="0.1"

@@ -272,6 +272,9 @@ cargo run --example interactive_guide --locked -- --help
 
 ## Where to go next
 
+Use the [standard function library](function-library.md) to transform values,
+accumulate lists and check results without calling another service.
+
 - [Writing workflows](#writing-workflows): language patterns and a larger worked example.
 - [Compiler guide](../crates/htlk-compiler/README.md): standalone source,
   source bundles, diagnostics, module inspection, and graph joins.

@@ -21,6 +21,9 @@ smaller introduction to the same APIs.
 
 ## Configure the host
 
+For pure expression helpers, [link selected standard libraries or all categories](function-library.md#link-libraries-in-rust)
+before constructing the compiler and runtime.
+
 Construct a `NativeRegistry`, link the finite policy with `link_policy`, and use
 that profile, policy, complete library manifests, and default native schema options
 in the compiler. Runtime verification independently checks the same selections.

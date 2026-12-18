@@ -1,5 +1,7 @@
 # Executable model, analysis and runtime API reference
 
+For `NativeRegistry` standard selections, see [link libraries in Rust](function-library.md#link-libraries-in-rust).
+
 This reference covers three layers of the shared Draft 0.1 executable APIs:
 
 - `htlk-executable` owns canonical records, bounded construction, explicit wire

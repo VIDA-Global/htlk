@@ -7,6 +7,18 @@ the runtime embeds no scripting engine.
 
 ## Host lifecycle
 
+Link a subset or all standard libraries before constructing the runtime:
+
+```rust
+use htlk_runtime::{NativeRegistry, StandardLibrary};
+let mut registry = NativeRegistry::new(&Default::default())?;
+let list = registry.link_standard_library(StandardLibrary::List)?;
+let all = registry.link_all_standard_libraries()?;
+assert!(all.bundle_digest().is_some());
+registry.verify_library(&list)?;
+# Ok::<(), htlk_runtime::NativeRegistryError>(())
+```
+
 1. Build a `NativeRegistry`, link your policy and required pure libraries, and
    compile with the same profile, policy, manifests, and default native schema options.
 2. Construct `Runtime` from a backend-neutral `Store`, immutable registry, `RuntimePolicy`,
