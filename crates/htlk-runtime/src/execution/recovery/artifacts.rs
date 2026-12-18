@@ -2,6 +2,7 @@
 use super::*;
 #[cfg(all(test, feature = "sqlite"))]
 mod tests;
+
 pub(super) async fn manifest(
     runtime: &Runtime,
     executable: &Executable,
@@ -15,6 +16,7 @@ pub(super) async fn manifest(
     }
     Ok(())
 }
+
 fn decode(
     record: &StoredRecord,
     ports: &PortTable,
@@ -34,6 +36,7 @@ fn decode(
     }
     Ok(checkpoint)
 }
+
 async fn check_entry(
     runtime: &Runtime,
     executable: &Executable,
@@ -71,6 +74,7 @@ async fn check_entry(
     }
     Ok(())
 }
+
 pub(super) fn collect(value: &Value, ids: &mut BTreeSet<ArtifactId>) -> Result<(), RuntimeError> {
     let Value::Map(fields) = value else {
         return Ok(());
@@ -98,6 +102,7 @@ impl Recovery<'_> {
         }
         Ok(())
     }
+
     fn check_producer(&self, artifact: &StoredRecord) -> Result<(), RuntimeError> {
         let runtime = self.runtime;
         let lease = self.lease;
@@ -125,6 +130,7 @@ impl Recovery<'_> {
         };
         check_metadata(&metadata, artifact, executable, ports, port)
     }
+
     fn root_inputs(
         &self,
         extension_number: u64,
@@ -145,6 +151,7 @@ impl Recovery<'_> {
                 .inputs,
         ))
     }
+
     fn node_outputs(
         &self,
         invocation_id: &InvocationId,
@@ -158,6 +165,7 @@ impl Recovery<'_> {
         Ok((executable, &node.fields().outputs))
     }
 }
+
 fn check_metadata(
     metadata: &ArtifactMetadata,
     artifact: &StoredRecord,

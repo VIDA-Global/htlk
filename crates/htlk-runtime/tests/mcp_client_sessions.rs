@@ -98,9 +98,11 @@ fn dropped_run_caller_still_sends_deadline_hint_and_poisons_ambiguous_session() 
         client.shutdown().await.unwrap();
     });
 }
+
 fn document(raw: &str) -> JsonDocument {
     JsonDocument::new(raw.as_bytes(), &Limits::default()).unwrap()
 }
+
 fn owner(principal: &str, generation: i64) -> McpOwner {
     let limits = Limits::default();
     McpOwner::new(
@@ -111,6 +113,7 @@ fn owner(principal: &str, generation: i64) -> McpOwner {
     )
     .unwrap()
 }
+
 fn server() -> ServerIdentity {
     ServerIdentity::new(
         "peer".into(),
@@ -121,6 +124,7 @@ fn server() -> ServerIdentity {
     )
     .unwrap()
 }
+
 fn endpoint() -> McpEndpoint {
     McpEndpoint::Stdio {
         program: "node".into(),
@@ -257,7 +261,9 @@ fn failed_run_session_stays_sticky_until_its_original_lifetime_ends() {
         client.shutdown().await.unwrap();
     });
 }
+
 struct Events(tokio::sync::mpsc::Sender<McpClientEvent>);
+
 impl McpEventHandler for Events {
     fn receive<'a>(&'a self, event: McpClientEvent) -> McpFuture<'a, ()> {
         Box::pin(async move {
@@ -266,9 +272,11 @@ impl McpEventHandler for Events {
         })
     }
 }
+
 fn client(events: Option<Arc<dyn McpEventHandler>>, limits: McpClientLimits) -> NativeMcpClient {
     NativeMcpClient::new(McpClientConfig::new(limits, BTreeMap::new(), events).unwrap()).unwrap()
 }
+
 async fn open(client: &NativeMcpClient, principal: &str, generation: i64) -> McpClientSession {
     client
         .open(
@@ -286,6 +294,7 @@ struct HttpPeer {
     child: std::process::Child,
     port: u16,
 }
+
 impl HttpPeer {
     fn start(mode: &str, get: &str) -> Self {
         use std::io::BufRead;
@@ -308,6 +317,7 @@ impl HttpPeer {
             port: port.trim().parse().unwrap(),
         }
     }
+
     async fn open(&self, client: &NativeMcpClient) -> McpClientSession {
         client
             .open(
@@ -334,6 +344,7 @@ impl HttpPeer {
             .unwrap()
     }
 }
+
 impl Drop for HttpPeer {
     fn drop(&mut self) {
         let _ = self.child.kill();
@@ -486,6 +497,7 @@ fn completed_post_sse_does_not_claim_delivery_of_split_post_result_events() {
 }
 
 struct Clock(std::sync::atomic::AtomicI64);
+
 impl htlk_runtime::clock::CoordinatorClock for Clock {
     fn now_ms(&self) -> Result<i64, htlk_runtime::failure::RuntimeFailure> {
         Ok(self.0.load(std::sync::atomic::Ordering::SeqCst))

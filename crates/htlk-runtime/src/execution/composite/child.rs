@@ -1,6 +1,7 @@
 //! Resolve and open one task or loop body after checking its preconditions.
 use super::*;
 use htlk_executable::{ExecutionLimits, Scope};
+
 struct Child<'a> {
     definition: Digest,
     iteration: Option<u64>,
@@ -10,11 +11,13 @@ struct Child<'a> {
     id: ScopeInstanceId,
     invocation: InvocationId,
 }
+
 struct Timing {
     effective: ExecutionLimits,
     now: i64,
     deadline: i64,
 }
+
 impl Composite<'_> {
     pub(super) async fn open(&self) -> Result<bool, RuntimeError> {
         let child = self.child()?;
@@ -44,6 +47,7 @@ impl Composite<'_> {
         }
         self.publish(&child, pre.influence).await
     }
+
     async fn publish(
         &self,
         child: &Child<'_>,
@@ -70,6 +74,7 @@ impl Composite<'_> {
         .await?;
         Ok(true)
     }
+
     fn child(&self) -> Result<Child<'_>, RuntimeError> {
         let Self {
             runtime,
@@ -115,6 +120,7 @@ impl Composite<'_> {
             invocation,
         })
     }
+
     async fn pending(&self, id: ScopeInstanceId) -> Result<Option<StoredRecord>, RuntimeError> {
         let Self { runtime, lease, .. } = *self;
         match runtime
@@ -128,6 +134,7 @@ impl Composite<'_> {
             Err(error) => Err(error.into()),
         }
     }
+
     async fn reject(
         &self,
         child: &Child<'_>,
@@ -191,6 +198,7 @@ impl Composite<'_> {
         .await?;
         Ok(true)
     }
+
     async fn timing(&self, target: &Scope) -> Result<Timing, RuntimeError> {
         let Self { runtime, record, .. } = *self;
         let inherited = ExecutionLimits::from_value(
@@ -206,6 +214,7 @@ impl Composite<'_> {
         let deadline = deadline(record, &effective, now)?;
         Ok(Timing { deadline, effective, now })
     }
+
     fn payload(
         &self,
         child: &Child<'_>,
@@ -271,6 +280,7 @@ impl Composite<'_> {
         Ok(payload)
     }
 }
+
 fn deadline(
     record: &StoredRecord,
     effective: &ExecutionLimits,
@@ -285,6 +295,7 @@ fn deadline(
         .min(number(&record.payload, "deadline_ms")?);
     Ok(deadline)
 }
+
 fn iteration(record: &StoredRecord) -> Result<u64, RuntimeError> {
     Ok(map(&record.payload)?
         .get("iteration")
@@ -297,6 +308,7 @@ fn iteration(record: &StoredRecord) -> Result<u64, RuntimeError> {
         })
         .unwrap_or(0))
 }
+
 impl Child<'_> {
     fn carried(&self, record: &StoredRecord) -> Result<Vec<(String, Value)>, RuntimeError> {
         let Self {
@@ -324,6 +336,7 @@ impl Child<'_> {
         }
         Ok(carried)
     }
+
     fn link(&self, record: &StoredRecord) -> Result<Value, RuntimeError> {
         let Self { id, iteration, .. } = *self;
         let mut node_payload = replace(

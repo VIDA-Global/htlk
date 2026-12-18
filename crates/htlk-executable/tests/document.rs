@@ -6,9 +6,11 @@ use htlk_executable::{
     digest::Digest,
     *,
 };
+
 fn d(n: u8) -> Digest {
     Digest::from_bytes([n; 32])
 }
+
 fn policy_fields() -> PolicyFields {
     PolicyFields {
         cost_unit: "credits".into(),
@@ -32,6 +34,7 @@ fn policy_fields() -> PolicyFields {
         maximum_expanded_nodes: 1000,
     }
 }
+
 fn base(l: &Limits) -> DocumentFields {
     let policy = PolicyDocument::new(policy_fields(), l).unwrap();
     let engine = EngineIdentity::new("engine".into(), "1".into(), "1".into(), d(0), l).unwrap();
@@ -51,6 +54,7 @@ fn base(l: &Limits) -> DocumentFields {
         .insert(policy.digest(), policy.document().clone());
     f
 }
+
 fn replace(v: &Value, key: &str, replacement: Option<Value>) -> Value {
     let Value::Map(m) = v else {
         panic!()
@@ -65,6 +69,7 @@ fn replace(v: &Value, key: &str, replacement: Option<Value>) -> Value {
     }
     Value::Map(Map::try_from_entries(fields).unwrap())
 }
+
 #[test]
 fn policy_is_exact_jcs_with_closed_positive_fields_and_required_defaults() {
     let l = Limits::default();
@@ -217,6 +222,7 @@ fn document_stage_errors_preserve_typed_causes_and_safe_display() {
         assert!(!error.to_string().is_empty());
     }
 }
+
 #[test]
 fn document_and_envelope_round_trip_with_strict_field_shapes() {
     let l = Limits::default();
@@ -267,6 +273,7 @@ fn document_and_envelope_round_trip_with_strict_field_shapes() {
     trailing.push(0);
     assert!(Doc::decode(&trailing, &l).is_err());
 }
+
 #[test]
 fn record_keys_and_canonical_json_bytes_are_assertions() {
     let l = Limits::default();
@@ -299,6 +306,7 @@ fn record_keys_and_canonical_json_bytes_are_assertions() {
         assert!(Doc::from_value(&replace(&value, "documents", Some(docs)), &l).is_err());
     }
 }
+
 #[test]
 fn unresolved_semantic_references_remain_representable() {
     let l = Limits::default();
@@ -308,6 +316,7 @@ fn unresolved_semantic_references_remain_representable() {
     let doc = Doc::new(f, &l).unwrap();
     assert_eq!(Doc::decode(&doc.encode(&l).unwrap(), &l).unwrap(), doc);
 }
+
 #[test]
 fn aggregate_limits_and_embedded_json_limits_are_rechecked() {
     let l = Limits::default();
@@ -345,6 +354,7 @@ fn aggregate_limits_and_embedded_json_limits_are_rechecked() {
         Err(Error::Json(_))
     ));
 }
+
 fn depth_exercise() {
     let l = Limits {
         max_depth: 128,
@@ -373,6 +383,7 @@ fn depth_exercise() {
     assert!(doc.encode(&smaller).is_err());
     assert!(Doc::decode(&bytes, &smaller).is_err());
 }
+
 #[test]
 fn document_on_controlled_stacks() {
     const CHILD: &str = "HTLK_DOCUMENT_DEPTH_STACK";

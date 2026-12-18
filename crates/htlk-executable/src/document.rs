@@ -31,6 +31,7 @@ pub struct DocumentFields {
     /// Exact JCS documents keyed by their raw SHA-256 identity.
     pub documents: BTreeMap<Digest, JsonDocument>,
 }
+
 impl DocumentFields {
     /// Starts authored fields with empty definition tables.
     pub fn new(graph_id: String, profile: ExecutionProfile, root_scope: Digest) -> Self {
@@ -55,6 +56,7 @@ impl DocumentFields {
 pub struct CanonicalDocument {
     fields: Box<DocumentFields>,
 }
+
 impl CanonicalDocument {
     /// Bounds the complete representation and checks its asserted record keys.
     /// Semantically invalid but representable documents remain analyzable.
@@ -67,14 +69,17 @@ impl CanonicalDocument {
         result.validate_keys(limits)?;
         Ok(result)
     }
+
     /// Current canonical document version.
     pub const fn ir_version(&self) -> &'static str {
         "0.1"
     }
+
     /// Borrows the immutable document tables and metadata.
     pub fn fields(&self) -> &DocumentFields {
         &self.fields
     }
+
     /// Produces canonical data under this call's resource ceilings.
     ///
     /// # Errors
@@ -95,6 +100,7 @@ impl CanonicalDocument {
         b.external_data(f, limits)?;
         b.finish()
     }
+
     /// Encodes one complete canonical document.
     ///
     /// # Errors
@@ -102,6 +108,7 @@ impl CanonicalDocument {
     pub fn encode(&self, limits: &Limits) -> Result<Vec<u8>, DocumentError> {
         Ok(cbor::encode(&self.to_value(limits)?, limits)?)
     }
+
     /// Wraps the document in its canonical fingerprinted envelope.
     ///
     /// # Errors
@@ -109,6 +116,7 @@ impl CanonicalDocument {
     pub fn envelope(&self, limits: &Limits) -> Result<ExecutableEnvelope, DocumentError> {
         Ok(ExecutableEnvelope::new(self.encode(limits)?, limits)?)
     }
+
     /// Decodes exactly one canonical document, checking representation and keys.
     ///
     /// # Errors
@@ -116,6 +124,7 @@ impl CanonicalDocument {
     pub fn decode(bytes: &[u8], limits: &Limits) -> Result<Self, DocumentError> {
         Self::parse(&cbor::decode(bytes, limits)?, limits)
     }
+
     /// Parses bounded canonical data without repairing noncanonical records.
     ///
     /// # Errors
@@ -124,6 +133,7 @@ impl CanonicalDocument {
         cbor::encode(value, limits)?;
         Self::parse(value, limits)
     }
+
     /// Decodes the opaque payload of an already checked envelope.
     ///
     /// # Errors
@@ -134,6 +144,7 @@ impl CanonicalDocument {
     ) -> Result<Self, DocumentError> {
         Self::decode(envelope.payload(), limits)
     }
+
     fn parse(value: &Value, l: &Limits) -> Result<Self, DocumentError> {
         let m = checked_document(value)?;
         let get = |key| m.get(key).expect("closed required fields checked");
@@ -147,6 +158,7 @@ impl CanonicalDocument {
         f.parse_external_data(m, l)?;
         Self::new(f, l)
     }
+
     fn validate_keys(&self, l: &Limits) -> Result<(), DocumentError> {
         let f = &self.fields;
 
@@ -159,6 +171,7 @@ impl CanonicalDocument {
         check_keys(&f.documents, "JSON document", |v| Ok(v.digest()))
     }
 }
+
 fn check_keys<T>(
     entries: &BTreeMap<Digest, T>,
     site: &'static str,
@@ -171,6 +184,7 @@ fn check_keys<T>(
     }
     Ok(())
 }
+
 fn checked_document(value: &Value) -> Result<&Map, DocumentError> {
     const FIELDS: [&str; 10] = [
         "bindings",
@@ -199,6 +213,7 @@ fn checked_document(value: &Value) -> Result<&Map, DocumentError> {
     }
     Ok(m)
 }
+
 fn definitions<T, E>(
     m: &Map,
     name: &str,
@@ -214,6 +229,7 @@ where
     }
     Ok(result)
 }
+
 impl DocumentFields {
     fn parse_definitions(&mut self, m: &Map, l: &Limits) -> Result<(), DocumentError> {
         self.scopes = definitions(m, "scopes", l, Scope::from_value)?;
@@ -222,6 +238,7 @@ impl DocumentFields {
         self.libraries = definitions(m, "libraries", l, Library::from_value)?;
         Ok(())
     }
+
     fn parse_external_data(&mut self, m: &Map, l: &Limits) -> Result<(), DocumentError> {
         let get = |key| m.get(key).expect("closed required fields checked");
         for (key, v) in map(get("schema_uris"))?.iter() {
@@ -238,6 +255,7 @@ impl DocumentFields {
         Ok(())
     }
 }
+
 fn validate_uri(uri: &str) -> Result<(), DocumentError> {
     let parsed = url::Url::parse(uri).map_err(|_| DocumentError::InvalidSchemaUri)?;
     if parsed.fragment().is_some()
@@ -262,10 +280,12 @@ fn validate_uri(uri: &str) -> Result<(), DocumentError> {
     }
     Ok(())
 }
+
 struct Builder<'a> {
     accounting: RecordAccounting<'a>,
     fields: Vec<(String, Value)>,
 }
+
 impl<'a> Builder<'a> {
     fn header(&mut self, f: &DocumentFields, limits: &Limits) -> Result<(), DocumentError> {
         self.text("ir_version", "0.1")?;
@@ -273,6 +293,7 @@ impl<'a> Builder<'a> {
         self.child("profile", f.profile.to_value(limits)?)?;
         self.text("root_scope", &f.root_scope.to_string())
     }
+
     fn definitions(&mut self, f: &DocumentFields, limits: &Limits) -> Result<(), DocumentError> {
         self.table(
             "scopes",
@@ -305,6 +326,7 @@ impl<'a> Builder<'a> {
 
         Ok(())
     }
+
     fn external_data(&mut self, f: &DocumentFields, limits: &Limits) -> Result<(), DocumentError> {
         self.table(
             "schema_uris",
@@ -336,6 +358,7 @@ impl<'a> Builder<'a> {
 
         Ok(())
     }
+
     fn new(l: &'a Limits) -> Result<Self, DocumentError> {
         let mut accounting = RecordAccounting::new(l)?;
         accounting.collection(10, 0)?;
@@ -344,21 +367,25 @@ impl<'a> Builder<'a> {
             fields: Vec::new(),
         })
     }
+
     fn push(&mut self, key: &str, v: Value) -> Result<(), DocumentError> {
         self.fields.try_reserve(1).map_err(allocation)?;
         self.fields.push((owned(key)?, v));
         Ok(())
     }
+
     fn text(&mut self, key: &str, v: &str) -> Result<(), DocumentError> {
         self.accounting.text(key, 1)?;
         self.accounting.text(v, 1)?;
         self.push(key, Value::Text(owned(v)?))
     }
+
     fn child(&mut self, key: &str, v: Value) -> Result<(), DocumentError> {
         self.accounting.text(key, 1)?;
         self.accounting.value(&v, 1)?;
         self.push(key, v)
     }
+
     fn table(
         &mut self,
         key: &str,
@@ -377,19 +404,23 @@ impl<'a> Builder<'a> {
         }
         self.push(key, Value::Map(Map::try_from_entries(pairs)?))
     }
+
     fn finish(self) -> Result<Value, DocumentError> {
         Ok(Value::Map(Map::try_from_entries(self.fields)?))
     }
 }
+
 fn owned(s: &str) -> Result<String, DocumentError> {
     let mut v = String::new();
     v.try_reserve_exact(s.len()).map_err(allocation)?;
     v.push_str(s);
     Ok(v)
 }
+
 fn allocation(_: std::collections::TryReserveError) -> DocumentError {
     DocumentError::AllocationFailed
 }
+
 fn check(n: usize, maximum: usize, limit: LimitKind) -> Result<(), DocumentError> {
     if n > maximum {
         Err(DocumentError::LimitExceeded { limit, maximum })
@@ -397,6 +428,7 @@ fn check(n: usize, maximum: usize, limit: LimitKind) -> Result<(), DocumentError
         Ok(())
     }
 }
+
 fn map(v: &Value) -> Result<&Map, DocumentError> {
     if let Value::Map(v) = v {
         Ok(v)
@@ -404,6 +436,7 @@ fn map(v: &Value) -> Result<&Map, DocumentError> {
         Err(DocumentError::InvalidShape("map"))
     }
 }
+
 fn text(v: &Value) -> Result<&str, DocumentError> {
     if let Value::Text(v) = v {
         Ok(v)
@@ -411,6 +444,7 @@ fn text(v: &Value) -> Result<&str, DocumentError> {
         Err(DocumentError::InvalidShape("text"))
     }
 }
+
 fn digest(v: &Value) -> Result<Digest, DocumentError> {
     Ok(text(v)?.parse()?)
 }
@@ -464,6 +498,7 @@ pub enum DocumentError {
     /// Fallible allocation failed.
     AllocationFailed,
 }
+
 macro_rules! convert {
     ($ty:ty,$variant:ident) => {
         impl From<$ty> for DocumentError {
@@ -481,6 +516,7 @@ convert!(crate::ExpressionError, Expression);
 convert!(TypeError, Type);
 convert!(ParseDigestError, Digest);
 convert!(JsonError, Json);
+
 impl From<EncodingLimitError> for DocumentError {
     fn from(e: EncodingLimitError) -> Self {
         Self::LimitExceeded {
@@ -489,11 +525,13 @@ impl From<EncodingLimitError> for DocumentError {
         }
     }
 }
+
 impl fmt::Display for DocumentError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "canonical document error: {self:?}")
     }
 }
+
 impl std::error::Error for DocumentError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {

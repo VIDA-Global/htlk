@@ -19,6 +19,7 @@ pub struct ModuleRef {
     /// Exact manifest module key.
     pub module_path: String,
 }
+
 /// Compiler input manifest; format version is always 0.1.
 #[derive(Clone, Debug)]
 pub struct SourcePackageManifest {
@@ -31,6 +32,7 @@ pub struct SourcePackageManifest {
     /// Direct package aliases to exact supplied identities.
     pub dependencies: BTreeMap<String, Digest>,
 }
+
 /// One immutable-by-request source snapshot.
 #[derive(Clone, Debug)]
 pub struct SourcePackage {
@@ -39,6 +41,7 @@ pub struct SourcePackage {
     /// Source paths to complete decoded source strings.
     pub sources: BTreeMap<String, String>,
 }
+
 /// Closed supplied package dependency closure. No source discovery is performed.
 #[derive(Clone, Debug)]
 pub struct SourceBundle {
@@ -47,11 +50,13 @@ pub struct SourceBundle {
     /// Exact package identities and contents.
     pub packages: BTreeMap<Digest, SourcePackage>,
 }
+
 fn object(entries: impl IntoIterator<Item = (String, Value)>) -> Result<Value> {
     Ok(Value::Map(
         Map::try_from_entries(entries).map_err(|e| fail("C_SOURCE_BUNDLE", e))?,
     ))
 }
+
 impl SourcePackage {
     /// Computes the exact source identity, including comments and line endings.
     ///
@@ -118,6 +123,7 @@ impl SourcePackage {
         Ok(hash_bytes(&bytes))
     }
 }
+
 impl SourceBundle {
     /// Parses duplicate-aware JSON records without filesystem or registry access.
     /// Full snapshot validation is performed by every compiler request.
@@ -137,6 +143,7 @@ impl SourceBundle {
             e
         })
     }
+
     fn parse(v: &Value) -> Result<Self> {
         let b = header(v)?;
         let entry = entry_ref(field(b, "entry")?)?;
@@ -147,6 +154,7 @@ impl SourceBundle {
         }
         Ok(Self { entry, packages })
     }
+
     pub(crate) fn validate(&self, c: &Compiler) -> Result<()> {
         let f = &c.config.frontend;
         if self.packages.len() > f.max_packages {
@@ -182,6 +190,7 @@ impl SourceBundle {
         self.module(&self.entry)?;
         Ok(())
     }
+
     fn package_visit(
         &self,
         pin: Digest,
@@ -246,6 +255,7 @@ impl SourceBundle {
         reached.insert(pin, height);
         Ok(height)
     }
+
     pub(crate) fn module(&self, r: &ModuleRef) -> Result<(&str, SourceLocation)> {
         let p = self
             .packages
@@ -272,12 +282,15 @@ impl SourceBundle {
         ))
     }
 }
+
 pub(crate) fn module_path(s: &str) -> bool {
     !s.is_empty() && s.split('/').all(|p| p.parse::<Identifier>().is_ok())
 }
+
 fn source_path_valid(s: &str) -> bool {
     s.strip_suffix(".htlk").is_some_and(module_path)
 }
+
 pub(crate) fn bundle_error(code: &str, message: &str, path: &str) -> crate::CompilationFailure {
     let mut e = fail(code, message);
     e.diagnostics[0].location = DiagnosticLocation::SourceBundlePath(path.into());
@@ -296,6 +309,7 @@ fn header(v: &Value) -> Result<&Map> {
     }
     Ok(b)
 }
+
 fn entry_ref(v: &Value) -> Result<ModuleRef> {
     let entry = closed(v, &["package_digest", "module_path"], &[])?;
     let entry = ModuleRef {
@@ -306,6 +320,7 @@ fn entry_ref(v: &Value) -> Result<ModuleRef> {
     };
     Ok(entry)
 }
+
 fn package(pin: &str, p: &Value) -> Result<(Digest, SourcePackage)> {
     let p = closed(p, &["manifest", "sources"], &[])?;
     let m = manifest(field(p, "manifest")?)?;
@@ -321,6 +336,7 @@ fn package(pin: &str, p: &Value) -> Result<(Digest, SourcePackage)> {
         },
     ))
 }
+
 fn metadata(
     m: &Map,
     modules: BTreeMap<String, String>,
@@ -333,6 +349,7 @@ fn metadata(
         dependencies,
     })
 }
+
 fn manifest(v: &Value) -> Result<&Map> {
     let m = closed(
         v,
@@ -350,12 +367,14 @@ fn manifest(v: &Value) -> Result<&Map> {
     }
     Ok(m)
 }
+
 fn strings(m: &Map, key: &str) -> Result<BTreeMap<String, String>> {
     map(field(m, key)?)?
         .iter()
         .map(|(k, v)| Ok((k.into(), text(v)?.into())))
         .collect()
 }
+
 fn dependencies(m: &Map) -> Result<BTreeMap<String, Digest>> {
     map(field(m, "dependencies")?)?
         .iter()
@@ -367,11 +386,13 @@ fn dependencies(m: &Map) -> Result<BTreeMap<String, Digest>> {
         })
         .collect()
 }
+
 #[derive(Default)]
 struct Totals {
     bytes: usize,
     modules: usize,
 }
+
 impl Totals {
     fn validate(&mut self, c: &Compiler, pin: &Digest, p: &SourcePackage) -> Result<()> {
         self.check_manifest(&p.manifest, &c.config.frontend)?;
@@ -391,6 +412,7 @@ impl Totals {
         }
         Ok(())
     }
+
     fn check_manifest(
         &mut self,
         m: &SourcePackageManifest,
@@ -415,6 +437,7 @@ impl Totals {
         }
         Ok(())
     }
+
     fn check_sources(&mut self, c: &Compiler, pin: &Digest, p: &SourcePackage) -> Result<()> {
         let m = &p.manifest;
         let f = &c.config.frontend;
@@ -443,6 +466,7 @@ impl Totals {
         Ok(())
     }
 }
+
 fn check_paths(p: &SourcePackage) -> Result<()> {
     let m = &p.manifest;
     // Typed callers do not pass through the JSON ingress ceiling.

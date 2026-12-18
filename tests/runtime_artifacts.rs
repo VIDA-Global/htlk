@@ -26,6 +26,7 @@ use support::{catalogs, native_compiler};
 struct Policy {
     read: AtomicBool,
 }
+
 impl RuntimePolicy for Policy {
     fn authorize(
         &self,
@@ -41,6 +42,7 @@ impl RuntimePolicy for Policy {
         }
         Ok(())
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -51,6 +53,7 @@ impl RuntimePolicy for Policy {
         Ok(SecurityLabels::default())
     }
 }
+
 struct Fixture {
     runtime: Runtime,
     store: SqliteStore,
@@ -59,6 +62,7 @@ struct Fixture {
     run: RunId,
     lease: RunLease,
 }
+
 impl Fixture {
     async fn new() -> Self {
         let (compiler, registry) = native_compiler();
@@ -113,6 +117,7 @@ impl Fixture {
             lease,
         }
     }
+
     fn prepare(&self, port: &str, value: &Value) -> PreparedArtifact {
         let fields = self.graph.document().fields();
         let ty = fields.scopes[&fields.root_scope]
@@ -123,6 +128,7 @@ impl Fixture {
             .value_type();
         self.prepare_as(port, ty, value)
     }
+
     fn prepare_as(&self, port: &str, ty: &ValueType, value: &Value) -> PreparedArtifact {
         PreparedArtifact::new(
             &self.graph,
@@ -143,6 +149,7 @@ impl Fixture {
         )
         .unwrap()
     }
+
     async fn accept(&self, artifact: &PreparedArtifact, command: &str) {
         let metadata = artifact.metadata();
         self.store
@@ -173,6 +180,7 @@ impl Fixture {
             .unwrap();
     }
 }
+
 fn context(name: &str) -> HostContext {
     HostContext::new(name.into(), &Limits::default()).unwrap()
 }

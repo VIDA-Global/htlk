@@ -36,6 +36,7 @@ pub enum ArtifactProducer {
         port: Identifier,
     },
 }
+
 impl ArtifactProducer {
     fn identity(&self, content: ValueDigest, limits: &Limits) -> Result<ArtifactId, ArtifactError> {
         Ok(match self {
@@ -49,6 +50,7 @@ impl ArtifactProducer {
             },
         })
     }
+
     fn to_value(&self, limits: &Limits) -> Result<Value, ArtifactError> {
         let fields = match self {
             Self::RunInput {
@@ -81,6 +83,7 @@ impl ArtifactProducer {
             .map_err(|_| ArtifactError::Limit)?;
         Ok(value)
     }
+
     fn from_metadata(metadata: &Map, limits: &Limits) -> Result<Self, ArtifactError> {
         let value = field(metadata, "producer")?;
         let Value::Map(fields) = value else {
@@ -95,6 +98,7 @@ impl ArtifactProducer {
             _ => Err(ArtifactError::Shape),
         }
     }
+
     fn run_input(fields: &Map, limits: &Limits) -> Result<Self, ArtifactError> {
         let Value::Integer(extension) = field(fields, "extension_number")? else {
             return Err(ArtifactError::Shape);
@@ -106,12 +110,15 @@ impl ArtifactProducer {
         })
     }
 }
+
 pub(crate) mod access;
+
 fn parsed<T: std::str::FromStr>(fields: &Map, key: &str) -> Result<T, ArtifactError> {
     text(field(fields, key)?)?
         .parse()
         .map_err(|_| ArtifactError::Shape)
 }
+
 /// The immutable accepted-value facts from runtime §8. Fields are read-only;
 /// decoding is representation/integrity checking, not acceptance authority.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -126,44 +133,54 @@ pub struct ArtifactMetadata {
     accepted_at: i64,
     validation_profile: Digest,
 }
+
 impl ArtifactMetadata {
     /// Stable producer/provenance identity.
     pub const fn artifact_id(&self) -> ArtifactId {
         self.artifact_id
     }
+
     /// Original declared source type; binding to a new type never rewrites it.
     pub fn value_type(&self) -> &ValueType {
         &self.value_type
     }
+
     /// Typed content digest, independent of storage and producer.
     pub const fn content_digest(&self) -> ValueDigest {
         self.content_digest
     }
+
     /// SHA-256 of the immutable canonical value bytes, shared across source types.
     pub const fn storage_reference(&self) -> Digest {
         self.storage_reference
     }
+
     /// Exact original producer.
     pub fn producer(&self) -> &ArtifactProducer {
         &self.producer
     }
+
     /// Sorted unique accepted lineage IDs. Full per-port manifests remain separate.
     pub fn input_artifact_ids(&self) -> &[ArtifactId] {
         &self.input_artifact_ids
     }
+
     /// Trusted value/control protection frozen at acceptance.
     pub fn security_labels(&self) -> &SecurityLabels {
         &self.security_labels
     }
+
     /// Authoritative coordinator timestamp, not part of content identity.
     pub const fn accepted_at(&self) -> i64 {
         self.accepted_at
     }
+
     /// Origin executable fingerprint identifying the exact validation profile and
     /// retained schema/library closure under which this value was checked.
     pub const fn validation_profile(&self) -> Digest {
         self.validation_profile
     }
+
     /// Produces the exact bounded private artifact record.
     ///
     /// # Errors
@@ -212,6 +229,7 @@ impl ArtifactMetadata {
             .map_err(|_| ArtifactError::Limit)?;
         Ok(value)
     }
+
     /// Checks closed metadata, exact producer identity and canonical label/lineage
     /// sets. Actual acceptance and authorization come from authoritative storage.
     ///
@@ -233,6 +251,7 @@ impl ArtifactMetadata {
         metadata.check_identity(limits)?;
         Ok(metadata)
     }
+
     fn lineage(fields: &Map) -> Result<(i64, Vec<ArtifactId>), ArtifactError> {
         let Value::Integer(accepted_at) = field(fields, "accepted_at")? else {
             return Err(ArtifactError::Shape);
@@ -253,6 +272,7 @@ impl ArtifactMetadata {
         }
         Ok((*accepted_at, input_artifact_ids))
     }
+
     fn decode(
         fields: &Map,
         limits: &Limits,
@@ -271,6 +291,7 @@ impl ArtifactMetadata {
             validation_profile: parsed(fields, "validation_profile")?,
         })
     }
+
     fn check_identity(&self, limits: &Limits) -> Result<(), ArtifactError> {
         if self.producer.identity(self.content_digest, limits)? != self.artifact_id {
             return Err(ArtifactError::Integrity);
@@ -282,6 +303,7 @@ impl ArtifactMetadata {
         }
         Ok(())
     }
+
     /// Verifies canonical immutable bytes, raw storage hash and typed content hash
     /// without converting numbers or substituting a destination type.
     ///
@@ -301,6 +323,7 @@ impl ArtifactMetadata {
         Ok(value)
     }
 }
+
 /// Trusted coordinator inputs to artifact preparation. Labels/lineage must include
 /// all evaluated value, guard and boundary influences before publication.
 pub struct ArtifactInput<'a> {
@@ -317,12 +340,14 @@ pub struct ArtifactInput<'a> {
     /// Authoritative acceptance proposal timestamp.
     pub accepted_at: i64,
 }
+
 /// A fully type-checked proposal. Staging its immutable bytes does not publish an
 /// artifact; metadata and terminal outcome must be committed atomically.
 pub struct PreparedArtifact {
     metadata: ArtifactMetadata,
     bytes: Vec<u8>,
 }
+
 impl PreparedArtifact {
     /// Validates a proposed value against the admitted native schema/profile,
     /// computes separate content/provenance/blob identities and bounds metadata.
@@ -369,13 +394,16 @@ impl PreparedArtifact {
         metadata.to_value(limits)?;
         Ok(Self { metadata, bytes })
     }
+
     /// Borrows proposed immutable metadata; this does not establish acceptance.
     pub fn metadata(&self) -> &ArtifactMetadata {
         &self.metadata
     }
+
     pub(crate) fn bytes(&self) -> &[u8] {
         &self.bytes
     }
+
     pub(crate) fn metadata_at(&self, time: i64) -> Result<ArtifactMetadata, ArtifactError> {
         if time < 0 {
             return Err(ArtifactError::Shape);
@@ -385,6 +413,7 @@ impl PreparedArtifact {
         Ok(metadata)
     }
 }
+
 /// An authorized snapshot returned after checking current policy and byte integrity.
 #[derive(Clone, PartialEq)]
 pub struct AuthorizedValue {
@@ -393,6 +422,7 @@ pub struct AuthorizedValue {
     /// Original native value, not an ambient storage handle.
     pub value: Value,
 }
+
 impl fmt::Debug for AuthorizedValue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("AuthorizedValue")
@@ -401,6 +431,7 @@ impl fmt::Debug for AuthorizedValue {
             .finish()
     }
 }
+
 fn check_parents(parents: &[ArtifactId], limits: &Limits) -> Result<(), ArtifactError> {
     let mut accounting = RecordAccounting::new(limits)?;
     accounting
@@ -413,6 +444,7 @@ fn check_parents(parents: &[ArtifactId], limits: &Limits) -> Result<(), Artifact
     }
     Ok(())
 }
+
 fn text(value: &Value) -> Result<&str, ArtifactError> {
     if let Value::Text(text) = value {
         Ok(text)
@@ -420,9 +452,11 @@ fn text(value: &Value) -> Result<&str, ArtifactError> {
         Err(ArtifactError::Shape)
     }
 }
+
 fn field<'a>(map: &'a Map, key: &str) -> Result<&'a Value, ArtifactError> {
     map.get(key).ok_or(ArtifactError::Shape)
 }
+
 /// Artifact proposal/record failure, retaining no submitted value bytes.
 #[derive(Debug)]
 #[non_exhaustive]
@@ -444,6 +478,7 @@ pub enum ArtifactError {
     /// Source type representation failed.
     Type(htlk_executable::TypeError),
 }
+
 impl ArtifactError {
     /// Contextual classification for input/output preparation vs stored integrity.
     pub fn code(&self, boundary: FailureBoundary) -> FailureCode {
@@ -475,6 +510,7 @@ impl ArtifactError {
         }
     }
 }
+
 impl fmt::Display for ArtifactError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
@@ -489,6 +525,7 @@ impl fmt::Display for ArtifactError {
         })
     }
 }
+
 impl std::error::Error for ArtifactError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
@@ -501,26 +538,31 @@ impl std::error::Error for ArtifactError {
         }
     }
 }
+
 impl From<EvaluationError> for ArtifactError {
     fn from(e: EvaluationError) -> Self {
         Self::Value(e)
     }
 }
+
 impl From<cbor::Error> for ArtifactError {
     fn from(e: cbor::Error) -> Self {
         Self::Codec(e)
     }
 }
+
 impl From<IdentityError> for ArtifactError {
     fn from(e: IdentityError) -> Self {
         Self::Identity(e)
     }
 }
+
 impl From<RuntimeRecordError> for ArtifactError {
     fn from(e: RuntimeRecordError) -> Self {
         Self::Record(e)
     }
 }
+
 impl From<htlk_executable::TypeError> for ArtifactError {
     fn from(e: htlk_executable::TypeError) -> Self {
         Self::Type(e)

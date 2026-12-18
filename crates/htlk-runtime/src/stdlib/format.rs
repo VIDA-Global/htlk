@@ -37,9 +37,11 @@ library!("htlk.format","format.rs",
     };
     is_semver(string) -> boolean = |a,_,m| boolean(semver::Version::parse(text(a,0,m)?).is_ok());
 );
+
 fn hex(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
+
 fn uuid(s: &str, version: Option<u8>) -> bool {
     s.len() == 36
         && s.bytes().enumerate().all(|(i, b)| {

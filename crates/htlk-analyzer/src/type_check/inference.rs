@@ -1,5 +1,6 @@
 //! Static inference and expression-local constraints.
 use super::*;
+
 impl Checker<'_> {
     pub(super) fn infer(
         &mut self,
@@ -51,6 +52,7 @@ impl Checker<'_> {
             _ => self.infer_leaf(expr, path, depth),
         }
     }
+
     #[inline(never)]
     fn record_node(
         &mut self,
@@ -72,6 +74,7 @@ impl Checker<'_> {
         });
         Ok(())
     }
+
     #[inline(never)]
     fn schema_origin_flag(
         &mut self,
@@ -101,6 +104,7 @@ impl Checker<'_> {
         }
         Ok(derived)
     }
+
     #[inline(never)]
     fn infer_leaf(
         &mut self,
@@ -130,6 +134,7 @@ impl Checker<'_> {
 
         Ok(Port::new(T::builtin(P::Regex), true))
     }
+
     fn infer_reference(
         &mut self,
         source: &ValueReference,
@@ -147,6 +152,7 @@ impl Checker<'_> {
         let port = self.copy_port(port)?;
         self.project_path(port, steps, path, depth, false)
     }
+
     fn infer_outcome(
         &mut self,
         node: &Identifier,
@@ -167,6 +173,7 @@ impl Checker<'_> {
         };
         Ok(Port::new(ty, true))
     }
+
     #[inline(never)]
     fn infer_get(
         &mut self,
@@ -186,6 +193,7 @@ impl Checker<'_> {
 
         self.project_path(port, steps, path, depth, schema_context)
     }
+
     fn check_constructor(
         &mut self,
         value: &Expression,
@@ -221,6 +229,7 @@ impl Checker<'_> {
         }
         Ok(())
     }
+
     fn project_path(
         &mut self,
         mut port: Port,
@@ -240,6 +249,7 @@ impl Checker<'_> {
         }
         Ok(port)
     }
+
     #[inline(never)]
     fn infer_not(
         &mut self,
@@ -252,6 +262,7 @@ impl Checker<'_> {
         self.require(&port, T::builtin(P::Boolean), &child)?;
         Ok(Port::new(T::builtin(P::Boolean), true))
     }
+
     #[inline(never)]
     fn infer_binary(
         &mut self,
@@ -268,6 +279,7 @@ impl Checker<'_> {
         self.binary_constraints(operator, &left, &right, [&lp, &rp], path)?;
         Ok(Port::new(T::builtin(P::Boolean), true))
     }
+
     #[inline(never)]
     fn binary_constraints(
         &mut self,
@@ -288,12 +300,14 @@ impl Checker<'_> {
         }
         Ok(())
     }
+
     fn require_present(&mut self, port: &Port, path: &[usize]) -> Result<(), ExpressionTypeError> {
         if !port.required() {
             self.add_check(path, RuntimeTypeCheckKind::Present)?;
         }
         Ok(())
     }
+
     fn constrain_comparison(
         &mut self,
         left: &Port,
@@ -315,6 +329,7 @@ impl Checker<'_> {
         ));
         Ok(())
     }
+
     #[inline(never)]
     fn infer_list(
         &mut self,
@@ -348,6 +363,7 @@ impl Checker<'_> {
         }
         Ok(types)
     }
+
     #[inline(never)]
     fn infer_record(
         &mut self,
@@ -364,6 +380,7 @@ impl Checker<'_> {
         }
         Ok(Port::new(self.make(K::Record(result))?, true))
     }
+
     #[inline(never)]
     fn infer_core(
         &mut self,
@@ -386,6 +403,7 @@ impl Checker<'_> {
         }
         Ok(Port::new(T::builtin(P::Integer), true))
     }
+
     #[inline(never)]
     fn infer_render(
         &mut self,
@@ -416,6 +434,7 @@ impl Checker<'_> {
         Ok(Port::new(T::builtin(P::String), true))
     }
 }
+
 fn literal_type(literal: &L) -> P {
     match literal {
         L::String(_) => P::String,

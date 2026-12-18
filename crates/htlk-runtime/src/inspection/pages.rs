@@ -1,5 +1,6 @@
 //! Apply discovery before loading, then enforce structure access on each candidate.
 use super::*;
+
 impl Inspector {
     /// Page one entity family or the bounded decoded active definition document.
     /// Denied discovery/structure candidates are omitted without copying payloads.
@@ -25,6 +26,7 @@ impl Inspector {
             next: next.map(|n| self.cursor(snapshot.position(), query, n)),
         })
     }
+
     async fn visible_entities(
         &self,
         context: &InspectionContext,
@@ -44,6 +46,7 @@ impl Inspector {
         }
         Ok(items)
     }
+
     async fn visible_summary(
         &self,
         context: &InspectionContext,
@@ -63,6 +66,7 @@ impl Inspector {
         }
         Ok(None)
     }
+
     /// Follow exactly one authored or recorded relation. Candidate scans and
     /// direct-edge pages are bounded, reauthorize both endpoints, and never fetch blobs.
     ///
@@ -103,6 +107,7 @@ impl Inspector {
             next: next.map(|n| self.cursor(snapshot.position(), query, n)),
         })
     }
+
     async fn authorized_source(
         &self,
         context: &InspectionContext,
@@ -113,6 +118,7 @@ impl Inspector {
         self.authorize_structure(context, snapshot, source, &selected)?;
         Ok(selected)
     }
+
     async fn visible_relations(
         &self,
         context: &InspectionContext,
@@ -138,6 +144,7 @@ impl Inspector {
         }
         Ok(items)
     }
+
     async fn visible_target(
         &self,
         context: &InspectionContext,

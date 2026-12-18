@@ -1,5 +1,6 @@
 //! Trusted configuration and snapshot checks before semantic analysis.
 use super::*;
+
 pub(super) fn config(config: &CompilerConfig) -> Result<()> {
     config
         .limits
@@ -22,6 +23,7 @@ pub(super) fn config(config: &CompilerConfig) -> Result<()> {
     libraries(config)?;
     result_policies(config)
 }
+
 fn limits(config: &CompilerConfig) -> Result<()> {
     let f = &config.frontend;
     if [
@@ -43,6 +45,7 @@ fn limits(config: &CompilerConfig) -> Result<()> {
     }
     Ok(())
 }
+
 fn libraries(config: &CompilerConfig) -> Result<()> {
     for (id, library) in &config.libraries {
         if id != &library.implementation_digest() {
@@ -58,6 +61,7 @@ fn libraries(config: &CompilerConfig) -> Result<()> {
     }
     Ok(())
 }
+
 fn result_policies(config: &CompilerConfig) -> Result<()> {
     for policy in config.mcp_result_policies.values() {
         policy
@@ -80,6 +84,7 @@ fn result_policies(config: &CompilerConfig) -> Result<()> {
     }
     Ok(())
 }
+
 impl Compiler {
     pub(super) fn admit(&self, f: &DocumentFields, catalogs: &MCPCatalogInputs) -> Result<()> {
         self.profile(f)?;
@@ -92,6 +97,7 @@ impl Compiler {
         }
         schemas(f, catalogs, &self.config.limits)
     }
+
     fn profile(&self, f: &DocumentFields) -> Result<()> {
         if f.profile != self.config.profile
             || f.documents.get(&self.config.policy.digest()) != Some(self.config.policy.document())
@@ -111,6 +117,7 @@ impl Compiler {
         }
         Ok(())
     }
+
     fn bindings(&self, f: &DocumentFields, catalogs: &MCPCatalogInputs) -> Result<()> {
         let l = &self.config.limits;
         for binding in f.bindings.values() {
@@ -133,6 +140,7 @@ impl Compiler {
         Ok(())
     }
 }
+
 fn embedded_roots(f: &DocumentFields, l: &Limits) -> Result<BTreeMap<String, Digest>> {
     let mut embedded = BTreeMap::new();
     for binding in f.bindings.values() {
@@ -153,6 +161,7 @@ fn embedded_roots(f: &DocumentFields, l: &Limits) -> Result<BTreeMap<String, Dig
     }
     Ok(embedded)
 }
+
 fn schemas(f: &DocumentFields, catalogs: &MCPCatalogInputs, l: &Limits) -> Result<()> {
     let embedded = embedded_roots(f, l)?;
     for (uri, id) in &f.schema_uris {
@@ -169,6 +178,7 @@ fn schemas(f: &DocumentFields, catalogs: &MCPCatalogInputs, l: &Limits) -> Resul
     }
     Ok(())
 }
+
 fn check_capabilities(limits: &ExecutionLimits, capabilities: CompilerCapabilities) -> Result<()> {
     if (limits.max_tokens().is_some() && !capabilities.hard_token_limit)
         || (limits.max_cost_units().is_some() && !capabilities.hard_cost_limit)

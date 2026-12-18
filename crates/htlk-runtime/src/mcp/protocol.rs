@@ -87,6 +87,7 @@ fn block_content(item: &Value, kind: ResultKind) -> Result<&Map, super::RuntimeF
         ResultKind::Tool => Ok(entry),
     }
 }
+
 pub(crate) fn content_binary(content: &Map, limits: &Limits) -> Result<(), McpValidationError> {
     match content.get("type") {
         Some(Value::Text(kind)) if kind == "image" || kind == "audio" => {
@@ -105,6 +106,7 @@ pub(crate) fn content_binary(content: &Map, limits: &Limits) -> Result<(), McpVa
     }
     Ok(())
 }
+
 fn base64_data(data: &str, limits: &Limits) -> Result<(), McpValidationError> {
     use std::io::Read;
     let mut decoder = base64::read::DecoderReader::new(
@@ -128,6 +130,7 @@ fn base64_data(data: &str, limits: &Limits) -> Result<(), McpValidationError> {
         }
     }
 }
+
 /// Checks a normalized McpResourceResult against its frozen binding and URI.
 /// This built-in type has the canonical wire name `McpResourceResult`.
 ///
@@ -149,6 +152,7 @@ pub fn validate_resource_snapshot(
     }
     Ok(())
 }
+
 fn check_request(binding: &McpBinding, requested_uri: &str) -> Result<(), McpValidationError> {
     match binding.kind() {
         McpBindingKind::Resource { uri } if uri == requested_uri => (),
@@ -157,6 +161,7 @@ fn check_request(binding: &McpBinding, requested_uri: &str) -> Result<(), McpVal
     }
     Ok(())
 }
+
 pub(crate) fn snapshot_shape<'a>(
     value: &'a Value,
     limits: &Limits,
@@ -183,6 +188,7 @@ pub(crate) fn snapshot_shape<'a>(
     }
     Ok(m)
 }
+
 fn snapshot_item(content: &Value) -> Result<(), McpValidationError> {
     let Value::Map(m) = content else {
         return Err(McpValidationError::SnapshotShape);
@@ -201,6 +207,7 @@ fn snapshot_item(content: &Value) -> Result<(), McpValidationError> {
     }
     Ok(())
 }
+
 fn closed<'a>(
     v: &'a Value,
     required: &[&str],
@@ -217,6 +224,7 @@ fn closed<'a>(
     }
     Ok(m)
 }
+
 fn text(v: Option<&Value>) -> Result<&str, McpValidationError> {
     if let Some(Value::Text(v)) = v {
         Ok(v)
@@ -224,6 +232,7 @@ fn text(v: Option<&Value>) -> Result<&str, McpValidationError> {
         Err(McpValidationError::SnapshotShape)
     }
 }
+
 fn digest(v: Option<&Value>) -> Result<Digest, McpValidationError> {
     text(v)?
         .parse()

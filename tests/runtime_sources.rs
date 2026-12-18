@@ -22,9 +22,11 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 use support::store::TestStore as SqliteStore;
+
 struct Policy {
     private: AtomicBool,
 }
+
 impl RuntimePolicy for Policy {
     fn authorize(
         &self,
@@ -42,6 +44,7 @@ impl RuntimePolicy for Policy {
         }
         Ok(())
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -51,6 +54,7 @@ impl RuntimePolicy for Policy {
     ) -> Result<SecurityLabels, RuntimeFailure> {
         Ok(SecurityLabels::default())
     }
+
     fn source_labels(
         &self,
         _: &HostContext,
@@ -64,6 +68,7 @@ impl RuntimePolicy for Policy {
         })
     }
 }
+
 async fn sources(
     runtime: &Runtime,
     context: &HostContext,
@@ -83,6 +88,7 @@ async fn sources(
         after = page.next;
     }
 }
+
 #[test]
 fn source_sidecars_preserve_identity_multiple_origins_join_paths_and_inherited_protection() {
     actix::System::new().block_on(async {

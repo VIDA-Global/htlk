@@ -7,6 +7,7 @@ use htlk_runtime::{HostContext, identity::RunId, mcp::client::*};
 use std::{collections::BTreeMap, sync::Arc};
 
 struct NeverCalled;
+
 impl McpClientHandler for NeverCalled {
     fn handle<'a>(
         &'a self,
@@ -16,6 +17,7 @@ impl McpClientHandler for NeverCalled {
         panic!("configuration must not dispatch host work")
     }
 }
+
 fn config(
     services: &[McpClientService],
 ) -> Result<McpClientConfig, htlk_runtime::failure::RuntimeFailure> {

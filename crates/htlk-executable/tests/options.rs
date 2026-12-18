@@ -11,6 +11,7 @@ fn record(fields: Vec<(&str, Value)>) -> Value {
         Map::try_from_entries(fields.into_iter().map(|(key, value)| (key.into(), value))).unwrap(),
     )
 }
+
 fn retry(attempts: Value, codes: Value, delays: Value) -> Value {
     record(vec![
         ("max_attempts", attempts),
@@ -18,6 +19,7 @@ fn retry(attempts: Value, codes: Value, delays: Value) -> Value {
         ("backoff_ms", delays),
     ])
 }
+
 fn texts(codes: &[&str]) -> Value {
     Value::Array(
         codes
@@ -26,6 +28,7 @@ fn texts(codes: &[&str]) -> Value {
             .collect(),
     )
 }
+
 fn integers(values: &[i64]) -> Value {
     Value::Array(values.iter().map(|n| Value::Integer(*n)).collect())
 }

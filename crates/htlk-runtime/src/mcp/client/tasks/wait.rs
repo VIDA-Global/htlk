@@ -1,5 +1,6 @@
 //! Bound polling cumulatively and retain interrupted replies during cancellation.
 use super::*;
+
 impl McpRemoteTask {
     /// Polls without status notifications. Stops at a final underlying reply, a
     /// status failure, or a finite request/byte/time bound. Local cancellation
@@ -40,9 +41,11 @@ impl McpRemoteTask {
         }
         Err(McpTaskError::Limit)
     }
+
     fn needs_result_stream(&self) -> bool {
         self.state.status.is_terminal() || self.state.status == McpTaskStatus::InputRequired
     }
+
     async fn wait_result(
         &mut self,
         limits: McpTaskLimits,
@@ -55,6 +58,7 @@ impl McpRemoteTask {
         }
         Ok(McpTaskWait::Result(result))
     }
+
     async fn cancel_after_wait(
         &mut self,
         limits: McpTaskLimits,
@@ -67,6 +71,7 @@ impl McpRemoteTask {
         })
     }
 }
+
 fn stop_observation(
     mut observed: McpTaskReply<McpTaskState>,
     bytes: &mut usize,
@@ -78,6 +83,7 @@ fn stop_observation(
     }
     (!matches!(observed.value, Ok(Some(_)))).then_some(observed)
 }
+
 fn step_limits(
     limits: McpTaskLimits,
     end: tokio::time::Instant,

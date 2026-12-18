@@ -456,6 +456,7 @@ fn chain_join() -> JoinSpec {
         }],
     }
 }
+
 fn pass(compiler: &Compiler, optional: bool) -> CanonicalDocument {
     let ty = if optional {
         "optional(string)"
@@ -471,6 +472,7 @@ fn pass(compiler: &Compiler, optional: bool) -> CanonicalDocument {
         .into_artifact()
         .canonical_document
 }
+
 #[test]
 fn repeated_joins_preserve_operand_definitions_and_are_self_contained() {
     let (compiler, _) = compiler();
@@ -504,6 +506,7 @@ fn repeated_joins_preserve_operand_definitions_and_are_self_contained() {
     assert_eq!(analysis.structural_summary().scope_depth(), 3);
     assert_eq!(analysis.structural_summary().expanded_nodes(), 4);
 }
+
 #[test]
 fn joins_reject_generated_collisions_double_bindings_and_unobservable_operands() {
     let (compiler, _) = compiler();
@@ -541,6 +544,7 @@ fn joins_reject_generated_collisions_double_bindings_and_unobservable_operands()
         "C_UNUSED_NODE"
     );
 }
+
 #[test]
 fn join_fanout_requiredness_is_combined_and_request_json_is_closed() {
     let (compiler, _) = compiler();

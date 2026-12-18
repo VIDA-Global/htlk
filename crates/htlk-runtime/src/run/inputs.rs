@@ -3,12 +3,14 @@ use super::*;
 use crate::Port;
 type Cached = BTreeMap<ArtifactId, (Arc<ArtifactMetadata>, Arc<Value>)>;
 type Frozen = (InputManifest, Vec<PreparedArtifact>, Option<RuntimeFailure>);
+
 pub(super) struct BoundInput {
     name: Identifier,
     value: Option<Arc<Value>>,
     source: Option<Arc<ArtifactMetadata>>,
     boundary_labels: SecurityLabels,
 }
+
 impl Admission<'_> {
     pub(super) async fn bind(&self) -> Result<Vec<BoundInput>, RuntimeError> {
         let root = self.root();
@@ -40,6 +42,7 @@ impl Admission<'_> {
         }
         Ok(bound)
     }
+
     async fn resolve(
         &self,
         name: &Identifier,
@@ -61,6 +64,7 @@ impl Admission<'_> {
             },
         })
     }
+
     async fn read(
         &self,
         id: ArtifactId,
@@ -74,6 +78,7 @@ impl Admission<'_> {
         cached.insert(id, pair.clone());
         Ok(pair)
     }
+
     fn validate(
         &self,
         budget: &mut RecordAccounting<'_>,
@@ -93,6 +98,7 @@ impl Admission<'_> {
         .map(|_| ())
         .map_err(|e| RuntimeError::failure(FailureCode::for_evaluation(&e, FailureBoundary::Input)))
     }
+
     pub(super) fn freeze(
         &self,
         run_id: &RunId,
@@ -132,6 +138,7 @@ impl Admission<'_> {
         let failure = self.preconditions(run_id, &frame, &manifest, preconditions)?;
         Ok((manifest, artifacts, failure))
     }
+
     fn entry(
         &self,
         input: &BoundInput,
@@ -172,6 +179,7 @@ impl Admission<'_> {
             },
         })
     }
+
     fn bind_reference(
         &self,
         frame: &mut EvaluationFrame,
@@ -190,6 +198,7 @@ impl Admission<'_> {
                 RuntimeError::failure(FailureCode::for_evaluation(&e, FailureBoundary::Input))
             })
     }
+
     fn preconditions(
         &self,
         run_id: &RunId,
@@ -239,6 +248,7 @@ impl Admission<'_> {
         Ok(failure)
     }
 }
+
 fn manifest_value(metadata: &ArtifactMetadata) -> ManifestEntry {
     ManifestEntry::Value {
         artifact_id: metadata.artifact_id(),
@@ -246,6 +256,7 @@ fn manifest_value(metadata: &ArtifactMetadata) -> ManifestEntry {
         security_labels: metadata.security_labels().clone(),
     }
 }
+
 fn charge_input(
     accounting: &mut RecordAccounting<'_>,
     name: &Identifier,

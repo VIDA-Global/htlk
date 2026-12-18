@@ -14,6 +14,7 @@ const STRING: u8 = 8;
 const ARRAY: u8 = 16;
 const OBJECT: u8 = 32;
 const ANY: u8 = 63;
+
 pub(crate) fn projection_hint(
     catalog: &SchemaCatalog,
     uri: &str,
@@ -65,6 +66,7 @@ fn family_type(mask: u8, limits: &Limits) -> Result<T, Error> {
     };
     Ok(ty)
 }
+
 fn scalar_types(mask: u8) -> Vec<T> {
     let mut types = Vec::new();
     for (bit, primitive) in [(NULL, P::Null), (BOOL, P::Boolean), (STRING, P::String)] {
@@ -77,18 +79,21 @@ fn scalar_types(mask: u8) -> Vec<T> {
     }
     types
 }
+
 struct Location<'a> {
     uri: &'a str,
     pointer: &'a JsonPointer,
     schema: &'a Map,
     depth: usize,
 }
+
 struct Walker<'a> {
     catalog: &'a SchemaCatalog,
     limits: &'a Limits,
     bytes: usize,
     active: BTreeSet<(String, String, usize)>,
 }
+
 impl Walker<'_> {
     // Structural facts from uncomplicated schemas. Applicators/dynamic scopes
     // retain the family walk above and exact runtime checks rather than guessing
@@ -112,6 +117,7 @@ impl Walker<'_> {
         self.active.remove(&key);
         result
     }
+
     fn shape_at(
         &mut self,
         uri: &str,
@@ -156,6 +162,7 @@ impl Walker<'_> {
             None => self.declared_shape(&location, &required),
         }
     }
+
     fn required_names<'s>(&mut self, schema: &'s Map) -> Result<BTreeSet<&'s str>, Error> {
         let mut required_names = BTreeSet::new();
         if let Some(Value::Array(names)) = schema.get("required") {
@@ -168,6 +175,7 @@ impl Walker<'_> {
         }
         Ok(required_names)
     }
+
     fn step_shape(
         &mut self,
         loc: &Location<'_>,
@@ -196,10 +204,12 @@ impl Walker<'_> {
             .shape(loc.uri, &child, rest, loc.depth + 1)?
             .map(|p| Port::new(p.value_type().clone(), required && p.required())))
     }
+
     fn property(&mut self, pointer: &JsonPointer, name: &str) -> Result<JsonPointer, Error> {
         let parent = self.child(pointer, "properties")?;
         self.child(&parent, name)
     }
+
     fn item(&mut self, loc: &Location<'_>, index: u64) -> Result<Option<JsonPointer>, Error> {
         if let Some(Value::Array(prefix)) = loc.schema.get("prefixItems")
             && usize::try_from(index).is_ok_and(|i| i < prefix.len())
@@ -212,6 +222,7 @@ impl Walker<'_> {
         }
         Ok(None)
     }
+
     fn declared_shape(
         &mut self,
         loc: &Location<'_>,
@@ -237,6 +248,7 @@ impl Walker<'_> {
         self.charge_type(&ty)?;
         Ok(Some(Port::new(ty, true)))
     }
+
     fn charge_type(&mut self, ty: &T) -> Result<(), Error> {
         self.charge(ty.encode(TypeContext::Value, self.limits)?.len())
     }
@@ -258,6 +270,7 @@ impl Walker<'_> {
         };
         T::new(K::List(Box::new(item)), TypeContext::Value, self.limits).map_err(Into::into)
     }
+
     fn object_type(
         &mut self,
         loc: &Location<'_>,
@@ -285,6 +298,7 @@ impl Walker<'_> {
         }
         T::new(K::Record(fields), TypeContext::Value, self.limits).map_err(Into::into)
     }
+
     fn charge(&mut self, bytes: usize) -> Result<(), Error> {
         // Include a one-byte visit marker in the derived byte budget.
         self.bytes = self
@@ -297,6 +311,7 @@ impl Walker<'_> {
         }
         Ok(())
     }
+
     fn child(&mut self, pointer: &JsonPointer, token: &str) -> Result<JsonPointer, Error> {
         let parent = pointer.to_string();
         let size = parent
@@ -315,6 +330,7 @@ impl Walker<'_> {
         .map_err(SchemaResourceError::from)
         .map_err(Into::into)
     }
+
     fn walk(
         &mut self,
         uri: &str,
@@ -337,6 +353,7 @@ impl Walker<'_> {
         self.active.remove(&key);
         result
     }
+
     #[inline(never)]
     fn at(
         &mut self,
@@ -364,6 +381,7 @@ impl Walker<'_> {
         };
         self.object_mask(&loc, path)
     }
+
     fn object_mask(&mut self, loc: &Location<'_>, path: &[PathStep]) -> Result<u8, Error> {
         let Location {
             schema,
@@ -383,6 +401,7 @@ impl Walker<'_> {
 
         self.applicators(loc, path, result)
     }
+
     fn local_mask(&mut self, schema: &Map) -> Result<u8, Error> {
         let mut own = type_mask(schema.get("type"));
         if let Some(value) = schema.get("const") {
@@ -398,6 +417,7 @@ impl Walker<'_> {
         }
         Ok(own)
     }
+
     fn projected_mask(
         &mut self,
         loc: &Location<'_>,
@@ -417,6 +437,7 @@ impl Walker<'_> {
             None => Ok(ANY),
         }
     }
+
     fn field_target(
         &mut self,
         loc: &Location<'_>,
@@ -433,6 +454,7 @@ impl Walker<'_> {
         }
         self.child(loc.pointer, "additionalProperties").map(Some)
     }
+
     fn applicators(
         &mut self,
         loc: &Location<'_>,
@@ -468,6 +490,7 @@ impl Walker<'_> {
         Ok(result)
     }
 }
+
 fn value_mask(value: &Value) -> u8 {
     match value {
         Value::Null => NULL,
@@ -483,6 +506,7 @@ fn value_mask(value: &Value) -> u8 {
 fn declares(schema: &Map, name: &str) -> bool {
     matches!(schema.get("properties"),Some(Value::Map(properties)) if properties.get(name).is_some())
 }
+
 fn named_mask(name: &str) -> u8 {
     match name {
         "null" => NULL,
@@ -494,6 +518,7 @@ fn named_mask(name: &str) -> u8 {
         _ => ANY,
     }
 }
+
 fn type_mask(value: Option<&Value>) -> u8 {
     match value {
         Some(Value::Text(name)) => named_mask(name),

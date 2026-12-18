@@ -40,6 +40,7 @@ pub enum DiagnosticLocation {
     /// Submitted or proposed canonical document.
     CanonicalRecordPath(String),
 }
+
 impl Ord for DiagnosticLocation {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
         let kind = |v: &Self| match v {
@@ -57,11 +58,13 @@ impl Ord for DiagnosticLocation {
             })
     }
 }
+
 impl PartialOrd for DiagnosticLocation {
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
         Some(self.cmp(other))
     }
 }
+
 pub(crate) fn sort(diagnostics: &mut Vec<Diagnostic>) {
     diagnostics.sort_by(|a, b| {
         a.location
@@ -72,6 +75,7 @@ pub(crate) fn sort(diagnostics: &mut Vec<Diagnostic>) {
     });
     diagnostics.dedup();
 }
+
 pub(crate) fn related(code: &str, message: &str, span: &SourceSpan) -> CompilationFailure {
     let mut e = fail(code, message);
     e.diagnostics[0]
@@ -79,6 +83,7 @@ pub(crate) fn related(code: &str, message: &str, span: &SourceSpan) -> Compilati
         .push(DiagnosticLocation::SourceSpan(span.clone()));
     e
 }
+
 fn source_size(s: &SourceLocation) -> usize {
     match s {
         SourceLocation::Inline => 0,
@@ -87,12 +92,14 @@ fn source_size(s: &SourceLocation) -> usize {
         } => module_path.len().saturating_add(source_path.len()),
     }
 }
+
 fn map_size(e: &SourceMapEntry) -> usize {
     size_of::<SourceMapEntry>()
         .saturating_add(e.canonical_path.len())
         .saturating_add(source_size(&e.span.source))
         .saturating_add(e.declaration_name.as_ref().map_or(0, String::len))
 }
+
 pub(crate) fn diagnostic_size(d: &Diagnostic) -> usize {
     let location = |l: &DiagnosticLocation| match l {
         DiagnosticLocation::SourceSpan(s) => {
@@ -152,6 +159,7 @@ pub struct CompilationFailure {
     /// Deterministically ordered errors and warnings.
     pub diagnostics: Vec<Diagnostic>,
 }
+
 impl std::fmt::Display for CompilationFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         for (i, diagnostic) in self.diagnostics.iter().enumerate() {
@@ -163,6 +171,7 @@ impl std::fmt::Display for CompilationFailure {
         Ok(())
     }
 }
+
 impl std::error::Error for CompilationFailure {}
 
 /// Association of a normalized record with an authored span.
@@ -183,21 +192,27 @@ pub(crate) type Result<T> = std::result::Result<T, CompilationFailure>;
 pub(crate) fn serialization(error: impl ToString) -> CompilationFailure {
     fail("C_SERIALIZATION", error)
 }
+
 pub(crate) fn mcp(error: impl ToString) -> CompilationFailure {
     fail("C_MCP", error)
 }
+
 pub(crate) fn schema(error: impl ToString) -> CompilationFailure {
     fail("C_SCHEMA", error)
 }
+
 pub(crate) fn join(error: impl ToString) -> CompilationFailure {
     fail("C_JOIN", error)
 }
+
 pub(crate) fn policy(error: impl ToString) -> CompilationFailure {
     fail("C_POLICY", error)
 }
+
 pub(crate) fn package_pin(error: impl ToString) -> CompilationFailure {
     fail("C_PACKAGE_PIN", error)
 }
+
 pub(crate) fn library(error: impl ToString) -> CompilationFailure {
     fail("C_LIBRARY", error)
 }
@@ -213,6 +228,7 @@ pub(crate) fn fail(code: &str, message: impl ToString) -> CompilationFailure {
         }],
     }
 }
+
 pub(crate) fn analysis(d: AnalysisDiagnostic) -> Diagnostic {
     Diagnostic {
         code: d.code.into(),

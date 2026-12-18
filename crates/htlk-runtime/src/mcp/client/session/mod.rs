@@ -13,6 +13,7 @@ use tokio::{
 pub(super) mod wire;
 use wire::Wire;
 mod lifecycle;
+
 #[derive(Clone)]
 struct Supervisor {
     registry: Registry,
@@ -22,6 +23,7 @@ struct Supervisor {
     epochs: Arc<AtomicU64>,
     dispatcher: mpsc::Sender<Command>,
 }
+
 struct Opening {
     owner: McpOwner,
     server: ServerIdentity,
@@ -52,6 +54,7 @@ pub struct McpClientReply {
     // Holds response capacity until the caller consumes or drops this reply.
     _reservation: Option<tokio::sync::OwnedSemaphorePermit>,
 }
+
 impl fmt::Debug for McpClientReply {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("McpClientReply")
@@ -60,10 +63,12 @@ impl fmt::Debug for McpClientReply {
             .finish_non_exhaustive()
     }
 }
+
 impl McpClientReply {
     pub(super) fn failed(delivery: McpDelivery, code: FailureCode) -> Self {
         Self::error(delivery, fail(code))
     }
+
     fn error(delivery: McpDelivery, error: RuntimeFailure) -> Self {
         Self {
             task_registration: None,
@@ -75,6 +80,7 @@ impl McpClientReply {
             _reservation: None,
         }
     }
+
     fn correlated(result: Result<JsonDocument, McpRpcError>, raw_result: Option<Vec<u8>>) -> Self {
         Self {
             task_registration: None,
@@ -86,6 +92,7 @@ impl McpClientReply {
             _reservation: None,
         }
     }
+
     fn reserved(mut self, reservation: tokio::sync::OwnedSemaphorePermit) -> Self {
         self._reservation = Some(reservation);
         self
@@ -98,6 +105,7 @@ struct Handoff {
     reply: Option<McpClientReply>,
     abandoned: Option<oneshot::Sender<McpClientReply>>,
 }
+
 impl Handoff {
     fn local(reply: McpClientReply) -> Self {
         Self {
@@ -105,10 +113,12 @@ impl Handoff {
             abandoned: None,
         }
     }
+
     fn take(mut self) -> McpClientReply {
         self.reply.take().expect("unconsumed reply")
     }
 }
+
 impl Drop for Handoff {
     fn drop(&mut self) {
         if let (Some(sender), Some(reply)) = (self.abandoned.take(), self.reply.take()) {
@@ -119,6 +129,7 @@ impl Drop for Handoff {
 
 type Slot = Arc<tokio::sync::OnceCell<Result<Arc<Wire>, RuntimeFailure>>>;
 type SessionKey = (Digest, i64, Digest);
+
 #[derive(Default)]
 struct RegistryState {
     sessions: BTreeMap<SessionKey, SessionEntry>,
@@ -128,6 +139,7 @@ struct RegistryState {
     // Bounded, non-evicting high-water marks outlive transport reclamation.
     generations: BTreeMap<Digest, i64>,
 }
+
 #[derive(Clone)]
 struct SessionEntry {
     slot: Slot,
@@ -135,6 +147,7 @@ struct SessionEntry {
     lifetime: Arc<McpCancellation>,
     run_owned: bool,
 }
+
 type Registry = Arc<Mutex<RegistryState>>;
 
 enum Command {
@@ -168,6 +181,7 @@ pub struct NativeMcpClient {
     finished: tokio::sync::watch::Receiver<Option<Result<(), FailureCode>>>,
     authentication: auth::AuthenticationMonitor,
 }
+
 impl NativeMcpClient {
     /// Starts a bounded transport owner. Host-owned service handlers require
     /// persistence and authorization, and execute on separate bounded workers.
@@ -281,6 +295,7 @@ impl NativeMcpClient {
             .ok_or_else(FailureCode::Invariant.on_missing())?
             .map_err(fail)
     }
+
     /// Watches protected credential failures and HTTP challenges, including those
     /// preventing initialization. Only the latest concern is retained; sequence
     /// gaps expose loss. Acquiring credentials never automatically replays work.
@@ -306,6 +321,7 @@ async fn drain_shutdown(
     }
     Ok(())
 }
+
 impl Drop for NativeMcpClient {
     fn drop(&mut self) {
         self.stop.cancel();
@@ -319,6 +335,7 @@ pub struct McpClientSession {
     sender: mpsc::Sender<Command>,
     wire: Arc<Wire>,
 }
+
 impl McpClientSession {
     /// Announces changed host roots when a roots provider and its change service
     /// were installed before initialization. The notification performs no roots
@@ -332,49 +349,61 @@ impl McpClientSession {
     ) -> Result<McpNotificationReply, RuntimeFailure> {
         self.wire.roots_changed(cancellation).await
     }
+
     pub(crate) fn persistence(&self) -> Option<&McpClientPersistence> {
         self.wire.persistence()
     }
+
     pub(crate) fn fresh_task_key(&self) -> Digest {
         self.wire.fresh_task_key()
     }
+
     /// Immutable representation limits applied to this initialized session.
     pub fn representation_limits(&self) -> &Limits {
         self.wire.representation_limits()
     }
+
     /// Transport and graph task budgets for this session.
     pub fn client_options(&self) -> &McpClientOptions {
         self.wire.client_options()
     }
+
     /// Immutable client resource limits governing this session.
     pub fn client_limits(&self) -> &McpClientLimits {
         self.wire.client_limits()
     }
+
     /// Immutable session owner and generation.
     pub fn owner(&self) -> &McpOwner {
         &self.wire.owner
     }
+
     /// Transport epoch, distinct from owner generation.
     pub fn epoch(&self) -> u64 {
         self.wire.epoch
     }
+
     /// Durable store-scoped session identity, absent for ephemeral clients.
     pub fn durable_identity(&self) -> Option<Digest> {
         self.wire.stored_session.as_ref().map(|session| session.id)
     }
+
     /// Session termination reason, observable independently of the event queue.
     pub fn ended(&self) -> Option<McpSessionEnd> {
         *self.wire.ended.borrow()
     }
+
     /// Whether idle server events are available. HTTP starts unknown until the GET
     /// result is observed; 405 sets false while ordinary POST operations remain usable.
     pub fn server_events_available(&self) -> Option<bool> {
         *self.wire.server_events.borrow()
     }
+
     /// Exact initialized compound server identity.
     pub fn server(&self) -> &ServerIdentity {
         &self.wire.server
     }
+
     /// Exact server initialization result, including negotiated capabilities.
     pub fn initialization(&self) -> &JsonDocument {
         self.wire
@@ -382,6 +411,7 @@ impl McpClientSession {
             .get()
             .expect("only initialized sessions are public")
     }
+
     /// Sends a bounded raw protocol operation on the persistent I/O owner. This is
     /// a trusted host API; runtime graph operations separately admit, journal and
     /// authorize dispatch. Caller cancellation never proves remote work was undone.
@@ -403,6 +433,7 @@ impl McpClientSession {
     pub async fn invoke(&self, request: McpRequest) -> McpClientReply {
         self.invoke_context(request, None).await
     }
+
     pub(crate) async fn invoke_context(
         &self,
         request: McpRequest,
@@ -410,6 +441,7 @@ impl McpClientSession {
     ) -> McpClientReply {
         self.invoke_task_context(request, context, None).await
     }
+
     pub(crate) async fn invoke_task_context(
         &self,
         request: McpRequest,
@@ -418,6 +450,7 @@ impl McpClientSession {
     ) -> McpClientReply {
         self.invoke_parent(request, context, task_key, None).await
     }
+
     pub(super) async fn invoke_parent(
         &self,
         request: McpRequest,
@@ -461,6 +494,7 @@ impl McpClientSession {
             McpClientReply::failed(McpDelivery::PossiblySent, FailureCode::McpTransport)
         })
     }
+
     /// Closes this exact epoch with bounded transport cleanup.
     ///
     /// # Errors

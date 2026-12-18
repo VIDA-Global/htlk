@@ -27,6 +27,7 @@ impl StorePartitions {
     pub async fn new(stores: BTreeMap<Identifier, Store>) -> Result<Self, StoreError> {
         Self::with_limit(stores, 256).await
     }
+
     /// Checks the host-selected partition count and namespaces.
     ///
     /// # Errors

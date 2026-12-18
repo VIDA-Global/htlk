@@ -42,6 +42,7 @@ pub struct PostgresConfig {
     /// Maximum duration of an admitted storage operation, excluding queue wait.
     pub operation_timeout: Duration,
 }
+
 /// Additional deployment budgets for PostgreSQL connections.
 #[derive(Clone, Debug)]
 pub struct PostgresOptions {
@@ -52,6 +53,7 @@ pub struct PostgresOptions {
     /// Positive row count for each cursor fetch.
     pub fetch_rows: usize,
 }
+
 impl Default for PostgresOptions {
     fn default() -> Self {
         Self {
@@ -61,6 +63,7 @@ impl Default for PostgresOptions {
         }
     }
 }
+
 impl PostgresConfig {
     /// Selects connection budgets checked by store initialization and opening.
     pub fn with_options(mut self, options: PostgresOptions) -> Self {
@@ -81,6 +84,7 @@ impl PostgresConfig {
             operation_timeout: Duration::from_secs(60),
         }
     }
+
     fn validate(&self) -> Result<(), StoreError> {
         if self.options.fetch_rows == 0
             || self.options.fetch_rows > i64::MAX as usize
@@ -97,6 +101,7 @@ impl PostgresConfig {
         }
         Ok(())
     }
+
     fn valid_timeouts(&self) -> bool {
         ![
             self.connect_timeout,
@@ -110,6 +115,7 @@ impl PostgresConfig {
         })
     }
 }
+
 impl fmt::Debug for PostgresConfig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("PostgresConfig")
@@ -126,6 +132,7 @@ impl fmt::Debug for PostgresConfig {
 /// replication policy or permission to resume protected writes after redundancy loss.
 #[derive(Clone)]
 pub struct PostgresStore(Store);
+
 impl PostgresStore {
     /// Initializes an empty dedicated schema or opens its current recognized layout.
     /// Unrecognized nonempty schemas are never relabeled, migrated, or deleted.
@@ -140,6 +147,7 @@ impl PostgresStore {
     ) -> Result<Self, StoreError> {
         Self::initialize_with_options(settings, config, StoreOptions::default()).await
     }
+
     /// Uses explicit store budgets when calling [`Self::initialize`].
     ///
     /// # Errors
@@ -151,6 +159,7 @@ impl PostgresStore {
     ) -> Result<Self, StoreError> {
         Self::connect(settings, config, options, true).await
     }
+
     /// Opens an existing recognized schema without creating database objects.
     ///
     /// # Errors
@@ -159,6 +168,7 @@ impl PostgresStore {
     pub async fn open(settings: PostgresConfig, config: StoreConfig) -> Result<Self, StoreError> {
         Self::open_with_options(settings, config, StoreOptions::default()).await
     }
+
     /// Uses explicit store budgets when calling [`Self::open`].
     ///
     /// # Errors
@@ -170,6 +180,7 @@ impl PostgresStore {
     ) -> Result<Self, StoreError> {
         Self::connect(settings, config, options, false).await
     }
+
     async fn connect(
         settings: PostgresConfig,
         config: StoreConfig,
@@ -187,6 +198,7 @@ impl PostgresStore {
         .await?;
         Ok(Self(Store::from_connection(connection, config, options)))
     }
+
     /// Drains queued work and closes this connection and its clones.
     ///
     /// # Errors
@@ -195,12 +207,15 @@ impl PostgresStore {
         self.0.close().await
     }
 }
+
 impl Deref for PostgresStore {
     type Target = Store;
+
     fn deref(&self) -> &Store {
         &self.0
     }
 }
+
 impl From<PostgresStore> for Store {
     fn from(store: PostgresStore) -> Self {
         store.0
@@ -221,6 +236,7 @@ pub(crate) struct Database {
     maximum_field_bytes: i64,
     pub(crate) projection: RefCell<crate::store::ProjectionBatch>,
 }
+
 impl Database {
     fn connect(
         settings: PostgresConfig,
@@ -243,6 +259,7 @@ impl Database {
             projection: Default::default(),
         })
     }
+
     pub(crate) fn begin(&self, mode: OperationMode) -> store_db::Result<()> {
         if self.broken.get() {
             return Err(Error::Database);
@@ -271,6 +288,7 @@ impl Database {
         }
         Ok(())
     }
+
     pub(crate) fn finish(&self, success: bool) -> store_db::Result<()> {
         if success && self.cursor_failed.get() {
             let _ = self.client.borrow_mut().batch_execute("ROLLBACK");
@@ -298,6 +316,7 @@ impl Database {
             },
         }
     }
+
     fn deadline(&self) -> store_db::Result<()> {
         if self
             .started
@@ -309,6 +328,7 @@ impl Database {
             Ok(())
         }
     }
+
     pub(crate) fn batch(&self, sql: &str) -> store_db::Result<()> {
         self.deadline()?;
         self.client
@@ -316,6 +336,7 @@ impl Database {
             .batch_execute(sql)
             .map_err(pg_error)
     }
+
     pub(crate) fn execute(&self, sql: &str, values: Vec<Value>) -> store_db::Result<usize> {
         self.deadline()?;
         self.statements_issued
@@ -349,9 +370,11 @@ impl Database {
             usize::try_from(count).map_err(|_| Error::Invalid)
         }
     }
+
     pub(crate) fn affected_rows(&self) -> u64 {
         self.affected_rows.get()
     }
+
     pub(crate) fn statements_issued(&self) -> u64 {
         self.statements_issued.get()
     }
@@ -422,9 +445,11 @@ impl Database {
         }
         Ok(())
     }
+
     pub(crate) fn last_insert_id(&self) -> i64 {
         self.last_insert.get()
     }
+
     fn prepare(&self, client: &mut Client, sql: &str) -> store_db::Result<postgres::Statement> {
         if let Some(statement) = self.statements.borrow().get(sql) {
             return Ok(statement.clone());
@@ -440,6 +465,7 @@ impl Database {
         statements.insert(sql.into(), statement.clone());
         Ok(statement)
     }
+
     pub(crate) fn query_one(&self, sql: &str, values: Vec<Value>) -> store_db::Result<Vec<Value>> {
         self.deadline()?;
         self.statements_issued
@@ -455,6 +481,7 @@ impl Database {
             .ok_or(Error::Missing)?;
         decode_row(&row)
     }
+
     pub(crate) fn rows(&self, sql: &str, values: Vec<Value>) -> store_db::Result<Cursor<'_>> {
         self.deadline()?;
         let sql = bounded_projection(&dialect(sql)?, self.maximum_field_bytes)?;
@@ -487,6 +514,7 @@ pub(crate) struct Cursor<'a> {
     done: bool,
     buffered: VecDeque<postgres::Row>,
 }
+
 impl Cursor<'_> {
     pub(crate) fn next(&mut self) -> store_db::Result<Option<Vec<Value>>> {
         if self.done {
@@ -515,6 +543,7 @@ impl Cursor<'_> {
         decode_row(&row).map(Some)
     }
 }
+
 impl Drop for Cursor<'_> {
     fn drop(&mut self) {
         if self

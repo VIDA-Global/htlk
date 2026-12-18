@@ -6,44 +6,53 @@ use htlk_cbor::{Limits, Map, Value};
 
 use crate::record_accounting::RecordAccounting;
 use crate::{BuiltinType, TypeContext, ValueTypeKind};
+
 fn allocation(_: std::collections::TryReserveError) -> GraphRecordError {
     GraphRecordError::AllocationFailed
 }
+
 fn owned(s: &str) -> Result<String, GraphRecordError> {
     let mut v = String::new();
     v.try_reserve_exact(s.len()).map_err(allocation)?;
     v.push_str(s);
     Ok(v)
 }
+
 fn push<T>(v: &mut Vec<T>, item: T) -> Result<(), GraphRecordError> {
     v.try_reserve(1).map_err(allocation)?;
     v.push(item);
     Ok(())
 }
+
 fn digest_text(d: Digest) -> Result<String, GraphRecordError> {
     let mut s = String::new();
     s.try_reserve_exact(71).map_err(allocation)?;
     write!(&mut s, "{d}").expect("String formatting cannot fail");
     Ok(s)
 }
+
 fn array<'a>(v: &'a Value, site: &'static str) -> Result<&'a [Value], GraphRecordError> {
     match v {
         Value::Array(v) => Ok(v),
         _ => Err(GraphRecordError::InvalidShape(site)),
     }
 }
+
 fn text<'a>(v: &'a Value, site: &'static str) -> Result<&'a str, GraphRecordError> {
     match v {
         Value::Text(v) => Ok(v),
         _ => Err(GraphRecordError::InvalidShape(site)),
     }
 }
+
 fn id(v: &Value) -> Result<Identifier, GraphRecordError> {
     Ok(text(v, "identifier")?.parse()?)
 }
+
 fn digest(v: &Value) -> Result<Digest, GraphRecordError> {
     Ok(text(v, "digest")?.parse()?)
 }
+
 fn arity(v: &[Value], n: usize) -> Result<(), GraphRecordError> {
     if v.len() == n {
         Ok(())
@@ -51,6 +60,7 @@ fn arity(v: &[Value], n: usize) -> Result<(), GraphRecordError> {
         Err(GraphRecordError::InvalidShape("constructor arity"))
     }
 }
+
 fn bound(n: u64, field: &'static str) -> Result<i64, GraphRecordError> {
     if n == 0 || n > i64::MAX as u64 {
         Err(GraphRecordError::InvalidBound(field))
@@ -58,12 +68,14 @@ fn bound(n: u64, field: &'static str) -> Result<i64, GraphRecordError> {
         Ok(n as i64)
     }
 }
+
 fn read_bound(v: &Value, field: &'static str) -> Result<u64, GraphRecordError> {
     match v {
         Value::Integer(n) if *n > 0 => Ok(*n as u64),
         _ => Err(GraphRecordError::InvalidBound(field)),
     }
 }
+
 fn closed<'a>(
     v: &'a Value,
     name: &'static str,
@@ -82,6 +94,7 @@ fn closed<'a>(
     }
     Ok(map)
 }
+
 fn field<'a>(m: &'a Map, key: &str) -> &'a Value {
     m.get(key).expect("required fields checked")
 }
@@ -90,6 +103,7 @@ struct Builder<'a> {
     limits: &'a Limits,
     accounting: RecordAccounting<'a>,
 }
+
 impl<'a> Builder<'a> {
     fn new(l: &'a Limits) -> Result<Self, GraphRecordError> {
         Ok(Self {
@@ -97,26 +111,32 @@ impl<'a> Builder<'a> {
             accounting: RecordAccounting::new(l)?,
         })
     }
+
     fn string(&mut self, s: &str, d: usize) -> Result<String, GraphRecordError> {
         self.accounting.text(s, d)?;
         owned(s)
     }
+
     fn text(&mut self, s: &str, d: usize) -> Result<Value, GraphRecordError> {
         Ok(Value::Text(self.string(s, d)?))
     }
+
     fn tag(&mut self, s: &str, n: usize, d: usize) -> Result<Vec<Value>, GraphRecordError> {
         self.accounting.collection(n, d)?;
         let mut v = Vec::new();
         push(&mut v, self.text(s, d + 1)?)?;
         Ok(v)
     }
+
     fn child(&mut self, value: Value, depth: usize) -> Result<Value, GraphRecordError> {
         self.accounting.value(&value, depth)?;
         Ok(value)
     }
+
     fn expression(&mut self, e: &Expression, depth: usize) -> Result<Value, GraphRecordError> {
         self.child(e.to_value(self.limits)?, depth)
     }
+
     fn ports(
         &mut self,
         entries: &[(Identifier, Port)],
@@ -145,6 +165,7 @@ impl<'a> Builder<'a> {
         }
         Ok(Value::Array(values))
     }
+
     fn source(&mut self, source: &EdgeSource, d: usize) -> Result<Value, GraphRecordError> {
         match source {
             EdgeSource::Input(n) => self.endpoint("input", &[n], d),
@@ -152,6 +173,7 @@ impl<'a> Builder<'a> {
             EdgeSource::Output { node, port } => self.endpoint("output", &[node, port], d),
         }
     }
+
     fn destination(
         &mut self,
         destination: &EdgeDestination,
@@ -172,6 +194,7 @@ impl<'a> Builder<'a> {
     ) -> Result<(String, Value), GraphRecordError> {
         Ok((self.string(key, depth)?, build(self, depth)?))
     }
+
     fn edge(&mut self, edge: &Edge, d: usize) -> Result<Value, GraphRecordError> {
         self.accounting.collection(4, d)?;
 
@@ -184,6 +207,7 @@ impl<'a> Builder<'a> {
             self.field("guard", d + 1, |b, d| b.expression(&edge.guard, d))?,
         ])?))
     }
+
     fn operation(&mut self, op: &Operation, d: usize) -> Result<Value, GraphRecordError> {
         match op {
             Operation::Eval(expr) => self.eval(expr, d),
@@ -199,6 +223,7 @@ impl<'a> Builder<'a> {
             Operation::Wait { topic, timeout_ms } => self.wait(topic, *timeout_ms, d),
         }
     }
+
     fn eval(&mut self, expr: &Expression, d: usize) -> Result<Value, GraphRecordError> {
         let mut v = self.tag("eval", 2, d)?;
         push(&mut v, self.expression(expr, d + 1)?)?;
@@ -246,6 +271,7 @@ impl<'a> Builder<'a> {
 
         Ok(Value::Map(Map::try_from_entries(entries)?))
     }
+
     fn loop_header(
         &mut self,
         body: Digest,
@@ -258,6 +284,7 @@ impl<'a> Builder<'a> {
         push(&mut v, self.initializers(initializers, d + 1)?)?;
         Ok(v)
     }
+
     fn loop_op(
         &mut self,
         body: Digest,
@@ -283,6 +310,7 @@ impl<'a> Builder<'a> {
     ) -> Result<(String, Value), GraphRecordError> {
         self.field(key, d, |b, d| b.ports(&table.entries, d))
     }
+
     fn contracts(
         &mut self,
         pre: &Expression,
@@ -294,6 +322,7 @@ impl<'a> Builder<'a> {
             self.field("postconditions", d, |b, d| b.expression(post, d))?,
         ])
     }
+
     fn limits_field(
         &mut self,
         limits: &ExecutionLimits,
@@ -301,6 +330,7 @@ impl<'a> Builder<'a> {
     ) -> Result<(String, Value), GraphRecordError> {
         self.field("limits", d, |b, d| b.child(limits.to_value(b.limits)?, d))
     }
+
     fn node_interface(
         &mut self,
         f: &NodeFields,
@@ -312,6 +342,7 @@ impl<'a> Builder<'a> {
             self.port_field("outputs", &f.outputs, d)?,
         ])
     }
+
     fn node(&mut self, f: &NodeFields, d: usize) -> Result<Value, GraphRecordError> {
         validate_node(f)?;
         self.accounting.collection(8, d)?;
@@ -326,6 +357,7 @@ impl<'a> Builder<'a> {
             id, inputs, outputs, guard, pre, post, limits, operation,
         ])?))
     }
+
     fn declarations<T>(
         &mut self,
         values: &[T],
@@ -339,6 +371,7 @@ impl<'a> Builder<'a> {
         }
         Ok(Value::Array(entries))
     }
+
     fn scope(&mut self, f: &ScopeFields) -> Result<Value, GraphRecordError> {
         self.accounting.collection(8, 0)?;
 
@@ -360,15 +393,19 @@ impl<'a> Builder<'a> {
 pub(super) fn ports(entries: &[(Identifier, Port)], l: &Limits) -> Result<Value, GraphRecordError> {
     Builder::new(l)?.ports(entries, 0)
 }
+
 pub(super) fn edge(e: &Edge, l: &Limits) -> Result<Value, GraphRecordError> {
     Builder::new(l)?.edge(e, 0)
 }
+
 pub(super) fn operation(o: &Operation, l: &Limits) -> Result<Value, GraphRecordError> {
     Builder::new(l)?.operation(o, 0)
 }
+
 pub(super) fn node(n: &NodeFields, l: &Limits) -> Result<Value, GraphRecordError> {
     Builder::new(l)?.node(n, 0)
 }
+
 pub(super) fn scope(s: &ScopeFields, l: &Limits) -> Result<Value, GraphRecordError> {
     Builder::new(l)?.scope(s)
 }
@@ -412,6 +449,7 @@ fn endpoint<'a>(
     )?;
     Ok((tag, v))
 }
+
 fn parse_source(v: &Value) -> Result<EdgeSource, GraphRecordError> {
     let (tag, v) = endpoint(v, "source", "source tag", "output")?;
     match tag {
@@ -424,6 +462,7 @@ fn parse_source(v: &Value) -> Result<EdgeSource, GraphRecordError> {
         _ => Err(GraphRecordError::InvalidShape("source tag")),
     }
 }
+
 fn parse_destination(v: &Value) -> Result<EdgeDestination, GraphRecordError> {
     let (tag, v) = endpoint(v, "destination", "destination tag", "input")?;
     match tag {
@@ -436,6 +475,7 @@ fn parse_destination(v: &Value) -> Result<EdgeDestination, GraphRecordError> {
         _ => Err(GraphRecordError::InvalidShape("destination tag")),
     }
 }
+
 pub(super) fn parse_edge(v: &Value, l: &Limits) -> Result<Edge, GraphRecordError> {
     let m = closed(v, "edge", &["destination", "guard", "id", "source"])?;
     Ok(Edge {
@@ -445,6 +485,7 @@ pub(super) fn parse_edge(v: &Value, l: &Limits) -> Result<Edge, GraphRecordError
         guard: Expression::from_value(field(m, "guard"), l)?,
     })
 }
+
 pub(super) fn parse_operation(v: &Value, l: &Limits) -> Result<Operation, GraphRecordError> {
     let v = array(v, "operation")?;
     match operation_tag(v)? {
@@ -458,6 +499,7 @@ pub(super) fn parse_operation(v: &Value, l: &Limits) -> Result<Operation, GraphR
         _ => Err(GraphRecordError::UnknownOperation),
     }
 }
+
 fn operation_tag(v: &[Value]) -> Result<&str, GraphRecordError> {
     let tag = text(
         v.first().ok_or(GraphRecordError::UnknownOperation)?,
@@ -472,18 +514,21 @@ fn operation_tag(v: &[Value]) -> Result<&str, GraphRecordError> {
     arity(v, n)?;
     Ok(tag)
 }
+
 fn parse_mcp(v: &[Value], l: &Limits) -> Result<Operation, GraphRecordError> {
     Ok(Operation::Mcp {
         binding: digest(&v[1])?,
         retry: RetryPolicy::from_value(&v[2], l)?,
     })
 }
+
 fn parse_wait(v: &[Value]) -> Result<Operation, GraphRecordError> {
     Ok(Operation::Wait {
         topic: owned(text(&v[1], "wait topic")?)?,
         timeout_ms: read_bound(&v[2], "timeout_ms")?,
     })
 }
+
 fn parse_loop(v: &[Value], l: &Limits) -> Result<Operation, GraphRecordError> {
     let body = digest(&v[1])?;
     let Value::Map(map) = &v[2] else {
@@ -516,6 +561,7 @@ fn node_fields(m: &Map, l: &Limits) -> Result<NodeFields, GraphRecordError> {
     };
     Ok(fields)
 }
+
 pub(super) fn parse_node(v: &Value, l: &Limits) -> Result<Node, GraphRecordError> {
     let m = closed(
         v,
@@ -548,6 +594,7 @@ fn parse_declarations<T>(
     }
     Ok(values)
 }
+
 fn scope_fields(
     m: &Map,
     nodes: Vec<Node>,
@@ -566,6 +613,7 @@ fn scope_fields(
     };
     Ok(fields)
 }
+
 pub(super) fn parse_scope(
     v: &Value,
     l: &Limits,
@@ -614,6 +662,7 @@ fn ordered<'a>(
     }
     Ok(())
 }
+
 fn validate_node(f: &NodeFields) -> Result<(), GraphRecordError> {
     if [
         "inputs",
@@ -647,6 +696,7 @@ fn validate_node(f: &NodeFields) -> Result<(), GraphRecordError> {
 
     validate_inputs(f)
 }
+
 fn validate_inputs(f: &NodeFields) -> Result<(), GraphRecordError> {
     if matches!(f.operation, Operation::Wait { .. })
         && (f.inputs.len() != 1

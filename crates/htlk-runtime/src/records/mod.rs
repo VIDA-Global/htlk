@@ -36,11 +36,13 @@ pub enum InvocationStatus {
     /// Intentionally stopped.
     Cancelled,
 }
+
 impl InvocationStatus {
     /// Whether the outcome can no longer change.
     pub const fn is_terminal(self) -> bool {
         !matches!(self, Self::Pending | Self::Active)
     }
+
     /// Stable stored and inspection spelling.
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -52,6 +54,7 @@ impl InvocationStatus {
             Self::Cancelled => "cancelled",
         }
     }
+
     /// Checks the specification lifecycle. Retrying occurs inside active; duplicate
     /// accepted commands return receipts rather than applying another transition.
     pub const fn can_transition_to(self, next: Self) -> bool {
@@ -80,11 +83,13 @@ pub enum RunStatus {
     /// The run was cancelled.
     Cancelled,
 }
+
 impl RunStatus {
     /// Whether the active-root result is immutable.
     pub const fn is_terminal(self) -> bool {
         !matches!(self, Self::Running)
     }
+
     /// Stable stored and inspection spelling.
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -94,6 +99,7 @@ impl RunStatus {
             Self::Cancelled => "cancelled",
         }
     }
+
     /// Only a running run may acquire a terminal result.
     pub const fn can_transition_to(self, next: Self) -> bool {
         matches!(self, Self::Running) && next.is_terminal()
@@ -121,6 +127,7 @@ pub enum InputValue {
     /// Existing accepted artifact requiring authorization/integrity/type checks.
     Artifact(ArtifactId),
 }
+
 impl fmt::Debug for InputValue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -129,6 +136,7 @@ impl fmt::Debug for InputValue {
         }
     }
 }
+
 impl InputValue {
     /// Decodes the closed `kind` variant without interpreting ordinary object data
     /// as an artifact handle or granting the referenced artifact any authority.
@@ -159,6 +167,7 @@ impl InputValue {
             _ => Err(RuntimeRecordError::Input),
         }
     }
+
     /// Encodes the explicit host variant under complete record limits.
     ///
     /// # Errors
@@ -205,6 +214,7 @@ pub enum RuntimeRecordError {
     /// Port/type metadata representation failed.
     Type(htlk_executable::TypeError),
 }
+
 impl fmt::Display for RuntimeRecordError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -218,6 +228,7 @@ impl fmt::Display for RuntimeRecordError {
         }
     }
 }
+
 impl std::error::Error for RuntimeRecordError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
@@ -229,21 +240,25 @@ impl std::error::Error for RuntimeRecordError {
         }
     }
 }
+
 impl From<cbor::Error> for RuntimeRecordError {
     fn from(e: cbor::Error) -> Self {
         Self::Codec(e)
     }
 }
+
 impl From<EncodingLimitError> for RuntimeRecordError {
     fn from(e: EncodingLimitError) -> Self {
         Self::Encoding(e)
     }
 }
+
 impl From<IdentityError> for RuntimeRecordError {
     fn from(e: IdentityError) -> Self {
         Self::Identity(e)
     }
 }
+
 impl From<htlk_executable::TypeError> for RuntimeRecordError {
     fn from(e: htlk_executable::TypeError) -> Self {
         Self::Type(e)

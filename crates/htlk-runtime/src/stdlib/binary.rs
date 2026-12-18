@@ -29,6 +29,7 @@ library!("htlk.bytes","binary.rs",
         Ok(V::Present(Value::Bytes(bs)))
     };
 );
+
 fn position(a: &[Arg], m: &mut Meter<'_>) -> Result<Option<usize>, E> {
     let (x, y) = (bytes(a, 0, m)?, bytes(a, 1, m)?);
     if y.is_empty() {

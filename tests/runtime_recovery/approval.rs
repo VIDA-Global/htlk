@@ -3,10 +3,12 @@ use htlk::runtime::mcp::McpPolicy;
 use htlk_executable::{cbor, digest::hash_bytes};
 
 struct Approval;
+
 impl RuntimePolicy for Approval {
     fn authorize(&self, _: &HostContext, _: Authorization<'_>) -> Result<(), RuntimeFailure> {
         Ok(())
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -16,6 +18,7 @@ impl RuntimePolicy for Approval {
     ) -> Result<SecurityLabels, RuntimeFailure> {
         Ok(SecurityLabels::default())
     }
+
     fn mcp_policy(&self, _: &HostContext, _: &McpBinding) -> Result<McpPolicy, RuntimeFailure> {
         Ok(McpPolicy {
             approval_authority: Some("reviewer".into()),

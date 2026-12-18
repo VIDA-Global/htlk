@@ -27,6 +27,7 @@ use std::{
 use test_store::TestStore as SqliteStore;
 
 struct Database(PathBuf);
+
 impl Database {
     fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -37,6 +38,7 @@ impl Database {
         ))
     }
 }
+
 impl Drop for Database {
     fn drop(&mut self) {
         for suffix in ["", "-wal", "-shm"] {
@@ -44,28 +46,36 @@ impl Drop for Database {
         }
     }
 }
+
 struct Clock;
+
 impl CoordinatorClock for Clock {
     fn now_ms(&self) -> Result<i64, RuntimeFailure> {
         Ok(10)
     }
 }
+
 fn doc(raw: &str) -> JsonDocument {
     JsonDocument::new(raw.as_bytes(), &Limits::default()).unwrap()
 }
+
 fn labels() -> SecurityLabels {
     SecurityLabels::new(vec!["model-private".into()], &Limits::default()).unwrap()
 }
+
 fn actor(name: &str) -> HostContext {
     HostContext::new(name.into(), &Limits::default()).unwrap()
 }
+
 fn config(store: SqliteStore, policy: Arc<dyn McpClientAuthorizer>) -> McpClientConfig {
     McpClientConfig::new(McpClientLimits::default(), BTreeMap::new(), None)
         .unwrap()
         .with_persistence(McpClientPersistence::new(store, Arc::new(Clock)))
         .with_authorizer(policy)
 }
+
 struct Policy;
+
 impl McpClientAuthorizer for Policy {
     fn authorize(
         &self,
@@ -137,6 +147,7 @@ fn reconciled_sampling_recovery_uses_exact_settlement_and_usage_across_takeover_
 struct RacingPolicy {
     mutation: Mutex<Option<Mutation>>,
 }
+
 struct Mutation {
     path: PathBuf,
     id: String,
@@ -144,6 +155,7 @@ struct Mutation {
     payload: Vec<u8>,
     owner: String,
 }
+
 impl McpClientAuthorizer for RacingPolicy {
     fn authorize(
         &self,

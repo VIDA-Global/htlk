@@ -52,11 +52,13 @@ pub enum McpTaskError {
     /// Local waiting was cancelled. Explicit remote cancellation is separate.
     Cancelled,
 }
+
 impl fmt::Display for McpTaskError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "MCP task: {self:?}")
     }
 }
+
 impl std::error::Error for McpTaskError {}
 
 /// One observed RPC, preserving exact bytes, protected remote errors and delivery
@@ -107,6 +109,7 @@ pub struct McpTaskLimits {
     total_bytes: usize,
     poll_interval_ms: u64,
 }
+
 impl McpTaskLimits {
     /// Checks finite positive resource bounds. `poll_interval_ms` is the fallback
     /// and local minimum; a larger server pollInterval is always respected.
@@ -159,6 +162,7 @@ pub enum McpTaskStatus {
     /// Cancellation was accepted; later underlying completion cannot change this.
     Cancelled,
 }
+
 impl McpTaskStatus {
     /// Whether further execution-state transitions are prohibited.
     pub const fn is_terminal(self) -> bool {
@@ -178,6 +182,7 @@ pub struct McpTaskState {
     ttl_ms: Option<u64>,
     poll_interval_ms: Option<u64>,
 }
+
 impl fmt::Debug for McpTaskState {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("McpTaskState")
@@ -187,6 +192,7 @@ impl fmt::Debug for McpTaskState {
             .finish_non_exhaustive()
     }
 }
+
 impl McpTaskState {
     /// Validates the pinned Task schema, RFC3339 timestamps, nonnegative duration
     /// values and update ordering. Extension fields remain in the document.
@@ -211,18 +217,22 @@ impl McpTaskState {
             poll_interval_ms,
         })
     }
+
     /// Exact opaque receiver-generated identity. Empty strings remain strings.
     pub fn task_id(&self) -> &str {
         &self.id
     }
+
     /// Current validated status.
     pub fn status(&self) -> McpTaskStatus {
         self.status
     }
+
     /// Granted retention duration from creation, or unlimited remote retention.
     pub fn ttl_ms(&self) -> Option<u64> {
         self.ttl_ms
     }
+
     pub(crate) fn remaining_ttl_ms(&self, now_ms: i64) -> Option<u64> {
         self.ttl_ms.map(|ttl| {
             ((self.created.nanos() / 1_000_000 + i128::from(ttl) - i128::from(now_ms))
@@ -230,14 +240,17 @@ impl McpTaskState {
                 .min(i128::from(ttl))) as u64
         })
     }
+
     /// Receiver's minimum suggested polling interval in milliseconds.
     pub fn poll_interval_ms(&self) -> Option<u64> {
         self.poll_interval_ms
     }
+
     /// Protected complete observation, including timestamps and statusMessage.
     pub fn document(&self) -> &JsonDocument {
         &self.document
     }
+
     /// Checks a later observation independently of transport and storage. A store
     /// must repeat this check inside its fenced task-update transaction.
     ///
@@ -265,6 +278,7 @@ pub struct McpPreparedToolCall {
     mode: McpToolTaskMode,
     logical_key: Digest,
 }
+
 impl fmt::Debug for McpPreparedToolCall {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("McpPreparedToolCall")
@@ -297,6 +311,7 @@ pub struct McpRemoteTask {
     intent_key: Option<Digest>,
     response_limits: Limits,
 }
+
 impl fmt::Debug for McpRemoteTask {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("McpRemoteTask")
@@ -317,6 +332,7 @@ fn status(fields: &Map) -> Result<McpTaskStatus, McpTaskError> {
     };
     Ok(status)
 }
+
 fn timestamps(fields: &Map) -> Result<(Timestamp, Timestamp), McpTaskError> {
     let created = timestamp(text(fields, "createdAt")?)?;
     let updated = timestamp(text(fields, "lastUpdatedAt")?)?;
@@ -325,6 +341,7 @@ fn timestamps(fields: &Map) -> Result<(Timestamp, Timestamp), McpTaskError> {
     }
     Ok((created, updated))
 }
+
 fn durations(fields: &Map) -> Result<(Option<u64>, Option<u64>), McpTaskError> {
     let ttl_ms = match fields.get("ttl") {
         Some(Value::Null) => None,
@@ -338,6 +355,7 @@ fn durations(fields: &Map) -> Result<(Option<u64>, Option<u64>), McpTaskError> {
     };
     Ok((ttl_ms, poll_interval_ms))
 }
+
 impl McpClientSession {
     /// Explicitly attaches an already-authorized, previously persisted task state
     /// to this epoch. Performs no creation or lookup. The embedding host must check
@@ -372,6 +390,7 @@ impl McpClientSession {
         Ok(task)
     }
 }
+
 impl McpPreparedToolCall {
     /// Pins a host-selected stable work key across repeated preparation/restart.
     /// Once its durable intent exists it never grants another creating send.
@@ -379,24 +398,29 @@ impl McpPreparedToolCall {
         self.logical_key = key;
         self
     }
+
     /// Exact admitted descriptor, for an independently checked durable intent.
     pub fn descriptor(&self) -> &JsonDocument {
         &self.descriptor
     }
+
     /// Owning principal/server/epoch authority frozen with the dispatch choice.
     pub fn session(&self) -> &McpClientSession {
         &self.session
     }
+
     /// Frozen complete request parameters, for durable intent/digest recording
     /// before dispatch. Task acceptance must subsequently be persisted separately.
     pub fn params(&self) -> &JsonDocument {
         &self.params
     }
+
     /// Selected task/inline policy, frozen before effectful dispatch.
     pub fn mode(&self) -> McpToolTaskMode {
         self.mode
     }
 }
+
 /// One admitted task inventory page. Debug exposes counts rather than cursors.
 pub struct McpTaskPage {
     /// Validated task observations, not tool results.
@@ -418,6 +442,7 @@ pub struct McpTaskInventory {
     /// Last unmodified page RPC and its typed admission.
     pub last_reply: Option<McpTaskReply<McpTaskPage>>,
 }
+
 impl fmt::Debug for McpTaskPage {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("McpTaskPage")
@@ -492,6 +517,7 @@ impl McpRemoteTask {
             .await
             .map_err(|e| McpTaskError::Persistence(e.code()))
     }
+
     fn new(session: McpClientSession, state: McpTaskState) -> Result<Self, McpTaskError> {
         let observed = tokio::time::Instant::now();
         let expires = retention_deadline(&state, observed)?;
@@ -507,14 +533,17 @@ impl McpRemoteTask {
             response_limits,
         })
     }
+
     /// Current immutable observation for protected persistence or presentation.
     pub fn state(&self) -> &McpTaskState {
         &self.state
     }
+
     /// Exact session authority, including owner, compound server and epoch.
     pub fn session(&self) -> &McpClientSession {
         &self.session
     }
+
     fn check_retention(&self) -> Result<(), McpTaskError> {
         if self
             .expires
@@ -524,6 +553,7 @@ impl McpRemoteTask {
         }
         Ok(())
     }
+
     fn operation_limits(&self, limits: McpTaskLimits) -> Result<McpTaskLimits, McpTaskError> {
         self.check_retention()?;
         match self.expires {
@@ -531,10 +561,12 @@ impl McpRemoteTask {
             Some(end) => remaining(limits, end).map_err(|_| McpTaskError::Expired),
         }
     }
+
     fn params(&self) -> Result<Value, McpTaskError> {
         // taskId is the source of truth; never add related-task to these RPCs.
         object(vec![("taskId".into(), Value::Text(self.state.id.clone()))])
     }
+
     fn observe(
         &mut self,
         document: &JsonDocument,
@@ -556,6 +588,7 @@ impl McpRemoteTask {
         self.state = next.clone();
         Ok(next)
     }
+
     /// Makes one tasks/get request and independently checks lifecycle invariants.
     /// Manual get does not sleep; use poll/wait to respect pollInterval.
     pub async fn get(
@@ -583,6 +616,7 @@ impl McpRemoteTask {
         }
         Ok(McpTaskReply { reply, value })
     }
+
     /// Waits for the larger local/server poll interval, bounded by TTL and the
     /// absolute campaign timeout, then performs one status request. No optional
     /// notification can reset these bounds or supply completion authority.
@@ -609,6 +643,7 @@ impl McpRemoteTask {
         self.check_retention()?;
         self.get(remaining(limits, end)?, cancellation).await
     }
+
     /// Explicit remote cancellation, never just notifications/cancelled for the
     /// originating RPC. Terminal cancellation attempts are sent to the receiver,
     /// which must reject them with -32602; original errors remain inspectable.
@@ -665,29 +700,34 @@ fn map(value: &Value) -> Result<&Map, McpTaskError> {
         _ => Err(McpTaskError::InvalidResponse),
     }
 }
+
 fn text<'a>(map: &'a Map, key: &str) -> Result<&'a str, McpTaskError> {
     match map.get(key) {
         Some(Value::Text(s)) => Ok(s),
         _ => Err(McpTaskError::InvalidResponse),
     }
 }
+
 fn object(entries: Vec<(String, Value)>) -> Result<Value, McpTaskError> {
     Map::try_from_entries(entries)
         .map(Value::Map)
         .map_err(|_| McpTaskError::InvalidInput)
 }
+
 fn state(value: &Value, limits: &Limits) -> Result<McpTaskState, McpTaskError> {
     McpTaskState::from_document(
         JsonDocument::from_value(value, limits).map_err(|_| McpTaskError::InvalidResponse)?,
         limits,
     )
 }
+
 fn success(reply: &McpClientReply) -> Option<&JsonDocument> {
     match &reply.result {
         Ok(Ok(document)) => Some(document),
         _ => None,
     }
 }
+
 fn reply_bytes(reply: &McpClientReply) -> usize {
     match &reply.result {
         Ok(Ok(doc)) => reply
@@ -698,10 +738,12 @@ fn reply_bytes(reply: &McpClientReply) -> usize {
         Err(_) => 0,
     }
 }
+
 fn deadline(session: &McpClientSession, limits: McpTaskLimits) -> tokio::time::Instant {
     tokio::time::Instant::now()
         + Duration::from_millis(limits.timeout_ms.min(session.client_limits().timeout_ms))
 }
+
 fn remaining(
     mut limits: McpTaskLimits,
     end: tokio::time::Instant,
@@ -715,6 +757,7 @@ fn remaining(
     limits.timeout_ms = limits.timeout_ms.min(left as u64);
     Ok(limits)
 }
+
 async fn rpc(
     session: &McpClientSession,
     method: &str,

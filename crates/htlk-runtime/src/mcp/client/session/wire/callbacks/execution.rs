@@ -2,6 +2,7 @@
 use super::*;
 use crate::mcp::client::interactions::Source;
 use crate::mcp::client::interactions::Target;
+
 impl Wire {
     pub(in crate::mcp::client::session::wire) async fn run_callback(
         self: &Arc<Self>,
@@ -39,6 +40,7 @@ impl Wire {
         self.dispatch_callback(&host, &mut context, &record, (kind, url_id), &request)
             .await
     }
+
     async fn receive_callback(
         &self,
         host: &McpInteractionHost,
@@ -80,6 +82,7 @@ impl Wire {
         )?;
         Ok((record, url_id))
     }
+
     async fn track_url(
         &self,
         kind: McpIncomingKind,
@@ -114,6 +117,7 @@ impl Wire {
         };
         Ok(url_id)
     }
+
     async fn dispatch_callback(
         self: &Arc<Self>,
         host: &McpInteractionHost,
@@ -153,6 +157,7 @@ impl Wire {
         }
         host.finish(&self.owner, record, outcome).await
     }
+
     fn interaction_event(
         &self,
         record: &McpStoredInteraction,
@@ -203,6 +208,7 @@ impl Wire {
             .map_err(FailureCode::Budget.redact())
     }
 }
+
 fn service_for(
     kind: McpIncomingKind,
     request: &JsonDocument,

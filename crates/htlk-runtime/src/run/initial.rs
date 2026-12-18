@@ -1,9 +1,11 @@
 //! Construct the immutable root checkpoint, artifact writes, usage and timers.
 use super::*;
+
 impl PreparedRun {
     pub(crate) fn root(&self) -> Result<ScopeInstanceId, StoreError> {
         ScopeInstanceId::root(&self.run_id, &self.limits).map_err(StoreError::invalid)
     }
+
     pub(crate) fn initial_records(
         &self,
         now: i64,
@@ -35,6 +37,7 @@ impl PreparedRun {
         }
         Ok(records)
     }
+
     fn deadlines(
         &self,
         now: i64,
@@ -61,6 +64,7 @@ impl PreparedRun {
         };
         Ok((deadline, run_deadline))
     }
+
     fn scope_record(
         &self,
         root: ScopeInstanceId,
@@ -98,6 +102,7 @@ impl PreparedRun {
             payload: scope,
         })
     }
+
     fn scope_fields(&self) -> Result<Vec<(String, Value)>, StoreError> {
         Ok(vec![
             ("record_version".into(), Value::Text("0.1".into())),
@@ -137,6 +142,7 @@ impl PreparedRun {
             ),
         ])
     }
+
     fn outcome_fields(
         &self,
         now: i64,
@@ -187,6 +193,7 @@ impl PreparedRun {
             ),
         ])
     }
+
     fn artifact_records(&self, now: i64, records: &mut Vec<RecordWrite>) -> Result<(), StoreError> {
         for artifact in &self.artifacts {
             let metadata = artifact.metadata_at(now).map_err(StoreError::invalid)?;
@@ -205,6 +212,7 @@ impl PreparedRun {
         }
         Ok(())
     }
+
     fn usage(&self, run_deadline: Option<i64>) -> Result<RecordWrite, StoreError> {
         let usage = Value::Map(Map::try_from_entries([
             (
@@ -238,6 +246,7 @@ impl PreparedRun {
         })
     }
 }
+
 fn deadline_value(
     now: i64,
     timeout: Option<u64>,
@@ -258,6 +267,7 @@ fn deadline_value(
     }
     now.checked_add(timeout).ok_or(StoreError::Invalid)
 }
+
 fn timer(
     id: String,
     kind: &str,
@@ -283,6 +293,7 @@ fn timer(
         payload,
     })
 }
+
 fn cbor_check(value: &Value, limits: &Limits) -> Result<(), StoreError> {
     RecordAccounting::new(limits)?
         .value(value, 0)

@@ -45,6 +45,7 @@ async fn malformed_journal_writes_do_not_become_unprotected_history() {
     }
     inspector.selected_event(&snapshot, event).await.unwrap();
 }
+
 pub(super) fn failures(run: &Run) -> Value {
     let cause = object([("invocation_id", text(run.work))]);
     let absent = object([("edge", text("absent"))]);

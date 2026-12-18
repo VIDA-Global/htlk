@@ -1,5 +1,6 @@
 //! Project open boundary requests only after their individual policy checks.
 use super::*;
+
 impl Runtime {
     pub(super) async fn open_waits(
         &self,
@@ -27,6 +28,7 @@ impl Runtime {
         Ok(waits)
     }
 }
+
 pub(super) async fn wait_records(
     runtime: &Runtime,
     run: &RunId,
@@ -52,6 +54,7 @@ pub(super) async fn wait_records(
         )
         .await?)
 }
+
 fn open_wait(wait: &StoredRecord) -> Result<WaitView, RuntimeError> {
     let fields = map(&wait.payload)?;
     view(
@@ -61,6 +64,7 @@ fn open_wait(wait: &StoredRecord) -> Result<WaitView, RuntimeError> {
         hint(fields.get("request_artifact_id")),
     )
 }
+
 fn hint<T: std::str::FromStr>(value: Option<&Value>) -> Option<T> {
     if let Some(Value::Text(s)) = value {
         s.parse().ok()
@@ -68,6 +72,7 @@ fn hint<T: std::str::FromStr>(value: Option<&Value>) -> Option<T> {
         None
     }
 }
+
 pub(super) fn wait_view(wait: &StoredRecord) -> Result<WaitView, RuntimeError> {
     view(
         wait,
@@ -76,6 +81,7 @@ pub(super) fn wait_view(wait: &StoredRecord) -> Result<WaitView, RuntimeError> {
         optional_id(&wait.payload, "request_artifact_id")?,
     )
 }
+
 fn view(
     wait: &StoredRecord,
     state: String,

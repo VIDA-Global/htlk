@@ -9,6 +9,7 @@ use crate::{
 use std::sync::atomic::AtomicI64;
 
 struct Clock(AtomicI64);
+
 impl CoordinatorClock for Clock {
     fn now_ms(&self) -> Result<i64, RuntimeFailure> {
         Ok(self.0.load(Ordering::SeqCst))

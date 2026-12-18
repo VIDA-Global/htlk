@@ -15,12 +15,14 @@ fn object(fields: Vec<(&str, Value)>) -> Value {
         Map::try_from_entries(fields.into_iter().map(|(key, value)| (key.into(), value))).unwrap(),
     )
 }
+
 fn json(text: &str) -> Value {
     JsonDocument::new(text.as_bytes(), &Limits::default())
         .unwrap()
         .value()
         .clone()
 }
+
 fn protocol(texts: &[&str], structured: Option<Value>) -> JsonDocument {
     let content = texts
         .iter()
@@ -37,6 +39,7 @@ fn protocol(texts: &[&str], structured: Option<Value>) -> JsonDocument {
     }
     JsonDocument::from_value(&object(fields), &Limits::default()).unwrap()
 }
+
 fn envelope(document: &JsonDocument, report: &htlk_runtime::ExtractionReport) -> McpToolResult {
     let absent = || object(vec![("status", Value::Text("not_configured".into()))]);
     let mut fields = vec![

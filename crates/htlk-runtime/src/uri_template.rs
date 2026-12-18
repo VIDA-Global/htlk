@@ -37,6 +37,7 @@ pub fn expand_uri_template(
     }
     expand(template, map, limits)
 }
+
 fn expand(template: &str, map: &cbor::Map, limits: &Limits) -> Result<String, DocumentError> {
     struct Args<'a>(&'a cbor::Map);
     impl Context for Args<'_> {
@@ -60,14 +61,17 @@ fn expand(template: &str, map: &cbor::Map, limits: &Limits) -> Result<String, Do
     }
     Ok(output.text)
 }
+
 fn invalid(offset: usize) -> DocumentError {
     DocumentError::InvalidUriTemplate { offset }
 }
+
 struct Expansion<'a> {
     text: String,
     limits: &'a Limits,
     error: Option<DocumentError>,
 }
+
 impl fmt::Write for Expansion<'_> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         let result =

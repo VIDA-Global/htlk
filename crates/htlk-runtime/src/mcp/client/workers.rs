@@ -11,6 +11,7 @@ pub(super) struct Executors {
     pub callbacks: Option<Arc<Workers>>,
     pub events: Option<Arc<Workers>>,
 }
+
 impl Executors {
     pub fn launch(
         config: &McpClientConfig,
@@ -44,6 +45,7 @@ pub(super) struct Workers {
     slots: Arc<Semaphore>,
     next: AtomicUsize,
 }
+
 impl Workers {
     pub fn launch(
         threads: usize,
@@ -76,6 +78,7 @@ impl Workers {
             next: AtomicUsize::new(0),
         }))
     }
+
     pub fn submit<T: Send + 'static>(
         &self,
         future: impl Future<Output = T> + Send + 'static,

@@ -1,5 +1,6 @@
 //! Validate resource, session and operation identities before projecting gaps.
 use super::*;
+
 impl SqliteStore {
     /// Reads one protected owner/server/URI observation after live owner validation.
     /// Epoch closure/takeover is exposed as Gap without changing desired consumers.
@@ -65,6 +66,7 @@ impl SqliteStore {
             .map_err(StoreError::from_worker)
     }
 }
+
 fn page(
     tx: &Db,
     owner: &McpOwner,
@@ -97,6 +99,7 @@ fn page(
     statement.finish();
     Ok(result)
 }
+
 fn entry(
     tx: &Db,
     owner: &McpOwner,
@@ -110,6 +113,7 @@ fn entry(
     let record = load(tx, owner, id, limits)?.ok_or(StoreError::Corrupt)?;
     Ok(record)
 }
+
 struct SubscriptionRow {
     server: String,
     uri: String,
@@ -119,12 +123,14 @@ struct SubscriptionRow {
     lifecycle: Lifecycle,
     consumers: i64,
 }
+
 struct Lifecycle {
     state: String,
     gaps: u64,
     operation: Option<String>,
     closed: bool,
 }
+
 pub(super) fn load(
     db: &Db,
     owner: &McpOwner,
@@ -136,6 +142,7 @@ pub(super) fn load(
     row.map(|row| decode(db, owner, id, row, limits))
         .transpose()
 }
+
 fn read(r: &rusqlite::Row<'_>) -> Result<SubscriptionRow, rusqlite::Error> {
     Ok(SubscriptionRow {
         server: r.get(0)?,
@@ -147,6 +154,7 @@ fn read(r: &rusqlite::Row<'_>) -> Result<SubscriptionRow, rusqlite::Error> {
         consumers: r.get(9)?,
     })
 }
+
 fn read_lifecycle(r: &rusqlite::Row<'_>) -> Result<Lifecycle, rusqlite::Error> {
     Ok(Lifecycle {
         state: r.get(5)?,
@@ -155,6 +163,7 @@ fn read_lifecycle(r: &rusqlite::Row<'_>) -> Result<Lifecycle, rusqlite::Error> {
         closed: r.get(8)?,
     })
 }
+
 fn decode(
     db: &Db,
     owner: &McpOwner,
@@ -185,6 +194,7 @@ fn decode(
         operation,
     })
 }
+
 fn validate(
     owner: &McpOwner,
     id: Digest,
@@ -211,6 +221,7 @@ fn validate(
     }
     Ok(server)
 }
+
 fn lifecycle(
     db: &Db,
     owner: &McpOwner,
@@ -244,6 +255,7 @@ fn lifecycle(
         .transpose()?;
     Ok((state, gap_count, operation))
 }
+
 fn check_epoch(
     db: &Db,
     owner: &McpOwner,
@@ -260,6 +272,7 @@ fn check_epoch(
     }
     Ok(())
 }
+
 fn check_operation(
     db: &Db,
     id: Digest,

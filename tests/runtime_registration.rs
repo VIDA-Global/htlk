@@ -23,6 +23,7 @@ struct Policy {
     require_evidence: bool,
     registrations: AtomicUsize,
 }
+
 impl Policy {
     fn new(require_evidence: bool) -> Self {
         Self {
@@ -32,6 +33,7 @@ impl Policy {
         }
     }
 }
+
 impl RuntimePolicy for Policy {
     fn authorize(
         &self,
@@ -54,6 +56,7 @@ impl RuntimePolicy for Policy {
         }
         Ok(())
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -64,6 +67,7 @@ impl RuntimePolicy for Policy {
         Ok(SecurityLabels::default())
     }
 }
+
 fn context(principal: &str) -> HostContext {
     HostContext::new(principal.into(), &Limits::default()).unwrap()
 }

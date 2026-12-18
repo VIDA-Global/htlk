@@ -1,5 +1,6 @@
 //! Record immutable terminal replies and protected late responses.
 use super::*;
+
 struct Reply {
     actor: String,
     method: String,
@@ -8,6 +9,7 @@ struct Reply {
     payload: Vec<u8>,
     write: RecordWrite,
 }
+
 impl SqliteStore {
     // Terminal outcomes are immutable; recording a host no-op receipt needs no
     // execution owner and cannot revive work. Only a single final reply is allowed.
@@ -37,6 +39,7 @@ impl SqliteStore {
             .await
             .map_err(StoreError::from_worker)
     }
+
     fn prepare_reply(&self, write: RecordWrite, observed: i64) -> Result<Reply, StoreError> {
         if write.key.family != RecordFamily::Reply
             || !write.final_record
@@ -74,6 +77,7 @@ impl SqliteStore {
             write,
         })
     }
+
     pub(crate) async fn save_late_response(
         &self,
         run: &RunId,
@@ -95,6 +99,7 @@ impl SqliteStore {
         Ok(())
     }
 }
+
 fn reply_fields(write: &RecordWrite) -> Result<(String, String, Value), StoreError> {
     let Value::Map(fields) = &write.payload else {
         return Err(StoreError::Invalid);
@@ -108,6 +113,7 @@ fn reply_fields(write: &RecordWrite) -> Result<(String, String, Value), StoreErr
     };
     Ok((actor.clone(), method.clone(), response.clone()))
 }
+
 impl Reply {
     fn exists(&self, tx: &rusqlite::Transaction<'_>, run: &RunId) -> Result<bool, StoreError> {
         let old: Option<Vec<u8>> = tx
@@ -123,6 +129,7 @@ impl Reply {
             Some(_) => Err(StoreError::IdempotencyConflict),
         }
     }
+
     fn publish(
         &self,
         tx: &rusqlite::Transaction<'_>,

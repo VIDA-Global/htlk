@@ -10,21 +10,25 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex, Weak},
 };
+
 struct ActiveAttempt {
     run: RunId,
     invocation: InvocationId,
     token: Weak<McpCancellation>,
 }
+
 #[derive(Default)]
 pub(crate) struct McpControl {
     attempts: Mutex<BTreeMap<(AttemptId, i64), ActiveAttempt>>,
     executions: Mutex<BTreeMap<(RunId, String), Weak<McpCancellation>>>,
 }
+
 pub(crate) struct AttemptCancellation<'a> {
     control: &'a McpControl,
     key: (AttemptId, i64),
     pub token: Arc<McpCancellation>,
 }
+
 impl Drop for AttemptCancellation<'_> {
     fn drop(&mut self) {
         if let Ok(mut attempts) = self.control.attempts.lock() {
@@ -32,6 +36,7 @@ impl Drop for AttemptCancellation<'_> {
         }
     }
 }
+
 impl McpControl {
     pub fn lifetime(&self, lease: &RunLease) -> Result<Arc<McpCancellation>, RuntimeError> {
         self.executions
@@ -41,6 +46,7 @@ impl McpControl {
             .and_then(Weak::upgrade)
             .ok_or_else(|| RuntimeError::failure(FailureCode::Fenced))
     }
+
     pub fn execution(
         &self,
         lease: &RunLease,
@@ -54,6 +60,7 @@ impl McpControl {
         );
         Ok(())
     }
+
     pub fn attempt(
         &self,
         lease: &RunLease,
@@ -90,6 +97,7 @@ impl McpControl {
             token,
         })
     }
+
     pub fn cancel(&self, run: &RunId, invocations: Option<&BTreeSet<String>>) {
         if let Ok(attempts) = self.attempts.lock() {
             for active in attempts.values() {
@@ -103,6 +111,7 @@ impl McpControl {
         }
     }
 }
+
 #[cfg(all(test, feature = "sqlite"))]
 mod tests {
     use super::*;
@@ -111,6 +120,7 @@ mod tests {
         store::{RunSeed, SqliteStore, StoreConfig},
     };
     use htlk_executable::{cbor::Limits, digest::Digest};
+
     #[test]
     fn shutdown_before_tracking_is_sticky_and_retained_adapter_tokens_do_not_leak_registrations() {
         actix::System::new().block_on(async {

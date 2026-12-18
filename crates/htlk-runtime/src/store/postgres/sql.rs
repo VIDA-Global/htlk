@@ -1,5 +1,6 @@
 //! Translate only the closed store vocabulary, retaining exact key comparisons.
 use super::*;
+
 // The private statement vocabulary is deliberately bounded: parameter markers,
 // conflict targets for generated lookup keys, and three SQLite scalar spellings.
 // Schema DDL is independently authored PostgreSQL SQL, never translated here.
@@ -29,6 +30,7 @@ pub(super) fn dialect(sql: &str) -> store_db::Result<String> {
         .replace("SELECT lower(hex(randomblob(32)))", "SELECT encode(sha256(convert_to(gen_random_uuid()::text || gen_random_uuid()::text,'UTF8')),'hex')");
     Ok(indexed_predicates(&cast_sums(&result)?))
 }
+
 fn markers(sql: &str) -> store_db::Result<String> {
     let mut result = String::with_capacity(sql.len());
     let mut quoted = false;
@@ -47,6 +49,7 @@ fn markers(sql: &str) -> store_db::Result<String> {
     }
     Ok(result)
 }
+
 // PostgreSQL sum(bigint) is NUMERIC; retained counts must fit signed i64.
 // Consume only original input. A generated cast is never part of the scan.
 fn cast_sums(sql: &str) -> store_db::Result<String> {
@@ -65,6 +68,7 @@ fn cast_sums(sql: &str) -> store_db::Result<String> {
     }
     Ok(output)
 }
+
 fn copy_sum(input: &mut std::str::Chars<'_>, output: &mut String) -> store_db::Result<()> {
     let mut nesting = Nesting { depth: 1, quoted: false };
     for ch in input {
@@ -75,6 +79,7 @@ fn copy_sum(input: &mut std::str::Chars<'_>, output: &mut String) -> store_db::R
     }
     Err(Error::Invalid)
 }
+
 fn indexed_predicates(sql: &str) -> String {
     let Some(where_at) = sql.find(" WHERE ") else {
         return sql.into();
@@ -112,6 +117,7 @@ fn indexed_predicates(sql: &str) -> String {
         .into_owned();
     format!("{prefix}{optimized}")
 }
+
 fn lookup_key(sql: &str, name: &str) -> Option<&'static str> {
     Some(match name {
         "run_id" => "run_key",
@@ -123,6 +129,7 @@ fn lookup_key(sql: &str, name: &str) -> Option<&'static str> {
         _ => return table_key(sql, name),
     })
 }
+
 fn table_key(sql: &str, name: &str) -> Option<&'static str> {
     Some(match name {
         "principal" if sql.contains("receipts") => "principal_key",
@@ -132,6 +139,7 @@ fn table_key(sql: &str, name: &str) -> Option<&'static str> {
         _ => return None,
     })
 }
+
 // Only simple fields in the closed SELECT vocabulary are guarded. Expressions
 // (counts, comparisons, fixed-size generated identities) retain their SQL meaning.
 pub(super) fn bounded_projection(sql: &str, maximum: i64) -> store_db::Result<String> {
@@ -144,11 +152,13 @@ pub(super) fn bounded_projection(sql: &str, maximum: i64) -> store_db::Result<St
     let guarded = guard_fields(&body[..from], maximum)?;
     Ok(format!("SELECT {}{}", guarded.join(","), &body[from..]))
 }
+
 #[derive(Default)]
 struct Nesting {
     depth: usize,
     quoted: bool,
 }
+
 impl Nesting {
     fn top_level(&mut self, ch: char) -> store_db::Result<bool> {
         match ch {
@@ -160,6 +170,7 @@ impl Nesting {
         Ok(!self.quoted && self.depth == 0)
     }
 }
+
 fn projection_end(body: &str) -> store_db::Result<Option<usize>> {
     let mut nesting = Nesting::default();
     for (index, ch) in body.char_indices() {
@@ -169,6 +180,7 @@ fn projection_end(body: &str) -> store_db::Result<Option<usize>> {
     }
     Ok(None)
 }
+
 fn guard_fields(fields: &str, maximum: i64) -> store_db::Result<Vec<String>> {
     let mut nesting = Nesting::default();
     let mut guarded = Vec::new();
@@ -185,6 +197,7 @@ fn guard_fields(fields: &str, maximum: i64) -> store_db::Result<Vec<String>> {
     }
     Ok(guarded)
 }
+
 fn guard(field: &str, maximum: i64) -> store_db::Result<String> {
     if field
         .bytes()

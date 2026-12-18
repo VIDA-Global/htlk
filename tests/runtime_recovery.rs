@@ -29,11 +29,14 @@ use std::{
     time::Duration,
 };
 use support::store::TestStore as SqliteStore;
+
 struct Policy;
+
 impl RuntimePolicy for Policy {
     fn authorize(&self, _: &HostContext, _: Authorization<'_>) -> Result<(), RuntimeFailure> {
         Ok(())
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -44,18 +47,22 @@ impl RuntimePolicy for Policy {
         Ok(SecurityLabels::default())
     }
 }
+
 struct Clock(AtomicI64);
+
 impl CoordinatorClock for Clock {
     fn now_ms(&self) -> Result<i64, RuntimeFailure> {
         Ok(self.0.load(Ordering::SeqCst))
     }
 }
+
 struct Held {
     descriptors: BTreeMap<Digest, JsonDocument>,
     sent: AtomicUsize,
     dispatched: tokio::sync::Notify,
     release: AtomicBool,
 }
+
 impl Held {
     fn new(graph: &htlk_executable::CanonicalDocument, release: bool) -> Self {
         let fields = graph.fields();
@@ -70,6 +77,7 @@ impl Held {
             release: AtomicBool::new(release),
         }
     }
+
     async fn wait_for_dispatch(&self) {
         tokio::time::timeout(
             Duration::from_millis(support::store::io_budget_ms(10000)),
@@ -80,8 +88,10 @@ impl Held {
         assert_eq!(self.sent.load(Ordering::SeqCst), 1);
     }
 }
+
 const RESPONSE: &[u8] =
     br#"{"content":[],"structuredContent":{"evidence_text":"recorded before crash"}}"#;
+
 impl McpAdapter for Held {
     fn descriptor<'a>(
         &'a self,
@@ -91,6 +101,7 @@ impl McpAdapter for Held {
     ) -> McpFuture<'a, JsonDocument> {
         Box::pin(async move { Ok(self.descriptors[&b.descriptor()].clone()) })
     }
+
     fn invoke<'a>(
         &'a self,
         _: &'a McpBinding,
@@ -107,9 +118,11 @@ impl McpAdapter for Held {
         })
     }
 }
+
 fn object(entries: impl IntoIterator<Item = (&'static str, Value)>) -> Value {
     Value::Map(Map::try_from_entries(entries.into_iter().map(|(k, v)| (k.to_string(), v))).unwrap())
 }
+
 fn change(value: &Value, changes: impl IntoIterator<Item = (&'static str, Value)>) -> Value {
     let Value::Map(value) = value else {
         panic!()
@@ -121,6 +134,7 @@ fn change(value: &Value, changes: impl IntoIterator<Item = (&'static str, Value)
     fields.extend(changes.into_iter().map(|(k, v)| (k.to_string(), v)));
     Value::Map(Map::try_from_entries(fields).unwrap())
 }
+
 fn update(record: &StoredRecord, payload: Value, final_record: bool) -> RecordWrite {
     RecordWrite {
         key: record.key.clone(),
@@ -129,6 +143,7 @@ fn update(record: &StoredRecord, payload: Value, final_record: bool) -> RecordWr
         payload,
     }
 }
+
 fn transaction(writes: Vec<RecordWrite>, time: i64) -> Transition {
     Transition {
         context: TransitionContext {
@@ -143,6 +158,7 @@ fn transaction(writes: Vec<RecordWrite>, time: i64) -> Transition {
         expected_fingerprint: None,
     }
 }
+
 async fn assert_failed_recovery(store: &SqliteStore, run: &RunId, case: &str) {
     let budget = Duration::from_millis(support::store::io_budget_ms(5000));
     let status = tokio::time::timeout(budget, async {
@@ -158,6 +174,7 @@ async fn assert_failed_recovery(store: &SqliteStore, run: &RunId, case: &str) {
     .unwrap_or_else(|_| panic!("recovery stalled for {case}"));
     assert_eq!(status, RunStatus::Failed, "{case}");
 }
+
 async fn terminal(
     runtime: &Runtime,
     caller: &HostContext,
@@ -173,6 +190,7 @@ async fn terminal(
     }
     panic!("recovery stalled")
 }
+
 async fn open_wait(
     runtime: &Runtime,
     caller: &HostContext,
@@ -199,6 +217,7 @@ async fn open_wait(
     }
     panic!("scheduler did not settle at an open wait")
 }
+
 #[test]
 fn reopened_loop_resumes_committed_feedback_and_the_same_open_wait() {
     actix::System::new().block_on(async {
@@ -247,6 +266,7 @@ fn reopened_loop_resumes_committed_feedback_and_the_same_open_wait() {
         runtime.submit_reply(&caller,first,Value::Bool(false),"first").await.unwrap();engine.shutdown().await.unwrap();store.close().await.unwrap();support::store::remove_file(&path).unwrap();
     })
 }
+
 #[test]
 fn reopened_response_recorded_checkpoint_finishes_with_no_mcp_adapter_and_matches_replay() {
     actix::System::new().block_on(async {
@@ -283,6 +303,7 @@ fn reopened_response_recorded_checkpoint_finishes_with_no_mcp_adapter_and_matche
         engine.shutdown().await.unwrap();reopened.close().await.unwrap();support::store::remove_file(&path).unwrap();
     })
 }
+
 #[test]
 fn unavailable_profile_corrupt_checkpoint_and_impossible_progress_fail_clearly() {
     actix::System::new().block_on(async {

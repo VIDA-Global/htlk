@@ -1,5 +1,6 @@
 //! Pin acceptance once and keep observed state separate from the final wire payload.
 use super::*;
+
 impl SqliteStore {
     /// Saves acceptance before any poll/result request. Repeated acceptance must
     /// preserve both identity and exact acceptance bytes. Lifetime is not reset.
@@ -23,6 +24,7 @@ impl SqliteStore {
         })
         .await
     }
+
     /// Saves an independently admitted successor or immutable final result/error.
     /// Original result/error bytes are separate from acceptance and status state.
     ///
@@ -43,6 +45,7 @@ impl SqliteStore {
         .await
     }
 }
+
 impl Remote<'_> {
     fn accept(&self, task: McpTaskState, acceptance: Vec<u8>) -> Result<(), StoreError> {
         if repeated(self.record()?, &task, &acceptance)? {
@@ -58,6 +61,7 @@ impl Remote<'_> {
         tx.execute("UPDATE mcp_remote_tasks SET task_id=?2,snapshot=?3,acceptance=?4,expires_ms=?5,snapshot_digest=?6,acceptance_digest=?7 WHERE intent_key=?1",params![key.to_string(),task.task_id(),task.document().as_bytes(),acceptance,expires,hash_bytes(task.document().as_bytes()).to_string(),hash_bytes(&acceptance).to_string()])?;
         self.log("remote_task_accepted")
     }
+
     fn update(
         &self,
         task: Option<McpTaskState>,
@@ -95,6 +99,7 @@ impl Remote<'_> {
         }
         self.log("remote_task_observed")
     }
+
     fn save_payload(
         &self,
         previous: &McpTaskState,
@@ -116,6 +121,7 @@ impl Remote<'_> {
         }
         persist(self.tx, self.address.key, error, bytes)
     }
+
     fn result(&self, previous: &McpTaskState, document: &JsonDocument) -> Result<(), StoreError> {
         let tx = self.tx;
         let key = self.address.key;
@@ -135,6 +141,7 @@ impl Remote<'_> {
         Ok(())
     }
 }
+
 fn status(previous: &McpTaskState, failed: bool) -> Result<&'static str, StoreError> {
     let status = if previous.status() == crate::mcp::client::McpTaskStatus::Cancelled {
         "cancelled"
@@ -150,6 +157,7 @@ fn status(previous: &McpTaskState, failed: bool) -> Result<&'static str, StoreEr
     }
     Ok(status)
 }
+
 fn persist(tx: &Db, key: Digest, error: bool, bytes: Vec<u8>) -> Result<(), StoreError> {
     let previous:Option<(String,Vec<u8>)>=tx.query_row("SELECT final_kind,final_payload FROM mcp_remote_tasks WHERE intent_key=?1 AND final_kind IS NOT NULL",[key.to_string()],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
     let kind = if error {
@@ -163,6 +171,7 @@ fn persist(tx: &Db, key: Digest, error: bool, bytes: Vec<u8>) -> Result<(), Stor
     tx.execute("UPDATE mcp_remote_tasks SET final_kind=?2,final_payload=?3,final_digest=?4 WHERE intent_key=?1",params![key.to_string(),kind,bytes,hash_bytes(&bytes).to_string()])?;
     Ok(())
 }
+
 fn repeated(
     old: McpRemoteTaskRecord,
     task: &McpTaskState,
@@ -179,6 +188,7 @@ fn repeated(
     }
     Ok(false)
 }
+
 fn validate_acceptance(
     task: &McpTaskState,
     acceptance: &[u8],
@@ -186,6 +196,7 @@ fn validate_acceptance(
 ) -> Result<(), StoreError> {
     check_creation(task, &creation_document(acceptance, limits)?)
 }
+
 pub(super) fn creation_document(
     acceptance: &[u8],
     limits: &Limits,
@@ -199,6 +210,7 @@ pub(super) fn creation_document(
     .map_err(StoreError::invalid)?;
     Ok(parsed)
 }
+
 pub(super) fn check_creation(task: &McpTaskState, parsed: &JsonDocument) -> Result<(), StoreError> {
     if task.status() != crate::mcp::client::McpTaskStatus::Working {
         return Err(StoreError::Invalid);

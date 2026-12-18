@@ -41,6 +41,7 @@ pub(crate) fn expression(path: &str, e: &Expression, source: &Expr, out: &mut Ve
         _ => {},
     }
 }
+
 fn positional(
     path: &str,
     field: usize,
@@ -52,6 +53,7 @@ fn positional(
         expression(&format!("{path}/{field}/{i}"), e, s, out)
     }
 }
+
 fn record(
     path: &str,
     fields: &[(String, Expression)],
@@ -64,6 +66,7 @@ fn record(
         }
     }
 }
+
 fn render(
     path: &str,
     arguments: &[(crate::executable::Identifier, Expression)],

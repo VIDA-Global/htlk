@@ -1,11 +1,13 @@
 //! Persist replay decisions with the exact failed attempt.
 use super::*;
+
 pub(super) struct FailedAttempt<'a> {
     pub record: &'a StoredRecord,
     pub attempt: &'a StoredRecord,
     pub code: FailureCode,
     pub policy: &'a McpPolicy,
 }
+
 impl FailedAttempt<'_> {
     pub(super) async fn resolve(
         &self,
@@ -31,6 +33,7 @@ impl FailedAttempt<'_> {
         .await?;
         Ok(true)
     }
+
     fn retry(&self, node: &Node) -> Result<(u64, Option<u64>), RuntimeError> {
         let Self {
             attempt, code, policy, ..
@@ -47,6 +50,7 @@ impl FailedAttempt<'_> {
         };
         Ok((attempt_number, delay))
     }
+
     fn decision(&self, disposition: &str) -> Result<crate::store::RecordWrite, RuntimeError> {
         let Self {
             record,
@@ -72,6 +76,7 @@ impl FailedAttempt<'_> {
             true,
         ))
     }
+
     async fn schedule(
         &self,
         runtime: &Runtime,

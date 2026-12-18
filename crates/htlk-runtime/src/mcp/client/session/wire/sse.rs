@@ -6,6 +6,7 @@ pub(super) struct Event {
     pub id: Option<String>,
     pub retry: Option<u64>,
 }
+
 pub(super) struct Decoder {
     line: Vec<u8>,
     data: Vec<u8>,
@@ -16,6 +17,7 @@ pub(super) struct Decoder {
     cr: bool,
     first: bool,
 }
+
 impl Decoder {
     pub fn finish(self) -> Result<(), RuntimeFailure> {
         if std::str::from_utf8(&self.line).is_err_and(|error| error.error_len().is_some()) {
@@ -24,6 +26,7 @@ impl Decoder {
             Ok(())
         }
     }
+
     pub fn new(maximum: usize) -> Self {
         Self {
             line: vec![],
@@ -36,6 +39,7 @@ impl Decoder {
             first: true,
         }
     }
+
     pub fn byte(&mut self, byte: u8) -> Result<Option<Event>, RuntimeFailure> {
         if self.cr && byte == b'\n' {
             self.cr = false;
@@ -65,6 +69,7 @@ impl Decoder {
         self.field()?;
         Ok(None)
     }
+
     fn field(&mut self) -> Result<(), RuntimeFailure> {
         let line = std::str::from_utf8(&self.line).map_err(FailureCode::McpProtocol.redact())?;
         let line = if self.first {

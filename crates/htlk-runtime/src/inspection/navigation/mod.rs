@@ -34,32 +34,38 @@ fn field<'a>(v: &'a Value, name: &str) -> Option<&'a Value> {
         _ => None,
     }
 }
+
 fn text<'a>(v: &'a Value, name: &str) -> Option<&'a str> {
     match field(v, name) {
         Some(Value::Text(s)) => Some(s),
         _ => None,
     }
 }
+
 fn required_text<'a>(v: &'a Value, name: &str) -> Result<&'a str> {
     text(v, name).ok_or(InspectionError::Corrupt)
 }
+
 fn digest(v: &Value, name: &str) -> Result<Digest> {
     required_text(v, name)?
         .parse()
         .map_err(|_| InspectionError::Corrupt)
 }
+
 fn number(v: &Value, name: &str) -> Option<u64> {
     match field(v, name) {
         Some(Value::Integer(n)) => u64::try_from(*n).ok(),
         _ => None,
     }
 }
+
 fn record(family: RecordFamily, id: impl ToString) -> EntityId {
     EntityId::Record(RecordKey {
         family,
         id: id.to_string(),
     })
 }
+
 fn status(record: &StoredRecord) -> Option<&'static str> {
     let v = &record.payload;
     let (value, allowed): (&str, &[&'static str]) = match record.key.family {
@@ -91,6 +97,7 @@ fn status(record: &StoredRecord) -> Option<&'static str> {
     };
     allowed.iter().copied().find(|name| *name == value)
 }
+
 impl Inspector {
     pub(super) async fn selected_event(
         &self,
@@ -276,6 +283,7 @@ impl Inspector {
             },
         }
     }
+
     async fn definitions(&self, snapshot: &Snapshot) -> Result<Vec<Reference>> {
         let executable = snapshot.stored.header().fingerprint;
         let doc = self.document(executable).await?;
@@ -303,6 +311,7 @@ impl Inspector {
         Ok(entities)
     }
 }
+
 fn slice<T>(items: Vec<T>, after: i64, limit: usize) -> (Vec<T>, Option<i64>) {
     let start = usize::try_from(after).unwrap_or(usize::MAX);
     let end = start.saturating_add(limit).min(items.len());
@@ -310,6 +319,7 @@ fn slice<T>(items: Vec<T>, after: i64, limit: usize) -> (Vec<T>, Option<i64>) {
     let result = items.into_iter().skip(start).take(limit).collect();
     (result, more.then_some(end as i64))
 }
+
 fn scope_use(payload: &Value) -> Option<htlk_analyzer::ScopeUse> {
     match field(payload, "scope_use")? {
         Value::Array(a) if a.as_slice() == [Value::Text("root".into())] => {
@@ -346,6 +356,7 @@ fn event_writes(event: &JournalEntry) -> Result<Vec<&[Value]>> {
     };
     parse_writes(body)
 }
+
 fn parse_writes(body: &[Value]) -> Result<Vec<&[Value]>> {
     let Some(Value::Array(writes)) = body.first() else {
         return Err(InspectionError::Corrupt);
@@ -358,6 +369,7 @@ fn parse_writes(body: &[Value]) -> Result<Vec<&[Value]>> {
         })
         .collect()
 }
+
 pub(super) fn history_matches(event: &JournalEntry, entity: Option<&EntityId>) -> Result<bool> {
     match entity {
         None | Some(EntityId::Run) => Ok(true),

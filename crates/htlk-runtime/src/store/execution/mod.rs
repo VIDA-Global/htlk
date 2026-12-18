@@ -5,6 +5,7 @@ mod checkpoints;
 mod deadlines;
 mod receipts;
 use checkpoints::record_page;
+
 pub(crate) struct SchedulingPage {
     pub header: RunHeader,
     pub now: i64,
@@ -37,6 +38,7 @@ impl SqliteStore {
             Ok(db.query_row("SELECT eligible_at_ms FROM runs WHERE run_id=?1 AND status='running' AND owner IS NULL AND eligible_at_ms>0", [run.as_str()], |r| r.get(0)).optional()?)
         }).await.map_err(StoreError::from_worker)
     }
+
     pub(crate) async fn park_run(
         &self,
         lease: &RunLease,
@@ -164,6 +166,7 @@ impl SqliteStore {
             .map_err(StoreError::from_worker)
     }
 }
+
 fn park_time(
     tx: &rusqlite::Transaction<'_>,
     lease: &RunLease,
@@ -183,6 +186,7 @@ fn park_time(
     }
     Ok(now)
 }
+
 fn release(
     tx: &rusqlite::Transaction<'_>,
     lease: &RunLease,
@@ -210,6 +214,7 @@ fn release(
     )?;
     Ok(sequence)
 }
+
 fn due_page(
     tx: &rusqlite::Transaction<'_>,
     now: i64,
@@ -258,6 +263,7 @@ fn collect_due(
     }
     Ok(result)
 }
+
 fn filter_runs<'a>(
     sql: &mut String,
     parameters: &mut Vec<&'a dyn rusqlite::ToSql>,
@@ -278,6 +284,7 @@ fn filter_runs<'a>(
     }
     sql.push(')');
 }
+
 #[cfg(all(test, feature = "sqlite"))]
 mod tests {
     use super::*;

@@ -37,10 +37,12 @@ struct Policy {
     hidden: Mutex<Option<RecordKey>>,
     unstructured: Mutex<Option<RecordKey>>,
 }
+
 impl RuntimePolicy for Policy {
     fn authorize(&self, _: &HostContext, _: Authorization<'_>) -> Result<(), RuntimeFailure> {
         Ok(())
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -51,27 +53,34 @@ impl RuntimePolicy for Policy {
         Ok(SecurityLabels::default())
     }
 }
+
 impl InspectionPolicy for Policy {
     fn discover(&self, _: &InspectionContext, target: &DiscoveryTarget<'_>) -> bool {
         !matches!(target.reference.entity(), EntityId::Record(key) if Some(key)==self.hidden.lock().unwrap().as_ref())
     }
+
     fn structure(&self, _: &InspectionContext, target: &InspectionTarget<'_>) -> bool {
         !matches!(target.reference.entity(), EntityId::Record(key) if Some(key)==self.unstructured.lock().unwrap().as_ref())
     }
+
     fn content(&self, _: &InspectionContext, _: &InspectionTarget<'_>, _: ContentKind) -> bool {
         false
     }
 }
+
 struct Clock;
+
 impl CoordinatorClock for Clock {
     fn now_ms(&self) -> Result<i64, RuntimeFailure> {
         Ok(1000)
     }
 }
+
 struct Adapter {
     descriptors: BTreeMap<Digest, JsonDocument>,
     calls: AtomicUsize,
 }
+
 impl McpAdapter for Adapter {
     fn descriptor<'a>(
         &'a self,
@@ -81,6 +90,7 @@ impl McpAdapter for Adapter {
     ) -> McpFuture<'a, JsonDocument> {
         Box::pin(async move { Ok(self.descriptors[&binding.descriptor()].clone()) })
     }
+
     fn invoke<'a>(
         &'a self,
         _: &'a McpBinding,

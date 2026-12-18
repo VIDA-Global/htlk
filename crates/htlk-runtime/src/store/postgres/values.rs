@@ -1,5 +1,6 @@
 //! Preserve opaque identifiers as bytes across the PostgreSQL boundary.
 use super::*;
+
 pub(super) fn decode_row(row: &postgres::Row) -> store_db::Result<Vec<Value>> {
     row.columns()
         .iter()
@@ -15,6 +16,7 @@ pub(super) fn decode_row(row: &postgres::Row) -> store_db::Result<Vec<Value>> {
         })
         .collect::<store_db::Result<Vec<_>>>()
 }
+
 fn numeric(row: &postgres::Row, index: usize, ty: &Type) -> store_db::Result<Value> {
     Ok(match *ty {
         Type::BOOL => row
@@ -32,6 +34,7 @@ fn numeric(row: &postgres::Row, index: usize, ty: &Type) -> store_db::Result<Val
         _ => return Err(Error::Invalid),
     })
 }
+
 fn bytes(row: &postgres::Row, index: usize, name: &str) -> store_db::Result<Value> {
     Ok(
         match row.try_get::<_, Option<Vec<u8>>>(index).map_err(pg_error)? {
@@ -43,6 +46,7 @@ fn bytes(row: &postgres::Row, index: usize, name: &str) -> store_db::Result<Valu
         },
     )
 }
+
 fn opaque_column(name: &str) -> bool {
     matches!(
         name,
@@ -65,6 +69,7 @@ fn opaque_column(name: &str) -> bool {
             | "task_id"
     )
 }
+
 pub(super) fn parameters(
     types: &[Type],
     values: Vec<Value>,
@@ -78,6 +83,7 @@ pub(super) fn parameters(
         .map(|(ty, value)| parameter(ty, value))
         .collect()
 }
+
 fn parameter(ty: &Type, value: Value) -> store_db::Result<Box<dyn ToSql + Sync>> {
     Ok(match value {
         Value::Null => null(ty),
@@ -91,6 +97,7 @@ fn parameter(ty: &Type, value: Value) -> store_db::Result<Box<dyn ToSql + Sync>>
         Value::Real(value) => Box::new(value),
     })
 }
+
 fn null(ty: &Type) -> Box<dyn ToSql + Sync> {
     match *ty {
         Type::BYTEA => Box::new(None::<Vec<u8>>),

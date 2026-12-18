@@ -1,5 +1,6 @@
 //! Cancellation and terminal no-op receipts.
 use super::*;
+
 impl Runtime {
     /// Cancels future work/acceptance through the current fenced owner. Cancellation
     /// does not undo already sent effects or replace committed terminal outcomes.
@@ -41,6 +42,7 @@ impl Runtime {
             status: self.store.run_header(run).await?.status,
         })
     }
+
     async fn cancel_command(&self, command: &Command, reason: &str) -> Result<(), RuntimeError> {
         if recorded(self, command).await?.is_some() {
             return Ok(());
@@ -51,6 +53,7 @@ impl Runtime {
         }
         Ok(())
     }
+
     async fn route_cancel(&self, command: &Command) -> Result<(), RuntimeError> {
         let run = &command.run;
         if !self.store.run_header(run).await?.status.is_terminal() {
@@ -61,6 +64,7 @@ impl Runtime {
         }
         Ok(())
     }
+
     async fn terminal_cancel(&self, command: &Command, reason: &str) -> Result<(), RuntimeError> {
         let run = &command.run;
         let status = self.store.run_header(run).await?.status;
@@ -72,6 +76,7 @@ impl Runtime {
         Ok(())
     }
 }
+
 pub(super) async fn apply(
     runtime: &Runtime,
     lease: &RunLease,

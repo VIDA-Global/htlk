@@ -1,4 +1,5 @@
 use super::*;
+
 impl Session<'_> {
     fn category(&mut self, module: usize, alias: &str, category: &str) -> Result<Library> {
         self.standard(module, alias)?;
@@ -15,6 +16,7 @@ impl Session<'_> {
             .or_insert_with(|| manifest.clone());
         Ok(manifest.clone())
     }
+
     fn function(&mut self, module: usize, name: &[String]) -> Result<FunctionId> {
         match name {
             [name] if name == "length" => Ok(FunctionId::Core(CoreFunction::Length)),
@@ -30,6 +32,7 @@ impl Session<'_> {
             _ => Err(fail("C_NAME", "invalid pure function reference")),
         }
     }
+
     pub(super) fn expr(&mut self, m: usize, e: &Expr) -> Result<Expression> {
         self.enter()?;
         let result = self
@@ -41,6 +44,7 @@ impl Session<'_> {
         }
         result
     }
+
     fn expr_inner(&mut self, m: usize, e: &Expr) -> Result<Expression> {
         let k = match &e.value {
             ExprKind::Name(parts) => reference(parts)?,
@@ -56,6 +60,7 @@ impl Session<'_> {
         };
         Expression::new(k, self.l()).map_err(expression_error)
     }
+
     fn value(&mut self, m: usize, kind: &ExprKind) -> Result<ExpressionKind> {
         Ok(match kind {
             ExprKind::Literal(v) => ExpressionKind::Literal(v.clone()),
@@ -73,6 +78,7 @@ impl Session<'_> {
             other => return self.logical(m, other),
         })
     }
+
     fn logical(&mut self, m: usize, kind: &ExprKind) -> Result<ExpressionKind> {
         Ok(match kind {
             ExprKind::Not(e) => ExpressionKind::Not(Box::new(self.expr(m, e)?)),
@@ -84,6 +90,7 @@ impl Session<'_> {
             _ => unreachable!("non-logical expressions handled before logical lowering"),
         })
     }
+
     fn record(&mut self, m: usize, values: &[(String, Expr)]) -> Result<ExpressionKind> {
         let mut out = vec![];
         for (n, e) in values {
@@ -91,6 +98,7 @@ impl Session<'_> {
         }
         Ok(ExpressionKind::Record(out))
     }
+
     fn callback(&mut self, m: usize, name: &[String]) -> Result<ExpressionKind> {
         let FunctionId::Library { library, name } = self.function(m, name)? else {
             return Err(fail(
@@ -100,9 +108,11 @@ impl Session<'_> {
         };
         Ok(ExpressionKind::FunctionRef { library, name })
     }
+
     fn arguments(&mut self, m: usize, args: &[Expr]) -> Result<Vec<Expression>> {
         args.iter().map(|arg| self.expr(m, arg)).collect()
     }
+
     fn call(&mut self, m: usize, name: &[String], args: &[Expr]) -> Result<ExpressionKind> {
         if name.len() == 1 && matches!(name[0].as_str(), "status" | "error") {
             return outcome(&name[0], args);
@@ -127,6 +137,7 @@ impl Session<'_> {
         };
         Ok(ExpressionKind::Call { function, arguments })
     }
+
     fn template_arguments(
         &mut self,
         m: usize,
@@ -144,6 +155,7 @@ impl Session<'_> {
         lowered.extend(self.arguments(m, rest)?);
         Ok(lowered)
     }
+
     fn render(&mut self, m: usize, args: &[Expr]) -> Result<ExpressionKind> {
         let [
             Expr {
@@ -169,6 +181,7 @@ impl Session<'_> {
         Ok(ExpressionKind::Render { template, arguments })
     }
 }
+
 fn linked_function(library: &Library, name: &str) -> Result<FunctionId> {
     if library.function(name).is_none() {
         return Err(fail("C_NAME", "unknown linked library function"));
@@ -178,6 +191,7 @@ fn linked_function(library: &Library, name: &str) -> Result<FunctionId> {
         name: identifier(name)?,
     })
 }
+
 fn outcome(name: &str, args: &[Expr]) -> Result<ExpressionKind> {
     let [
         Expr {
@@ -194,6 +208,7 @@ fn outcome(name: &str, args: &[Expr]) -> Result<ExpressionKind> {
         ExpressionKind::Error(identifier(node)?)
     })
 }
+
 fn reference(parts: &[String]) -> Result<ExpressionKind> {
     let (source, rest) = match parts {
         [root, port, rest @ ..] if root == "inputs" => {
@@ -212,6 +227,7 @@ fn reference(parts: &[String]) -> Result<ExpressionKind> {
         path: rest.iter().cloned().map(PathStep::Field).collect(),
     })
 }
+
 fn output(parts: &[String]) -> Result<(ValueReference, &[String])> {
     Ok(match parts {
         [root, port, rest @ ..] if root == "next" => {

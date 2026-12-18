@@ -13,6 +13,7 @@ use htlk_runtime::{
     EvaluationError, EvaluationFrame, EvaluationValue, ExecutableVerificationError as Error,
     NativeRegistry, NativeRegistryError, native_profile, verify_executable,
 };
+
 fn policy() -> PolicyDocument {
     PolicyDocument::new(
         PolicyFields {
@@ -40,11 +41,13 @@ fn policy() -> PolicyDocument {
     )
     .unwrap()
 }
+
 fn registry() -> NativeRegistry {
     let mut registry = NativeRegistry::new(&Limits::default()).unwrap();
     registry.link_policy(&policy()).unwrap();
     registry
 }
+
 fn ports(names: &[&str]) -> PortTable {
     PortTable::new(
         names
@@ -60,6 +63,7 @@ fn ports(names: &[&str]) -> PortTable {
     )
     .unwrap()
 }
+
 fn scope() -> Scope {
     let limits = Limits::default();
     let mut node = NodeFields::new(
@@ -106,6 +110,7 @@ fn scope() -> Scope {
     )
     .unwrap()
 }
+
 fn fields(root: Scope) -> DocumentFields {
     let limits = Limits::default();
     let policy = policy();
@@ -121,6 +126,7 @@ fn fields(root: Scope) -> DocumentFields {
         .insert(policy.digest(), policy.document().clone());
     fields
 }
+
 fn bytes(fields: DocumentFields) -> Vec<u8> {
     let limits = Limits::default();
     CanonicalDocument::new(fields, &limits)
@@ -130,6 +136,7 @@ fn bytes(fields: DocumentFields) -> Vec<u8> {
         .encode(&limits)
         .unwrap()
 }
+
 #[test]
 fn complete_envelope_admission_exposes_only_checked_execution_and_boundaries() {
     let limits = Limits::default();
@@ -197,6 +204,7 @@ fn complete_envelope_admission_exposes_only_checked_execution_and_boundaries() {
         Err(EvaluationError::UnknownExpression)
     );
 }
+
 #[test]
 fn opaque_payload_and_wrong_linked_profile_never_produce_verified_objects() {
     let limits = Limits::default();
@@ -227,6 +235,7 @@ fn opaque_payload_and_wrong_linked_profile_never_produce_verified_objects() {
         )))
     ));
 }
+
 #[test]
 fn valid_record_assembly_is_not_sufficient_for_graph_admission() {
     let limits = Limits::default();
@@ -247,6 +256,7 @@ fn valid_record_assembly_is_not_sufficient_for_graph_admission() {
         ScopeVerificationErrorKind::MissingCandidate(_)
     ));
 }
+
 #[test]
 fn repeated_task_uses_share_plans_and_preserve_use_locations() {
     let limits = Limits::default();

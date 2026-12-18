@@ -18,15 +18,19 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use test_store::TestStore as SqliteStore;
 
 const PEER: &str = include_str!("../../../tests/support/mcp_tasks_peer.mjs");
+
 fn document(raw: &str) -> JsonDocument {
     JsonDocument::new(raw.as_bytes(), &Limits::default()).unwrap()
 }
+
 fn cancellation() -> Arc<McpCancellation> {
     Arc::new(McpCancellation::new())
 }
+
 fn limits() -> McpTaskLimits {
     McpTaskLimits::new(16 * 1024, 2000, 16, 16, 128 * 1024, 5).unwrap()
 }
+
 fn descriptor(support: Option<&str>) -> JsonDocument {
     document(&format!(
         r#"{{"name":"work","inputSchema":{{"type":"object"}}{}}}"#,
@@ -35,9 +39,11 @@ fn descriptor(support: Option<&str>) -> JsonDocument {
         ))
     ))
 }
+
 fn params() -> JsonDocument {
     document(r#"{"name":"work","arguments":{},"_meta":{"progressToken":"whole-task-lifetime"}}"#)
 }
+
 fn native() -> NativeMcpClient {
     // Offline schema preparation is deliberately outside each measured campaign.
     htlk_analyzer::mcp_schema_validators().unwrap();
@@ -54,6 +60,7 @@ fn native() -> NativeMcpClient {
     )
     .unwrap()
 }
+
 async fn open(client: &NativeMcpClient, scenario: &str) -> McpClientSession {
     open_endpoint(
         client,
@@ -72,6 +79,7 @@ async fn open(client: &NativeMcpClient, scenario: &str) -> McpClientSession {
     )
     .await
 }
+
 async fn open_endpoint(
     client: &NativeMcpClient,
     endpoint: McpEndpoint,
@@ -102,6 +110,7 @@ async fn open_endpoint(
         .await
         .unwrap()
 }
+
 async fn create(session: &McpClientSession) -> McpTaskReply<McpToolTaskAcceptance> {
     session
         .prepare_tool_task_call(
@@ -114,6 +123,7 @@ async fn create(session: &McpClientSession) -> McpTaskReply<McpToolTaskAcceptanc
         .await
         .unwrap()
 }
+
 fn accepted(reply: McpTaskReply<McpToolTaskAcceptance>) -> McpRemoteTask {
     assert_eq!(reply.reply.delivery, McpDelivery::ResponseReceived);
     let bytes = reply.reply.raw_result.as_ref().unwrap();
@@ -128,6 +138,7 @@ fn accepted(reply: McpTaskReply<McpToolTaskAcceptance>) -> McpRemoteTask {
         McpToolTaskAcceptance::Inline => panic!("acceptance must not become tool output"),
     }
 }
+
 async fn stats(session: &McpClientSession) -> BTreeMap<String, i64> {
     let reply = session
         .request("test/stats", document("{}"), cancellation())
@@ -438,6 +449,7 @@ struct HttpPeer {
     child: std::process::Child,
     port: u16,
 }
+
 impl HttpPeer {
     fn start(scenario: &str, mode: &str) -> Self {
         use std::io::BufRead;
@@ -455,6 +467,7 @@ impl HttpPeer {
             port: port.trim().parse().unwrap(),
         }
     }
+
     async fn open(&self, client: &NativeMcpClient) -> McpClientSession {
         open_endpoint(
             client,
@@ -467,6 +480,7 @@ impl HttpPeer {
         .await
     }
 }
+
 impl Drop for HttpPeer {
     fn drop(&mut self) {
         let _ = self.child.kill();
@@ -798,6 +812,7 @@ fn related_error_requires_terminal_observation_and_then_persists_exact_execution
 }
 
 struct OrdinaryServices(std::sync::atomic::AtomicUsize);
+
 impl McpClientHandler for OrdinaryServices {
     fn handle<'a>(
         &'a self,
@@ -822,7 +837,9 @@ impl McpClientHandler for OrdinaryServices {
         })
     }
 }
+
 struct SamePrincipal;
+
 impl McpClientAuthorizer for SamePrincipal {
     fn authorize(
         &self,

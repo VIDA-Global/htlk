@@ -31,6 +31,7 @@ pub(super) struct Scope<'a> {
     pub server: Digest,
     pub session: Digest,
 }
+
 fn digest(
     domain: &str,
     scope: Scope<'_>,
@@ -48,12 +49,15 @@ fn digest(
         limits,
     )?))
 }
+
 fn url_id(scope: Scope<'_>, id: &str, limits: &Limits) -> Result<Digest, StoreError> {
     digest("interaction", scope, Value::Text(id.into()), limits)
 }
+
 fn error_id(scope: Scope<'_>, id: &McpRequestId, limits: &Limits) -> Result<Digest, StoreError> {
     digest("required-error", scope, id.to_value(), limits)
 }
+
 fn protection(labels: &SecurityLabels, limits: &Limits) -> Result<Vec<u8>, StoreError> {
     let bytes = cbor::encode(
         &labels.to_value(limits).map_err(|_| StoreError::Invalid)?,
@@ -64,6 +68,7 @@ fn protection(labels: &SecurityLabels, limits: &Limits) -> Result<Vec<u8>, Store
     }
     Ok(bytes)
 }
+
 fn labels(bytes: &[u8], limits: &Limits) -> Result<SecurityLabels, StoreError> {
     if bytes.len() > limits.max_document_bytes / 8 {
         return Err(StoreError::Corrupt);
@@ -71,12 +76,14 @@ fn labels(bytes: &[u8], limits: &Limits) -> Result<SecurityLabels, StoreError> {
     SecurityLabels::from_value(&cbor::decode(bytes, limits)?, limits)
         .map_err(|_| StoreError::Corrupt)
 }
+
 fn bounded(bytes: &[u8], limits: &Limits) -> Result<(), StoreError> {
     if bytes.len() > limits.max_document_bytes / 8 {
         return Err(StoreError::Invalid);
     }
     Ok(())
 }
+
 fn blob(
     row: &rusqlite::Row<'_>,
     column: usize,
@@ -91,6 +98,7 @@ fn blob(
         _ => Err(StoreError::Corrupt),
     }
 }
+
 fn capacity(db: &Db, table: &str, owner: &McpOwner, maximum: usize) -> Result<(), StoreError> {
     if maximum == 0 || maximum > i64::MAX as usize {
         return Err(StoreError::Invalid);
@@ -130,6 +138,7 @@ mod errors;
 mod inspection;
 pub(super) use errors::original_error;
 pub(super) use inspection::inspect;
+
 fn required_blob(
     row: &rusqlite::Row<'_>,
     index: usize,
@@ -137,6 +146,7 @@ fn required_blob(
 ) -> Result<Vec<u8>, StoreError> {
     blob(row, index, limits)?.ok_or(StoreError::Corrupt)
 }
+
 fn stored_origin(
     row: &rusqlite::Row<'_>,
     index: usize,
@@ -144,6 +154,7 @@ fn stored_origin(
 ) -> Result<Option<McpOperationOrigin>, StoreError> {
     decode_origin(blob(row, index, limits)?.as_deref(), limits)
 }
+
 fn decode_origin(
     bytes: Option<&[u8]>,
     limits: &Limits,

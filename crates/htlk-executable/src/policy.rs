@@ -25,6 +25,7 @@ pub struct EvaluatorLimits {
     /// Maximum deterministic work steps.
     pub max_steps: u64,
 }
+
 /// Authored policy fields, validated when constructing PolicyDocument.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PolicyFields {
@@ -39,6 +40,7 @@ pub struct PolicyFields {
     /// Maximum expanded invocation occurrences, including loop multipliers.
     pub maximum_expanded_nodes: u64,
 }
+
 /// Immutable shape-checked policy and its canonical JCS document identity.
 /// This configures ceilings; it cannot grant capabilities or enforce metering.
 #[derive(Clone, Debug, PartialEq)]
@@ -46,6 +48,7 @@ pub struct PolicyDocument {
     fields: PolicyFields,
     document: JsonDocument,
 }
+
 impl PolicyDocument {
     /// Builds the exact policy record and canonical JCS bytes.
     ///
@@ -99,6 +102,7 @@ impl PolicyDocument {
         let document = JsonDocument::from_value(&value, limits)?;
         Self::from_document(document, limits)
     }
+
     /// Validates an existing canonical JSON document against the closed policy schema.
     ///
     /// # Errors
@@ -108,6 +112,7 @@ impl PolicyDocument {
         let document = JsonDocument::decode(document.as_bytes(), limits)?;
         Self::parse(document, limits)
     }
+
     fn parse(document: JsonDocument, limits: &Limits) -> Result<Self, PolicyError> {
         let m = closed(
             document.value(),
@@ -139,6 +144,7 @@ impl PolicyDocument {
         };
         Ok(Self { fields, document })
     }
+
     /// Decodes exact JCS bytes and validates the policy schema.
     ///
     /// # Errors
@@ -146,14 +152,17 @@ impl PolicyDocument {
     pub fn decode(bytes: &[u8], limits: &Limits) -> Result<Self, PolicyError> {
         Self::parse(JsonDocument::decode(bytes, limits)?, limits)
     }
+
     /// Borrows validated immutable policy fields.
     pub fn fields(&self) -> &PolicyFields {
         &self.fields
     }
+
     /// Borrows the canonical external JSON document.
     pub fn document(&self) -> &JsonDocument {
         &self.document
     }
+
     /// Raw SHA-256 of the canonical JCS bytes.
     pub fn digest(&self) -> Digest {
         self.document.digest()
@@ -168,12 +177,14 @@ fn validate_defaults(d: &ExecutionLimits) -> Result<(), PolicyError> {
         Ok(())
     }
 }
+
 fn object(fields: Vec<(&str, Value)>) -> Result<Value, PolicyError> {
     Ok(Value::Map(
         Map::try_from_entries(fields.into_iter().map(|(k, v)| (k.to_owned(), v)))
             .map_err(JsonError::from)?,
     ))
 }
+
 fn positive(n: u64, field: &'static str) -> Result<Value, PolicyError> {
     if n == 0 || n > i64::MAX as u64 {
         Err(PolicyError::InvalidPositive(field))
@@ -181,6 +192,7 @@ fn positive(n: u64, field: &'static str) -> Result<Value, PolicyError> {
         Ok(Value::Integer(n as i64))
     }
 }
+
 fn closed<'a>(v: &'a Value, fields: &[&'static str]) -> Result<&'a Map, PolicyError> {
     let Value::Map(m) = v else {
         return Err(PolicyError::InvalidShape("record"));
@@ -195,9 +207,11 @@ fn closed<'a>(v: &'a Value, fields: &[&'static str]) -> Result<&'a Map, PolicyEr
     }
     Ok(m)
 }
+
 fn field<'a>(m: &'a Map, name: &str) -> &'a Value {
     m.get(name).expect("field checked")
 }
+
 fn integer(m: &Map, name: &'static str) -> Result<u64, PolicyError> {
     match field(m, name) {
         Value::Integer(n) if *n > 0 => Ok(*n as u64),
@@ -224,16 +238,19 @@ pub enum PolicyError {
     /// Defaults omit a required timeout/attempt-timeout/concurrency field.
     IncompleteDefaults,
 }
+
 impl From<JsonError> for PolicyError {
     fn from(e: JsonError) -> Self {
         Self::Json(e)
     }
 }
+
 impl From<ExecutionOptionsError> for PolicyError {
     fn from(e: ExecutionOptionsError) -> Self {
         Self::Options(e)
     }
 }
+
 impl fmt::Display for PolicyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -249,6 +266,7 @@ impl fmt::Display for PolicyError {
         }
     }
 }
+
 impl std::error::Error for PolicyError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {

@@ -1,5 +1,6 @@
 //! Library calls and callback signature constraints.
 use super::*;
+
 impl ExpressionTypeEnvironment {
     fn signature(
         &self,
@@ -13,6 +14,7 @@ impl ExpressionTypeEnvironment {
             .ok_or(ExpressionTypeError::UnknownFunction)
     }
 }
+
 impl Checker<'_> {
     #[inline(never)]
     pub(super) fn call(
@@ -67,6 +69,7 @@ impl Checker<'_> {
         }
         Ok(callbacks)
     }
+
     fn value_argument(
         &mut self,
         expected: &Port,
@@ -78,6 +81,7 @@ impl Checker<'_> {
         self.unify(expected.value_type(), actual.value_type(), 0)?;
         self.constraint(&actual, expected, child, false)
     }
+
     fn callback_type(
         &mut self,
         library: &Digest,
@@ -104,6 +108,7 @@ impl Checker<'_> {
 
         Ok(actual)
     }
+
     fn callback_entry(
         &mut self,
         library: Digest,
@@ -124,6 +129,7 @@ impl Checker<'_> {
             signature,
         })
     }
+
     fn callback_node(
         &mut self,
         actual: &Port,

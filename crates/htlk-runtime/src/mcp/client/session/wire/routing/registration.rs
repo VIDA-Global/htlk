@@ -4,12 +4,14 @@ use super::*;
 use crate::mcp::client::interactions::Source;
 use crate::store::McpRemoteTaskAddress;
 use tokio::time::Instant;
+
 struct Registration<'a> {
     id: &'a McpRequestId,
     key: Digest,
     reply: &'a McpClientReply,
     task_progress: Option<ProgressLease>,
 }
+
 impl Wire {
     pub(super) async fn register_task(
         &self,
@@ -33,6 +35,7 @@ impl Wire {
         }
         reply.task_registration = Some(status);
     }
+
     async fn persist_task(
         &self,
         registration: &mut Registration<'_>,
@@ -78,6 +81,7 @@ impl Wire {
         }
         Ok(())
     }
+
     fn task_state(&self, document: &JsonDocument) -> Result<McpTaskState, RuntimeFailure> {
         let task = as_map(document.value())?
             .get("task")
@@ -90,6 +94,7 @@ impl Wire {
         .map_err(FailureCode::McpProtocol.redact())?;
         Ok(state)
     }
+
     async fn accept_task(
         &self,
         session: Digest,
@@ -121,6 +126,7 @@ impl Wire {
             .map_err(RuntimeFailure::from_store)?;
         Ok(())
     }
+
     pub(super) fn observe_task(
         &self,
         reply: &McpClientReply,
@@ -139,6 +145,7 @@ impl Wire {
         }
         Ok(())
     }
+
     pub(super) async fn register_urls(
         &self,
         observed: &mut ObservedReply,
@@ -171,6 +178,7 @@ impl Wire {
         }
         Ok(())
     }
+
     async fn url_registration(
         &self,
         id: &McpRequestId,

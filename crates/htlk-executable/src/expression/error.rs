@@ -63,21 +63,25 @@ impl From<htlk_cbor::Error> for ExpressionError {
         Self::Codec(e)
     }
 }
+
 impl From<ParseIdentifierError> for ExpressionError {
     fn from(e: ParseIdentifierError) -> Self {
         Self::Identifier(e)
     }
 }
+
 impl From<ParseDigestError> for ExpressionError {
     fn from(e: ParseDigestError) -> Self {
         Self::Digest(e)
     }
 }
+
 impl From<TypeError> for ExpressionError {
     fn from(e: TypeError) -> Self {
         Self::Type(e)
     }
 }
+
 impl From<EncodingLimitError> for ExpressionError {
     fn from(e: EncodingLimitError) -> Self {
         Self::LimitExceeded {
@@ -86,6 +90,7 @@ impl From<EncodingLimitError> for ExpressionError {
         }
     }
 }
+
 impl fmt::Display for ExpressionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -125,6 +130,7 @@ impl fmt::Display for ExpressionError {
         }
     }
 }
+
 impl ExpressionError {
     fn message(&self) -> &'static str {
         match self {
@@ -133,6 +139,7 @@ impl ExpressionError {
             other => other.category(),
         }
     }
+
     fn category(&self) -> &'static str {
         match self {
             Self::UnknownConstructor => "The expression constructor is not recognized.",
@@ -157,6 +164,7 @@ impl ExpressionError {
         }
     }
 }
+
 fn canonicality(rule: &str) -> &'static str {
     match rule {
         "regex flag order" => "Regex flags must appear in i, m, s order.",
@@ -173,6 +181,7 @@ fn canonicality(rule: &str) -> &'static str {
         _ => "The expression or template representation is not in canonical form.",
     }
 }
+
 fn forbidden(kind: &str) -> &'static str {
     match kind {
         "input" => "Input references are not permitted at this expression use site.",
@@ -186,6 +195,7 @@ fn forbidden(kind: &str) -> &'static str {
         _ => "This reference category is not permitted at this expression use site.",
     }
 }
+
 const SHAPE_MESSAGES: &[(&str, &str)] = &[
     (
         "identifier",
@@ -274,6 +284,7 @@ fn shape_message(site: &str) -> &'static str {
         |(_, text)| *text,
     )
 }
+
 impl std::error::Error for ExpressionError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {

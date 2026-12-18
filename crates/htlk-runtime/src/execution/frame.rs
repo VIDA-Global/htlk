@@ -27,6 +27,7 @@ pub(super) enum Slot {
     Pending,
     Unavailable,
 }
+
 pub(super) struct Frame {
     policy: Arc<dyn RuntimePolicy>,
     limits: Limits,
@@ -39,6 +40,7 @@ pub(super) struct Frame {
     artifacts: WorkerArtifactResolver,
     fault: RefCell<Option<RuntimeFailure>>,
 }
+
 impl Frame {
     pub fn new(
         runtime: &Runtime,
@@ -63,6 +65,7 @@ impl Frame {
             fault: RefCell::new(None),
         }
     }
+
     pub fn bind_manifest(
         &mut self,
         manifest: &Value,
@@ -83,9 +86,11 @@ impl Frame {
         }
         Ok(())
     }
+
     pub fn bind(&mut self, reference: ValueReference, slot: Slot, labels: SecurityLabels) {
         self.bind_influenced(reference, slot, ReferenceInfluence { labels, cause: None });
     }
+
     fn bind_influenced(
         &mut self,
         reference: ValueReference,
@@ -95,6 +100,7 @@ impl Frame {
         self.values.insert(reference.clone(), slot);
         self.influence.references.insert(reference, influence);
     }
+
     pub fn siblings(
         &mut self,
         nodes: &BTreeMap<Identifier, StoredRecord>,
@@ -134,6 +140,7 @@ impl Frame {
         }
         Ok(())
     }
+
     fn artifact(
         &self,
         id: ArtifactId,
@@ -145,6 +152,7 @@ impl Frame {
         })?;
         Ok(EvaluationValue::Present(meter.copy_value(&value)?))
     }
+
     pub fn evaluate(
         &self,
         executable: &crate::VerifiedExecutable<'_>,
@@ -169,6 +177,7 @@ impl Frame {
         Ok(result)
     }
 }
+
 impl EvaluationContext for Frame {
     fn resolve(
         &self,
@@ -192,9 +201,11 @@ impl EvaluationContext for Frame {
             Slot::Artifact(id) => self.artifact(*id, meter),
         }
     }
+
     fn outcome(&self, node: &Identifier) -> Option<&EvaluationOutcome> {
         self.outcomes.get(node)
     }
+
     fn template(
         &self,
         _: &htlk_executable::digest::Digest,

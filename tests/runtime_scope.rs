@@ -31,6 +31,7 @@ use support::store::TestStore as SqliteStore;
 struct Policy {
     deny_dispatch: AtomicBool,
 }
+
 impl RuntimePolicy for Policy {
     fn authorize(&self, _: &HostContext, action: Authorization<'_>) -> Result<(), RuntimeFailure> {
         if self.deny_dispatch.load(Ordering::SeqCst)
@@ -40,6 +41,7 @@ impl RuntimePolicy for Policy {
         }
         Ok(())
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -50,21 +52,26 @@ impl RuntimePolicy for Policy {
         Ok(SecurityLabels::default())
     }
 }
+
 struct Clock(AtomicI64);
+
 impl CoordinatorClock for Clock {
     fn now_ms(&self) -> Result<i64, RuntimeFailure> {
         Ok(self.0.load(Ordering::SeqCst))
     }
 }
+
 struct Adapter {
     descriptors: BTreeMap<Digest, JsonDocument>,
     calls: Mutex<BTreeMap<RunId, usize>>,
 }
+
 impl Adapter {
     fn calls(&self, run: &RunId) -> usize {
         self.calls.lock().unwrap().get(run).copied().unwrap_or(0)
     }
 }
+
 impl McpAdapter for Adapter {
     fn descriptor<'a>(
         &'a self,
@@ -74,6 +81,7 @@ impl McpAdapter for Adapter {
     ) -> McpFuture<'a, JsonDocument> {
         Box::pin(async move { Ok(self.descriptors[&binding.descriptor()].clone()) })
     }
+
     fn invoke<'a>(
         &'a self,
         _: &'a McpBinding,
@@ -91,9 +99,11 @@ impl McpAdapter for Adapter {
         })
     }
 }
+
 fn caller() -> HostContext {
     HostContext::new("alice".into(), &Limits::default()).unwrap()
 }
+
 fn config() -> ExecutionConfig {
     ExecutionConfig {
         scope: ExecutionScope::Attached,
@@ -102,11 +112,13 @@ fn config() -> ExecutionConfig {
         ..Default::default()
     }
 }
+
 const EFFECT: &str = r#"ir_version="0.1" graph scope.effect {
     inputs={} outputs={value=McpToolResult}
     nodes{args=eval(json,{query="scoped"}) effect=call(mcp.tool("research","lookup"))}
     edges{edge args{from=args.outputs.value to=effect.inputs.arguments}edge value{from=effect.outputs.value to=outputs.value}}
 }"#;
+
 #[actix::test]
 async fn duplicate_launch_preserves_command_routing_and_shutdown_allows_replacement() {
     let (compiler, registry) = support::native_compiler_with_timeouts(60000, 1000);
@@ -185,11 +197,13 @@ async fn duplicate_launch_preserves_command_routing_and_shutdown_allows_replacem
     );
     replacement.shutdown().await.unwrap();
 }
+
 const WAIT: &str = r#"ir_version="0.1" graph scope.wait {
     inputs={} outputs={value=boolean}
     nodes{args=eval(json,{query="once"}) effect=call(mcp.tool("research","lookup")) answer=wait(boolean){topic="answer" timeout_ms=5000}}
     edges{edge args{from=args.outputs.value to=effect.inputs.arguments}edge question{from=effect.outputs.value to=answer.inputs.request}edge value{from=answer.outputs.value to=outputs.value}}
 }"#;
+
 fn adapter(graph: &CompilationSuccess) -> Arc<Adapter> {
     Arc::new(Adapter {
         descriptors: graph
@@ -207,6 +221,7 @@ fn adapter(graph: &CompilationSuccess) -> Arc<Adapter> {
         calls: Mutex::new(BTreeMap::new()),
     })
 }
+
 async fn terminal(runtime: &Runtime, run: &RunId) -> RunView {
     tokio::time::timeout(
         Duration::from_millis(support::store::io_budget_ms(5000)),
@@ -225,6 +240,7 @@ async fn terminal(runtime: &Runtime, run: &RunId) -> RunView {
     .await
     .expect("selected run stalled")
 }
+
 async fn waiting(runtime: &Runtime, run: &RunId) -> htlk::runtime::identity::WaitId {
     tokio::time::timeout(
         Duration::from_millis(support::store::io_budget_ms(5000)),

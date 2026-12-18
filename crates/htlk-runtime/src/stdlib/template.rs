@@ -15,6 +15,7 @@ library!("htlk.template","template.rs",
         string(s.replace('{',"{{").replace('}',"}}"))
     };
 );
+
 fn slots<'a>(a: &'a [Arg], m: &mut Meter<'_>) -> Result<BTreeSet<&'a str>, E> {
     let mut s = text(a, 0, m)?;
     let mut names = BTreeSet::new();
@@ -36,6 +37,7 @@ fn slots<'a>(a: &'a [Arg], m: &mut Meter<'_>) -> Result<BTreeSet<&'a str>, E> {
     }
     Ok(names)
 }
+
 fn arguments(a: &[Arg], m: &mut Meter<'_>, mode: &str) -> Output {
     let names = slots(a, m)?;
     let record = object(value(a, 1)?)?;

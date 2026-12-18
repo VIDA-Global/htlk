@@ -1,5 +1,6 @@
 //! Bound task listing and retain delivery attempts separately from task status.
 use super::*;
+
 impl SqliteStore {
     /// Reads and transactionally synchronizes a task with saved interaction facts.
     /// A new live epoch may retrieve an old epoch's tasks only for the same exact
@@ -59,6 +60,7 @@ impl SqliteStore {
         })
         .await
     }
+
     /// Records sending the stable CreateTaskResult separately from delivery of an
     /// underlying interaction reply. Lost transport acceptance never permits work
     /// redispatch. HTTP acceptance is not proof of application consumption.
@@ -81,6 +83,7 @@ impl SqliteStore {
         })
         .await
     }
+
     /// Explicitly marks a live task as needing requestor-side input, or resumes
     /// working. Host-user input alone is not requestor-side input. The task must
     /// accompany the corresponding request with related-task metadata.
@@ -104,6 +107,7 @@ impl SqliteStore {
         .await
     }
 }
+
 impl Receiver<'_> {
     fn page(&self, cursor: Option<String>, count: i64) -> Result<McpReceivedTaskPage, StoreError> {
         let ids = self.ids(cursor, count)?;
@@ -133,6 +137,7 @@ impl Receiver<'_> {
         };
         Ok(McpReceivedTaskPage { tasks, next_cursor })
     }
+
     fn ids(&self, cursor: Option<String>, count: i64) -> Result<Vec<String>, StoreError> {
         let Self {
             row_bytes: _,
@@ -162,6 +167,7 @@ impl Receiver<'_> {
         statement.finish();
         Ok(ids)
     }
+
     fn delivery(&self, task_id: &str, accepted: bool) -> Result<(), StoreError> {
         let Self {
             row_bytes: _,
@@ -188,6 +194,7 @@ impl Receiver<'_> {
         .append(tx, owner, limits)?;
         Ok(())
     }
+
     fn input(&self, task_id: &str, input_required: bool) -> Result<McpReceivedTask, StoreError> {
         let Self {
             tx,
@@ -218,6 +225,7 @@ impl Receiver<'_> {
         self.load(task_id)
     }
 }
+
 fn record_attempt(tx: &Db, task_id: &str, accepted: bool) -> Result<Option<i64>, StoreError> {
     let (attempts,was_accepted): (i64,bool) = tx.query_row("SELECT acceptance_send_attempts,acceptance_accepted FROM mcp_received_tasks WHERE task_id=?1", [task_id], |r| Ok((r.get(0)?,r.get(1)?)))?;
     let Some(attempts) = next_attempt(attempts, was_accepted, accepted)? else {
@@ -226,6 +234,7 @@ fn record_attempt(tx: &Db, task_id: &str, accepted: bool) -> Result<Option<i64>,
     tx.execute("UPDATE mcp_received_tasks SET acceptance_send_attempts=?2,acceptance_accepted=?3 WHERE task_id=?1",params![task_id,attempts,accepted || was_accepted])?;
     Ok(Some(attempts))
 }
+
 fn next_attempt(
     attempts: i64,
     was_accepted: bool,

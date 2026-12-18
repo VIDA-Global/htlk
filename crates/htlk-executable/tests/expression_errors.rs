@@ -10,9 +10,11 @@ use std::error::Error as _;
 fn text(s: &str) -> Value {
     Value::Text(s.into())
 }
+
 fn array(values: Vec<Value>) -> Value {
     Value::Array(values)
 }
+
 fn template(parameters: Value, parts: Vec<Value>) -> Value {
     Value::Map(
         Map::try_from_entries([

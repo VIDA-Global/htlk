@@ -18,11 +18,13 @@ fn budget() -> EvaluatorLimits {
         max_steps: 100_000,
     }
 }
+
 struct Cases {
     registry: NativeRegistry,
     catalog: StandardLibraryCatalog,
     schemas: NativeSchemas,
 }
+
 impl Cases {
     fn new() -> Self {
         let limits = Limits::default();
@@ -45,6 +47,7 @@ impl Cases {
             schemas,
         }
     }
+
     fn invoke(
         &self,
         name: &str,
@@ -81,6 +84,7 @@ impl Cases {
             .collect::<Vec<_>>();
         (function.implementation)(&args, &context, &mut meter)
     }
+
     fn cases(&self, rows: &str) {
         for line in rows.lines().map(str::trim).filter(|s| !s.is_empty()) {
             let (name, values) = line.split_once(' ').unwrap();
@@ -98,6 +102,7 @@ impl Cases {
         }
     }
 }
+
 fn json(s: &str) -> Value {
     JsonDocument::new(s.as_bytes(), &Limits::default())
         .unwrap()
@@ -727,6 +732,7 @@ fn bytes_and_external_encodings_preserve_octets() {
         );
     }
 }
+
 #[test]
 fn byte_offsets_and_conversions() {
     let cases = Cases::new();
@@ -775,6 +781,7 @@ fn byte_offsets_and_conversions() {
         );
     }
 }
+
 #[test]
 fn utf8_and_empty_digest_vectors() {
     let cases = Cases::new();

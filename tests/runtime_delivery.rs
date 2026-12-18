@@ -27,15 +27,18 @@ use std::{
 };
 use support::store::TestStore as SqliteStore;
 const SOURCE: &str = r#"ir_version="0.1" graph test.delivery{inputs={}outputs={value=json}nodes{args=eval(json,{query="question"}) lookup=call(mcp.tool("research","lookup")){retry{max_attempts=2 on=["MCP_TRANSPORT"] backoff_ms=[0]}}}edges{edge args{from=args.outputs.value to=lookup.inputs.arguments}edge value{from=lookup.outputs.value to=outputs.value}}}"#;
+
 struct Policy {
     safe: bool,
 }
+
 struct Deduplicating {
     descriptors: BTreeMap<Digest, JsonDocument>,
     keys: Mutex<Vec<Option<String>>>,
     effects: AtomicUsize,
     mismatch: bool,
 }
+
 impl McpAdapter for Deduplicating {
     fn deduplication(
         &self,
@@ -53,6 +56,7 @@ impl McpAdapter for Deduplicating {
             htlk::runtime::mcp::McpDeduplication::Protocol
         }))
     }
+
     fn descriptor<'a>(
         &'a self,
         b: &'a McpBinding,
@@ -61,6 +65,7 @@ impl McpAdapter for Deduplicating {
     ) -> McpFuture<'a, JsonDocument> {
         Box::pin(async move { Ok(self.descriptors[&b.descriptor()].clone()) })
     }
+
     fn invoke<'a>(
         &'a self,
         _: &'a McpBinding,
@@ -83,6 +88,7 @@ impl McpAdapter for Deduplicating {
         })
     }
 }
+
 #[test]
 fn verified_protocol_keys_are_invocation_stable_and_authored_arguments_cannot_be_inserted() {
     actix::System::new().block_on(async {
@@ -95,10 +101,12 @@ fn verified_protocol_keys_are_invocation_stable_and_authored_arguments_cannot_be
         }
     })
 }
+
 impl RuntimePolicy for Policy {
     fn authorize(&self, _: &HostContext, _: Authorization<'_>) -> Result<(), RuntimeFailure> {
         Ok(())
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -108,6 +116,7 @@ impl RuntimePolicy for Policy {
     ) -> Result<SecurityLabels, RuntimeFailure> {
         Ok(SecurityLabels::default())
     }
+
     fn mcp_policy(&self, _: &HostContext, _: &McpBinding) -> Result<McpPolicy, RuntimeFailure> {
         Ok(McpPolicy {
             replay_safe: self.safe,
@@ -116,12 +125,15 @@ impl RuntimePolicy for Policy {
         })
     }
 }
+
 struct Clock;
+
 impl CoordinatorClock for Clock {
     fn now_ms(&self) -> Result<i64, RuntimeFailure> {
         Ok(1000)
     }
 }
+
 struct Adapter {
     descriptors: BTreeMap<Digest, JsonDocument>,
     connections: AtomicUsize,
@@ -129,6 +141,7 @@ struct Adapter {
     connect_fault: bool,
     protocol_fault: bool,
 }
+
 impl McpAdapter for Adapter {
     fn descriptor<'a>(
         &'a self,
@@ -144,6 +157,7 @@ impl McpAdapter for Adapter {
             Ok(self.descriptors[&binding.descriptor()].clone())
         })
     }
+
     fn invoke<'a>(
         &'a self,
         _: &'a McpBinding,
@@ -160,23 +174,28 @@ impl McpAdapter for Adapter {
         })
     }
 }
+
 struct Correlated(Arc<Adapter>);
+
 #[test]
 fn descriptor_drift_is_known_unsent_and_never_repaired_by_an_authored_retry() {
     actix::System::new().block_on(async {
         let (compiler,registry)=support::native_compiler();let source=SOURCE.replace("on=[\"MCP_TRANSPORT\"]","on=[\"MCP_DESCRIPTOR\"]");let graph=compiler.compile_source(&source,&support::catalogs()).unwrap();let descriptors=graph.canonical_document.fields().bindings.values().map(|binding|{let original=&graph.canonical_document.fields().documents[&binding.descriptor()];let Value::Map(fields)=original.value()else{panic!()};let fields=fields.iter().filter(|(k,_)|*k!="description").map(|(k,v)|(k.to_string(),v.clone())).chain(std::iter::once(("description".into(),Value::Text("drifted".into()))));let changed=JsonDocument::from_value(&Value::Map(htlk_executable::cbor::Map::try_from_entries(fields).unwrap()),&Limits::default()).unwrap();(binding.descriptor(),changed)}).collect();let adapter=Arc::new(Adapter{descriptors,connections:AtomicUsize::new(0),sent:AtomicUsize::new(0),connect_fault:false,protocol_fault:false});let store=SqliteStore::in_memory(StoreConfig::default()).await.unwrap();let runtime=Arc::new(Runtime::new(store.clone(),Arc::new(registry),Arc::new(Policy{safe:true}),RuntimeConfig::default()).unwrap().with_clock(Arc::new(Clock)).with_mcp(adapter.clone()));let caller=HostContext::new("alice".into(),&Limits::default()).unwrap();runtime.register_graph(&caller,&graph.executable_bytes,&[]).await.unwrap();let engine=ExecutionEngine::launch(runtime.clone(),ExecutionConfig{poll_interval:Duration::from_millis(1),..Default::default()}).unwrap();let run=runtime.start_run(&caller,graph.fingerprint,&BTreeMap::new(),"start",None).await.unwrap();let mut done=None;for _ in 0..1000{if let Ok(view)=runtime.inspect_run(&caller,&run.run_id).await&&view.header.status.is_terminal(){done=Some(view);break}actix::clock::sleep(Duration::from_millis(2)).await;}assert_eq!(done.expect("drift stalled").header.status,RunStatus::Failed);assert_eq!(adapter.connections.load(Ordering::SeqCst),1);assert_eq!(adapter.sent.load(Ordering::SeqCst),0);assert_eq!(store.records(&run.run_id,RecordFamily::Attempt,None,100).await.unwrap().len(),1);let nodes=store.records(&run.run_id,RecordFamily::Invocation,None,100).await.unwrap();assert!(nodes.iter().any(|n|matches!(&n.payload,Value::Map(m) if matches!(m.get("failure"),Some(Value::Map(f)) if f.get("code")==Some(&Value::Text("MCP_DESCRIPTOR".into()))))));engine.shutdown().await.unwrap();
     })
 }
+
 struct KnownConnection<'a> {
     adapter: &'a Adapter,
     binding: &'a McpBinding,
     context: &'a htlk::runtime::mcp::McpRunContext,
     descriptor: JsonDocument,
 }
+
 impl McpConnection for KnownConnection<'_> {
     fn descriptor(&self) -> &JsonDocument {
         &self.descriptor
     }
+
     fn invoke<'a>(&'a mut self, request: McpRequest) -> McpAttemptFuture<'a> {
         Box::pin(async move {
             McpOutcome {
@@ -189,6 +208,7 @@ impl McpConnection for KnownConnection<'_> {
         })
     }
 }
+
 impl McpAdapter for Correlated {
     fn descriptor<'a>(
         &'a self,
@@ -198,6 +218,7 @@ impl McpAdapter for Correlated {
     ) -> McpFuture<'a, JsonDocument> {
         self.0.descriptor(b, context, l)
     }
+
     fn invoke<'a>(
         &'a self,
         b: &'a McpBinding,
@@ -206,6 +227,7 @@ impl McpAdapter for Correlated {
     ) -> McpFuture<'a, Vec<u8>> {
         self.0.invoke(b, context, r)
     }
+
     fn connect<'a>(
         &'a self,
         b: &'a McpBinding,
@@ -224,6 +246,7 @@ impl McpAdapter for Correlated {
         })
     }
 }
+
 #[test]
 fn known_unsent_can_retry_unsafe_operations_but_ambiguous_protocol_failures_retain_capacity() {
     actix::System::new().block_on(async {
@@ -244,12 +267,15 @@ fn known_unsent_can_retry_unsafe_operations_but_ambiguous_protocol_failures_reta
         }
     })
 }
+
 struct Ignoring {
     descriptors: BTreeMap<Digest, JsonDocument>,
     started: tokio::sync::Notify,
     dropped: AtomicBool,
 }
+
 struct ScopedPolicy;
+
 impl RuntimePolicy for ScopedPolicy {
     fn authorize(&self, _: &HostContext, action: Authorization<'_>) -> Result<(), RuntimeFailure> {
         if let Authorization::DispatchMcp {
@@ -273,6 +299,7 @@ impl RuntimePolicy for ScopedPolicy {
         }
         Ok(())
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -282,6 +309,7 @@ impl RuntimePolicy for ScopedPolicy {
     ) -> Result<SecurityLabels, RuntimeFailure> {
         Ok(SecurityLabels::default())
     }
+
     fn mcp_policy_for_request(
         &self,
         _: &HostContext,
@@ -294,6 +322,7 @@ impl RuntimePolicy for ScopedPolicy {
         Ok(McpPolicy::default())
     }
 }
+
 #[test]
 fn exact_parameter_scope_is_authorized_before_opening_any_connection() {
     actix::System::new().block_on(async {
@@ -369,6 +398,7 @@ fn exact_parameter_scope_is_authorized_before_opening_any_connection() {
         engine.shutdown().await.unwrap();
     })
 }
+
 impl McpAdapter for Ignoring {
     fn descriptor<'a>(
         &'a self,
@@ -378,6 +408,7 @@ impl McpAdapter for Ignoring {
     ) -> McpFuture<'a, JsonDocument> {
         Box::pin(async move { Ok(self.descriptors[&b.descriptor()].clone()) })
     }
+
     fn invoke<'a>(
         &'a self,
         _: &'a McpBinding,
@@ -397,6 +428,7 @@ impl McpAdapter for Ignoring {
         })
     }
 }
+
 #[test]
 fn cancellation_and_shutdown_bound_an_ignoring_adapter_without_refunding_ambiguity() {
     actix::System::new().block_on(async {

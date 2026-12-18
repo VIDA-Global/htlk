@@ -23,6 +23,7 @@ fn with_postgres<R: Send + 'static>(
 
 #[derive(Clone)]
 pub struct TestStore(Store);
+
 impl TestStore {
     pub async fn in_memory(config: StoreConfig) -> Result<Self, StoreError> {
         if postgres_selected() {
@@ -46,6 +47,7 @@ impl TestStore {
         }
         Store::in_memory(config).await.map(Self)
     }
+
     pub async fn open(path: impl AsRef<Path>, config: StoreConfig) -> Result<Self, StoreError> {
         if postgres_selected() {
             #[cfg(feature = "postgres")]
@@ -55,6 +57,7 @@ impl TestStore {
         }
         Store::open(path, config).await.map(Self)
     }
+
     #[cfg(feature = "postgres")]
     async fn postgres(identity: &[u8], config: StoreConfig) -> Result<Self, StoreError> {
         use htlk_runtime::store::{PostgresConfig, PostgresStore};
@@ -64,6 +67,7 @@ impl TestStore {
             .await
             .map(|store| Self(store.into()))
     }
+
     pub async fn close(self) -> Result<(), StoreError> {
         self.0.close().await
     }
@@ -103,17 +107,21 @@ pub fn remove_file(path: impl AsRef<Path>) -> std::io::Result<()> {
     }
     std::fs::remove_file(path)
 }
+
 impl Deref for TestStore {
     type Target = Store;
+
     fn deref(&self) -> &Store {
         &self.0
     }
 }
+
 impl From<TestStore> for Store {
     fn from(store: TestStore) -> Self {
         store.0
     }
 }
+
 pub fn postgres_selected() -> bool {
     match std::env::var("HTLK_TEST_BACKEND").as_deref() {
         Ok("postgres") => true,
@@ -132,6 +140,7 @@ pub fn lease_ms(sqlite: i64) -> i64 {
         sqlite
     }
 }
+
 pub fn io_budget_ms(sqlite: u64) -> u64 {
     if postgres_selected() {
         sqlite * 4

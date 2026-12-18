@@ -4,11 +4,13 @@ use exchange::Exchange;
 use tokio::time::Instant;
 #[cfg(test)]
 mod tests;
+
 struct Authority {
     context: Option<McpAttemptContext>,
     task_key: Option<Digest>,
     parent: Option<Arc<McpHostWorkReceipt>>,
 }
+
 impl Wire {
     pub async fn invoke_parent(
         self: &Arc<Self>,
@@ -27,6 +29,7 @@ impl Wire {
             Ok(exchange) => exchange.run(self, &request).await,
         }
     }
+
     async fn admit(
         &self,
         request: &McpRequest,
@@ -61,6 +64,7 @@ impl Wire {
         self.register(request, authority, &exchange, reply, limits)?;
         Ok(exchange)
     }
+
     async fn authorize(
         &self,
         request: &McpRequest,
@@ -80,6 +84,7 @@ impl Wire {
         }
         Ok(())
     }
+
     fn check_method(
         &self,
         request: &McpRequest,
@@ -104,6 +109,7 @@ impl Wire {
         }
         Ok(())
     }
+
     fn deadline(
         &self,
         request: &McpRequest,
@@ -120,6 +126,7 @@ impl Wire {
         }
         Ok(deadline)
     }
+
     fn encode(
         &self,
         request: &McpRequest,
@@ -140,6 +147,7 @@ impl Wire {
             JsonDocument::from_value(&message, limits).map_err(FailureCode::Input.redact())?;
         Ok((key, document.as_bytes().to_vec()))
     }
+
     fn register(
         &self,
         request: &McpRequest,
@@ -187,6 +195,7 @@ impl Wire {
         );
         Ok(())
     }
+
     fn claim_progress(&self, token: &McpProgressToken) -> Result<(), RuntimeFailure> {
         let digest = JsonDocument::from_value(&token.to_value(), &self.limits)
             .map_err(FailureCode::Input.redact())?
@@ -202,6 +211,7 @@ impl Wire {
         Ok(())
     }
 }
+
 fn task_target(method: &str, params: &Value) -> Option<(String, bool)> {
     if matches!(method, "tasks/get" | "tasks/result" | "tasks/cancel") {
         as_map(params)
@@ -213,6 +223,7 @@ fn task_target(method: &str, params: &Value) -> Option<(String, bool)> {
         None
     }
 }
+
 fn response_limits(request: &McpRequest) -> Result<Limits, RuntimeFailure> {
     let mut limits = request.response_limits.clone();
     limits.max_document_bytes = limits.max_document_bytes.min(request.max_response_bytes);

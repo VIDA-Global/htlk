@@ -1,5 +1,6 @@
 //! Resolve outstanding concurrency from retained evidence, never from transport status.
 use super::*;
+
 impl SqliteStore {
     pub(crate) async fn mcp_work_outcome(
         &self,
@@ -21,6 +22,7 @@ impl SqliteStore {
             .await
             .map_err(StoreError::from_worker)
     }
+
     /// Explicitly reconciles uncertain work against a retained known-completion or
     /// known-not-started receipt. Cancellation, saved RPC replies, and spent calls
     /// remain immutable. The caller must authenticate and authorize reconciliation.
@@ -39,6 +41,7 @@ impl SqliteStore {
             .await
     }
 }
+
 impl Work<'_, '_> {
     fn settle(self, late_digest: Digest) -> Result<McpStoredInteraction, StoreError> {
         let old = &self.old;
@@ -57,6 +60,7 @@ impl Work<'_, '_> {
         self.release(late_digest, evidence)?;
         self.reload()
     }
+
     fn release(&self, late_digest: Digest, evidence: McpLateReply) -> Result<(), StoreError> {
         let Self {
             tx,
@@ -86,6 +90,7 @@ impl Work<'_, '_> {
         Ok(())
     }
 }
+
 fn load(
     tx: &Db,
     old: &McpStoredInteraction,
@@ -102,6 +107,7 @@ fn load(
     statement.finish();
     Ok(evidence)
 }
+
 fn protection(
     old: &McpStoredInteraction,
     evidence: &McpLateReply,

@@ -3,6 +3,7 @@ use super::*;
 mod events;
 mod registration;
 mod replies;
+
 impl Wire {
     pub(super) async fn route(
         self: &Arc<Self>,
@@ -29,6 +30,7 @@ impl Wire {
                 .await
         }
     }
+
     fn frame(&self, bytes: &[u8]) -> Result<JsonDocument, RuntimeFailure> {
         let received = self.received.fetch_add(1, Ordering::Relaxed);
         if received >= self.config.limits.messages_per_session as u64
@@ -45,6 +47,7 @@ impl Wire {
         }
         Ok(document)
     }
+
     async fn incoming_request(
         self: &Arc<Self>,
         document: JsonDocument,
@@ -72,6 +75,7 @@ impl Wire {
         }
         self.default_response(method, fields, id).await
     }
+
     async fn related(
         &self,
         fields: &Map,
@@ -108,6 +112,7 @@ impl Wire {
                 .map_err(RuntimeFailure::from_store)?,
         ))
     }
+
     async fn default_response(
         self: &Arc<Self>,
         method: &str,

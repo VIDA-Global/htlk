@@ -1,11 +1,13 @@
 //! Scan whole blocks, fenced documents and unclaimed embedded spans in order.
 use super::*;
 type Span = (usize, usize);
+
 struct Fence {
     character: u8,
     count: usize,
     start: usize,
 }
+
 impl Fence {
     fn open(trimmed: &str, start: usize) -> Option<Self> {
         let character @ (b'`' | b'~') = trimmed.as_bytes().first().copied()? else {
@@ -22,10 +24,12 @@ impl Fence {
             start,
         })
     }
+
     fn closes(&self, trimmed: &str) -> bool {
         trimmed.len() >= self.count && trimmed.bytes().all(|byte| byte == self.character)
     }
 }
+
 impl State<'_> {
     pub(super) fn text(&mut self, text: &str, block: u32) -> Result<(), ExtractionError> {
         if self.parse(text, block, 0, text.len(), TextExtractionMethod::WholeBlock)?
@@ -35,6 +39,7 @@ impl State<'_> {
         }
         self.fragments(text, block)
     }
+
     fn fragments(&mut self, text: &str, block: u32) -> Result<(), ExtractionError> {
         let mut claimed = Vec::new();
         let mut fence: Option<Fence> = None;
@@ -59,6 +64,7 @@ impl State<'_> {
         }
         self.embedded(text, block, &claimed)
     }
+
     fn fenced(
         &mut self,
         text: &str,
@@ -71,6 +77,7 @@ impl State<'_> {
         }
         Ok(())
     }
+
     fn push<T>(&mut self, items: &mut Vec<T>, value: T) -> Result<(), ExtractionError> {
         if self.reserve("allocation_bytes", 32) {
             items
@@ -80,6 +87,7 @@ impl State<'_> {
         }
         Ok(())
     }
+
     fn embedded(
         &mut self,
         text: &str,
@@ -104,6 +112,7 @@ impl State<'_> {
         }
         self.parse_spans(text, block, scanner.spans)
     }
+
     fn parse_spans(
         &mut self,
         text: &str,
@@ -135,6 +144,7 @@ impl State<'_> {
         Ok(())
     }
 }
+
 #[derive(Default)]
 struct Scanner {
     stack: Vec<(u8, usize)>,
@@ -142,12 +152,14 @@ struct Scanner {
     quoted: bool,
     escaped: bool,
 }
+
 impl Scanner {
     fn reset(&mut self) {
         self.quoted = false;
         self.escaped = false;
         self.stack.clear();
     }
+
     fn consume(
         &mut self,
         state: &mut State<'_>,
@@ -167,6 +179,7 @@ impl Scanner {
         }
         Ok(())
     }
+
     fn open(
         &mut self,
         state: &mut State<'_>,
@@ -179,6 +192,7 @@ impl Scanner {
         }
         state.push(&mut self.stack, (byte, position))
     }
+
     fn close(
         &mut self,
         state: &mut State<'_>,

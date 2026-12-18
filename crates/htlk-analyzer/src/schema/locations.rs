@@ -38,6 +38,7 @@ pub struct SchemaLocations {
     document: Digest,
     pointers: Vec<JsonPointer>,
 }
+
 impl SchemaLocations {
     /// Discovers standard 2020-12 subschemas under bounded input/index limits.
     /// Examples and other instance/annotation data are never traversed as schemas.
@@ -68,14 +69,17 @@ impl SchemaLocations {
             pointers,
         })
     }
+
     /// Identity of the complete source JSON document, preserving base context.
     pub const fn document_digest(&self) -> Digest {
         self.document
     }
+
     /// Standard schema locations ordered lexicographically by decoded tokens.
     pub fn pointers(&self) -> &[JsonPointer] {
         &self.pointers
     }
+
     /// Whether a pointer selects a discovered schema rather than instance data.
     pub fn contains(&self, pointer: &JsonPointer) -> bool {
         self.pointers
@@ -89,6 +93,7 @@ struct Builder<'a, 'd> {
     bytes: usize,
     work: Vec<(&'d Value, JsonPointer)>,
 }
+
 impl<'d> Builder<'_, 'd> {
     fn visit(&mut self, m: &'d Map, pointer: &JsonPointer) -> Result<(), SchemaLocationError> {
         check_dialect(m)?;
@@ -101,6 +106,7 @@ impl<'d> Builder<'_, 'd> {
         self.arrays(m, pointer)?;
         self.maps(m, pointer)
     }
+
     fn arrays(&mut self, m: &'d Map, pointer: &JsonPointer) -> Result<(), SchemaLocationError> {
         for keyword in ARRAYS {
             if let Some(v) = m.get(keyword) {
@@ -117,6 +123,7 @@ impl<'d> Builder<'_, 'd> {
         }
         Ok(())
     }
+
     fn maps(&mut self, m: &'d Map, pointer: &JsonPointer) -> Result<(), SchemaLocationError> {
         for keyword in MAPS {
             if let Some(v) = m.get(keyword) {
@@ -130,6 +137,7 @@ impl<'d> Builder<'_, 'd> {
         }
         Ok(())
     }
+
     fn push(
         &mut self,
         value: &'d Value,
@@ -182,6 +190,7 @@ impl<'d> Builder<'_, 'd> {
         )?;
         Ok(length)
     }
+
     fn encoded_length(
         &self,
         parent: &[String],
@@ -214,6 +223,7 @@ impl<'d> Builder<'_, 'd> {
         }
         Ok(length)
     }
+
     fn pointer(
         &self,
         parent: &[String],
@@ -239,6 +249,7 @@ impl<'d> Builder<'_, 'd> {
         JsonPointer::new(&text, self.limits).map_err(Into::into)
     }
 }
+
 fn check_dialect(m: &Map) -> Result<(), SchemaLocationError> {
     if let Some(dialect) = m.get("$schema") {
         let Value::Text(dialect) = dialect else {
@@ -251,6 +262,7 @@ fn check_dialect(m: &Map) -> Result<(), SchemaLocationError> {
     }
     Ok(())
 }
+
 fn add(a: usize, b: usize, maximum: usize, limit: LimitKind) -> Result<usize, SchemaLocationError> {
     let value = a
         .checked_add(b)
@@ -261,6 +273,7 @@ fn add(a: usize, b: usize, maximum: usize, limit: LimitKind) -> Result<usize, Sc
         Ok(value)
     }
 }
+
 fn allocation(_: std::collections::TryReserveError) -> SchemaLocationError {
     SchemaLocationError::AllocationFailed
 }
@@ -289,21 +302,25 @@ pub enum SchemaLocationError {
     /// Fallible storage reservation failed.
     AllocationFailed,
 }
+
 impl From<JsonError> for SchemaLocationError {
     fn from(e: JsonError) -> Self {
         Self::Json(e)
     }
 }
+
 impl From<JsonPointerError> for SchemaLocationError {
     fn from(e: JsonPointerError) -> Self {
         Self::Pointer(e)
     }
 }
+
 impl fmt::Display for SchemaLocationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "schema location error: {self:?}")
     }
 }
+
 impl std::error::Error for SchemaLocationError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {

@@ -7,6 +7,7 @@ const FIND: &str =
     "SELECT run_id,revision,final,payload FROM records WHERE family=?1 AND record_id=?2 LIMIT 2";
 const INVOCATIONS: &str =
     "SELECT record_id,revision,final,payload FROM records WHERE run_id=?1 AND family='invocation'";
+
 impl SqliteStore {
     /// Load one small group of exact checkpoint IDs, never their artifact bytes.
     /// An oversized group can be retried as independent point lookups.
@@ -53,6 +54,7 @@ impl SqliteStore {
             .await
             .map_err(StoreError::from_worker)
     }
+
     pub(crate) async fn record_protection(
         &self,
         run: &RunId,
@@ -78,6 +80,7 @@ impl SqliteStore {
             .await
             .map_err(StoreError::from_worker)
     }
+
     pub(crate) async fn inspection_records(
         &self,
         run: &RunId,
@@ -104,6 +107,7 @@ impl SqliteStore {
             .await
             .map_err(StoreError::from_worker)
     }
+
     pub(crate) async fn find_record(
         &self,
         family: RecordFamily,
@@ -121,6 +125,7 @@ impl SqliteStore {
             .await
             .map_err(StoreError::from_worker)
     }
+
     /// Lists one finite page of nonterminal run IDs after an exclusive opaque cursor.
     ///
     /// # Errors
@@ -154,6 +159,7 @@ impl SqliteStore {
             .await
             .map_err(StoreError::from_worker)
     }
+
     /// Lists a bounded page of a run's typed record family, with exclusive ID cursor.
     ///
     /// # Errors
@@ -197,6 +203,7 @@ pub(super) fn record_page(
     ])?;
     page(&mut rows, family, after, limits)
 }
+
 fn page(
     rows: &mut rusqlite::Rows<'_>,
     family: RecordFamily,
@@ -231,6 +238,7 @@ fn page_bytes(bytes: usize, id: &str, raw: &[u8], limits: &Limits) -> Option<usi
         .checked_add(raw.len())
         .filter(|n| *n <= limits.max_document_bytes)
 }
+
 fn check_cursor(page: &[StoredRecord], after: Option<&str>, id: &str) -> Result<(), StoreError> {
     let previous = page.last().map(|record| record.key.id.as_str()).or(after);
     if previous.is_some_and(|cursor| id <= cursor) {
@@ -238,12 +246,15 @@ fn check_cursor(page: &[StoredRecord], after: Option<&str>, id: &str) -> Result<
     }
     Ok(())
 }
+
 fn text_id<'a>(row: &'a rusqlite::Row<'_>) -> Result<&'a str, StoreError> {
     row.get_ref(0)?.as_str().map_err(StoreError::corrupt)
 }
+
 fn blob<'a>(row: &'a rusqlite::Row<'_>) -> Result<&'a [u8], StoreError> {
     row.get_ref(3)?.as_blob().map_err(StoreError::corrupt)
 }
+
 fn stored(
     row: &rusqlite::Row<'_>,
     key: RecordKey,
@@ -256,6 +267,7 @@ fn stored(
         payload,
     })
 }
+
 fn unique(
     rows: &mut rusqlite::Rows<'_>,
     key: RecordKey,
@@ -269,6 +281,7 @@ fn unique(
     }
     Ok((run, record))
 }
+
 fn run_ids(rows: &mut rusqlite::Rows<'_>, limits: &Limits) -> Result<Vec<RunId>, StoreError> {
     let mut result = Vec::new();
     let mut bytes = 0usize;
@@ -282,6 +295,7 @@ fn run_ids(rows: &mut rusqlite::Rows<'_>, limits: &Limits) -> Result<Vec<RunId>,
     }
     Ok(result)
 }
+
 fn invocation(
     row: &rusqlite::Row<'_>,
     total: &mut usize,
@@ -307,6 +321,7 @@ fn invocation(
         payload: transitions::decode_stored(raw, limits)?,
     }))
 }
+
 fn include_protection(
     row: &rusqlite::Row<'_>,
     mut labels: SecurityLabels,
@@ -330,6 +345,7 @@ fn include_protection(
     }
     Ok(labels)
 }
+
 fn project(
     row: &rusqlite::Row<'_>,
     family: RecordFamily,

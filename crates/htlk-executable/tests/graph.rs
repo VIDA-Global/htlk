@@ -21,9 +21,11 @@ fn table(names: &[&str], ty: P) -> PortTable {
     )
     .unwrap()
 }
+
 fn literal() -> E {
     E::literal(L::Boolean(true))
 }
+
 fn node(id: &str) -> Node {
     let mut f = NodeFields::new(
         id.parse().unwrap(),
@@ -32,6 +34,7 @@ fn node(id: &str) -> Node {
     f.outputs = table(&["value"], P::String);
     Node::new(f, &Limits::default()).unwrap()
 }
+
 fn replace(value: &Value, key: &str, replacement: Option<Value>) -> Value {
     let Value::Map(map) = value else {
         panic!()

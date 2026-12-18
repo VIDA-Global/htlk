@@ -92,6 +92,7 @@ impl TypeError {
             other => other.category(),
         }
     }
+
     fn category(&self) -> &'static str {
         match self {
             Self::UnknownBuiltin => {
@@ -109,6 +110,7 @@ impl TypeError {
         }
     }
 }
+
 fn shape(site: &str) -> &'static str {
     const SHAPES: &[(&str, &str)] = &[
         (
@@ -159,6 +161,7 @@ fn shape(site: &str) -> &'static str {
         |(_, description)| *description,
     )
 }
+
 fn missing(name: &str) -> &'static str {
     match name {
         "type" => "The port is missing its type field.",
@@ -166,6 +169,7 @@ fn missing(name: &str) -> &'static str {
         _ => "The port is missing a required metadata field.",
     }
 }
+
 fn canonicality(name: &str) -> &'static str {
     match name {
         "enum UTF-8 ordering" => "Enum members must be sorted by their UTF-8 bytes.",
@@ -178,6 +182,7 @@ fn canonicality(name: &str) -> &'static str {
         _ => "The type representation does not follow the required canonical form.",
     }
 }
+
 fn signature(name: &str) -> &'static str {
     match name {
         "var" => "Type variables are only permitted in signature declarations.",
@@ -185,6 +190,7 @@ fn signature(name: &str) -> &'static str {
         _ => "This type constructor is only permitted in signature declarations.",
     }
 }
+
 impl std::error::Error for TypeError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {

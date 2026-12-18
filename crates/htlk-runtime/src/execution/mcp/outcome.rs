@@ -3,11 +3,13 @@ use super::*;
 use crate::records::SecurityLabels;
 #[cfg(test)]
 mod tests;
+
 pub(super) struct OutcomeWriter<'a> {
     pub runtime: &'a Runtime,
     pub lease: &'a RunLease,
     pub attempt: &'a StoredRecord,
 }
+
 impl OutcomeWriter<'_> {
     pub(super) async fn record(
         &self,
@@ -49,6 +51,7 @@ impl OutcomeWriter<'_> {
         )?;
         self.persist(response, response_labels).await
     }
+
     async fn response_labels(
         &self,
         influence: SecurityLabels,
@@ -70,6 +73,7 @@ impl OutcomeWriter<'_> {
             .union(&policy.result_labels, limits)?
             .union(&client_labels, limits)?)
     }
+
     async fn persist(
         &self,
         response: Value,
@@ -109,6 +113,7 @@ impl OutcomeWriter<'_> {
         Ok(true)
     }
 }
+
 pub(super) fn response_payload(
     runtime: &Runtime,
     outcome: McpOutcome,
@@ -161,6 +166,7 @@ fn encode_response(
         [("delivery", Value::Text(delivery.as_str().into()))],
     )
 }
+
 fn encode_outcome(
     maximum: usize,
     outcome: McpOutcome,
@@ -191,6 +197,7 @@ fn valid_error(
         && error.as_bytes().len() <= maximum
         && JsonDocument::new(error.as_bytes(), limits).is_ok()
 }
+
 fn failed(
     delivery: McpDelivery,
     replay_safe: bool,
@@ -206,6 +213,7 @@ fn failed(
         ("observed_failure_code", Value::Text(observed.to_string())),
     ])
 }
+
 pub(super) fn response_writes(
     attempt: &StoredRecord,
     response: Value,
@@ -223,6 +231,7 @@ pub(super) fn response_writes(
         insert(RecordFamily::Response, &attempt.key.id, response, true),
     ])
 }
+
 pub(in crate::execution) fn protocol_error<'a>(
     response: &'a Value,
     limits: &htlk_executable::cbor::Limits,
@@ -244,6 +253,7 @@ pub(in crate::execution) fn protocol_error<'a>(
     verify_error(response, raw, limits)?;
     Ok(Some(raw))
 }
+
 fn verify_error(
     response: &Value,
     raw: &[u8],

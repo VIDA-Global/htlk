@@ -26,6 +26,7 @@ pub enum ScopeContext {
 pub struct PortTable {
     entries: Vec<(Identifier, Port)>,
 }
+
 impl PortTable {
     /// Constructs and normalizes a port table; duplicate names are rejected.
     ///
@@ -37,10 +38,12 @@ impl PortTable {
     ) -> Result<Self, GraphRecordError> {
         wire::parse_ports(&wire::ports(&entries, limits)?, limits)
     }
+
     /// Iterates in decoded UTF-8/ASCII name order, independently of wire map order.
     pub fn iter(&self) -> impl ExactSizeIterator<Item = (&Identifier, &Port)> {
         self.entries.iter().map(|(n, p)| (n, p))
     }
+
     /// Looks up an exact local name.
     pub fn get(&self, name: &str) -> Option<&Port> {
         self.entries
@@ -48,14 +51,17 @@ impl PortTable {
             .ok()
             .map(|i| &self.entries[i].1)
     }
+
     /// Number of declarations.
     pub fn len(&self) -> usize {
         self.entries.len()
     }
+
     /// Whether there are no declarations.
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
+
     /// Converts to canonical data with ordinary-value type context.
     ///
     /// # Errors
@@ -63,6 +69,7 @@ impl PortTable {
     pub fn to_value(&self, limits: &Limits) -> Result<Value, GraphRecordError> {
         wire::ports(&self.entries, limits)
     }
+
     /// Parses canonical table data, validating names and port records.
     ///
     /// # Errors
@@ -71,6 +78,7 @@ impl PortTable {
         htlk_cbor::encode(v, limits)?;
         wire::parse_ports(v, limits)
     }
+
     /// Encodes one canonical port table.
     ///
     /// # Errors
@@ -78,6 +86,7 @@ impl PortTable {
     pub fn encode(&self, limits: &Limits) -> Result<Vec<u8>, GraphRecordError> {
         Ok(htlk_cbor::encode(&self.to_value(limits)?, limits)?)
     }
+
     /// Decodes exactly one canonical port table.
     ///
     /// # Errors
@@ -102,6 +111,7 @@ pub enum EdgeSource {
     /// Loop-carried boundary value.
     Carried(Identifier),
 }
+
 /// Destination boundary of a graph edge.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EdgeDestination {
@@ -126,6 +136,7 @@ pub struct Edge {
     destination: EdgeDestination,
     guard: Expression,
 }
+
 impl Edge {
     /// Creates an authored edge with a literal-true guard. The analyzer checks
     /// scope-role legality and endpoint membership in its containing scope.
@@ -137,27 +148,33 @@ impl Edge {
             guard: truth(),
         }
     }
+
     /// Sets a guard on the owned definition; the analyzer checks use-site context.
     pub fn with_guard(mut self, guard: Expression) -> Self {
         self.guard = guard;
         self
     }
+
     /// Local edge ID.
     pub fn id(&self) -> &Identifier {
         &self.id
     }
+
     /// Complete source endpoint.
     pub fn source(&self) -> &EdgeSource {
         &self.source
     }
+
     /// Complete destination endpoint.
     pub fn destination(&self) -> &EdgeDestination {
         &self.destination
     }
+
     /// Explicit guard expression.
     pub fn guard(&self) -> &Expression {
         &self.guard
     }
+
     /// Produces a checked canonical edge record.
     ///
     /// # Errors
@@ -165,6 +182,7 @@ impl Edge {
     pub fn to_value(&self, limits: &Limits) -> Result<Value, GraphRecordError> {
         wire::edge(self, limits)
     }
+
     /// Parses a complete canonical edge record; missing guard is not defaulted.
     ///
     /// # Errors
@@ -173,6 +191,7 @@ impl Edge {
         htlk_cbor::encode(v, limits)?;
         wire::parse_edge(v, limits)
     }
+
     /// Encodes exactly one canonical edge.
     ///
     /// # Errors
@@ -180,6 +199,7 @@ impl Edge {
     pub fn encode(&self, l: &Limits) -> Result<Vec<u8>, GraphRecordError> {
         Ok(htlk_cbor::encode(&self.to_value(l)?, l)?)
     }
+
     /// Decodes exactly one canonical edge.
     ///
     /// # Errors
@@ -222,6 +242,7 @@ pub enum Operation {
         timeout_ms: u64,
     },
 }
+
 impl Operation {
     /// Converts operation metadata to its canonical tagged array.
     ///
@@ -230,6 +251,7 @@ impl Operation {
     pub fn to_value(&self, limits: &Limits) -> Result<Value, GraphRecordError> {
         wire::operation(self, limits)
     }
+
     /// Parses a canonical operation. Source words such as use/call are not wire aliases.
     ///
     /// # Errors
@@ -238,6 +260,7 @@ impl Operation {
         htlk_cbor::encode(v, l)?;
         wire::parse_operation(v, l)
     }
+
     /// Encodes one canonical operation.
     ///
     /// # Errors
@@ -245,6 +268,7 @@ impl Operation {
     pub fn encode(&self, l: &Limits) -> Result<Vec<u8>, GraphRecordError> {
         Ok(htlk_cbor::encode(&self.to_value(l)?, l)?)
     }
+
     /// Decodes one canonical operation.
     ///
     /// # Errors
@@ -274,6 +298,7 @@ pub struct NodeFields {
     /// Operation metadata.
     pub operation: Operation,
 }
+
 impl NodeFields {
     /// Starts an authored definition with empty ports/limits and true contracts.
     /// Fill primitive ports before calling Node::new; these defaults do not
@@ -298,6 +323,7 @@ impl NodeFields {
 pub struct Node {
     fields: Box<NodeFields>,
 }
+
 impl Node {
     /// Validates and normalizes authored fields, including initializer map order.
     ///
@@ -307,14 +333,17 @@ impl Node {
         let v = wire::node(&fields, l)?;
         wire::parse_node(&v, l)
     }
+
     /// Borrows all immutable definition fields.
     pub fn fields(&self) -> &NodeFields {
         &self.fields
     }
+
     /// Local node ID.
     pub fn id(&self) -> &Identifier {
         &self.fields.id
     }
+
     /// Produces a canonical record. Containing-scope semantics require analysis.
     ///
     /// # Errors
@@ -322,6 +351,7 @@ impl Node {
     pub fn to_value(&self, l: &Limits) -> Result<Value, GraphRecordError> {
         wire::node(&self.fields, l)
     }
+
     /// Parses all required fields from canonical data.
     ///
     /// # Errors
@@ -330,6 +360,7 @@ impl Node {
         htlk_cbor::encode(v, l)?;
         wire::parse_node(v, l)
     }
+
     /// Encodes one complete node.
     ///
     /// # Errors
@@ -337,6 +368,7 @@ impl Node {
     pub fn encode(&self, l: &Limits) -> Result<Vec<u8>, GraphRecordError> {
         Ok(htlk_cbor::encode(&self.to_value(l)?, l)?)
     }
+
     /// Decodes one complete node.
     ///
     /// # Errors
@@ -344,6 +376,7 @@ impl Node {
     pub fn decode(bytes: &[u8], l: &Limits) -> Result<Self, GraphRecordError> {
         wire::parse_node(&htlk_cbor::decode(bytes, l)?, l)
     }
+
     /// Computes the identity of the complete canonical node record, independent
     /// of its containing scope's use-site role.
     ///
@@ -374,6 +407,7 @@ pub struct ScopeFields {
     /// Local limits; empty on loop-body scopes.
     pub limits: ExecutionLimits,
 }
+
 impl Default for ScopeFields {
     fn default() -> Self {
         Self {
@@ -399,6 +433,7 @@ impl Default for ScopeFields {
 pub struct Scope {
     fields: Box<ScopeFields>,
 }
+
 impl Scope {
     /// Normalizes node/edge order and validates record representation. Local
     /// memberships and scope roles are checked by the analyzer.
@@ -409,10 +444,12 @@ impl Scope {
         let v = wire::scope(&fields, l)?;
         wire::parse_scope(&v, l, true)
     }
+
     /// Borrows all immutable scope fields.
     pub fn fields(&self) -> &ScopeFields {
         &self.fields
     }
+
     /// Produces canonical data with bounded representation and local record checks.
     /// Ordinary and loop-body use roles are analyzed separately.
     ///
@@ -421,6 +458,7 @@ impl Scope {
     pub fn to_value(&self, l: &Limits) -> Result<Value, GraphRecordError> {
         wire::scope(&self.fields, l)
     }
+
     /// Parses canonical data without repairing node/edge order.
     ///
     /// # Errors
@@ -429,6 +467,7 @@ impl Scope {
         htlk_cbor::encode(v, l)?;
         wire::parse_scope(v, l, false)
     }
+
     /// Encodes one complete scope record.
     ///
     /// # Errors
@@ -436,6 +475,7 @@ impl Scope {
     pub fn encode(&self, l: &Limits) -> Result<Vec<u8>, GraphRecordError> {
         Ok(htlk_cbor::encode(&self.to_value(l)?, l)?)
     }
+
     /// Decodes one complete canonical scope.
     ///
     /// # Errors
@@ -443,6 +483,7 @@ impl Scope {
     pub fn decode(bytes: &[u8], l: &Limits) -> Result<Self, GraphRecordError> {
         wire::parse_scope(&htlk_cbor::decode(bytes, l)?, l, false)
     }
+
     /// Computes the identity of the complete canonical scope record, independent
     /// of use-site role or semantic admission.
     ///

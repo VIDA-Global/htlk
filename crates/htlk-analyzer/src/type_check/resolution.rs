@@ -1,5 +1,6 @@
 //! Resolve inferred constraints before materializing the ordered analysis.
 use super::*;
+
 impl Checker<'_> {
     pub(super) fn analyze(
         mut self,
@@ -17,6 +18,7 @@ impl Checker<'_> {
         self.resolve_constraints()?;
         self.finish(expression, result, expected)
     }
+
     fn validate_inputs(
         &self,
         expression: &Expression,
@@ -29,6 +31,7 @@ impl Checker<'_> {
         }
         Ok(())
     }
+
     fn resolve_generics(&mut self) -> Result<(), ExpressionTypeError> {
         self.solve_deferred()?;
         for name in self.mandatory.clone() {
@@ -47,6 +50,7 @@ impl Checker<'_> {
         }
         Ok(())
     }
+
     fn resolve_constraints(&mut self) -> Result<(), ExpressionTypeError> {
         for operation in std::mem::take(&mut self.operations) {
             self.resolve_operation(operation)?;
@@ -56,6 +60,7 @@ impl Checker<'_> {
         }
         Ok(())
     }
+
     fn resolve_operation(
         &mut self,
         operation: OperationConstraint,
@@ -81,6 +86,7 @@ impl Checker<'_> {
             Match::Yes => Ok(()),
         }
     }
+
     fn resolve_comparison(
         &mut self,
         op: B,
@@ -95,6 +101,7 @@ impl Checker<'_> {
             self.refined_families(&right)?,
         ))
     }
+
     fn resolve_constraint(&mut self, constraint: Constraint) -> Result<(), ExpressionTypeError> {
         let actual = self.substitute_port(&constraint.actual, 0)?;
         let expected = self.substitute_port(&constraint.expected, 0)?;
@@ -106,6 +113,7 @@ impl Checker<'_> {
         }
         self.require_boundary(&constraint.path, missing, relation, expected)
     }
+
     fn require_boundary(
         &mut self,
         path: &[usize],
@@ -121,6 +129,7 @@ impl Checker<'_> {
         }
         Ok(())
     }
+
     fn reject(&mut self, constraint: &Constraint) -> Result<(), ExpressionTypeError> {
         self.mark_error(&constraint.path);
         Err(if constraint.callback {
@@ -129,6 +138,7 @@ impl Checker<'_> {
             ExpressionTypeError::TypeMismatch
         })
     }
+
     fn finish(
         &mut self,
         expression: &Expression,
@@ -170,6 +180,7 @@ impl Checker<'_> {
         nodes.sort_unstable_by(|a, b| a.expression_path.cmp(&b.expression_path));
         Ok(nodes)
     }
+
     fn resolve_checks(&mut self) -> Result<Vec<RuntimeTypeCheck>, ExpressionTypeError> {
         let mut checks = std::mem::take(&mut self.checks);
         for check in &mut checks {
@@ -188,6 +199,7 @@ impl Checker<'_> {
         checks.sort_by(|a, b| a.expression_path.cmp(&b.expression_path));
         Ok(checks)
     }
+
     fn resolve_calls(&mut self) -> Result<Vec<ExpressionCallType>, ExpressionTypeError> {
         let mut calls = std::mem::take(&mut self.calls);
         for call in &mut calls {
@@ -196,6 +208,7 @@ impl Checker<'_> {
         calls.sort_unstable_by(|a, b| a.expression_path.cmp(&b.expression_path));
         Ok(calls)
     }
+
     fn resolve_call(&mut self, call: &mut ExpressionCallType) -> Result<(), ExpressionTypeError> {
         for parameter in &mut call.parameters {
             *parameter = self.substitute_port(parameter, 0)?;

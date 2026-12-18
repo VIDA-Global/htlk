@@ -58,22 +58,27 @@ for await(const line of createInterface({input:process.stdin})) {
   } else process.exit(26);
 }
 "#;
+
 fn doc(raw: &str) -> JsonDocument {
     JsonDocument::new(raw.as_bytes(), &Limits::default()).unwrap()
 }
+
 fn field<'a>(value: &'a Value, key: &str) -> &'a Value {
     let Value::Map(map) = value else {
         panic!("object")
     };
     map.get(key).unwrap()
 }
+
 fn text(value: &Value) -> &str {
     let Value::Text(text) = value else {
         panic!("string")
     };
     text
 }
+
 struct Policy;
+
 impl McpClientAuthorizer for Policy {
     fn authorize(
         &self,
@@ -93,6 +98,7 @@ impl McpClientAuthorizer for Policy {
         }
         Ok(())
     }
+
     fn request_labels(
         &self,
         _: &McpOwner,
@@ -102,7 +108,9 @@ impl McpClientAuthorizer for Policy {
         Ok(SecurityLabels::new(vec!["private".into()], &Limits::default()).unwrap())
     }
 }
+
 struct Events(tokio::sync::mpsc::Sender<McpClientEvent>);
+
 impl McpEventHandler for Events {
     fn receive<'a>(&'a self, event: McpClientEvent) -> McpFuture<'a, ()> {
         Box::pin(async move {
@@ -113,10 +121,12 @@ impl McpEventHandler for Events {
         })
     }
 }
+
 struct Model {
     calls: AtomicUsize,
     session: Mutex<Option<McpClientSession>>,
 }
+
 impl McpClientHandler for Model {
     fn handle<'a>(
         &'a self,
@@ -323,6 +333,7 @@ fn sampling_and_addressed_elicitation_finish_inside_one_tool_without_reader_leas
 struct SlowModel {
     started: tokio::sync::mpsc::Sender<Digest>,
 }
+
 impl McpClientHandler for SlowModel {
     fn handle<'a>(
         &'a self,
@@ -395,13 +406,16 @@ fn blocking_callback_cannot_block_io_and_deadline_keeps_late_work_as_evidence() 
 }
 
 struct CountModel(Mutex<Vec<Digest>>);
+
 struct PeerProcess(std::process::Child);
+
 impl Drop for PeerProcess {
     fn drop(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
 }
+
 impl McpClientHandler for CountModel {
     fn handle<'a>(
         &'a self,

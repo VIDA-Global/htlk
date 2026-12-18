@@ -27,10 +27,12 @@ fn complete_programs(markdown: &str) -> Vec<&str> {
 }
 
 struct Policy;
+
 impl RuntimePolicy for Policy {
     fn authorize(&self, _: &HostContext, _: Authorization<'_>) -> Result<(), RuntimeFailure> {
         Ok(())
     }
+
     fn input_labels(
         &self,
         _: &HostContext,

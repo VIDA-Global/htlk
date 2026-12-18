@@ -31,13 +31,16 @@ use std::{
 use support::store::TestStore as SqliteStore;
 
 struct Worker(Child);
+
 impl Drop for Worker {
     fn drop(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
 }
+
 struct Clock(i64);
+
 impl CoordinatorClock for Clock {
     fn now_ms(&self) -> Result<i64, RuntimeFailure> {
         Ok(self.0)

@@ -8,6 +8,7 @@ use crate::{
 mod collection;
 mod expiry;
 mod protection;
+
 fn checkpoint(row: &rusqlite::Row<'_>, index: usize, limits: &Limits) -> Result<Value, StoreError> {
     let bytes = row.get_ref(index)?.as_blob().map_err(StoreError::corrupt)?;
     let digest = row
@@ -21,6 +22,7 @@ fn checkpoint(row: &rusqlite::Row<'_>, index: usize, limits: &Limits) -> Result<
     }
     cbor::decode(bytes, limits).map_err(StoreError::corrupt)
 }
+
 pub(super) fn expired(
     db: &rusqlite::Connection,
     id: ArtifactId,
@@ -42,6 +44,7 @@ pub(super) fn expired(
     }
     Ok(Some(time))
 }
+
 fn tombstone(value: Value, id: ArtifactId) -> Result<i64, StoreError> {
     let Value::Map(value) = value else {
         return Err(StoreError::Corrupt);
@@ -57,6 +60,7 @@ fn tombstone(value: Value, id: ArtifactId) -> Result<i64, StoreError> {
     timestamp(*time).map_err(StoreError::corrupt)?;
     Ok(*time)
 }
+
 pub(super) fn check_references(
     tx: &rusqlite::Transaction<'_>,
     writes: &[RecordWrite],
@@ -78,6 +82,7 @@ pub(super) fn check_references(
     }
     Ok(())
 }
+
 fn check_manifest(
     tx: &rusqlite::Transaction<'_>,
     manifest: &cbor::Map,

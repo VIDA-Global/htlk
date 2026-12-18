@@ -30,6 +30,7 @@ pub enum EvaluationValue {
     /// A required dependency has not settled.
     Pending,
 }
+
 /// Static callable metadata can occur only as a direct native-call argument.
 #[derive(Clone, Debug, PartialEq)]
 pub enum EvaluationArgument {
@@ -43,6 +44,7 @@ pub enum EvaluationArgument {
         name: Identifier,
     },
 }
+
 /// A child's immutable outcome as observed by one evaluation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EvaluationOutcome {
@@ -72,6 +74,7 @@ pub trait EvaluationContext {
     fn standard_category(&self, _digest: Digest) -> Option<&str> {
         None
     }
+
     /// Checks an evaluated node against a verified type/boundary plan. Raw contexts
     /// have no plan; checked contexts override this without changing evaluation order.
     fn check_result(
@@ -82,6 +85,7 @@ pub trait EvaluationContext {
     ) -> Result<(), EvaluationError> {
         Ok(())
     }
+
     /// Resolves a reference and its verified projection, charging copies/work.
     fn resolve(
         &self,
@@ -89,10 +93,13 @@ pub trait EvaluationContext {
         path: &[PathStep],
         meter: &mut EvaluationMeter<'_>,
     ) -> Result<EvaluationValue, EvaluationError>;
+
     /// Borrows a child's frozen outcome.
     fn outcome(&self, node: &Identifier) -> Option<&EvaluationOutcome>;
+
     /// Borrows a content-addressed prompt template.
     fn template(&self, digest: &Digest) -> Option<&PromptTemplate>;
+
     /// Invokes an exactly linked native function. Call-site typing, optional
     /// parameters, and callback compatibility must be checked by the registry.
     fn call(
@@ -104,6 +111,7 @@ pub trait EvaluationContext {
     ) -> Result<EvaluationValue, EvaluationError> {
         Err(EvaluationError::UnknownFunction)
     }
+
     /// Call-site-aware dispatch for contexts enforcing instantiated signatures.
     fn call_at(
         &self,
@@ -115,6 +123,7 @@ pub trait EvaluationContext {
     ) -> Result<EvaluationValue, EvaluationError> {
         self.call(library, name, arguments, meter)
     }
+
     /// Dispatches an admitted native call with concrete parameter/result constraints,
     /// including instantiated callback signatures. Checked evaluation validates
     /// ordinary arguments before dispatch and the result afterward. The native
@@ -134,6 +143,7 @@ pub trait EvaluationContext {
             meter,
         )
     }
+
     /// Dispatches a checked callback by its admitted identity and actual signature.
     /// Called by ExpressionCallType::invoke_callback after argument validation.
     fn call_callback(
@@ -144,6 +154,7 @@ pub trait EvaluationContext {
     ) -> Result<EvaluationValue, EvaluationError> {
         self.call(callback.library, &callback.name, arguments, meter)
     }
+
     /// Dispatches a checked callback with its concrete forwarding boundary. Hosts
     /// implementing higher-order callbacks retain this boundary for nested calls.
     fn call_callback_typed(
@@ -155,6 +166,7 @@ pub trait EvaluationContext {
     ) -> Result<EvaluationValue, EvaluationError> {
         self.call_callback(callback, arguments, meter)
     }
+
     /// Projects a computed value. The default supports literal record/list
     /// declarations and strict dynamic lookup. A verified execution context may
     /// use richer projection plans for library/schema-constrained results.
@@ -179,6 +191,7 @@ pub struct EvaluationFrame {
     outcomes: BTreeMap<Identifier, EvaluationOutcome>,
     templates: BTreeMap<Digest, PromptTemplate>,
 }
+
 impl EvaluationFrame {
     /// Binds a frozen reference or an explicitly resolved projected path.
     ///
@@ -205,6 +218,7 @@ impl EvaluationFrame {
             .insert(path.clone(), value);
         Ok(())
     }
+
     /// Sets a child's outcome; error text is bounded before later evaluation copies.
     ///
     /// # Errors
@@ -234,6 +248,7 @@ impl EvaluationFrame {
         self.outcomes.insert(node, outcome);
         Ok(())
     }
+
     /// Installs an immutable template under its checked content digest.
     ///
     /// # Errors
@@ -267,6 +282,7 @@ fn charge_reference(
     meter.charge((reference_bytes as u64).saturating_mul(u64::from(levels.max(1))))?;
     Ok(())
 }
+
 fn charge_path(
     path: &[PathStep],
     count: usize,
@@ -282,6 +298,7 @@ fn charge_path(
     }
     Ok(())
 }
+
 fn resolve_root(
     state: &EvaluationValue,
     path: &[PathStep],
@@ -296,6 +313,7 @@ fn resolve_root(
         EvaluationValue::Absent => Err(EvaluationError::AbsentOperand),
     }
 }
+
 impl EvaluationContext for EvaluationFrame {
     fn resolve(
         &self,
@@ -319,9 +337,11 @@ impl EvaluationContext for EvaluationFrame {
             .map_err(Clone::clone)?;
         resolve_root(state, path, meter)
     }
+
     fn outcome(&self, node: &Identifier) -> Option<&EvaluationOutcome> {
         self.outcomes.get(node)
     }
+
     fn template(&self, digest: &Digest) -> Option<&PromptTemplate> {
         self.templates.get(digest)
     }
@@ -337,6 +357,7 @@ pub struct EvaluationUsage {
     /// Encoded native input/intermediate bytes inspected.
     pub value_bytes: u64,
 }
+
 /// Ephemeral meter passed to trusted native operations. Each evaluate call starts
 /// fresh accounting; limits remain immutable and exhaustion returns an error.
 pub struct EvaluationMeter<'a> {
@@ -348,6 +369,7 @@ pub struct EvaluationMeter<'a> {
     native_depth: u64,
     expression_path: Vec<usize>,
 }
+
 impl<'a> EvaluationMeter<'a> {
     pub(crate) fn new(
         policy: &'a EvaluatorLimits,
@@ -381,20 +403,25 @@ impl<'a> EvaluationMeter<'a> {
             expression_path: Vec::new(),
         })
     }
+
     pub(crate) fn usage(&self) -> EvaluationUsage {
         self.usage
     }
+
     pub(crate) fn remaining_steps(&self) -> u64 {
         self.policy.max_steps.saturating_sub(self.usage.steps)
     }
+
     /// Current canonical child-index path during AST execution. Native callback
     /// origins are supplied separately through their admitted call metadata.
     pub fn expression_path(&self) -> &[usize] {
         &self.expression_path
     }
+
     pub(crate) fn program_limits(&self) -> &Limits {
         &self.program_codec
     }
+
     pub(crate) fn intermediate<T>(
         &mut self,
         operation: impl FnOnce(&mut Self) -> Result<T, EvaluationError>,
@@ -405,6 +432,7 @@ impl<'a> EvaluationMeter<'a> {
         self.depth = depth;
         result
     }
+
     pub(crate) fn callback<T>(
         &mut self,
         operation: impl FnOnce(&mut Self) -> Result<T, EvaluationError>,
@@ -426,6 +454,7 @@ impl<'a> EvaluationMeter<'a> {
         self.native_depth -= 1;
         result
     }
+
     /// Charges deterministic work before a native operation performs it.
     ///
     /// # Errors
@@ -441,6 +470,7 @@ impl<'a> EvaluationMeter<'a> {
         }
         Ok(())
     }
+
     /// Charges collection traversal plus its logical work.
     ///
     /// # Errors
@@ -456,10 +486,12 @@ impl<'a> EvaluationMeter<'a> {
         }
         self.charge(count)
     }
+
     /// Borrows codec limits tightened to the policy's maximum value size.
     pub fn codec_limits(&self) -> &Limits {
         &self.codec
     }
+
     /// Bounds and charges a value before copying it into evaluator storage.
     ///
     /// # Errors
@@ -469,6 +501,7 @@ impl<'a> EvaluationMeter<'a> {
         self.size(size)?;
         Ok(value.clone())
     }
+
     pub(crate) fn inspect(&mut self, value: &Value) -> Result<usize, EvaluationError> {
         // The codec enforces max_value_bytes during encoding, before allocation
         // can exceed the per-value allowance.
@@ -481,6 +514,7 @@ impl<'a> EvaluationMeter<'a> {
         self.charge(size as u64)?;
         Ok(size)
     }
+
     fn size(&self, size: usize) -> Result<(), EvaluationError> {
         if size as u64 > self.policy.max_value_bytes {
             return Err(EvaluationError::Limit("value bytes"));
@@ -490,6 +524,7 @@ impl<'a> EvaluationMeter<'a> {
         }
         Ok(())
     }
+
     fn text(&mut self, s: &str) -> Result<String, EvaluationError> {
         self.size(
             s.len()
@@ -500,6 +535,7 @@ impl<'a> EvaluationMeter<'a> {
         owned(s)
     }
 }
+
 /// Result plus the deterministic work used by a successful evaluation attempt.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EvaluationResult {
@@ -508,6 +544,7 @@ pub struct EvaluationResult {
     /// Work used in this attempt.
     pub usage: EvaluationUsage,
 }
+
 /// A Boolean condition result or an unresolved dependency, never truthiness.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConditionValue {
@@ -516,6 +553,7 @@ pub enum ConditionValue {
     /// Evaluation awaits a dependency.
     Pending,
 }
+
 /// Boolean-condition outcome with the work used by this attempt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConditionResult {
@@ -524,6 +562,7 @@ pub struct ConditionResult {
     /// Deterministic evaluator usage.
     pub usage: EvaluationUsage,
 }
+
 /// Evaluates a guard/contract/until expression and requires an actual Boolean.
 /// The coordinator owns skip/contract-failure handling and rejects pending at
 /// boundaries where all inputs/body outcomes must already have settled.
@@ -576,6 +615,7 @@ pub fn evaluate(
         usage: meter.usage,
     })
 }
+
 pub(crate) fn evaluate_admitted(
     expression: &Expression,
     environment: &impl EvaluationContext,
@@ -589,6 +629,7 @@ pub(crate) fn evaluate_admitted(
         usage: meter.usage,
     })
 }
+
 fn run(
     expr: &Expression,
     env: &impl EvaluationContext,
@@ -620,6 +661,7 @@ fn run(
     }
     result
 }
+
 fn run_inner(
     expr: &Expression,
     env: &impl EvaluationContext,
@@ -639,6 +681,7 @@ fn run_inner(
         _ => invoke(expr, env, meter, depth),
     }
 }
+
 fn literal(literal: &L, meter: &mut EvaluationMeter<'_>) -> Evaluated {
     let value = match literal {
         L::String(s) => Value::Text(meter.text(s)?),
@@ -654,6 +697,7 @@ fn literal(literal: &L, meter: &mut EvaluationMeter<'_>) -> Evaluated {
     };
     Ok(EvaluationValue::Present(value))
 }
+
 fn negate(
     value: &Expression,
     env: &impl EvaluationContext,
@@ -667,6 +711,7 @@ fn negate(
         _ => Err(EvaluationError::OperandType),
     }
 }
+
 fn invoke(
     expr: &Expression,
     env: &impl EvaluationContext,
@@ -684,6 +729,7 @@ fn invoke(
         _ => unreachable!("ordinary value operation handled by run_inner"),
     }
 }
+
 #[inline(never)]
 fn regex_literal(
     pattern: &str,
@@ -701,6 +747,7 @@ fn regex_literal(
     meter.inspect(&value)?;
     Ok(EvaluationValue::Present(value))
 }
+
 pub(crate) fn compile_regex(
     pattern: &str,
     flags: &str,
@@ -708,6 +755,7 @@ pub(crate) fn compile_regex(
 ) -> Result<(), EvaluationError> {
     compile_regex_for_match(pattern, flags, meter).map(|_| ())
 }
+
 pub(crate) fn compile_regex_for_match(
     pattern: &str,
     flags: &str,
@@ -738,6 +786,7 @@ pub(crate) fn compile_regex_for_match(
         _ => EvaluationError::Regex,
     })
 }
+
 fn outcome(
     node: &Identifier,
     error: bool,
@@ -760,6 +809,7 @@ fn outcome(
     };
     Ok(EvaluationValue::Present(Value::Text(meter.text(text)?)))
 }
+
 fn error_value(outcome: &EvaluationOutcome, meter: &mut EvaluationMeter<'_>) -> Evaluated {
     if let EvaluationOutcome::Failed { code, message } = outcome {
         meter.size(
@@ -774,6 +824,7 @@ fn error_value(outcome: &EvaluationOutcome, meter: &mut EvaluationMeter<'_>) -> 
     }
     Ok(EvaluationValue::Present(Value::Null))
 }
+
 fn copy_state(
     value: &EvaluationValue,
     meter: &mut EvaluationMeter<'_>,
@@ -784,6 +835,7 @@ fn copy_state(
         EvaluationValue::Pending => Ok(EvaluationValue::Pending),
     }
 }
+
 fn header(n: usize) -> usize {
     match n {
         0..=23 => 1,
@@ -793,12 +845,14 @@ fn header(n: usize) -> usize {
         _ => 9,
     }
 }
+
 fn owned(s: &str) -> Result<String, EvaluationError> {
     let mut result = String::new();
     result.try_reserve_exact(s.len()).map_err(allocation)?;
     result.push_str(s);
     Ok(result)
 }
+
 fn allocation(_: std::collections::TryReserveError) -> EvaluationError {
     EvaluationError::AllocationFailed
 }
@@ -856,6 +910,7 @@ pub enum EvaluationError {
     /// Storage reservation failed.
     AllocationFailed,
 }
+
 impl EvaluationError {
     /// Stable runtime error code, without untrusted payload contents.
     pub fn code(&self) -> &'static str {
@@ -874,51 +929,61 @@ impl EvaluationError {
         }
     }
 }
+
 impl From<htlk_cbor::Error> for EvaluationError {
     fn from(e: htlk_cbor::Error) -> Self {
         Self::Codec(e)
     }
 }
+
 impl From<ExpressionError> for EvaluationError {
     fn from(e: ExpressionError) -> Self {
         Self::Expression(e)
     }
 }
+
 impl From<crate::TypeError> for EvaluationError {
     fn from(e: crate::TypeError) -> Self {
         Self::Type(e)
     }
 }
+
 impl From<crate::NativeSchemaError> for EvaluationError {
     fn from(e: crate::NativeSchemaError) -> Self {
         Self::NativeSchema(e)
     }
 }
+
 impl From<htlk_executable::JsonError> for EvaluationError {
     fn from(error: htlk_executable::JsonError) -> Self {
         Self::Json(error)
     }
 }
+
 impl From<htlk_executable::JsonPointerError> for EvaluationError {
     fn from(error: htlk_executable::JsonPointerError) -> Self {
         Self::JsonPointer(error)
     }
 }
+
 impl From<crate::ExpressionTypeError> for EvaluationError {
     fn from(e: crate::ExpressionTypeError) -> Self {
         Self::Analysis(e)
     }
 }
+
 impl From<crate::NativeRegistryError> for EvaluationError {
     fn from(e: crate::NativeRegistryError) -> Self {
         Self::Registry(Box::new(e))
     }
 }
+
 impl fmt::Display for EvaluationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}: {self:?}", self.code())
     }
 }
+
 impl std::error::Error for EvaluationError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {

@@ -1,4 +1,5 @@
 use super::*;
+
 // Same observable contract on both drivers, including arbitrary UTF-8 identities.
 pub(super) async fn frozen_contract(store: &Store) {
     let empty = store.inspection_position().await.unwrap();
@@ -58,6 +59,7 @@ pub(super) async fn frozen_contract(store: &Store) {
     check_filter(store, &frozen).await;
     check_bounds(store, &frozen).await;
 }
+
 async fn finish(
     store: &Store,
     run: &RunSeed,
@@ -113,6 +115,7 @@ async fn finish(
     );
     terminal
 }
+
 async fn check_records(
     store: &Store,
     frozen: &InspectionSnapshot,
@@ -151,6 +154,7 @@ async fn check_records(
             .is_empty()
     );
 }
+
 async fn check_feed(
     store: &Store,
     frozen: &InspectionSnapshot,
@@ -204,6 +208,7 @@ async fn check_feed(
             .is_empty()
     );
 }
+
 async fn check_filter(store: &Store, frozen: &InspectionSnapshot) {
     // Candidate bounds, rather than an unbounded search for matching headers.
     let second = seed("second");
@@ -247,6 +252,7 @@ async fn check_filter(store: &Store, frozen: &InspectionSnapshot) {
             .is_empty()
     );
 }
+
 async fn check_bounds(store: &Store, frozen: &InspectionSnapshot) {
     assert_eq!(
         store.inspection_position_at(-1).await,

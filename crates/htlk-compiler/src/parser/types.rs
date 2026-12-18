@@ -1,4 +1,5 @@
 use super::*;
+
 impl Parser {
     pub(super) fn ports(&mut self, record: bool) -> Result<Ports> {
         self.expect("{")?;
@@ -16,6 +17,7 @@ impl Parser {
             Ok((k, p.port_ty()?))
         })
     }
+
     pub(super) fn port_ty(&mut self) -> Result<PortTy> {
         let optional = self.eat("optional");
         if optional {
@@ -27,6 +29,7 @@ impl Parser {
         }
         Ok(PortTy { ty, required: !optional })
     }
+
     pub(super) fn ty(&mut self) -> Result<Ty> {
         self.enter()?;
         let n = self.name()?;
@@ -41,6 +44,7 @@ impl Parser {
         self.depth -= 1;
         ty
     }
+
     fn container(&mut self, n: &str) -> Result<Ty> {
         self.expect("(")?;
         let inner = Box::new(self.ty()?);
@@ -51,6 +55,7 @@ impl Parser {
             Ty::Map(inner)
         })
     }
+
     fn members<T>(&mut self, item: fn(&mut Self) -> Result<T>) -> Result<Vec<T>> {
         self.expect("(")?;
         let mut members = vec![item(self)?];

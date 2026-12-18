@@ -43,17 +43,21 @@ library!("htlk.uri","uri.rs",
     percent_encode(string) -> string = |a,_,m| percent_encode(text(a,0,m)?,m);
     percent_decode(string) -> string = |a,_,m| string(percent_decode(text(a,0,m)?)?);
 );
+
 fn uri<'a>(a: &'a [Arg], m: &mut Meter<'_>) -> Result<&'a Reference, E> {
     Reference::new(text(a, 0, m)?).map_err(|_| E::OperandType)
 }
+
 fn scheme(u: &Reference, key: &str) -> bool {
     u.scheme_str().is_some_and(|v| v.eq_ignore_ascii_case(key))
 }
+
 fn host(u: &Reference) -> Option<&str> {
     u.authority_components()
         .map(|v| v.host())
         .filter(|s| !s.is_empty())
 }
+
 fn port(u: &Reference) -> Result<Option<i64>, E> {
     u.authority_components()
         .and_then(|v| v.port())
@@ -61,6 +65,7 @@ fn port(u: &Reference) -> Result<Option<i64>, E> {
         .map(|v| v.parse::<u16>().map(i64::from).map_err(|_| E::OperandType))
         .transpose()
 }
+
 fn origin(u: &Reference) -> Result<Option<(String, String, Option<i64>)>, E> {
     let (Some(s), Some(h)) = (u.scheme_str(), host(u)) else {
         return Ok(None);

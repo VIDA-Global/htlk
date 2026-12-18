@@ -49,6 +49,7 @@ impl Fixture {
     async fn create(&self, id: Digest) -> Result<McpReceivedTask, StoreError> {
         self.create_with_capacity(id, 2).await
     }
+
     async fn create_with_capacity(
         &self,
         id: Digest,

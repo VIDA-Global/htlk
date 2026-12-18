@@ -28,7 +28,9 @@ use std::{
     time::Duration,
 };
 use support::store::TestStore as SqliteStore;
+
 struct Policy;
+
 impl RuntimePolicy for Policy {
     fn authorize(
         &self,
@@ -46,6 +48,7 @@ impl RuntimePolicy for Policy {
         }
         Ok(())
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -56,18 +59,22 @@ impl RuntimePolicy for Policy {
         Ok(SecurityLabels::new(vec!["classified".into()], &Limits::default()).unwrap())
     }
 }
+
 struct Clock;
+
 impl CoordinatorClock for Clock {
     fn now_ms(&self) -> Result<i64, RuntimeFailure> {
         Ok(1000)
     }
 }
+
 struct Echo {
     descriptors: BTreeMap<Digest, JsonDocument>,
     discovered: AtomicUsize,
     sent: AtomicUsize,
     error: bool,
 }
+
 impl McpAdapter for Echo {
     fn descriptor<'a>(
         &'a self,
@@ -80,6 +87,7 @@ impl McpAdapter for Echo {
             Ok(self.descriptors[&b.descriptor()].clone())
         })
     }
+
     fn invoke<'a>(
         &'a self,
         _: &'a McpBinding,
@@ -99,6 +107,7 @@ impl McpAdapter for Echo {
         })
     }
 }
+
 fn catalogs() -> MCPCatalogInputs {
     MCPCatalogInputs::from_json(br#"{
     "tools":{"catalog_version":"0.1","mcp_protocol_version":"2025-11-25","servers":{"fixture":{"deployment_id":"fixture","transport":"stdio","implementation_name":"fixture","implementation_version":"1"}},"schema_documents":{},"tools":[{"server":"fixture","descriptor":{"name":"echo","inputSchema":{"type":"object","properties":{"value":{"type":["string","null"]}},"required":["value"],"additionalProperties":false},"outputSchema":{"type":"object","properties":{"value":{"type":["string","null"]}},"required":["value"],"additionalProperties":false}}}]},
@@ -106,6 +115,7 @@ fn catalogs() -> MCPCatalogInputs {
     "prompts":{"catalog_version":"0.1","mcp_protocol_version":"2025-11-25","servers":{},"schema_documents":{},"prompts":[]}
 }"#,&Limits::default()).unwrap()
 }
+
 async fn execute(
     source: &str,
     inputs: BTreeMap<Identifier, InputValue>,
@@ -174,6 +184,7 @@ async fn execute(
     engine.shutdown().await.unwrap();
     (runtime, view, echo)
 }
+
 fn output(view: &RunView) -> Option<htlk::runtime::identity::ArtifactId> {
     let Some(Value::Map(outputs)) = &view.outputs else {
         return None;
@@ -186,15 +197,18 @@ fn output(view: &RunView) -> Option<htlk::runtime::identity::ArtifactId> {
     };
     Some(id.parse().unwrap())
 }
+
 #[test]
 fn present_null_remains_a_value_through_mcp_projection_and_cbor() {
     actix::System::new().block_on(async {
         let (runtime,view,echo)=execute(r#"ir_version="0.1" graph test.null{inputs={}outputs={value=union(string,null)}nodes{args=eval(json,{value=null}) request=call(mcp.tool("fixture","echo")) project=eval(union(string,null),inputs.response.data.value){inputs={response=McpToolResult}}}edges{edge args{from=args.outputs.value to=request.inputs.arguments}edge response{from=request.outputs.value to=project.inputs.response}edge value{from=project.outputs.value to=outputs.value}}}"#,BTreeMap::new(),false).await;assert_eq!(view.header.status,RunStatus::Succeeded);assert_eq!(echo.sent.load(Ordering::SeqCst),1);let value=runtime.read_artifact(&HostContext::new("alice".into(),&Limits::default()).unwrap(),output(&view).unwrap()).await.unwrap();assert_eq!(value.value,Value::Null);assert_eq!(executable_bytes(&value.value),vec![0xf6]);
     })
 }
+
 fn executable_bytes(value: &Value) -> Vec<u8> {
     htlk_executable::cbor::encode(value, &Limits::default()).unwrap()
 }
+
 #[test]
 fn optional_absence_skipped_sources_and_zero_input_false_guards_do_not_dispatch() {
     actix::System::new().block_on(async {
@@ -204,6 +218,7 @@ fn optional_absence_skipped_sources_and_zero_input_false_guards_do_not_dispatch(
         let (_,view,echo)=execute(r#"ir_version="0.1" graph test.zero{inputs={}outputs={}nodes{write=read(mcp.resource("fixture","write://zero")){when=false}}edges{}postconditions=status(@write)=="skipped"}"#,BTreeMap::new(),false).await;assert_eq!(view.header.status,RunStatus::Succeeded);assert_eq!(echo.discovered.load(Ordering::SeqCst),0);assert_eq!(echo.sent.load(Ordering::SeqCst),0);
     })
 }
+
 #[test]
 fn unexported_side_effect_outcome_is_required_only_by_the_explicit_scope_contract() {
     actix::System::new().block_on(async {
@@ -212,12 +227,14 @@ fn unexported_side_effect_outcome_is_required_only_by_the_explicit_scope_contrac
         }
     })
 }
+
 #[test]
 fn protected_projection_and_ordinary_scope_transfer_keep_receiving_boundary_labels() {
     actix::System::new().block_on(async {
         let source=r#"ir_version="0.1" type Secret=record{secret=string} task leaf{inputs={value=Secret}outputs={value=string}nodes{project=eval(string,inputs.value.secret){inputs={value=Secret}}}edges{edge input{from=inputs.value to=project.inputs.value}edge output{from=project.outputs.value to=outputs.value}}}graph test.protected{inputs={value=Secret}outputs={value=string}nodes{leaf=use(leaf)}edges{edge input{from=inputs.value to=leaf.inputs.value}edge value{from=leaf.outputs.value to=outputs.value}}}"#;let input=Value::Map(Map::try_from_entries([("secret".into(),Value::Text("classified value".into()))]).unwrap());let (runtime,view,_)=execute(source,BTreeMap::from([("value".parse().unwrap(),InputValue::Inline(input))]),false).await;assert_eq!(view.header.status,RunStatus::Succeeded);let owner=HostContext::new("alice".into(),&Limits::default()).unwrap();let viewer=HostContext::new("viewer".into(),&Limits::default()).unwrap();let id=output(&view).unwrap();assert_eq!(runtime.read_artifact(&owner,id).await.unwrap().metadata.security_labels().as_slice(),["classified".to_string()]);assert_eq!(runtime.read_artifact(&viewer,id).await.unwrap_err().code(),FailureCode::Policy);assert_eq!(runtime.inspect_run(&viewer,&view.header.run_id).await.unwrap_err().code(),FailureCode::Policy);
     })
 }
+
 #[test]
 fn task_definition_and_wrapper_contracts_are_conjunctive_and_precede_body_creation() {
     actix::System::new().block_on(async {

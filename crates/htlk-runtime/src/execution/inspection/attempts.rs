@@ -1,5 +1,6 @@
 //! Correlate delivery with the recorded attempt, preferring an explicit decision.
 use super::*;
+
 pub(super) fn views(
     record: &StoredRecord,
     attempts: Vec<StoredRecord>,
@@ -19,6 +20,7 @@ pub(super) fn views(
     attempts.sort_by_key(|a| a.number);
     Ok(attempts)
 }
+
 fn view(
     record: &StoredRecord,
     a: &StoredRecord,
@@ -40,11 +42,13 @@ fn view(
         replay_authorized: replay(&a.payload)?,
     })
 }
+
 type AttemptResult = (
     Option<String>,
     Option<crate::mcp::McpDelivery>,
     Option<FailureCode>,
 );
+
 fn result(
     record: &StoredRecord,
     a: &StoredRecord,
@@ -57,6 +61,7 @@ fn result(
         failure_code(decision.or(response))?,
     ))
 }
+
 fn validation(
     record: &StoredRecord,
     a: &StoredRecord,
@@ -72,6 +77,7 @@ fn validation(
         None
     })
 }
+
 fn replay(payload: &Value) -> Result<Option<bool>, RuntimeError> {
     Ok(match map(payload)?.get("replay_authorized") {
         None | Some(Value::Null) => None,
@@ -79,6 +85,7 @@ fn replay(payload: &Value) -> Result<Option<bool>, RuntimeError> {
         _ => return Err(err()),
     })
 }
+
 fn delivery(
     response: Option<&StoredRecord>,
 ) -> Result<Option<crate::mcp::McpDelivery>, RuntimeError> {
@@ -86,6 +93,7 @@ fn delivery(
         .map(|r| crate::mcp::McpDelivery::parse(&string(&r.payload, "delivery")?).ok_or_else(err))
         .transpose()
 }
+
 fn failure_code(record: Option<&StoredRecord>) -> Result<Option<FailureCode>, RuntimeError> {
     record
         .map(|r| optional_id(&r.payload, "failure_code"))

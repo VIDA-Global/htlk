@@ -10,6 +10,7 @@ pub(super) struct FrontendBudget<'a> {
     depth: usize,
     intermediate_bytes: usize,
 }
+
 impl<'a> FrontendBudget<'a> {
     pub fn new(limits: &'a FrontendLimits) -> Self {
         Self {
@@ -19,6 +20,7 @@ impl<'a> FrontendBudget<'a> {
             intermediate_bytes: 0,
         }
     }
+
     pub fn charge(&mut self, amount: usize) -> Result<()> {
         self.work = self
             .work
@@ -29,6 +31,7 @@ impl<'a> FrontendBudget<'a> {
         }
         Ok(())
     }
+
     pub fn account(&mut self, bytes: usize) -> Result<()> {
         self.intermediate_bytes = self
             .intermediate_bytes
@@ -42,6 +45,7 @@ impl<'a> FrontendBudget<'a> {
         }
         Ok(())
     }
+
     pub fn enter(&mut self) -> Result<()> {
         self.charge(1)?;
         if self.depth >= self.limits.max_depth {
@@ -50,6 +54,7 @@ impl<'a> FrontendBudget<'a> {
         self.depth += 1;
         Ok(())
     }
+
     pub fn leave(&mut self) {
         self.depth -= 1;
     }

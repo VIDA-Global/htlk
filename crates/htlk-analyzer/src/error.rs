@@ -79,6 +79,7 @@ pub enum LinkageError {
     /// Fallible allocation failed.
     AllocationFailed,
 }
+
 macro_rules! convert {
     ($ty:ty,$variant:ident) => {
         impl From<$ty> for LinkageError {
@@ -100,6 +101,7 @@ convert!(crate::SchemaResourceError, Schema);
 convert!(crate::NativeSchemaError, NativeSchema);
 convert!(crate::McpValidationError, Mcp);
 convert!(crate::InferenceError, Inference);
+
 impl From<model::DocumentError> for LinkageError {
     fn from(e: model::DocumentError) -> Self {
         match e {
@@ -115,6 +117,7 @@ impl From<model::DocumentError> for LinkageError {
         }
     }
 }
+
 impl LinkageError {
     fn representation(e: model::DocumentError) -> Self {
         match e {
@@ -129,11 +132,13 @@ impl LinkageError {
         }
     }
 }
+
 impl std::fmt::Display for LinkageError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "document linkage: {self:?}")
     }
 }
+
 impl std::error::Error for LinkageError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
@@ -148,6 +153,7 @@ impl std::error::Error for LinkageError {
         }
     }
 }
+
 impl LinkageError {
     fn model_source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {

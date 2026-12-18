@@ -48,6 +48,7 @@ pub struct MCPCatalogInputs {
     entries: BTreeMap<(Digest, CatalogKind), BTreeMap<String, JsonDocument>>,
     pub(crate) schemas: BTreeMap<String, JsonDocument>,
 }
+
 impl MCPCatalogInputs {
     /// Parses the complete three-catalog JSON input, rejecting duplicate keys.
     ///
@@ -71,6 +72,7 @@ impl MCPCatalogInputs {
                 e
             })
     }
+
     fn from_value(v: &Value, l: &Limits) -> Result<Self> {
         let root = closed(v, &["tools", "resources", "prompts"], &[])?;
         let mut result = Self {
@@ -92,6 +94,7 @@ impl MCPCatalogInputs {
         }
         Ok(result)
     }
+
     fn catalog(&mut self, value: &Value, collections: &[CatalogKind], l: &Limits) -> Result<()> {
         let mut names = vec![
             "catalog_version",
@@ -112,6 +115,7 @@ impl MCPCatalogInputs {
         }
         Ok(())
     }
+
     fn servers<'a>(&mut self, c: &'a Map, l: &Limits) -> Result<BTreeMap<&'a str, ServerIdentity>> {
         let mut local = BTreeMap::new();
         for (alias, value) in map(field(c, "servers")?)?.iter() {
@@ -127,6 +131,7 @@ impl MCPCatalogInputs {
         }
         Ok(local)
     }
+
     fn schemas(&mut self, c: &Map, l: &Limits) -> Result<()> {
         for (uri, value) in map(field(c, "schema_documents")?)?.iter() {
             let doc = JsonDocument::from_value(value, l).map_err(crate::diagnostic::schema)?;
@@ -140,6 +145,7 @@ impl MCPCatalogInputs {
         }
         Ok(())
     }
+
     fn add_entry(
         &mut self,
         value: &Value,
@@ -163,6 +169,7 @@ impl MCPCatalogInputs {
         check_pin(e, &descriptor)?;
         self.insert_descriptor(server, kind, key, descriptor, l)
     }
+
     fn insert_descriptor(
         &mut self,
         server: &ServerIdentity,
@@ -189,6 +196,7 @@ impl MCPCatalogInputs {
         }
         Ok(())
     }
+
     pub(crate) fn check_limits(&self, l: &Limits) -> Result<()> {
         if self.bytes > l.max_document_bytes || self.depth > l.max_depth {
             return Err(fail(
@@ -198,6 +206,7 @@ impl MCPCatalogInputs {
         }
         Ok(())
     }
+
     pub(crate) fn descriptor(&self, binding: &McpBinding, l: &Limits) -> Result<&JsonDocument> {
         let (kind, selection) = match binding.kind() {
             McpBindingKind::Tool { name, .. } => (CatalogKind::Tool, name),
@@ -229,6 +238,7 @@ impl MCPCatalogInputs {
             .and_then(|entries| entries.get(selection)))
     }
 }
+
 fn value_depth(v: &Value) -> usize {
     match v {
         Value::Map(m) => m.iter().map(|(_, v)| 1 + value_depth(v)).max().unwrap_or(0),
@@ -246,6 +256,7 @@ fn check_pin(e: &Map, descriptor: &JsonDocument) -> Result<()> {
     }
     Ok(())
 }
+
 fn check_version(c: &Map) -> Result<()> {
     if text(field(c, "catalog_version")?)? != "0.1"
         || text(field(c, "mcp_protocol_version")?)? != MCP_PROTOCOL_VERSION

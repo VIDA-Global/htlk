@@ -2,6 +2,7 @@
 use super::*;
 use crate::mcp::client::{McpClientPersistence, McpRpcError};
 use crate::store::McpRemoteTaskAddress;
+
 impl McpRemoteTask {
     /// Retrieves the underlying tool result, including while input_required so
     /// related callbacks can make progress. This RPC is independently bounded;
@@ -27,6 +28,7 @@ impl McpRemoteTask {
         let value = self.record_result(&reply).await;
         Ok(McpTaskReply { reply, value })
     }
+
     async fn record_result(&mut self, reply: &McpClientReply) -> Result<Option<()>, McpTaskError> {
         let value = match &reply.result {
             Ok(Ok(document)) => self.accept_result(document).map(Some),
@@ -44,6 +46,7 @@ impl McpRemoteTask {
         }
         value
     }
+
     fn accept_result(&mut self, document: &JsonDocument) -> Result<(), McpTaskError> {
         crate::validate_mcp_tool_result(document, self.session.representation_limits())
             .map_err(|_| McpTaskError::InvalidResponse)?;
@@ -56,6 +59,7 @@ impl McpRemoteTask {
         );
         self.accept_status(document.digest(), is_error)
     }
+
     fn accept_status(&mut self, digest: Digest, is_error: bool) -> Result<(), McpTaskError> {
         if (self.state.status == McpTaskStatus::Completed && is_error)
             || (self.state.status == McpTaskStatus::Failed && !is_error)
@@ -78,6 +82,7 @@ impl McpRemoteTask {
         });
         Ok(())
     }
+
     fn accept_error(&mut self, error: &McpRpcError) -> Result<Option<()>, McpTaskError> {
         if matches!(
             self.state.status,
@@ -99,6 +104,7 @@ impl McpRemoteTask {
             Err(McpTaskError::Retrieval)
         }
     }
+
     async fn retain_error(
         &self,
         persistence: &McpClientPersistence,

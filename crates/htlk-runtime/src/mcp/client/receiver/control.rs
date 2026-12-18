@@ -2,11 +2,13 @@
 use super::*;
 use crate::mcp::client::interactions::Target;
 type Reply = Result<Option<JsonDocument>, RuntimeFailure>;
+
 struct Envelope<'a> {
     request: &'a JsonDocument,
     method: &'a str,
     fields: &'a Map,
 }
+
 struct Control<'a> {
     owner: &'a McpOwner,
     server: Digest,
@@ -15,6 +17,7 @@ struct Control<'a> {
     method: &'a str,
     task_id: &'a str,
 }
+
 impl McpTaskReceiver {
     /// Serves tasks/get/list/result/cancel as complete correlated JSON-RPC replies.
     /// Unknown methods return None. tasks/result polls durable state under a finite
@@ -52,6 +55,7 @@ impl McpTaskReceiver {
         )
         .await
     }
+
     async fn dispatch_control(
         &self,
         owner: &McpOwner,
@@ -96,6 +100,7 @@ impl McpTaskReceiver {
         }
         self.wait(&control, cancellation).await
     }
+
     async fn cancel_receipt(&self, control: &Control<'_>) -> Reply {
         let Control {
             owner,
@@ -131,6 +136,7 @@ impl McpTaskReceiver {
             Err(error) => self.store_error_reply(request, error).map(Some),
         }
     }
+
     async fn wait(&self, control: &Control<'_>, cancellation: Arc<McpCancellation>) -> Reply {
         let request = control.request;
         let until = tokio::time::Instant::now()
@@ -161,6 +167,7 @@ impl McpTaskReceiver {
             }
         }
     }
+
     async fn observe(&self, control: &Control<'_>) -> Reply {
         let Control {
             owner,
@@ -187,6 +194,7 @@ impl McpTaskReceiver {
         };
         self.authorized_result(control, task).await
     }
+
     async fn authorized_result(&self, control: &Control<'_>, task: McpReceivedTask) -> Reply {
         let Control {
             owner,
@@ -230,6 +238,7 @@ impl McpTaskReceiver {
         }
         Ok(None)
     }
+
     async fn cancel(&self, control: &Control<'_>) -> Reply {
         let Control {
             owner,
@@ -254,6 +263,7 @@ impl McpTaskReceiver {
             Err(error) => self.store_error_reply(request, error).map(Some),
         }
     }
+
     fn task_reply(&self, request: &JsonDocument, task: &McpReceivedTask) -> Reply {
         self.result_reply(
             request,
@@ -263,6 +273,7 @@ impl McpTaskReceiver {
         .map(Some)
     }
 }
+
 fn check_envelope(fields: &Map) -> Result<(), RuntimeFailure> {
     let id = fields
         .get("id")

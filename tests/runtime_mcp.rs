@@ -24,6 +24,7 @@ use std::{
 };
 use support::store::TestStore as SqliteStore;
 use support::{catalogs, native_compiler};
+
 struct Policy {
     approval: bool,
     version: AtomicUsize,
@@ -36,6 +37,7 @@ struct FaultAdapter {
     dispatched: tokio::sync::Notify,
     release: AtomicBool,
 }
+
 impl McpAdapter for FaultAdapter {
     fn descriptor<'a>(
         &'a self,
@@ -45,6 +47,7 @@ impl McpAdapter for FaultAdapter {
     ) -> McpFuture<'a, JsonDocument> {
         Box::pin(async move { Ok(self.descriptors[&binding.descriptor()].clone()) })
     }
+
     fn invoke<'a>(
         &'a self,
         _: &'a McpBinding,
@@ -72,17 +75,22 @@ impl McpAdapter for FaultAdapter {
         })
     }
 }
+
 struct MovingClock(AtomicI64);
+
 impl CoordinatorClock for MovingClock {
     fn now_ms(&self) -> Result<i64, RuntimeFailure> {
         Ok(self.0.load(Ordering::SeqCst))
     }
 }
+
 struct UnsafePolicy;
+
 impl RuntimePolicy for UnsafePolicy {
     fn authorize(&self, _: &HostContext, _: Authorization<'_>) -> Result<(), RuntimeFailure> {
         Ok(())
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -93,6 +101,7 @@ impl RuntimePolicy for UnsafePolicy {
         Ok(SecurityLabels::default())
     }
 }
+
 #[test]
 fn owner_takeover_never_replays_unsafe_possibly_sent_work_or_accepts_late_success() {
     actix::System::new().block_on(async {
@@ -142,6 +151,7 @@ fn owner_takeover_never_replays_unsafe_possibly_sent_work_or_accepts_late_succes
         recovered.shutdown().await.unwrap();
     })
 }
+
 #[test]
 fn declared_contract_rejection_retries_only_with_explicit_safe_policy_and_spends_each_call() {
     actix::System::new().block_on(async {
@@ -266,6 +276,7 @@ fn declared_contract_rejection_retries_only_with_explicit_safe_policy_and_spends
         }
     })
 }
+
 async fn terminal(
     runtime: &Runtime,
     caller: &HostContext,
@@ -281,6 +292,7 @@ async fn terminal(
     }
     panic!("run did not settle")
 }
+
 impl RuntimePolicy for Policy {
     fn authorize(
         &self,
@@ -303,6 +315,7 @@ impl RuntimePolicy for Policy {
         }
         Ok(())
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -312,6 +325,7 @@ impl RuntimePolicy for Policy {
     ) -> Result<SecurityLabels, RuntimeFailure> {
         Ok(SecurityLabels::default())
     }
+
     fn mcp_policy(&self, _: &HostContext, _: &McpBinding) -> Result<McpPolicy, RuntimeFailure> {
         Ok(McpPolicy {
             replay_safe: true,
@@ -324,6 +338,7 @@ impl RuntimePolicy for Policy {
             ..Default::default()
         })
     }
+
     fn approval_labels(
         &self,
         _: &HostContext,
@@ -335,7 +350,9 @@ impl RuntimePolicy for Policy {
         Ok(SecurityLabels::new(vec!["approval-secret".into()], &Limits::default()).unwrap())
     }
 }
+
 struct Clock;
+
 #[test]
 fn approval_generations_are_authenticated_and_old_allow_cannot_authorize_new_request() {
     actix::System::new().block_on(async {
@@ -549,6 +566,7 @@ fn approval_generations_are_authenticated_and_old_allow_cannot_authorize_new_req
         engine.shutdown().await.unwrap();
     })
 }
+
 async fn pending_approval(
     runtime: &Runtime,
     caller: &HostContext,
@@ -568,6 +586,7 @@ async fn pending_approval(
     }
     panic!("approval did not open")
 }
+
 #[test]
 fn unrenewed_approval_expiry_closes_the_request_and_fails_without_dispatch() {
     actix::System::new().block_on(async {
@@ -580,11 +599,13 @@ fn unrenewed_approval_expiry_closes_the_request_and_fails_without_dispatch() {
         assert_eq!(runtime.submit_approval(&approver,request.wait_id,request.request_digest.unwrap(),true,"late").await.unwrap_err().code(),htlk::runtime::failure::FailureCode::ApprovalDenied);engine.shutdown().await.unwrap();
     })
 }
+
 impl CoordinatorClock for Clock {
     fn now_ms(&self) -> Result<i64, RuntimeFailure> {
         Ok(1000)
     }
 }
+
 struct Script {
     descriptors: BTreeMap<Digest, JsonDocument>,
     calls: AtomicUsize,
@@ -593,6 +614,7 @@ struct Script {
     pause_discovery: AtomicBool,
     waiting_discovery: AtomicBool,
 }
+
 impl McpAdapter for Script {
     fn descriptor<'a>(
         &'a self,
@@ -608,6 +630,7 @@ impl McpAdapter for Script {
             Ok(self.descriptors[&binding.descriptor()].clone())
         })
     }
+
     fn invoke<'a>(
         &'a self,
         binding: &'a McpBinding,
@@ -624,6 +647,7 @@ impl McpAdapter for Script {
         })
     }
 }
+
 #[test]
 fn decision_brief_accepts_at_each_bound_and_falls_back_after_loop_limit() {
     actix::System::new().block_on(async {
@@ -809,6 +833,7 @@ fn decision_brief_accepts_at_each_bound_and_falls_back_after_loop_limit() {
         }
     })
 }
+
 #[test]
 fn decision_brief_handles_retrieval_schema_empty_question_and_explicit_stop() {
     actix::System::new().block_on(async {
@@ -827,6 +852,7 @@ fn decision_brief_handles_retrieval_schema_empty_question_and_explicit_stop() {
         }
     })
 }
+
 #[test]
 fn mcp_postcondition_rejection_retries_only_under_explicit_code_and_trusted_replay() {
     actix::System::new().block_on(async {

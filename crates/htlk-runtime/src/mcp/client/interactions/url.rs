@@ -17,12 +17,14 @@ use std::{collections::BTreeSet, fmt};
 fn invalid() -> RuntimeFailure {
     RuntimeFailure::new(FailureCode::McpProtocol)
 }
+
 fn map(value: &Value) -> Result<&Map, RuntimeFailure> {
     match value {
         Value::Map(fields) => Ok(fields),
         _ => Err(invalid()),
     }
 }
+
 fn text<'a>(fields: &'a Map, name: &str) -> Result<&'a str, RuntimeFailure> {
     match fields.get(name) {
         Some(Value::Text(value)) => Ok(value),
@@ -35,6 +37,7 @@ fn text<'a>(fields: &'a Map, name: &str) -> Result<&'a str, RuntimeFailure> {
 pub struct McpUrlRequest {
     params: JsonDocument,
 }
+
 impl McpUrlRequest {
     /// Validates bounded URL parameters without navigation or metadata acquisition.
     /// The exact supplied URL remains available for authorized presentation.
@@ -56,6 +59,7 @@ impl McpUrlRequest {
         reqwest::Url::parse(text(fields, "url")?).map_err(|_| invalid())?;
         Ok(Self { params })
     }
+
     /// Protected server-selected completion ID, scoped by owner/server/session.
     pub fn elicitation_id(&self) -> &str {
         text(
@@ -64,20 +68,24 @@ impl McpUrlRequest {
         )
         .expect("validated ID")
     }
+
     /// Full original URL spelling, including path and query, for consent review.
     pub fn url(&self) -> &str {
         text(map(self.params.value()).expect("validated map"), "url").expect("validated URL")
     }
+
     /// Protected server explanation; untrusted presentation data, never authority.
     pub fn message(&self) -> &str {
         text(map(self.params.value()).expect("validated map"), "message")
             .expect("validated message")
     }
+
     /// Complete protected parameters, including original metadata.
     pub fn params(&self) -> &JsonDocument {
         &self.params
     }
 }
+
 impl fmt::Debug for McpUrlRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("McpUrlRequest")
@@ -93,6 +101,7 @@ pub struct McpUrlRequiredError {
     error: McpRpcError,
     interactions: Vec<McpUrlRequest>,
 }
+
 impl McpUrlRequiredError {
     /// Checks the complete required-interaction list before any durable admission.
     /// Other error codes return `None` without inspecting irrelevant error data.
@@ -125,6 +134,7 @@ impl McpUrlRequiredError {
             interactions,
         }))
     }
+
     fn requests(values: &[Value], limits: &Limits) -> Result<Vec<McpUrlRequest>, RuntimeFailure> {
         let mut ids = BTreeSet::new();
         let mut interactions = Vec::with_capacity(values.len());
@@ -137,15 +147,18 @@ impl McpUrlRequiredError {
         }
         Ok(interactions)
     }
+
     /// Exact protected original JSON-RPC error, independent of completion state.
     pub fn error(&self) -> &McpRpcError {
         &self.error
     }
+
     /// Fully validated required URL interactions in the server's original order.
     pub fn interactions(&self) -> &[McpUrlRequest] {
         &self.interactions
     }
 }
+
 impl fmt::Debug for McpUrlRequiredError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("McpUrlRequiredError")
@@ -166,6 +179,7 @@ pub enum McpUrlConsent {
     /// Dismissal without consent.
     Cancelled,
 }
+
 impl McpUrlConsent {
     /// Validates a URL result, including the prohibition on in-band credentials.
     ///
@@ -187,6 +201,7 @@ impl McpUrlConsent {
             _ => Err(invalid()),
         }
     }
+
     /// Private durable spelling, with no implicit state ordering.
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -196,6 +211,7 @@ impl McpUrlConsent {
             Self::Cancelled => "cancel",
         }
     }
+
     /// Parses a private durable spelling; unknown states are never reinterpreted.
     pub fn parse(value: &str) -> Option<Self> {
         match value {
@@ -235,6 +251,7 @@ pub struct McpStoredUrlInteraction {
     /// Original transport epoch closed; delivery may have a gap.
     pub session_closed: bool,
 }
+
 impl McpStoredUrlInteraction {
     /// Whether the consent window elapsed. Manual continuation must be a separately
     /// authorized action; it cannot resurrect this deadline or retry an RPC here.
@@ -242,6 +259,7 @@ impl McpStoredUrlInteraction {
         now_ms >= self.deadline_ms
     }
 }
+
 impl fmt::Debug for McpStoredUrlInteraction {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("McpStoredUrlInteraction")
@@ -299,6 +317,7 @@ pub struct McpUrlPage {
     /// Last scanned identity, including records filtered by inspection policy.
     pub next: Option<Digest>,
 }
+
 impl fmt::Debug for McpStoredUrlRequiredError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("McpStoredUrlRequiredError")
@@ -324,6 +343,7 @@ pub fn validate_url_completion(notification: &JsonDocument) -> Result<&str, Runt
     }
     text(params, "elicitationId")
 }
+
 fn check_completion(fields: &Map) -> Result<(), RuntimeFailure> {
     if text(fields, "jsonrpc")? != "2.0"
         || text(fields, "method")? != "notifications/elicitation/complete"

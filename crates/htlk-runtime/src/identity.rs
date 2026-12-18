@@ -16,6 +16,7 @@ use std::{fmt, str::FromStr};
 /// An opaque host-selected run name. Exact Unicode spelling is preserved.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RunId(String);
+
 impl RunId {
     /// Checks the encoded string's byte/depth ceiling before retaining it.
     ///
@@ -25,11 +26,13 @@ impl RunId {
         RecordAccounting::new(limits)?.text(&value, 0)?;
         Ok(Self(value))
     }
+
     /// Borrows the exact opaque name.
     pub fn as_str(&self) -> &str {
         &self.0
     }
 }
+
 impl fmt::Display for RunId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
@@ -87,6 +90,7 @@ impl ScopeInstanceId {
     pub fn root(run: &RunId, limits: &Limits) -> Result<Self, IdentityError> {
         hash("root_scope", &[&Value::Text(run.0.clone())], limits).map(Self)
     }
+
     /// Computes the ordinary scope opened by an invocation.
     ///
     /// # Errors
@@ -94,6 +98,7 @@ impl ScopeInstanceId {
     pub fn child(invocation: InvocationId, limits: &Limits) -> Result<Self, IdentityError> {
         hash("child_scope", &[&name(invocation.0)], limits).map(Self)
     }
+
     /// Computes a zero-based loop iteration identity.
     ///
     /// # Errors
@@ -110,6 +115,7 @@ impl ScopeInstanceId {
         )
         .map(Self)
     }
+
     /// Computes an additive root identity; the first extension is one.
     ///
     /// # Errors
@@ -127,6 +133,7 @@ impl ScopeInstanceId {
         .map(Self)
     }
 }
+
 impl InvocationId {
     /// Computes identity before binding any input values.
     ///
@@ -144,6 +151,7 @@ impl InvocationId {
         )
         .map(Self)
     }
+
     /// Computes an invocation-stable external effect key. This grants no replay
     /// permission: trusted adapter policy must establish remote deduplication.
     ///
@@ -153,6 +161,7 @@ impl InvocationId {
         hash("effect", &[&name(self.0)], limits)
     }
 }
+
 impl AttemptId {
     /// Computes an attempt identity; the first attempt is one.
     ///
@@ -171,6 +180,7 @@ impl AttemptId {
         .map(Self)
     }
 }
+
 impl WaitId {
     /// Computes the single generation-zero ordinary input wait identity.
     ///
@@ -179,6 +189,7 @@ impl WaitId {
     pub fn input(invocation: InvocationId, limits: &Limits) -> Result<Self, IdentityError> {
         Self::for_purpose(invocation, "input", 0, limits)
     }
+
     /// Computes an approval identity, starting at generation zero.
     ///
     /// # Errors
@@ -190,6 +201,7 @@ impl WaitId {
     ) -> Result<Self, IdentityError> {
         Self::for_purpose(invocation, "approval", generation, limits)
     }
+
     fn for_purpose(
         invocation: InvocationId,
         purpose: &str,
@@ -208,6 +220,7 @@ impl WaitId {
         .map(Self)
     }
 }
+
 impl ValueDigest {
     /// Hashes the normalized declared type and canonical value. This is content
     /// identity, not evidence of actual-value/schema validity or acceptance.
@@ -224,6 +237,7 @@ impl ValueDigest {
         hash("value", &[&value_type, value], limits).map(Self)
     }
 }
+
 impl ArtifactId {
     /// Computes accepted node-output provenance identity from typed content.
     ///
@@ -246,6 +260,7 @@ impl ArtifactId {
         )
         .map(Self)
     }
+
     /// Computes inline run-input provenance. Extension zero denotes initial inputs.
     /// Existing artifact references retain their existing ID instead.
     ///
@@ -305,6 +320,7 @@ pub fn host_request_digest(
 fn name(digest: Digest) -> Value {
     Value::Text(digest.to_string())
 }
+
 fn counter(number: u64, positive: bool) -> Result<Value, IdentityError> {
     if positive && number == 0 {
         return Err(IdentityError::CounterRange);
@@ -361,6 +377,7 @@ pub enum IdentityError {
     /// Counter is outside signed i64, or zero at a one-based boundary.
     CounterRange,
 }
+
 impl fmt::Display for IdentityError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -373,6 +390,7 @@ impl fmt::Display for IdentityError {
         }
     }
 }
+
 impl std::error::Error for IdentityError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
@@ -383,16 +401,19 @@ impl std::error::Error for IdentityError {
         }
     }
 }
+
 impl From<cbor::Error> for IdentityError {
     fn from(error: cbor::Error) -> Self {
         Self::Codec(error)
     }
 }
+
 impl From<EncodingLimitError> for IdentityError {
     fn from(error: EncodingLimitError) -> Self {
         Self::Encoding(error)
     }
 }
+
 impl From<htlk_executable::TypeError> for IdentityError {
     fn from(error: htlk_executable::TypeError) -> Self {
         Self::Type(error)

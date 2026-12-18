@@ -2,11 +2,13 @@
 use super::*;
 #[cfg(all(test, feature = "sqlite"))]
 mod tests;
+
 struct Discovery {
     runs: Vec<RunId>,
     ready: Vec<(RunId, String, i64)>,
     next: Option<Instant>,
 }
+
 async fn discover(
     runtime: Arc<Runtime>,
     room: usize,
@@ -33,8 +35,10 @@ async fn discover(
         next,
     })
 }
+
 impl Handler<Poll> for Supervisor {
     type Result = ();
+
     fn handle(&mut self, _: Poll, ctx: &mut Self::Context) {
         if self.polling {
             self.hinted = true;
@@ -77,6 +81,7 @@ impl Handler<Poll> for Supervisor {
         );
     }
 }
+
 impl Supervisor {
     fn discovered(
         &mut self,
@@ -100,6 +105,7 @@ impl Supervisor {
         }
         self.schedule(ctx, delay);
     }
+
     fn start_ready(&mut self, ctx: &mut Context<Self>, ready: Vec<(RunId, String, i64)>) {
         for (run, owner, now) in ready {
             if self.active.contains_key(&run) || self.active.len() >= self.config.max_runs {
@@ -129,6 +135,7 @@ impl Supervisor {
             self.active.insert(run, address);
         }
     }
+
     fn schedule(&mut self, ctx: &mut Context<Self>, mut delay: Duration) {
         let hinted = std::mem::take(&mut self.hinted);
         if self.active.len() >= self.config.max_runs {

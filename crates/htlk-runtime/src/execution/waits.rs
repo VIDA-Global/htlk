@@ -14,6 +14,7 @@ use htlk_executable::{
     cbor::{self, Value},
 };
 use std::sync::Arc;
+
 /// Trusted routing policy frozen when an input wait opens. Source topics never
 /// grant authority; current submitter grants are checked against this host result.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,6 +24,7 @@ pub struct WaitPolicy {
     /// Trusted policy version captured with the immutable request.
     pub version: String,
 }
+
 impl Default for WaitPolicy {
     fn default() -> Self {
         Self {
@@ -31,6 +33,7 @@ impl Default for WaitPolicy {
         }
     }
 }
+
 pub(super) async fn operate(
     runtime: &Arc<Runtime>,
     lease: &RunLease,
@@ -77,6 +80,7 @@ struct InputWait<'a> {
     invocation: InvocationId,
     wait_id: WaitId,
 }
+
 impl InputWait<'_> {
     async fn open(&self) -> Result<bool, RuntimeError> {
         let Self {
@@ -117,6 +121,7 @@ impl InputWait<'_> {
         .await?;
         Ok(true)
     }
+
     async fn expiry(&self, timeout_ms: u64) -> Result<i64, RuntimeError> {
         let Self { runtime, record, .. } = *self;
         let now = runtime
@@ -129,6 +134,7 @@ impl InputWait<'_> {
             .min(number(&record.payload, "deadline_ms")?);
         Ok(expiry)
     }
+
     fn request(&self) -> Result<crate::identity::ArtifactId, RuntimeError> {
         let request = entry(
             map(field(&self.record.payload, "inputs")?)?
@@ -138,6 +144,7 @@ impl InputWait<'_> {
         .ok_or_else(err)?;
         Ok(request)
     }
+
     async fn policy(
         &self,
         request: crate::identity::ArtifactId,
@@ -158,6 +165,7 @@ impl InputWait<'_> {
         }
         Ok(policy)
     }
+
     fn payload(
         &self,
         topic: &str,
@@ -212,6 +220,7 @@ impl InputWait<'_> {
         ])?;
         Ok(payload)
     }
+
     async fn expire(&self, wait: &StoredRecord) -> Result<bool, RuntimeError> {
         let Self {
             runtime,
@@ -256,6 +265,7 @@ impl InputWait<'_> {
         }
         Ok(false)
     }
+
     async fn accept(&self, wait: &StoredRecord) -> Result<bool, RuntimeError> {
         let Self {
             runtime,

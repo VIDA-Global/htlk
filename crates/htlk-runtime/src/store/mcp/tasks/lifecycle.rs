@@ -1,11 +1,13 @@
 //! Synchronize terminal task status with saved interaction facts under the same lock.
 use super::*;
+
 pub(super) struct Completion {
     pub status: McpReceivedTaskStatus,
     pub error: bool,
     pub payload: JsonDocument,
     pub source: Option<Digest>,
 }
+
 pub(super) fn current_task(
     db: &Db,
     owner: &McpOwner,
@@ -24,6 +26,7 @@ pub(super) fn current_task(
     synchronize(db, owner, &task, now, limits)?;
     load_task(db, owner, server, id, limits)?.ok_or(StoreError::Corrupt)
 }
+
 fn synchronize(
     db: &Db,
     owner: &McpOwner,
@@ -40,6 +43,7 @@ fn synchronize(
     };
     finish_task(db, owner, task, completion, now, limits)
 }
+
 fn completion(
     db: &Db,
     owner: &McpOwner,
@@ -61,6 +65,7 @@ fn completion(
     }
     Ok(None)
 }
+
 fn from_reply(
     work: &McpStoredInteraction,
     task: &McpReceivedTask,
@@ -83,6 +88,7 @@ fn from_reply(
         source: work.reply_digest,
     })
 }
+
 fn reply_status(
     work: &McpStoredInteraction,
     error: bool,
@@ -99,6 +105,7 @@ fn reply_status(
     };
     Ok(status)
 }
+
 fn interrupted(
     task: &McpReceivedTask,
     cancelled: bool,
@@ -130,6 +137,7 @@ fn interrupted(
         source: None,
     })
 }
+
 pub(super) fn cancel_interaction(
     db: &Db,
     owner: &McpOwner,
@@ -154,6 +162,7 @@ pub(super) fn cancel_interaction(
     }
     Ok(())
 }
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn finish_task(
     db: &Db,

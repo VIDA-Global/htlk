@@ -42,6 +42,7 @@ pub struct CloseWait {
     /// Principal/method/wait-scoped reply identity.
     pub idempotency_key: String,
 }
+
 /// Complete additive installation proposal. Graphs must already be registered.
 #[derive(Clone, Debug)]
 pub struct ExtensionRequest {
@@ -54,6 +55,7 @@ pub struct ExtensionRequest {
     /// Optional atomic planning-window acknowledgement.
     pub close_wait: Option<CloseWait>,
 }
+
 /// Immutable successful installation receipt, including historical retries.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExtensionReceipt {
@@ -62,6 +64,7 @@ pub struct ExtensionReceipt {
     /// One-based installation number.
     pub extension_number: u64,
 }
+
 impl Runtime {
     /// Installs an ordinary binary join around existing work without replaying or
     /// renaming it. Invalid installation or reply changes neither graph nor wait.
@@ -92,6 +95,7 @@ impl Runtime {
         let response = host::route(self, command).await?;
         ExtensionReceipt::decode(&response)
     }
+
     fn account_extension(
         &self,
         request: &ExtensionRequest,
@@ -114,6 +118,7 @@ impl Runtime {
         }
         Ok(())
     }
+
     fn extension_command(
         &self,
         context: &HostContext,
@@ -166,6 +171,7 @@ impl Runtime {
         Ok(command)
     }
 }
+
 fn account_inputs(
     accounting: &mut RecordAccounting<'_>,
     inputs: &BTreeMap<Identifier, InputValue>,
@@ -179,6 +185,7 @@ fn account_inputs(
     }
     Ok(())
 }
+
 impl ExtensionRequest {
     fn check_header(&self, header: &RunHeader) -> Result<(), RuntimeError> {
         if header.status.is_terminal() {
@@ -190,6 +197,7 @@ impl ExtensionRequest {
         Ok(())
     }
 }
+
 impl ExtensionReceipt {
     fn decode(response: &Value) -> Result<Self, RuntimeError> {
         Ok(Self {
@@ -198,9 +206,11 @@ impl ExtensionReceipt {
         })
     }
 }
+
 fn invalid() -> RuntimeError {
     RuntimeError::failure(FailureCode::Extension)
 }
+
 fn input_limit(_: htlk_executable::record_accounting::EncodingLimitError) -> RuntimeError {
     RuntimeError::failure(FailureCode::Input)
 }
@@ -259,6 +269,7 @@ async fn install_at(
     let previous = attempt.previous(old.document()).await?;
     attempt.prepare(previous, candidates).await
 }
+
 fn check_limits(new: &CanonicalDocument) -> Result<(), RuntimeError> {
     for scope in new.fields().scopes.values() {
         crate::run::reject_unsupported(&scope.fields().limits)?;
@@ -268,6 +279,7 @@ fn check_limits(new: &CanonicalDocument) -> Result<(), RuntimeError> {
     }
     Ok(())
 }
+
 struct Attempt<'a> {
     runtime: &'a Runtime,
     lease: &'a RunLease,
@@ -277,17 +289,20 @@ struct Attempt<'a> {
     new: &'a VerifiedExecutable<'static>,
     root: &'a Scope,
 }
+
 struct Previous {
     scope: StoredRecord,
     generation: i64,
     id: ScopeInstanceId,
     original: InputManifest,
 }
+
 struct Selection<'a> {
     preserved: &'a Node,
     manifest: InputManifest,
     artifacts: Vec<PreparedArtifact>,
 }
+
 struct Mount<'a> {
     attempt: &'a Attempt<'a>,
     previous: Previous,
@@ -298,6 +313,7 @@ struct Mount<'a> {
     now: i64,
     deadline: i64,
 }
+
 impl Attempt<'_> {
     async fn previous(&self, old: &CanonicalDocument) -> Result<Previous, RuntimeError> {
         let Self {
@@ -336,6 +352,7 @@ impl Attempt<'_> {
             original,
         })
     }
+
     async fn prepare(
         &self,
         previous: Previous,
@@ -383,6 +400,7 @@ impl Attempt<'_> {
         .await
     }
 }
+
 fn generation(old_scope: &StoredRecord) -> Result<i64, RuntimeError> {
     let generation = map(&old_scope.payload)?
         .get("extension_number")
@@ -399,6 +417,7 @@ fn generation(old_scope: &StoredRecord) -> Result<i64, RuntimeError> {
         .ok_or_else(err)?;
     Ok(generation)
 }
+
 fn execution_context(
     runtime: &Runtime,
     usage: &StoredRecord,

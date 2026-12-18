@@ -1,5 +1,6 @@
 //! Recover an accepted response only under the current fence and sequence.
 use super::*;
+
 impl SqliteStore {
     pub(crate) async fn commit_graph_response(
         &self,
@@ -43,6 +44,7 @@ impl SqliteStore {
             .map_err(StoreError::from_worker)
     }
 }
+
 impl GraphResponseCommit {
     fn authorize(
         &self,
@@ -68,6 +70,7 @@ impl GraphResponseCommit {
         }
         Ok((header, now))
     }
+
     fn previous(
         &self,
         tx: &rusqlite::Transaction<'_>,
@@ -93,6 +96,7 @@ impl GraphResponseCommit {
         )?;
         Ok(Some(CommitReceipt { sequence }))
     }
+
     fn check_response(
         &self,
         bytes: &[u8],

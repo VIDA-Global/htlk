@@ -1,5 +1,6 @@
 //! Accumulate possible member types and presence across a projection step.
 use super::*;
+
 struct Projection<'a> {
     path: &'a [usize],
     step: &'a PathStep,
@@ -7,6 +8,7 @@ struct Projection<'a> {
     optional: bool,
     projected: Vec<T>,
 }
+
 impl Checker<'_> {
     pub(super) fn project(
         &mut self,
@@ -35,6 +37,7 @@ impl Checker<'_> {
         }
         self.finish_projection(&ty, result)
     }
+
     fn finish_projection(
         &mut self,
         ty: &T,
@@ -97,6 +100,7 @@ impl Checker<'_> {
         }
         Ok(())
     }
+
     fn project_builtin(
         &mut self,
         p: P,
@@ -110,6 +114,7 @@ impl Checker<'_> {
 
         self.project_field(fields, key, false, result)
     }
+
     fn project_field(
         &mut self,
         fields: &[(String, Port)],
@@ -128,6 +133,7 @@ impl Checker<'_> {
         }
         Ok(())
     }
+
     fn project_schema(
         &mut self,
         id: Digest,
@@ -164,6 +170,7 @@ fn node_at<'n>(
         .map(|i| &nodes[i])
         .map_err(|_| ExpressionTypeError::InvalidProjection)
 }
+
 impl Checker<'_> {
     pub(super) fn projection_origins(
         &mut self,
@@ -190,6 +197,7 @@ impl Checker<'_> {
         }
         Ok(roots)
     }
+
     fn syntax_at<'e>(
         &mut self,
         expression: &'e Expression,
@@ -204,6 +212,7 @@ impl Checker<'_> {
         }
         Ok(syntax)
     }
+
     fn collect_origins(
         &mut self,
         value: &Expression,
@@ -229,6 +238,7 @@ impl Checker<'_> {
         }
         Ok(())
     }
+
     fn enqueue_children<'e>(
         &mut self,
         syntax: &'e Expression,

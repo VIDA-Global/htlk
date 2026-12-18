@@ -37,6 +37,7 @@ use htlk_executable::{
 };
 pub use samples::{McpInferenceSelection, ProtectedInferenceRevision};
 use std::{collections::BTreeSet, sync::Arc};
+
 pub(super) async fn operate(
     runtime: &Arc<Runtime>,
     lease: &RunLease,
@@ -59,6 +60,7 @@ pub(super) async fn operate(
         result => result,
     }
 }
+
 async fn operate_inner(
     runtime: &Arc<Runtime>,
     lease: &RunLease,
@@ -94,6 +96,7 @@ async fn operate_inner(
     .advance(retry.max_attempts())
     .await
 }
+
 struct Call<'a> {
     runtime: &'a Arc<Runtime>,
     lease: &'a RunLease,
@@ -104,11 +107,13 @@ struct Call<'a> {
     binding_id: Digest,
     invocation: InvocationId,
 }
+
 struct Settings {
     parameters: Value,
     policy: McpPolicy,
     effective: ExecutionLimits,
 }
+
 impl Call<'_> {
     async fn settings(&self) -> Result<Settings, RuntimeError> {
         let Call {
@@ -146,6 +151,7 @@ impl Call<'_> {
             effective,
         })
     }
+
     async fn delayed(&self) -> Result<bool, RuntimeError> {
         let Call { runtime, record, .. } = *self;
         let now = runtime
@@ -154,6 +160,7 @@ impl Call<'_> {
             .await?;
         Ok(matches!(map(&record.payload)?.get("retry_at"),Some(Value::Integer(due)) if now < *due))
     }
+
     async fn advance(&self, max_attempts: u64) -> Result<bool, RuntimeError> {
         let record = self.record;
         let settings = self.settings().await?;
@@ -165,6 +172,7 @@ impl Call<'_> {
         };
         self.resume(attempt_id, settings).await
     }
+
     async fn resume(&self, attempt_id: &str, settings: Settings) -> Result<bool, RuntimeError> {
         let Self { runtime, lease, .. } = *self;
         let attempt = runtime
@@ -178,6 +186,7 @@ impl Call<'_> {
             _ => Err(err()),
         }
     }
+
     async fn uncertain(
         &self,
         attempt: &StoredRecord,
@@ -218,6 +227,7 @@ impl Call<'_> {
         .await
     }
 }
+
 pub(super) fn response_limit(runtime: &Runtime) -> usize {
     runtime
         .config
@@ -226,6 +236,7 @@ pub(super) fn response_limit(runtime: &Runtime) -> usize {
         .min(runtime.store.config().limits.max_document_bytes)
         / 8
 }
+
 async fn bounded<F: Future>(
     signal: &McpCancellation,
     timeout: u64,
@@ -249,6 +260,7 @@ async fn bounded<F: Future>(
         }
     }).await.unwrap_or(Err(McpDelivery::PossiblySent))
 }
+
 fn deduplication(
     runtime: &Runtime,
     binding: &McpBinding,
@@ -279,6 +291,7 @@ fn deduplication(
         },
     )
 }
+
 fn argument(
     params: &Value,
     name: String,
@@ -296,6 +309,7 @@ fn argument(
         None,
     ))
 }
+
 pub(super) async fn request(
     runtime: &Runtime,
     scope: &ScopeState,
@@ -312,6 +326,7 @@ pub(super) async fn request(
     };
     encode_request(binding, args, &runtime.config.limits)
 }
+
 pub(super) fn encode_request(
     binding: &McpBinding,
     args: Value,
@@ -344,6 +359,7 @@ pub(super) fn encode_request(
         },
     })
 }
+
 pub(super) fn require_result_policy(
     binding: &McpBinding,
     policy: &McpPolicy,
@@ -356,6 +372,7 @@ pub(super) fn require_result_policy(
     }
     Ok(())
 }
+
 fn result_policy_value(
     binding: &McpBinding,
     limits: &htlk_executable::cbor::Limits,

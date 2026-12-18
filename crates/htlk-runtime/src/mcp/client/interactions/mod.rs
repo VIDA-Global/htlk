@@ -11,15 +11,18 @@ mod admission;
 mod completion;
 pub(super) mod url;
 mod urls;
+
 pub(super) struct Source<'a> {
     pub owner: &'a McpOwner,
     pub server: Digest,
     pub session: Digest,
 }
+
 pub(super) struct Target<'a> {
     pub server: Digest,
     pub record: &'a McpStoredInteraction,
 }
+
 /// A distinct authority purpose; replying to a form is not approval of a tool call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum McpClientAction {
@@ -74,6 +77,7 @@ pub trait McpClientAuthorizer: Send + Sync {
         actor: &HostContext,
         action: McpClientAuthorization<'_>,
     ) -> Result<(), RuntimeFailure>;
+
     /// Classifies a server request before it is persisted or dispatched.
     ///
     /// # Errors
@@ -86,6 +90,7 @@ pub trait McpClientAuthorizer: Send + Sync {
     ) -> Result<SecurityLabels, RuntimeFailure> {
         Ok(SecurityLabels::default())
     }
+
     /// Adds trusted classification to a human reply or host result.
     ///
     /// # Errors
@@ -157,6 +162,7 @@ pub struct McpInteractionHost {
     pub(super) authorizer: Arc<dyn McpClientAuthorizer>,
     pub(super) limits: Limits,
 }
+
 impl McpInteractionHost {
     /// Links a checked configuration's persistence and authorization services.
     ///
@@ -180,6 +186,7 @@ impl McpInteractionHost {
             limits,
         })
     }
+
     /// Enumerates durable interactions for a headless/polling frontend, using the
     /// same identity and authorization contract as live interaction events.
     ///
@@ -234,6 +241,7 @@ impl McpInteractionHost {
         }
         Ok(McpInteractionPage { interactions, next })
     }
+
     /// Reads one explicitly selected interaction after current authorization.
     /// The byte allowance covers returned request/reply/usage representations;
     /// metadata remains independently bounded by the store codec.
@@ -291,6 +299,7 @@ impl McpInteractionHost {
             usage_truncated,
         })
     }
+
     /// Submits a schema-validated form/URL response using the exact original request
     /// digest. Sampling/model results use the host-handler path, not human input.
     ///
@@ -345,6 +354,7 @@ impl McpInteractionHost {
                 .ok_or_else(FailureCode::Invariant.on_missing())?,
         })
     }
+
     fn human_reply(
         &self,
         record: &McpStoredInteraction,
@@ -361,6 +371,7 @@ impl McpInteractionHost {
             .map_err(FailureCode::Input.redact())?;
         response(&request, Ok(result), &self.limits)
     }
+
     /// Commits cancellation under current authority. The callback executor observes
     /// the same durable disposition; no unknown external work is refunded.
     ///
@@ -390,6 +401,7 @@ impl McpInteractionHost {
             .map(|record| record.state)
             .map_err(RuntimeFailure::from_store)
     }
+
     /// Reconciles an exact retained late observation without changing the saved RPC
     /// reply or reviving cancelled work.
     ///
@@ -420,6 +432,7 @@ impl McpInteractionHost {
             .map(|_| ())
             .map_err(RuntimeFailure::from_store)
     }
+
     pub(super) async fn begin(
         &self,
         owner: &McpOwner,
@@ -437,6 +450,7 @@ impl McpInteractionHost {
             .await
             .map_err(RuntimeFailure::from_store)
     }
+
     pub(super) async fn record(
         &self,
         owner: &McpOwner,
@@ -448,6 +462,7 @@ impl McpInteractionHost {
             .await
             .map_err(RuntimeFailure::from_store)
     }
+
     pub(super) async fn server(
         &self,
         owner: &McpOwner,
@@ -460,6 +475,7 @@ impl McpInteractionHost {
             .map(|session| session.server)
             .map_err(RuntimeFailure::from_store)
     }
+
     pub(super) fn authorize(
         &self,
         actor: &HostContext,
@@ -492,6 +508,7 @@ pub struct McpAwaitReply {
     poll_interval: Duration,
     persistence: McpClientPersistence,
 }
+
 impl McpAwaitReply {
     /// Uses the same persistence service as the client configuration.
     pub fn new(persistence: McpClientPersistence) -> Self {
@@ -500,6 +517,7 @@ impl McpAwaitReply {
             poll_interval: Duration::from_millis(10),
         }
     }
+
     /// Set the interval between durable reply reads.
     ///
     /// # Errors
@@ -512,6 +530,7 @@ impl McpAwaitReply {
         Ok(self)
     }
 }
+
 impl McpClientHandler for McpAwaitReply {
     fn handle<'a>(
         &'a self,
@@ -580,6 +599,7 @@ pub(super) fn rpc_error(
         .map_err(FailureCode::McpProtocol.redact())?,
     )
 }
+
 pub(super) fn response(
     request: &JsonDocument,
     result: Result<&JsonDocument, &McpRpcError>,
@@ -609,6 +629,7 @@ pub(super) fn response(
     .map(|document| document.as_bytes().to_vec())
     .map_err(FailureCode::McpProtocol.redact())
 }
+
 fn related_payload(
     request: &JsonDocument,
     method: Option<&str>,

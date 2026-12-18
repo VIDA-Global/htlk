@@ -1,4 +1,5 @@
 use super::*;
+
 pub(super) fn get(
     value: &Expression,
     path: &[PathStep],
@@ -12,6 +13,7 @@ pub(super) fn get(
         EvaluationValue::Absent => Err(EvaluationError::AbsentOperand),
     }
 }
+
 pub(super) fn project(
     value: &Value,
     path: &[PathStep],
@@ -39,6 +41,7 @@ fn missing(last: bool) -> Evaluated {
         Err(EvaluationError::AbsentOperand)
     }
 }
+
 fn declaration<'a>(
     origin: Option<&'a Expression>,
     step: &PathStep,
@@ -60,6 +63,7 @@ fn declaration<'a>(
     };
     Ok(declared)
 }
+
 fn lookup<'a>(
     value: &'a Value,
     step: &PathStep,

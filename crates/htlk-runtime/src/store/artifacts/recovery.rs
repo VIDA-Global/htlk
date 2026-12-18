@@ -1,6 +1,7 @@
 //! Verify accepted bytes and rebuild producer slots under the lease.
 use super::*;
 use crate::store::db::Transaction;
+
 impl SqliteStore {
     pub(crate) async fn recover_artifacts(
         &self,
@@ -59,6 +60,7 @@ fn recovery_ids(
     }
     Ok(ids)
 }
+
 fn restore(tx: &Transaction<'_>, id: ArtifactId, limits: &Limits) -> Result<(), StoreError> {
     let (run, value) = record(tx, id, limits)?;
     let metadata = ArtifactMetadata::from_value(&value, limits).map_err(StoreError::corrupt)?;
@@ -89,6 +91,7 @@ fn restore(tx: &Transaction<'_>, id: ArtifactId, limits: &Limits) -> Result<(), 
     )?;
     Ok(())
 }
+
 fn record(
     tx: &Transaction<'_>,
     id: ArtifactId,
@@ -109,6 +112,7 @@ fn record(
     let value = cbor::decode(&raw, limits).map_err(StoreError::corrupt)?;
     Ok((run, value))
 }
+
 fn verify_blob(
     tx: &Transaction<'_>,
     metadata: &ArtifactMetadata,

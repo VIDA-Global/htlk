@@ -1,5 +1,6 @@
 //! Verify backend durability and layout inside a serialized initialization window.
 use super::*;
+
 pub(super) fn open(settings: &PostgresConfig, initialize: bool) -> store_db::Result<Client> {
     let client = connect(settings)?;
     client.set_deadline(Some(Instant::now() + settings.operation_timeout));
@@ -17,6 +18,7 @@ pub(super) fn open(settings: &PostgresConfig, initialize: bool) -> store_db::Res
     client.set_deadline(None);
     Ok(client)
 }
+
 fn connect(settings: &PostgresConfig) -> store_db::Result<Client> {
     let mut options: tokio_postgres::Config =
         settings.connection.parse().map_err(|_| Error::Invalid)?;
@@ -36,6 +38,7 @@ fn connect(settings: &PostgresConfig) -> store_db::Result<Client> {
     .map_err(pg_error)?;
     Ok(client)
 }
+
 fn check_server(client: &Client) -> store_db::Result<()> {
     let version: i32 = client
         .query_one("SELECT current_setting('server_version_num')::int", &[])
@@ -58,6 +61,7 @@ fn check_server(client: &Client) -> store_db::Result<()> {
     }
     Ok(())
 }
+
 fn select_schema(
     client: &Client,
     settings: &PostgresConfig,
@@ -86,6 +90,7 @@ fn select_schema(
         .map_err(pg_error)?;
     Ok(())
 }
+
 fn initialize_schema(
     client: &Client,
     settings: &PostgresConfig,
@@ -114,6 +119,7 @@ fn initialize_schema(
     }
     Ok(())
 }
+
 fn check_layout(client: &Client) -> store_db::Result<()> {
     let metadata = client
             .query_one(
@@ -129,6 +135,7 @@ fn check_layout(client: &Client) -> store_db::Result<()> {
     }
     Ok(())
 }
+
 fn check_identity(metadata: &postgres::Row) -> store_db::Result<()> {
     if metadata
         .try_get::<_, String>(0)

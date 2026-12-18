@@ -11,6 +11,7 @@ mod state;
 mod tests;
 
 use crate::mcp::client::McpUrlAddress;
+
 /// Durable source of a URL callback.
 pub struct McpUrlCallback {
     /// Exact compound server.
@@ -20,6 +21,7 @@ pub struct McpUrlCallback {
     /// Original callback identity.
     pub callback: Digest,
 }
+
 /// Original URL-required failure and the attribution of its request.
 pub struct McpUrlFailure {
     /// Exact compound server.
@@ -37,6 +39,7 @@ pub struct McpUrlFailure {
     /// Absolute deadline for these interactions.
     pub deadline_ms: i64,
 }
+
 /// Consent for a URL-required interaction without an originating callback.
 pub struct McpUrlSubmission<'a> {
     /// Inspected URL parameter digest.
@@ -50,6 +53,7 @@ pub struct McpUrlSubmission<'a> {
     /// Additional result protections.
     pub labels: SecurityLabels,
 }
+
 fn checked_scope<'a>(
     db: &Db,
     owner: &'a McpOwner,
@@ -389,6 +393,7 @@ fn consent_receipt(
     .append(tx, scope.owner, limits)?;
     Ok(receipt)
 }
+
 fn callback_request(
     tx: &Db,
     owner: &McpOwner,
@@ -409,6 +414,7 @@ fn callback_request(
         .map_err(StoreError::invalid)?;
     Ok((record, request))
 }
+
 fn check_submission(
     store: &SqliteStore,
     responder: &HostContext,
@@ -425,6 +431,7 @@ fn check_submission(
     McpUrlConsent::from_result(result).map_err(StoreError::invalid)?;
     Ok(())
 }
+
 struct Required {
     request_id: McpRequestId,
     required: McpUrlRequiredError,
@@ -433,6 +440,7 @@ struct Required {
     deadline_ms: i64,
     maximum_records: usize,
 }
+
 impl Required {
     fn save(
         self,

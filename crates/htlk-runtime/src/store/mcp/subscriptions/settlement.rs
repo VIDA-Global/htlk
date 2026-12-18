@@ -1,5 +1,6 @@
 //! Apply acknowledgements only to their original fenced subscription operation.
 use super::*;
+
 impl SqliteStore {
     /// Commits a positive/negative delivery fact under exact owner generation,
     /// current live epoch and unique operation identity. Desired-reference changes
@@ -23,6 +24,7 @@ impl SqliteStore {
         .await
     }
 }
+
 impl Write<'_> {
     fn settle(
         &self,
@@ -47,6 +49,7 @@ impl Write<'_> {
         self.apply(operation, outcome)?;
         load(self.tx, self.owner, record.id, self.limits)?.ok_or(StoreError::Corrupt)
     }
+
     fn apply(
         &self,
         operation: &McpSubscriptionOperation,
@@ -77,10 +80,12 @@ impl Write<'_> {
         Ok(())
     }
 }
+
 struct Saved {
     prior: String,
     outcome: String,
 }
+
 fn saved(tx: &Db, operation: &McpSubscriptionOperation) -> Result<Saved, StoreError> {
     let (subscription,session,generation,action,saved)=tx.query_row("SELECT subscription_id,session_id,generation,action,prior_state,outcome FROM mcp_subscription_operations WHERE operation_id=?1",[operation.id.to_string()],read).optional()?.ok_or(StoreError::Missing)?;
     if subscription != operation.subscription.to_string()
@@ -93,6 +98,7 @@ fn saved(tx: &Db, operation: &McpSubscriptionOperation) -> Result<Saved, StoreEr
     }
     Ok(saved)
 }
+
 fn read(r: &rusqlite::Row<'_>) -> Result<(String, String, i64, String, Saved), rusqlite::Error> {
     Ok((
         r.get(0)?,
@@ -105,12 +111,14 @@ fn read(r: &rusqlite::Row<'_>) -> Result<(String, String, i64, String, Saved), r
         },
     ))
 }
+
 fn prior_state(action: McpSubscriptionAction) -> McpSubscriptionState {
     match action {
         McpSubscriptionAction::Subscribe => McpSubscriptionState::Inactive,
         McpSubscriptionAction::Unsubscribe => McpSubscriptionState::Active,
     }
 }
+
 fn transition(
     action: McpSubscriptionAction,
     outcome: McpSubscriptionOutcome,

@@ -1,6 +1,7 @@
 //! Offline descriptor schemas and pinned snapshot provenance.
 use htlk_analyzer::{McpDescriptorKind as K, McpValidationError as E, validate_mcp_descriptor};
 use htlk_executable::{JsonDocument as J, cbor::Limits};
+
 fn j(s: &str) -> J {
     J::new(s.as_bytes(), &Limits::default()).unwrap()
 }
@@ -49,6 +50,7 @@ fn complete_descriptor_schemas_validate_optional_metadata() {
         );
     }
 }
+
 #[test]
 fn pinned_protocol_snapshot_matches_its_provenance() {
     let provenance: serde_json::Value =

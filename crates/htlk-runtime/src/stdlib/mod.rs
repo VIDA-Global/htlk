@@ -162,6 +162,7 @@ impl StandardLibraryCatalog {
         }
         Some(htlk_executable::digest::hash_bytes(&bytes))
     }
+
     /// Discover selected manifests without requiring a runtime host.
     ///
     /// # Errors

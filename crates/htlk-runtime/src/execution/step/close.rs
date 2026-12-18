@@ -1,6 +1,7 @@
 //! Settle scope bindings before checking the output contract and fresh deadline.
 use super::*;
 use crate::records::InputManifest;
+
 pub(super) async fn close_scope(
     runtime: &Arc<Runtime>,
     lease: &RunLease,
@@ -40,6 +41,7 @@ pub(super) async fn close_scope(
     }
     validate(runtime, lease, scope, selected).await
 }
+
 async fn validate(
     runtime: &Arc<Runtime>,
     lease: &RunLease,
@@ -82,6 +84,7 @@ async fn validate(
     };
     check(runtime, lease, scope, manifest, boundary_writes).await
 }
+
 fn protection(
     runtime: &Runtime,
     scope: &ScopeState,
@@ -102,6 +105,7 @@ fn protection(
     )?;
     Ok(influence)
 }
+
 async fn check(
     runtime: &Arc<Runtime>,
     lease: &RunLease,
@@ -146,6 +150,7 @@ async fn check(
     let payload = succeeded(runtime, scope, &manifest, &influence)?;
     publish(runtime, lease, scope, payload, boundary_writes).await
 }
+
 fn succeeded(
     runtime: &Runtime,
     scope: &ScopeState,
@@ -165,6 +170,7 @@ fn succeeded(
     )?;
     Ok(payload)
 }
+
 async fn publish(
     runtime: &Runtime,
     lease: &RunLease,

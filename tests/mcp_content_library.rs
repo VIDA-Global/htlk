@@ -26,6 +26,7 @@ use std::{
 use support::store::{TestStore, io_budget_ms, lease_ms};
 
 struct Policy;
+
 impl RuntimePolicy for Policy {
     fn authorize(
         &self,
@@ -39,6 +40,7 @@ impl RuntimePolicy for Policy {
         }
         Ok(())
     }
+
     fn input_labels(
         &self,
         _: &HostContext,

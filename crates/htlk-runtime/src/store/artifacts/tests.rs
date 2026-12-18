@@ -59,6 +59,7 @@ async fn setup_many<const N: usize>() -> (SqliteStore, [PreparedArtifact; N], Ru
     });
     (store, artifacts, lease)
 }
+
 fn write(artifact: &PreparedArtifact) -> RecordWrite {
     RecordWrite {
         key: RecordKey {
@@ -70,6 +71,7 @@ fn write(artifact: &PreparedArtifact) -> RecordWrite {
         payload: artifact.metadata().to_value(&Limits::default()).unwrap(),
     }
 }
+
 fn transition(command: &str, writes: Vec<RecordWrite>) -> Transition {
     Transition {
         context: TransitionContext {
@@ -142,6 +144,7 @@ async fn accepting_transaction_rolls_back_blob_with_failed_publication() {
         expected
     );
 }
+
 #[test]
 fn metadata_requires_staged_bytes_and_is_immutable_after_atomic_publication() {
     actix::System::new().block_on(async {
@@ -186,6 +189,7 @@ fn metadata_requires_staged_bytes_and_is_immutable_after_atomic_publication() {
         );
     });
 }
+
 #[test]
 fn recovery_rebuilds_producer_slots_from_canonical_metadata_and_rejects_bad_bytes() {
     actix::System::new().block_on(async {
@@ -228,7 +232,9 @@ fn recovery_rebuilds_producer_slots_from_canonical_metadata_and_rejects_bad_byte
         );
     })
 }
+
 struct Policy(bool);
+
 impl RuntimePolicy for Policy {
     fn authorize(&self, _: &HostContext, _: Authorization<'_>) -> Result<(), RuntimeFailure> {
         if self.0 {
@@ -237,6 +243,7 @@ impl RuntimePolicy for Policy {
             Err(RuntimeFailure::new(FailureCode::Policy))
         }
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -247,6 +254,7 @@ impl RuntimePolicy for Policy {
         Ok(SecurityLabels::default())
     }
 }
+
 #[test]
 fn corruption_is_detected_but_denied_reads_do_not_load_blob_bytes() {
     actix::System::new().block_on(async {
@@ -301,6 +309,7 @@ fn corruption_is_detected_but_denied_reads_do_not_load_blob_bytes() {
         );
     });
 }
+
 fn node_output(input: &PreparedArtifact, invocation: InvocationId, port: &str) -> PreparedArtifact {
     let (admitted, _) = registration::tests::executable();
     PreparedArtifact::new(
@@ -320,6 +329,7 @@ fn node_output(input: &PreparedArtifact, invocation: InvocationId, port: &str) -
     )
     .unwrap()
 }
+
 fn success_payload(output: &PreparedArtifact) -> Value {
     let output_manifest = Value::Map(
         Map::try_from_entries([(
@@ -345,6 +355,7 @@ fn success_payload(output: &PreparedArtifact) -> Value {
         .unwrap(),
     )
 }
+
 async fn reject_failed(
     store: &SqliteStore,
     lease: &RunLease,
@@ -368,6 +379,7 @@ async fn reject_failed(
         Err(StoreError::Missing)
     ));
 }
+
 async fn publish(
     store: &SqliteStore,
     lease: &RunLease,
@@ -397,6 +409,7 @@ async fn publish(
         node.payload
     );
 }
+
 #[test]
 fn failed_invocation_cannot_publish_outputs_and_success_publishes_metadata_together() {
     actix::System::new().block_on(async {

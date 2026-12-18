@@ -93,6 +93,7 @@ enum Storage {
         initialize: bool,
     },
 }
+
 struct Options {
     store: Storage,
     root: Option<String>,
@@ -318,6 +319,7 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Option<Op
 // This single-principal embedding host grants only its pinned server and purpose.
 // A multi-user application must authenticate actors and enforce its own label policy.
 struct Policy(Digest);
+
 impl McpClientAuthorizer for Policy {
     fn authorize(
         &self,
@@ -342,6 +344,7 @@ impl McpClientAuthorizer for Policy {
 }
 
 struct Roots(JsonDocument);
+
 impl McpClientHandler for Roots {
     fn handle<'a>(
         &'a self,
@@ -353,6 +356,7 @@ impl McpClientHandler for Roots {
 }
 
 struct Events(tokio::sync::mpsc::Sender<McpClientEvent>);
+
 impl McpEventHandler for Events {
     fn receive<'a>(&'a self, event: McpClientEvent) -> McpFuture<'a, ()> {
         Box::pin(async move {
@@ -754,6 +758,7 @@ mod tests {
     "#;
 
     struct Logs(PathBuf);
+
     impl Logs {
         fn new() -> Self {
             static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -769,6 +774,7 @@ mod tests {
             std::fs::create_dir(&path).unwrap();
             Self(path)
         }
+
         fn methods(&self, name: &str) -> Vec<String> {
             std::fs::read_to_string(self.0.join(name))
                 .unwrap()
@@ -777,6 +783,7 @@ mod tests {
                 .collect()
         }
     }
+
     impl Drop for Logs {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);

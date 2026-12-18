@@ -1,4 +1,5 @@
 use super::*;
+
 #[inline(never)]
 pub(super) fn binary(
     op: B,
@@ -20,6 +21,7 @@ pub(super) fn binary(
     let order = compare(op, &left, &right, meter)?;
     apply(op, right, order)
 }
+
 fn operand(
     expr: &Expression,
     env: &impl EvaluationContext,
@@ -33,6 +35,7 @@ fn operand(
         EvaluationValue::Absent => Err(EvaluationError::AbsentOperand),
     }
 }
+
 fn short_circuit(op: B, left: &Value) -> Result<Option<EvaluationValue>, EvaluationError> {
     if matches!(op, B::And | B::Or) {
         let Value::Bool(value) = left else {
@@ -44,6 +47,7 @@ fn short_circuit(op: B, left: &Value) -> Result<Option<EvaluationValue>, Evaluat
     }
     Ok(None)
 }
+
 fn compare(
     op: B,
     left: &Value,
@@ -67,6 +71,7 @@ fn compare(
     };
     Ok(order)
 }
+
 fn apply(op: B, right: Value, order: Option<Ordering>) -> Evaluated {
     let result = match op {
         B::And | B::Or => {

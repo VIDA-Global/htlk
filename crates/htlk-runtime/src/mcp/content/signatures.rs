@@ -2,6 +2,7 @@
 use super::text_ops::{join_text, regex_capture, text_contains};
 use super::*;
 type Definition = (&'static str, Vec<Port>, Port, NativeFunctionImpl);
+
 pub(super) fn functions(
     limits: &Limits,
 ) -> Result<Vec<(Identifier, FunctionSignature, NativeFunctionImpl)>, NativeRegistryError> {
@@ -29,6 +30,7 @@ pub(super) fn functions(
     ));
     Ok(result)
 }
+
 fn list(kind: P, limits: &Limits) -> Result<T, htlk_executable::MetadataError> {
     T::new(
         K::List(Box::new(T::builtin(kind))),
@@ -37,6 +39,7 @@ fn list(kind: P, limits: &Limits) -> Result<T, htlk_executable::MetadataError> {
     )
     .map_err(htlk_executable::MetadataError::from)
 }
+
 fn accessors(limits: &Limits) -> Result<[Definition; 7], NativeRegistryError> {
     let port = |kind, required| Port::new(T::builtin(kind), required);
     let mcp = port(P::McpToolResult, true);
@@ -87,6 +90,7 @@ fn accessors(limits: &Limits) -> Result<[Definition; 7], NativeRegistryError> {
         ),
     ])
 }
+
 fn utilities(limits: &Limits) -> Result<[Definition; 5], NativeRegistryError> {
     let port = |kind, required| Port::new(T::builtin(kind), required);
     let json = port(P::Json, true);

@@ -3,9 +3,11 @@ use htlk_analyzer::{SchemaCatalog as C, SchemaResourceError as E};
 use htlk_cbor::{LimitKind, Limits, Value};
 use htlk_executable::cbor as htlk_cbor;
 use htlk_executable::{JsonDocument as J, JsonPointer as P};
+
 fn j(text: &str) -> J {
     J::new(text.as_bytes(), &Limits::default()).unwrap()
 }
+
 fn p(text: &str) -> P {
     P::new(text, &Limits::default()).unwrap()
 }

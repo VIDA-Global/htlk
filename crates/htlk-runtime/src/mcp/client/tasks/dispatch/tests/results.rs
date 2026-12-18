@@ -7,9 +7,11 @@ fn resume(session: &McpClientSession, id: &str, status: &str) -> McpRemoteTask {
     let state = McpTaskState::from_document(doc(&raw), &Limits::default()).unwrap();
     session.resume_remote_task(state, None).unwrap()
 }
+
 fn token() -> Arc<McpCancellation> {
     Arc::new(McpCancellation::new())
 }
+
 fn limits() -> McpTaskLimits {
     McpTaskLimits::new(16384, 5000, 8, 8, 65536, 10).unwrap()
 }

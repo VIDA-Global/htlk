@@ -48,6 +48,7 @@ pub struct McpRunContext {
     /// Stops session I/O when local ownership or execution ends.
     pub cancellation: Arc<McpCancellation>,
 }
+
 /// Sendable bounded external operation future.
 pub type McpFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, RuntimeFailure>> + Send + 'a>>;
 
@@ -61,6 +62,7 @@ pub enum McpDelivery {
     /// A valid matching protocol response ended this RPC, including remote errors.
     ResponseReceived,
 }
+
 impl McpDelivery {
     /// Stable private attempt-audit spelling.
     pub const fn as_str(self) -> &'static str {
@@ -70,6 +72,7 @@ impl McpDelivery {
             Self::ResponseReceived => "response_received",
         }
     }
+
     /// Reads known audit spellings; unknown states grant no authority.
     pub fn parse(value: &str) -> Option<Self> {
         match value {
@@ -80,6 +83,7 @@ impl McpDelivery {
         }
     }
 }
+
 /// Raw proposal plus trusted adapter delivery evidence. Debug omits value bytes.
 pub struct McpOutcome {
     /// Delivery evidence; an error code alone does not prove completion.
@@ -87,6 +91,7 @@ pub struct McpOutcome {
     /// Raw bounded result-object JSON or a redacted operational failure.
     pub result: Result<Vec<u8>, RuntimeFailure>,
 }
+
 impl std::fmt::Debug for McpOutcome {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("McpOutcome")
@@ -96,6 +101,7 @@ impl std::fmt::Debug for McpOutcome {
             .finish()
     }
 }
+
 /// A sendable delivery-aware attempt future.
 pub type McpAttemptFuture<'a> = Pin<Box<dyn Future<Output = McpOutcome> + Send + 'a>>;
 
@@ -153,15 +159,18 @@ pub struct McpAttemptContext {
     pub(crate) labels: SecurityLabels,
     pub(crate) graph_attempt: Option<Arc<McpGraphAttempt>>,
 }
+
 impl McpAttemptContext {
     /// Actual originating run, invocation and attempt.
     pub fn origin(&self) -> &client::McpOperationOrigin {
         &self.origin
     }
+
     /// Maximum inherited absolute deadline.
     pub fn deadline_ms(&self) -> i64 {
         self.deadline_ms
     }
+
     /// Returns the identity to save with an original graph response. Nested
     /// client work does not confer this graph-response identity.
     pub fn graph_attempt(&self) -> Option<&McpGraphAttempt> {
@@ -174,11 +183,13 @@ pub struct McpCancellation {
     state: tokio::sync::watch::Sender<bool>,
     parents: Vec<tokio::sync::watch::Sender<bool>>,
 }
+
 impl Default for McpCancellation {
     fn default() -> Self {
         Self::new()
     }
 }
+
 impl McpCancellation {
     /// Creates an uncancelled host/adapter signal.
     pub fn new() -> Self {
@@ -187,6 +198,7 @@ impl McpCancellation {
             parents: vec![],
         }
     }
+
     pub(crate) fn linked(parent: &Self) -> Self {
         Self {
             state: tokio::sync::watch::channel(false).0,
@@ -195,14 +207,17 @@ impl McpCancellation {
                 .collect(),
         }
     }
+
     /// Requests cooperative cancellation; the signal cannot be reset.
     pub fn cancel(&self) {
         self.state.send_replace(true);
     }
+
     /// Observes cancellation, including parent execution shutdown.
     pub fn is_cancelled(&self) -> bool {
         *self.state.borrow() || self.parents.iter().any(|p| *p.borrow())
     }
+
     /// Waits without lost wakeups, including cancellation before subscription.
     pub async fn cancelled(&self) {
         if self.is_cancelled() {
@@ -234,8 +249,10 @@ impl McpCancellation {
 pub trait McpConnection: Send {
     /// Exact advertised selection on this connection.
     fn descriptor(&self) -> &JsonDocument;
+
     /// Sends the frozen request and reports observed delivery separately.
     fn invoke<'a>(&'a mut self, request: McpRequest) -> McpAttemptFuture<'a>;
+
     /// Invokes with independently established runtime origin for nested client work.
     /// Scripted adapters without client services can use the ordinary invocation.
     fn invoke_with_context<'a>(
@@ -245,17 +262,20 @@ pub trait McpConnection: Send {
     ) -> McpAttemptFuture<'a> {
         self.invoke(request)
     }
+
     /// Takes the last invocation's protected correlated JSON-RPC error. Runtime
     /// records it separately from redacted graph failures and rechecks its bounds.
     /// A subsequent invocation must clear any previously retained error.
     fn take_protocol_error(&mut self) -> Option<client::McpRpcError> {
         None
     }
+
     /// Releases this operation handle; run-owned transport sessions survive.
     fn close(&mut self) -> McpFuture<'_, ()> {
         Box::pin(async { Ok(()) })
     }
 }
+
 /// Pinned protocol request. Frozen authored arguments are never mutated.
 #[derive(Clone)]
 pub struct McpRequest {
@@ -276,6 +296,7 @@ pub struct McpRequest {
     /// Verified invocation-stable protocol key if supported.
     pub idempotency_key: Option<String>,
 }
+
 /// Trusted adapter contract. Runtime independently checks descriptors and replies;
 /// tool annotations cannot establish replay safety.
 pub trait McpAdapter: Send + Sync {
@@ -297,6 +318,7 @@ pub trait McpAdapter: Send + Sync {
             }) as Box<dyn McpConnection + 'a>)
         })
     }
+
     /// Verifies externally enforced deduplication. The default grants none.
     fn deduplication(
         &self,
@@ -307,6 +329,7 @@ pub trait McpAdapter: Send + Sync {
     ) -> Result<Option<McpDeduplication>, RuntimeFailure> {
         Ok(None)
     }
+
     /// Retrieves the selected exact advertised descriptor under trusted deployment.
     fn descriptor<'a>(
         &'a self,
@@ -314,6 +337,7 @@ pub trait McpAdapter: Send + Sync {
         context: &'a McpRunContext,
         limits: &'a Limits,
     ) -> McpFuture<'a, JsonDocument>;
+
     /// Sends one pinned request and returns raw result-object JSON before acceptance.
     fn invoke<'a>(
         &'a self,
@@ -322,16 +346,19 @@ pub trait McpAdapter: Send + Sync {
         request: McpRequest,
     ) -> McpFuture<'a, Vec<u8>>;
 }
+
 struct AdapterConnection<'a, A: McpAdapter + ?Sized> {
     adapter: &'a A,
     binding: &'a McpBinding,
     context: &'a McpRunContext,
     descriptor: JsonDocument,
 }
+
 impl<A: McpAdapter + ?Sized> McpConnection for AdapterConnection<'_, A> {
     fn descriptor(&self) -> &JsonDocument {
         &self.descriptor
     }
+
     fn invoke<'a>(&'a mut self, request: McpRequest) -> McpAttemptFuture<'a> {
         Box::pin(async move {
             if request.cancellation.is_cancelled() {
@@ -353,6 +380,7 @@ impl<A: McpAdapter + ?Sized> McpConnection for AdapterConnection<'_, A> {
         })
     }
 }
+
 /// Trusted replay/approval/result-protection facts, separate from executable pins.
 #[derive(Clone, Debug, Default)]
 pub struct McpPolicy {
@@ -367,6 +395,7 @@ pub struct McpPolicy {
     /// Deployment security policy version.
     pub policy_version: String,
 }
+
 /// Host connection configuration, never part of executable semantic identity.
 #[derive(Clone)]
 pub enum McpEndpoint {
@@ -395,6 +424,7 @@ pub struct NativeMcpAdapter {
     timeout_ms: u64,
     idempotent_bindings: std::collections::BTreeSet<htlk_executable::digest::Digest>,
 }
+
 impl NativeMcpAdapter {
     /// Constructs the graph adapter with explicit validated client limits and host
     /// event delivery. Effectful services require durable interaction admission.
@@ -412,6 +442,7 @@ impl NativeMcpAdapter {
             idempotent_bindings: Default::default(),
         })
     }
+
     /// Stops the transport owner and acknowledges bounded cleanup.
     ///
     /// # Errors
@@ -419,6 +450,7 @@ impl NativeMcpAdapter {
     pub async fn shutdown(&self) -> Result<(), RuntimeFailure> {
         self.sessions.shutdown().await
     }
+
     /// Constructs trusted deployment routing and a dedicated transport owner.
     ///
     /// # Errors
@@ -434,6 +466,7 @@ impl NativeMcpAdapter {
             idempotent_bindings: Default::default(),
         })
     }
+
     /// Configures exact operation digests whose HTTP endpoints enforce the
     /// invocation-stable Idempotency-Key. This is trusted deployment policy.
     pub fn with_protocol_idempotency(
@@ -444,6 +477,7 @@ impl NativeMcpAdapter {
         self
     }
 }
+
 impl McpAdapter for NativeMcpAdapter {
     fn connect<'a>(
         &'a self,
@@ -461,6 +495,7 @@ impl McpAdapter for NativeMcpAdapter {
             .map(|connection| Box::new(connection) as Box<dyn McpConnection + 'a>)
         })
     }
+
     fn deduplication(
         &self,
         binding: &McpBinding,
@@ -478,6 +513,7 @@ impl McpAdapter for NativeMcpAdapter {
             .then_some(McpDeduplication::Protocol),
         )
     }
+
     fn descriptor<'a>(
         &'a self,
         binding: &'a McpBinding,
@@ -491,6 +527,7 @@ impl McpAdapter for NativeMcpAdapter {
             Ok(descriptor)
         })
     }
+
     fn invoke<'a>(
         &'a self,
         binding: &'a McpBinding,
@@ -534,12 +571,14 @@ fn valid_timeout(ms: u64) -> Result<(), RuntimeFailure> {
         Ok(())
     }
 }
+
 fn obj<const N: usize>(entries: [(&str, Value); N]) -> Result<Value, RuntimeFailure> {
     Ok(Value::Map(
         Map::try_from_entries(entries.into_iter().map(|(key, value)| (key.into(), value)))
             .map_err(FailureCode::McpProtocol.redact())?,
     ))
 }
+
 fn as_map(value: &Value) -> Result<&Map, RuntimeFailure> {
     if let Value::Map(map) = value {
         Ok(map)
@@ -547,10 +586,12 @@ fn as_map(value: &Value) -> Result<&Map, RuntimeFailure> {
         Err(fail(FailureCode::McpProtocol))
     }
 }
+
 fn get<'a>(map: &'a Map, key: &str) -> Result<&'a Value, RuntimeFailure> {
     map.get(key)
         .ok_or_else(FailureCode::McpProtocol.on_missing())
 }
+
 fn as_text(value: &Value) -> Result<&str, RuntimeFailure> {
     if let Value::Text(text) = value {
         Ok(text)
@@ -558,6 +599,7 @@ fn as_text(value: &Value) -> Result<&str, RuntimeFailure> {
         Err(fail(FailureCode::McpProtocol))
     }
 }
+
 fn fail(code: FailureCode) -> RuntimeFailure {
     RuntimeFailure::new(code)
 }

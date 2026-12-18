@@ -1,6 +1,7 @@
 //! Bound history and change feeds by scanned positions, including filtered entries.
 use super::*;
 use crate::store::InspectionChange;
+
 impl Inspector {
     /// Page structural event summaries at the exact snapshot journal bound. Raw
     /// writes, attribution, and embedded values require a separate content call.
@@ -33,6 +34,7 @@ impl Inspector {
             next: next.map(|n| self.cursor(snapshot.position(), query, n)),
         })
     }
+
     async fn check_history(
         &self,
         context: &InspectionContext,
@@ -50,6 +52,7 @@ impl Inspector {
         }
         Ok(())
     }
+
     async fn visible_events(
         &self,
         context: &InspectionContext,
@@ -88,6 +91,7 @@ impl Inspector {
         }
         Ok(items)
     }
+
     /// Read an independent, resumable store-wide committed feed. Captures a fresh
     /// upper bound by default. No shared acknowledgments or run aggregation.
     ///
@@ -123,6 +127,7 @@ impl Inspector {
             },
         })
     }
+
     async fn change_position(
         &self,
         through: Option<&StorePosition>,
@@ -141,6 +146,7 @@ impl Inspector {
         }
         Ok((pin, ordinal))
     }
+
     async fn visible_change(
         &self,
         context: &InspectionContext,

@@ -2,6 +2,7 @@
 use super::*;
 use crate::records::InputManifest;
 type Decisions = BTreeMap<Identifier, BindingDecision>;
+
 struct Admission<'a> {
     runtime: &'a Arc<Runtime>,
     lease: &'a RunLease,
@@ -9,6 +10,7 @@ struct Admission<'a> {
     node: &'a Node,
     record: &'a StoredRecord,
 }
+
 pub(super) async fn admit(
     runtime: &Arc<Runtime>,
     lease: &RunLease,
@@ -57,6 +59,7 @@ pub(super) async fn admit(
         GuardState::Value(true) => admission.inputs(guard).await,
     }
 }
+
 impl Admission<'_> {
     async fn finish(
         &self,
@@ -75,6 +78,7 @@ impl Admission<'_> {
         .await?;
         Ok(true)
     }
+
     fn writes(&self, selected: &Decisions) -> Result<Vec<RecordWrite>, RuntimeError> {
         binding_writes(
             self.scope.id,
@@ -83,6 +87,7 @@ impl Admission<'_> {
             self.runtime,
         )
     }
+
     async fn inputs(&self, guard: GuardEvaluation) -> Result<bool, RuntimeError> {
         let Self {
             runtime,
@@ -126,6 +131,7 @@ impl Admission<'_> {
         }
         self.reduce(guard, selected).await
     }
+
     async fn reduce(
         &self,
         guard: GuardEvaluation,
@@ -159,6 +165,7 @@ impl Admission<'_> {
             _ => Err(err()),
         }
     }
+
     fn defer(&self, selected: &Decisions) {
         let Self { node, record, .. } = *self;
         // Only index a known selected pending source behind recorded,
@@ -181,6 +188,7 @@ impl Admission<'_> {
             }
         }
     }
+
     fn producer(&self, port: &Identifier) -> Option<&StoredRecord> {
         let Self { node, scope, .. } = *self;
         let mut edges = scope.definition.fields().edges.iter().filter(|edge| matches!(edge.destination(), EdgeDestination::Input { node: dest, port: target } if dest == node.id() && target == port));
@@ -201,6 +209,7 @@ impl Admission<'_> {
             .get(node)
             .filter(|producer| !producer.final_record)
     }
+
     async fn validate(
         &self,
         selected: &Decisions,
@@ -235,6 +244,7 @@ impl Admission<'_> {
         };
         self.preconditions(selected, &manifest).await
     }
+
     async fn preconditions(
         &self,
         selected: &Decisions,
@@ -288,6 +298,7 @@ impl Admission<'_> {
         }
         self.activate(selected, manifest, temporary).await
     }
+
     async fn evaluate(
         &self,
         temporary: &Value,
@@ -313,6 +324,7 @@ impl Admission<'_> {
             &ExpressionSite::NodePreconditions(node.id().clone()),
         )
     }
+
     async fn activate(
         &self,
         selected: &Decisions,
@@ -364,6 +376,7 @@ impl Admission<'_> {
         .await?;
         Ok(true)
     }
+
     fn limits(&self, now: i64) -> Result<(ExecutionLimits, i64), RuntimeError> {
         let Self { runtime, scope, node, .. } = *self;
         let inherited = ExecutionLimits::from_value(

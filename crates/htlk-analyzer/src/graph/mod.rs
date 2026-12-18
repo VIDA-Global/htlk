@@ -38,6 +38,7 @@ pub enum ExpressionSite {
     /// The containing loop's termination expression for this body use.
     Until,
 }
+
 /// Events in the complete intra-scope wait graph, in stable canonical order.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum WaitVertex {
@@ -61,6 +62,7 @@ pub enum WaitVertex {
     /// Scope completion, including its result contract.
     Completion,
 }
+
 /// One admitted whole-port edge boundary. Absence is preserved for the runtime
 /// binding reducer; required node-input absence skips rather than becoming an
 /// expression type error.
@@ -71,24 +73,29 @@ pub struct EdgeBoundaryPlan {
     destination: Port,
     analysis: ExpressionAnalysis,
 }
+
 impl EdgeBoundaryPlan {
     /// Canonical edge ID.
     pub fn edge(&self) -> &Identifier {
         &self.edge
     }
+
     /// Declared producer type and presence.
     pub fn source(&self) -> &Port {
         &self.source
     }
+
     /// Declared receiving type and presence.
     pub fn destination(&self) -> &Port {
         &self.destination
     }
+
     /// Value compatibility checks, with absence left to binding reduction.
     pub fn analysis(&self) -> &ExpressionAnalysis {
         &self.analysis
     }
 }
+
 /// Candidate group retained for runtime conditional uniqueness checks.
 #[derive(Clone, Debug)]
 pub struct BindingPlan {
@@ -97,28 +104,34 @@ pub struct BindingPlan {
     required: bool,
     exclusive: bool,
 }
+
 impl BindingPlan {
     /// Destination binding event.
     pub fn destination(&self) -> &WaitVertex {
         &self.destination
     }
+
     /// Candidate edges in canonical ID order.
     pub fn candidates(&self) -> &[Identifier] {
         &self.candidates
     }
+
     /// Whether the destination requires a present value.
     pub fn required(&self) -> bool {
         self.required
     }
+
     /// More than one selected guard must fail at runtime; no SAT proof is assumed.
     pub fn needs_uniqueness_check(&self) -> bool {
         self.candidates.len() > 1
     }
+
     /// Multiple candidates whose exclusivity is not established by bounded syntax.
     pub fn may_overlap(&self) -> bool {
         self.needs_uniqueness_check() && !self.exclusive
     }
 }
+
 /// Derived local verification data, not an alternative serialized graph.
 #[derive(Clone, Debug)]
 pub struct ScopeGraphPlan {
@@ -131,36 +144,44 @@ pub struct ScopeGraphPlan {
     boundaries: Vec<EdgeBoundaryPlan>,
     bytes: usize,
 }
+
 impl ScopeGraphPlan {
     /// Canonically ordered wait events.
     pub fn vertices(&self) -> &[WaitVertex] {
         &self.vertices
     }
+
     /// Producer/prerequisite to consumer pairs indexing vertices.
     pub fn dependencies(&self) -> &[(usize, usize)] {
         &self.dependencies
     }
+
     /// Deterministic topological order; lower canonical vertex wins ties.
     pub fn topological_order(&self) -> &[usize] {
         &self.topological_order
     }
+
     /// Per-use-site expression analysis, including enforceable runtime obligations.
     pub fn expressions(&self) -> &BTreeMap<ExpressionSite, ExpressionAnalysis> {
         &self.expressions
     }
+
     /// Immutable declarations associated with one analyzed expression site.
     pub fn environment(&self, site: &ExpressionSite) -> Option<&ExpressionTypeEnvironment> {
         self.environments.get(site)
     }
+
     /// All destination candidate groups, including empty optional groups.
     pub fn bindings(&self) -> &[BindingPlan] {
         &self.bindings
     }
+
     /// Whole-port edge compatibility plans.
     pub fn boundaries(&self) -> &[EdgeBoundaryPlan] {
         &self.boundaries
     }
 }
+
 /// Redacted scope-verification failure with its canonical use site when available.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScopeVerificationError {
@@ -171,6 +192,7 @@ pub struct ScopeVerificationError {
     /// Failure classification and retained cause.
     pub kind: ScopeVerificationErrorKind,
 }
+
 /// Semantic or resource failure during local scope admission.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -198,6 +220,7 @@ pub enum ScopeVerificationErrorKind {
     /// Derived work/storage exceeds the supplied finite limits.
     Limit,
 }
+
 impl std::fmt::Display for ScopeVerificationError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
@@ -207,6 +230,7 @@ impl std::fmt::Display for ScopeVerificationError {
         )
     }
 }
+
 impl std::error::Error for ScopeVerificationError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match &self.kind {
@@ -217,6 +241,7 @@ impl std::error::Error for ScopeVerificationError {
         }
     }
 }
+
 fn error(kind: ScopeVerificationErrorKind) -> ScopeVerificationError {
     ScopeVerificationError {
         site: None,
@@ -224,6 +249,7 @@ fn error(kind: ScopeVerificationErrorKind) -> ScopeVerificationError {
         kind,
     }
 }
+
 fn vertex_size(vertex: &WaitVertex) -> usize {
     let text = match vertex {
         WaitVertex::Admission(name)
@@ -235,13 +261,16 @@ fn vertex_size(vertex: &WaitVertex) -> usize {
     };
     size_of::<WaitVertex>().saturating_add(text)
 }
+
 fn expression_error(e: impl Into<crate::ExpressionTypeError>) -> ScopeVerificationError {
     error(ScopeVerificationErrorKind::Expression(Box::new(e.into())))
 }
+
 struct Budget<'a> {
     bytes: usize,
     limits: &'a Limits,
 }
+
 impl Budget<'_> {
     fn port(&mut self, port: &Port) -> Result<Port, ScopeVerificationError> {
         let size = port
@@ -252,6 +281,7 @@ impl Budget<'_> {
         self.charge(size.saturating_add(size_of::<Port>()))?;
         Ok(port.clone())
     }
+
     fn charge(&mut self, bytes: usize) -> Result<(), ScopeVerificationError> {
         // Charge one byte per derived entry in addition to its associated data.
         self.bytes = self
@@ -265,6 +295,7 @@ impl Budget<'_> {
         Ok(())
     }
 }
+
 struct ScopeChecker<'a> {
     scope: &'a ScopeFields,
     nodes: BTreeMap<&'a Identifier, &'a NodeFields>,
@@ -278,6 +309,7 @@ struct ScopeChecker<'a> {
     dependencies: BTreeSet<(WaitVertex, WaitVertex)>,
     current_path: Vec<usize>,
 }
+
 impl<'a> ScopeChecker<'a> {
     fn node(&self, name: &Identifier) -> Result<&'a NodeFields, ScopeVerificationError> {
         self.nodes
@@ -285,6 +317,7 @@ impl<'a> ScopeChecker<'a> {
             .copied()
             .ok_or_else(|| error(ScopeVerificationErrorKind::UnknownReference))
     }
+
     fn reference(
         &self,
         reference: &R,
@@ -302,6 +335,7 @@ impl<'a> ScopeChecker<'a> {
         };
         port.ok_or_else(|| error(ScopeVerificationErrorKind::UnknownReference))
     }
+
     fn dependency(
         &mut self,
         from: WaitVertex,
@@ -312,6 +346,7 @@ impl<'a> ScopeChecker<'a> {
         self.dependencies.insert((from, to));
         Ok(())
     }
+
     fn analyze(
         &mut self,
         site: ExpressionSite,
@@ -329,6 +364,7 @@ impl<'a> ScopeChecker<'a> {
             error
         })
     }
+
     fn analyze_inner(
         &mut self,
         site: &ExpressionSite,
@@ -390,6 +426,7 @@ impl<'a> ScopeChecker<'a> {
         self.current_path.clear();
         Ok((env, dependencies))
     }
+
     fn collect(
         &mut self,
         expression: &Expression,
@@ -412,6 +449,7 @@ impl<'a> ScopeChecker<'a> {
             _ => Ok(()),
         }
     }
+
     fn collect_reference(
         &mut self,
         source: &R,
@@ -438,6 +476,7 @@ impl<'a> ScopeChecker<'a> {
         }
         Ok(())
     }
+
     fn collect_outcome(
         &self,
         node: &Identifier,
@@ -453,6 +492,7 @@ impl<'a> ScopeChecker<'a> {
         dependencies.insert(WaitVertex::Outcome(node.clone()));
         Ok(())
     }
+
     fn template(
         &mut self,
         template: &Digest,
@@ -471,6 +511,7 @@ impl<'a> ScopeChecker<'a> {
         env.templates.insert(*template, value.clone());
         Ok(())
     }
+
     fn library(
         &mut self,
         id: Digest,
@@ -538,6 +579,7 @@ impl ScopeGraphRequest<'_> {
         Ok(())
     }
 }
+
 fn verify_scope_graph_options(
     request: ScopeGraphRequest<'_>,
     regex: crate::RegexOptions,
@@ -583,6 +625,7 @@ fn verify_scope_graph_options(
     }
     graph.finish(checker, bindings, boundaries)
 }
+
 impl<'a> ScopeChecker<'a> {
     fn boundaries(
         &mut self,
@@ -601,6 +644,7 @@ impl<'a> ScopeChecker<'a> {
         }
         Ok(())
     }
+
     fn observe(
         &mut self,
         graph: &mut WaitGraph,
@@ -614,6 +658,7 @@ impl<'a> ScopeChecker<'a> {
         graph.vertices.insert(vertex);
         Ok(())
     }
+
     fn contracts(
         &mut self,
         boolean: &Port,
@@ -640,6 +685,7 @@ impl<'a> ScopeChecker<'a> {
         }
         Ok(())
     }
+
     fn check_nodes(
         &mut self,
         graph: &mut WaitGraph,
@@ -665,6 +711,7 @@ impl<'a> ScopeChecker<'a> {
         }
         Ok(())
     }
+
     fn node_waits(
         &mut self,
         n: &NodeFields,
@@ -691,6 +738,7 @@ impl<'a> ScopeChecker<'a> {
         }
         Ok(admission)
     }
+
     fn node_contracts(
         &mut self,
         n: &'a NodeFields,
@@ -729,6 +777,7 @@ impl<'a> ScopeChecker<'a> {
         }
         Ok(())
     }
+
     fn termination(
         &mut self,
         until: &Expression,
@@ -748,6 +797,7 @@ impl<'a> ScopeChecker<'a> {
         Ok(())
     }
 }
+
 fn exclusive_guards(a: &Expression, b: &Expression) -> bool {
     if matches!(a.kind(), E::Not(inner) if inner.as_ref() == b)
         || matches!(b.kind(), E::Not(inner) if inner.as_ref() == a)
@@ -792,6 +842,7 @@ pub enum ScopeUse {
         node: Identifier,
     },
 }
+
 /// Complete derived scope-use plans for an already assembled canonical document.
 /// Equivalent uses share immutable plans; loop-until changes require independent
 /// admission and observability checks.
@@ -799,22 +850,26 @@ pub struct GraphVerification {
     document: std::sync::Arc<crate::CanonicalDocument>,
     plans: BTreeMap<ScopeUse, (Digest, std::sync::Arc<ScopeGraphPlan>)>,
 }
+
 impl GraphVerification {
     /// Immutable document whose exact scope uses these plans describe.
     pub fn document(&self) -> &crate::CanonicalDocument {
         &self.document
     }
+
     /// Canonical use locations and the referenced definition/derived plan.
     pub fn plans(&self) -> impl ExactSizeIterator<Item = (&ScopeUse, Digest, &ScopeGraphPlan)> {
         self.plans
             .iter()
             .map(|(site, (digest, plan))| (site, *digest, plan.as_ref()))
     }
+
     /// A specific scope-use plan.
     pub fn plan(&self, site: &ScopeUse) -> Option<&ScopeGraphPlan> {
         self.plans.get(site).map(|(_, plan)| plan.as_ref())
     }
 }
+
 /// Graph admission failure tied to the actual definition use being checked.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GraphVerificationError {
@@ -825,6 +880,7 @@ pub struct GraphVerificationError {
     /// Underlying local semantic failure.
     pub cause: Box<ScopeVerificationError>,
 }
+
 impl std::fmt::Display for GraphVerificationError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
@@ -834,11 +890,13 @@ impl std::fmt::Display for GraphVerificationError {
         )
     }
 }
+
 impl std::error::Error for GraphVerificationError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         Some(self.cause.as_ref())
     }
 }
+
 /// Checks all actual root/task/loop-body uses, retaining their derived plans.
 /// Checks semantic document linkage, then expressions, binding compatibility,
 /// wait cycles and observability, retaining the immutable source document.
@@ -930,6 +988,7 @@ fn use_size(site: &ScopeUse) -> usize {
             ScopeUse::Node { node, .. } => node.as_str().len(),
         }
 }
+
 fn scope_uses(fields: &crate::DocumentFields) -> Vec<(ScopeUse, Digest, Option<&Expression>)> {
     let mut uses = vec![(ScopeUse::Root, fields.root_scope, None)];
     for (scope, definition) in &fields.scopes {
@@ -947,6 +1006,7 @@ fn scope_uses(fields: &crate::DocumentFields) -> Vec<(ScopeUse, Digest, Option<&
     }
     uses
 }
+
 fn verify_use(
     fields: &crate::DocumentFields,
     scope: Digest,

@@ -9,6 +9,7 @@ fn not_bytes(depth: usize) -> Vec<u8> {
     bytes.extend_from_slice(b"\x82\x67literal\xf5");
     bytes
 }
+
 fn not_value(depth: usize) -> Value {
     let mut v = Value::Array(vec![Value::Text("literal".into()), Value::Bool(true)]);
     for _ in 0..depth {
@@ -16,6 +17,7 @@ fn not_value(depth: usize) -> Value {
     }
     v
 }
+
 fn exercise() {
     let limits = Limits {
         max_depth: 128,

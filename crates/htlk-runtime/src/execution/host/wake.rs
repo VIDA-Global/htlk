@@ -1,7 +1,9 @@
 //! Acquire a parked run only for selected commands, then hand off once.
 use super::*;
+
 impl Handler<WakeCommand> for Supervisor {
     type Result = AtomicResponse<Self, Result<Value, RuntimeError>>;
+
     fn handle(&mut self, msg: WakeCommand, _: &mut Context<Self>) -> Self::Result {
         let selected = self.config.scope == crate::execution::ExecutionScope::All
             || self.attached.contains(&msg.0.run);
@@ -38,6 +40,7 @@ async fn wake(
     handoff(&runtime, &lease, wake_at, &result).await;
     result
 }
+
 async fn acquire(
     runtime: &Runtime,
     run: &RunId,
@@ -65,6 +68,7 @@ async fn acquire(
         .await?;
     Ok((wake_at, lease))
 }
+
 async fn handoff(
     runtime: &Runtime,
     lease: &RunLease,

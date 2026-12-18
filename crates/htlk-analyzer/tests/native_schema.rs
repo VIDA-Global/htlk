@@ -5,9 +5,11 @@ use htlk_analyzer::{
 use htlk_cbor::{FiniteFloat, Limits, Value};
 use htlk_executable::JsonDocument as J;
 use htlk_executable::cbor as htlk_cbor;
+
 fn j(s: &str) -> J {
     J::new(s.as_bytes(), &Limits::default()).unwrap()
 }
+
 fn compile(schema: &str) -> N {
     N::compile(
         &C::new(

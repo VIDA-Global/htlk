@@ -1,6 +1,7 @@
 //! Dispatch admitted operations, keeping storage failures distinct from node failures.
 use super::*;
 use crate::execution::{composite, mcp, waits};
+
 pub(super) async fn operate(
     runtime: &Arc<Runtime>,
     lease: &RunLease,
@@ -32,6 +33,7 @@ pub(super) async fn operate(
         },
     }
 }
+
 async fn evaluate(
     runtime: &Arc<Runtime>,
     lease: &RunLease,
@@ -77,6 +79,7 @@ async fn evaluate(
     .await?;
     Ok(true)
 }
+
 fn proposal(result: EvaluationValue) -> Result<Option<Value>, RuntimeError> {
     let value = match result {
         EvaluationValue::Present(value) => {

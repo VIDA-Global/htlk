@@ -4,6 +4,7 @@ const ISSUER: &str = "https://issuer.invalid/";
 const RESOURCE: &str = "https://service.invalid/mcp";
 
 struct Pinned;
+
 impl OAuthEndpointPolicy for Pinned {
     fn allows(&self, _: &CredentialBinding, _: OAuthEndpointKind, url: &Url) -> bool {
         url.host_str() == Some("issuer.invalid")

@@ -6,6 +6,7 @@ use crate::identity::ArtifactId;
 mod publication;
 mod recovery;
 pub(super) use publication::{check_artifact_write, check_output_publication};
+
 impl SqliteStore {
     /// Stages a type-checked proposal's immutable canonical bytes under their raw
     /// content address. This publishes no artifact or successful outcome. Unused
@@ -33,6 +34,7 @@ impl SqliteStore {
             .await
             .map_err(StoreError::from_worker)
     }
+
     pub(crate) async fn artifact_metadata(
         &self,
         id: ArtifactId,
@@ -54,6 +56,7 @@ impl SqliteStore {
             .await
             .map_err(StoreError::from_worker)
     }
+
     pub(crate) async fn artifact_bytes(
         &self,
         id: ArtifactId,
@@ -70,6 +73,7 @@ impl SqliteStore {
             })?
             .ok_or(StoreError::Invalid)
     }
+
     // Inspection needs to reject oversized selected content before copying its
     // bytes. Expiry and length/bytes checks share the same read transaction.
     pub(crate) async fn artifact_bytes_limited(
@@ -113,6 +117,7 @@ fn decode_metadata(
     }
     Ok(metadata)
 }
+
 fn blob_length(tx: &rusqlite::Transaction<'_>, reference: Digest) -> Result<usize, StoreError> {
     let length: i64 = tx
         .query_row(
@@ -124,6 +129,7 @@ fn blob_length(tx: &rusqlite::Transaction<'_>, reference: Digest) -> Result<usiz
         .ok_or(StoreError::Missing)?;
     usize::try_from(length).map_err(StoreError::corrupt)
 }
+
 fn read_blob(
     tx: &rusqlite::Transaction<'_>,
     reference: Digest,
@@ -141,6 +147,7 @@ fn read_blob(
     }
     Ok(bytes.to_vec())
 }
+
 /// Verify proposals before admitting database work. All accepting writers take
 /// shared content-address locks in digest order.
 pub(super) fn prepare_blobs(

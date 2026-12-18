@@ -30,12 +30,14 @@ library!("htlk.path","path.rs",
     };
     matches_glob(string,string) -> boolean = glob;
 );
+
 fn base(s: &str) -> &str {
     s.trim_end_matches('/')
         .rsplit('/')
         .next()
         .unwrap_or_default()
 }
+
 fn parts(s: &str) -> (&str, Option<&str>) {
     let file = base(s);
     match file.rsplit_once('.') {
@@ -43,6 +45,7 @@ fn parts(s: &str) -> (&str, Option<&str>) {
         _ => (file, None),
     }
 }
+
 fn normal(s: &str) -> String {
     let mut parts = Vec::new();
     for part in s.split('/') {
@@ -63,12 +66,14 @@ fn normal(s: &str) -> String {
         parts.join("/")
     }
 }
+
 fn glob(a: &[Arg], _: &Context<'_>, m: &mut Meter<'_>) -> Output {
     let (s, p) = (text(a, 0, m)?, text(a, 1, m)?);
     m.charge((s.len() as u64 + 1).saturating_mul(p.len() as u64 + 1))?;
     let pattern = glob_pattern(p, m)?;
     boolean(crate::evaluate::compile_regex_for_match(&pattern, "s", m)?.is_match(s))
 }
+
 fn glob_pattern(p: &str, m: &mut Meter<'_>) -> Result<String, E> {
     let mut pattern = String::from(r"\A");
     let mut chars = p.chars().peekable();

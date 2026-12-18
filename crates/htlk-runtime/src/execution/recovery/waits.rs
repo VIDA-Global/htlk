@@ -2,6 +2,7 @@
 use super::*;
 #[cfg(all(test, feature = "sqlite"))]
 mod tests;
+
 impl Recovery<'_> {
     pub(super) async fn waits(&self) -> Result<(), RuntimeError> {
         let runtime = self.runtime;
@@ -16,6 +17,7 @@ impl Recovery<'_> {
         }
         Ok(())
     }
+
     fn purpose(&self, wait: &StoredRecord, node: &StoredRecord) -> Result<String, RuntimeError> {
         let (scope, _, definition) = origins::resolve(&self.definitions, node)?;
         let purpose = string(&wait.payload, "purpose")?;
@@ -28,6 +30,7 @@ impl Recovery<'_> {
         Ok(purpose)
     }
 }
+
 fn evidence(
     wait: &StoredRecord,
     node: &StoredRecord,
@@ -45,6 +48,7 @@ fn evidence(
     labels(&wait.payload, limits)?;
     Ok(())
 }
+
 fn input(
     wait: &StoredRecord,
     definition: &Node,
@@ -69,6 +73,7 @@ fn input(
     contract(wait, definition, topic, &ty)?;
     authorization(policy, owner)
 }
+
 fn contract(
     wait: &StoredRecord,
     definition: &Node,
@@ -88,6 +93,7 @@ fn contract(
     }
     Ok(())
 }
+
 fn authorization(policy: &Value, owner: &StoredRecord) -> Result<(), RuntimeError> {
     if string(policy, "authority")?.is_empty()
         || string(policy, "version")?.is_empty()
@@ -135,6 +141,7 @@ fn state(wait: &StoredRecord) -> Result<String, RuntimeError> {
     }
     Ok(state)
 }
+
 fn reply(wait: &StoredRecord, limits: &Limits) -> Result<(), RuntimeError> {
     let Value::Bytes(raw) = field(&wait.payload, "reply_value")? else {
         return Err(corrupt());

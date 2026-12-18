@@ -27,13 +27,16 @@ fn resource() -> McpBinding {
 }
 
 struct Cancelled<'a>(&'a mut usize);
+
 impl McpConnection for Cancelled<'_> {
     fn descriptor(&self) -> &JsonDocument {
         panic!("cancelled connection inspected")
     }
+
     fn invoke<'a>(&'a mut self, _: McpRequest) -> crate::mcp::McpAttemptFuture<'a> {
         panic!("cancelled connection used")
     }
+
     fn close(&mut self) -> crate::mcp::McpFuture<'_, ()> {
         Box::pin(async move {
             *self.0 += 1;

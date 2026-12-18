@@ -22,15 +22,19 @@ library!("htlk.version","version.rs",
     prerelease(string) -> opt_string = |a,_,m| part(parse(a,0,m)?.pre.as_str());
     build(string) -> opt_string = |a,_,m| part(parse(a,0,m)?.build.as_str());
 );
+
 fn parse(a: &[Arg], i: usize, m: &mut Meter<'_>) -> Result<Version, E> {
     Version::parse(text(a, i, m)?).map_err(|_| E::OperandType)
 }
+
 fn order(a: &[Arg], m: &mut Meter<'_>) -> Result<std::cmp::Ordering, E> {
     Ok(parse(a, 0, m)?.cmp_precedence(&parse(a, 1, m)?))
 }
+
 fn component(n: u64) -> Output {
     number(n.try_into().map_err(|_| E::OperandType)?)
 }
+
 fn part(s: &str) -> Output {
     optional_text((!s.is_empty()).then_some(s))
 }

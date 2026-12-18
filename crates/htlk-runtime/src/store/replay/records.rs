@@ -1,5 +1,6 @@
 //! Validate write ordering, immutable final outcomes and bounded revision replacement.
 use super::*;
+
 impl ReplayState {
     pub(super) fn apply_records(
         &mut self,
@@ -29,6 +30,7 @@ impl ReplayState {
             .insert(command.clone(), (digest, entry.sequence));
         Ok(())
     }
+
     pub(super) fn apply_body(
         &mut self,
         body: &Value,
@@ -41,6 +43,7 @@ impl ReplayState {
         self.apply_status(status, initial)?;
         self.replace_root(root)
     }
+
     fn replace_root(&mut self, root: &Value) -> Result<(), StoreError> {
         if !matches!(root, Value::Null) {
             let [fingerprint, root] = array::<2>(root)?;
@@ -49,6 +52,7 @@ impl ReplayState {
         }
         Ok(())
     }
+
     fn check_transition(
         &self,
         root: &Value,
@@ -70,6 +74,7 @@ impl ReplayState {
         }
         Ok(())
     }
+
     fn apply_status(&mut self, status: &Value, initial: bool) -> Result<(), StoreError> {
         if !matches!(status, Value::Null) {
             let next = match string(status)? {
@@ -88,6 +93,7 @@ impl ReplayState {
         }
         Ok(())
     }
+
     fn apply_writes(
         &mut self,
         writes: &Value,
@@ -127,6 +133,7 @@ impl ReplayState {
         }
         Ok(())
     }
+
     fn revision(&self, key: &RecordKey, expected: Option<i64>) -> Result<(i64, usize), StoreError> {
         let old = self.records.get(key);
         if old.is_some_and(|(r, _)| r.final_record) || old.map(|(r, _)| r.revision) != expected {
@@ -136,6 +143,7 @@ impl ReplayState {
         Ok((revision, old.map_or(0, |(_, size)| *size)))
     }
 }
+
 fn expected_revision(expected: &Value, initial: bool) -> Result<Option<i64>, StoreError> {
     let expected = if matches!(expected, Value::Null) {
         None
@@ -147,6 +155,7 @@ fn expected_revision(expected: &Value, initial: bool) -> Result<Option<i64>, Sto
     }
     Ok(expected)
 }
+
 fn record_key(family: &Value, id: &Value, initial: bool) -> Result<RecordKey, StoreError> {
     let key = RecordKey {
         family: RecordFamily::parse(string(family)?)?,

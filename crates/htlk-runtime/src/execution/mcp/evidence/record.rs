@@ -1,11 +1,13 @@
 //! Canonical normalization decisions with bounded candidate diagnostics.
 use super::*;
+
 pub(in crate::execution::mcp) struct Observation<'a> {
     pub identity: (InvocationId, AttemptId),
     pub binding: &'a McpBinding,
     pub raw_digest: Digest,
     pub delivery: McpDelivery,
 }
+
 struct Assessment {
     failure: Option<FailureCode>,
     processing: bool,
@@ -18,6 +20,7 @@ struct Assessment {
     detail: Value,
     truncated: bool,
 }
+
 impl Assessment {
     fn normalized(
         result: &NormalizedToolResult,
@@ -55,6 +58,7 @@ impl Assessment {
             truncated,
         })
     }
+
     fn failed(error: &ToolNormalizationError) -> Self {
         Self {
             failure: Some(error.code()),
@@ -69,6 +73,7 @@ impl Assessment {
             truncated: false,
         }
     }
+
     fn encode(self, observation: &Observation<'_>, limits: &Limits) -> Result<Value, RuntimeError> {
         let Observation {
             binding,
@@ -127,6 +132,7 @@ impl Assessment {
         Ok(normalization)
     }
 }
+
 impl Observation<'_> {
     pub(in crate::execution::mcp) fn saved_failure(
         &self,
@@ -145,6 +151,7 @@ impl Observation<'_> {
             limits,
         )
     }
+
     pub(in crate::execution::mcp) fn record_value(
         &self,
         result: Result<&NormalizedToolResult, &ToolNormalizationError>,
@@ -187,6 +194,7 @@ impl Observation<'_> {
         ])
     }
 }
+
 pub(in crate::execution::mcp) fn validate_record(
     record: &StoredRecord,
     invocation: InvocationId,
@@ -229,6 +237,7 @@ fn identity(
     }
     Ok(())
 }
+
 fn integrity(
     record: &StoredRecord,
     normalization: &Value,
@@ -243,6 +252,7 @@ fn integrity(
     }
     Ok(())
 }
+
 fn binding_identity(
     record: &StoredRecord,
     normalization: &Value,
@@ -258,6 +268,7 @@ fn binding_identity(
     }
     Ok(())
 }
+
 fn details(
     result: &NormalizedToolResult,
     maximum: usize,
@@ -275,6 +286,7 @@ fn details(
     cbor::encode(&value, &effective)?;
     Ok((value, truncated))
 }
+
 fn candidates(
     result: &NormalizedToolResult,
     remaining: &mut usize,
@@ -304,6 +316,7 @@ fn candidates(
     }
     Ok(false)
 }
+
 fn sources(
     input: &[crate::ExtractionSource],
     remaining: &mut usize,
@@ -328,6 +341,7 @@ fn sources(
     }
     Ok((sources, truncated))
 }
+
 fn diagnostics(
     result: &NormalizedToolResult,
     mut remaining: usize,
@@ -352,6 +366,7 @@ fn diagnostics(
     }
     Ok(false)
 }
+
 fn source_value(source: crate::ExtractionSource) -> Result<Value, RuntimeError> {
     Ok(match source {
         crate::ExtractionSource::StructuredContent => object([
@@ -382,6 +397,7 @@ fn source_value(source: crate::ExtractionSource) -> Result<Value, RuntimeError> 
         ])?,
     })
 }
+
 fn integer(value: usize) -> Result<Value, RuntimeError> {
     Ok(Value::Integer(
         i64::try_from(value).map_err(RuntimeError::invariant)?,

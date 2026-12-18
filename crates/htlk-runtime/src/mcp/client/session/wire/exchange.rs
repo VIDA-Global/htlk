@@ -4,6 +4,7 @@ use super::*;
 mod tests;
 use tokio::time::Instant;
 type Outcome = Result<McpClientReply, RuntimeFailure>;
+
 pub(super) struct Exchange {
     pub(super) key: McpRequestId,
     pub(super) bytes: Vec<u8>,
@@ -12,6 +13,7 @@ pub(super) struct Exchange {
     pub(super) observed: Option<McpClientReply>,
     pub(super) deadline: Instant,
 }
+
 impl Exchange {
     pub(super) async fn run(mut self, wire: &Arc<Wire>, request: &McpRequest) -> McpClientReply {
         let until = self.deadline + Duration::from_millis(request.cancellation_grace_ms);
@@ -29,6 +31,7 @@ impl Exchange {
         }
         self.finish(wire, result)
     }
+
     fn finish(&mut self, wire: &Wire, result: Outcome) -> McpClientReply {
         match result {
             Ok(reply) => reply,
@@ -62,6 +65,7 @@ impl Exchange {
             },
         }
     }
+
     async fn drive(&mut self, wire: &Arc<Wire>, request: &McpRequest, until: Instant) -> Outcome {
         let Self {
             key,
@@ -134,6 +138,7 @@ impl Exchange {
         }
     }
 }
+
 async fn send_request(
     wire: &Arc<Wire>,
     bytes: &[u8],
@@ -146,6 +151,7 @@ async fn send_request(
         Transport::Http(http) => http.exchange(bytes, key, wire, idempotency_key, sent).await,
     }
 }
+
 fn trailing_error(
     wire: &Wire,
     error: RuntimeFailure,

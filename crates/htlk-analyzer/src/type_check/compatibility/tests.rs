@@ -14,6 +14,7 @@ enum Admission {
     Checked,
     Disjoint,
 }
+
 use Admission::*;
 
 fn ty(kind: Kind) -> Ty {

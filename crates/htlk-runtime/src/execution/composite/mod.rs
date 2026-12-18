@@ -51,6 +51,7 @@ pub(super) async fn operate(
     }
     operation.settle(&child).await
 }
+
 struct Composite<'a> {
     runtime: &'a Arc<Runtime>,
     lease: &'a RunLease,
@@ -58,6 +59,7 @@ struct Composite<'a> {
     node: &'a Node,
     record: &'a StoredRecord,
 }
+
 impl Composite<'_> {
     async fn settle(&self, child: &StoredRecord) -> Result<bool, RuntimeError> {
         let Self {
@@ -83,6 +85,7 @@ impl Composite<'_> {
         }
         self.accept(child, influence).await
     }
+
     fn influence(&self, child: &StoredRecord) -> Result<SecurityLabels, RuntimeError> {
         let limits = &self.runtime.config.limits;
         Ok(
@@ -90,6 +93,7 @@ impl Composite<'_> {
                 .union(&labels(&child.payload, limits)?, limits)?,
         )
     }
+
     async fn advance(
         &self,
         child: &StoredRecord,
@@ -126,6 +130,7 @@ impl Composite<'_> {
         .await?;
         Ok(true)
     }
+
     async fn accept(
         &self,
         child: &StoredRecord,

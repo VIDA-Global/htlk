@@ -42,7 +42,9 @@ use std::{
 use test_store::TestStore as SqliteStore;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
+
 struct Database(PathBuf);
+
 impl Database {
     fn new() -> Self {
         Self(std::env::temp_dir().join(format!(
@@ -56,6 +58,7 @@ impl Database {
             )))
     }
 }
+
 impl Drop for Database {
     fn drop(&mut self) {
         for suffix in ["", "-wal", "-shm"] {
@@ -63,13 +66,17 @@ impl Drop for Database {
         }
     }
 }
+
 struct Clock(AtomicI64);
+
 impl CoordinatorClock for Clock {
     fn now_ms(&self) -> Result<i64, RuntimeFailure> {
         Ok(self.0.load(Ordering::SeqCst))
     }
 }
+
 struct Policy;
+
 impl McpClientAuthorizer for Policy {
     fn authorize(
         &self,
@@ -82,7 +89,9 @@ impl McpClientAuthorizer for Policy {
         Ok(())
     }
 }
+
 struct Installed;
+
 impl McpClientHandler for Installed {
     fn handle<'a>(
         &'a self,
@@ -93,24 +102,29 @@ impl McpClientHandler for Installed {
         Box::pin(async { panic!("task control redispatched host work") })
     }
 }
+
 fn representation() -> Limits {
     Limits {
         max_document_bytes: 64 * 1024,
         ..Default::default()
     }
 }
+
 fn store_config() -> StoreConfig {
     StoreConfig {
         limits: representation(),
         ..Default::default()
     }
 }
+
 fn doc(text: &str) -> JsonDocument {
     JsonDocument::new(text.as_bytes(), &representation()).unwrap()
 }
+
 fn host(principal: &str) -> HostContext {
     HostContext::new(principal.into(), &representation()).unwrap()
 }
+
 fn quota(records: usize, active: usize) -> McpReceivedTaskLimits {
     McpReceivedTaskLimits::new(
         records,
@@ -125,9 +139,11 @@ fn quota(records: usize, active: usize) -> McpReceivedTaskLimits {
     )
     .unwrap()
 }
+
 fn settings(records: usize, active: usize) -> McpTaskReceiverSettings {
     receiver_settings(records, active, 500)
 }
+
 fn receiver_settings(records: usize, active: usize, wait_ms: u64) -> McpTaskReceiverSettings {
     McpTaskReceiverSettings::new(
         McpTaskReceiverMethods {
@@ -139,6 +155,7 @@ fn receiver_settings(records: usize, active: usize, wait_ms: u64) -> McpTaskRece
     )
     .unwrap()
 }
+
 fn config(store: SqliteStore, clock: Arc<Clock>) -> McpClientConfig {
     McpClientConfig::new(
         McpClientLimits {
@@ -168,6 +185,7 @@ fn config(store: SqliteStore, clock: Arc<Clock>) -> McpClientConfig {
     .with_persistence(McpClientPersistence::new(store, clock))
     .with_authorizer(Arc::new(Policy))
 }
+
 fn request(id: &str, method: &str, ttl: Option<&str>) -> JsonDocument {
     let params = match method {
         "sampling/createMessage" => {
@@ -183,17 +201,20 @@ fn request(id: &str, method: &str, ttl: Option<&str>) -> JsonDocument {
         r#"{{"jsonrpc":"2.0","id":{id},"method":"{method}","params":{{{params}{task}}}}}"#
     ))
 }
+
 fn control(id: &str, method: &str, task_id: &str) -> JsonDocument {
     doc(&format!(
         r#"{{"jsonrpc":"2.0","id":{id},"method":"{method}","params":{{"taskId":"{task_id}","_meta":{{"io.modelcontextprotocol/related-task":{{"taskId":"ignored-conflict"}}}}}}}}"#
     ))
 }
+
 fn field<'a>(document: &'a JsonDocument, key: &str) -> &'a Value {
     let Value::Map(fields) = document.value() else {
         panic!()
     };
     fields.get(key).unwrap()
 }
+
 fn error_code(reply: &JsonDocument) -> i64 {
     let Value::Map(error) = field(reply, "error") else {
         panic!("{reply:?}")
@@ -213,6 +234,7 @@ struct Fixture {
     clock: Arc<Clock>,
     receiver: McpTaskReceiver,
 }
+
 impl Fixture {
     async fn new(records: usize, active: usize) -> Self {
         htlk_analyzer::mcp_schema_validators().unwrap();
@@ -243,9 +265,11 @@ impl Fixture {
             receiver,
         }
     }
+
     fn now(&self) -> i64 {
         self.clock.0.load(Ordering::SeqCst)
     }
+
     async fn receive(&self, request: &JsonDocument, deadline: i64) -> McpStoredInteraction {
         self.first
             .receive_mcp_interaction(
@@ -262,6 +286,7 @@ impl Fixture {
             .await
             .unwrap()
     }
+
     async fn accept(
         &self,
         request: &JsonDocument,
@@ -298,6 +323,7 @@ impl Fixture {
         );
         (record, accepted.task)
     }
+
     async fn handle(&self, request: &JsonDocument) -> JsonDocument {
         self.receiver
             .handle_request(
@@ -311,6 +337,7 @@ impl Fixture {
             .unwrap()
             .unwrap()
     }
+
     async fn complete(
         &self,
         record: &McpStoredInteraction,
@@ -1223,6 +1250,7 @@ struct LiveServices {
     calls: AtomicU64,
     controls_observed: tokio::sync::Notify,
 }
+
 impl McpEventHandler for LiveServices {
     fn receive<'a>(&'a self, event: McpClientEvent) -> McpFuture<'a, ()> {
         Box::pin(async move {
@@ -1235,6 +1263,7 @@ impl McpEventHandler for LiveServices {
         })
     }
 }
+
 impl McpClientHandler for LiveServices {
     fn handle<'a>(
         &'a self,

@@ -27,7 +27,9 @@ use std::{
     time::Duration,
 };
 use support::store::TestStore as SqliteStore;
+
 struct Policy;
+
 impl RuntimePolicy for Policy {
     fn authorize(&self, c: &HostContext, _: Authorization<'_>) -> Result<(), RuntimeFailure> {
         if c.principal() == "alice" {
@@ -36,6 +38,7 @@ impl RuntimePolicy for Policy {
             Err(RuntimeFailure::new(FailureCode::Policy))
         }
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -46,12 +49,15 @@ impl RuntimePolicy for Policy {
         Ok(SecurityLabels::default())
     }
 }
+
 struct Clock(AtomicI64);
+
 impl CoordinatorClock for Clock {
     fn now_ms(&self) -> Result<i64, RuntimeFailure> {
         Ok(self.0.load(Ordering::SeqCst))
     }
 }
+
 async fn result(runtime: &Runtime, caller: &HostContext, run: &RunId) -> ArtifactId {
     for _ in 0..1000 {
         if let Ok(view) = runtime.inspect_run(caller, run).await
@@ -72,6 +78,7 @@ async fn result(runtime: &Runtime, caller: &HostContext, run: &RunId) -> Artifac
     }
     panic!("run did not complete")
 }
+
 #[test]
 fn retention_protects_active_and_audited_cross_run_references_and_never_reuses_expired_ids() {
     actix::System::new().block_on(async {

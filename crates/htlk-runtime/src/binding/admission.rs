@@ -1,5 +1,6 @@
 //! Reduce input decisions only after a settled true guard.
 use super::*;
+
 /// Stable per-input failure, sorted by declared decoded UTF-8 port name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InputBindingFailure {
@@ -8,6 +9,7 @@ pub struct InputBindingFailure {
     /// Nonempty canonical edge failures.
     pub failures: Vec<BindingFailure>,
 }
+
 /// Guard/input selection gate. InputsReady still requires actual-value checks,
 /// preconditions and one-time manifest admission; it is not an execution permit.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,6 +37,7 @@ pub enum AdmissionDecision {
     /// Ready for value validation and the precondition phase.
     InputsReady(SecurityLabels),
 }
+
 /// Applies guard-first and all-input error-before-absence admission precedence.
 /// False/pending/error guards do not even inspect a supplied input inventory.
 ///
@@ -55,6 +58,7 @@ pub fn reduce_admission(
     }
     inputs(guard.influence, ports, bindings, limits)
 }
+
 fn check_guard(guard: &GuardEvaluation, limits: &Limits) -> Result<(), ReducerError> {
     let mut guard_budget = RecordAccounting::new(limits)?;
     guard_budget.value(&guard.influence.to_value(limits)?, 0)?;
@@ -64,6 +68,7 @@ fn check_guard(guard: &GuardEvaluation, limits: &Limits) -> Result<(), ReducerEr
     }
     Ok(())
 }
+
 fn inputs(
     guard: SecurityLabels,
     ports: &PortTable,
@@ -86,6 +91,7 @@ fn inputs(
     )?;
     settled(ports, bindings, influence, limits)
 }
+
 fn settled(
     ports: &PortTable,
     bindings: &BTreeMap<Identifier, BindingDecision>,
@@ -113,6 +119,7 @@ fn settled(
     }
     Ok(outcome(failures, absent, influence))
 }
+
 fn outcome(
     failures: Vec<InputBindingFailure>,
     absent: Vec<Identifier>,

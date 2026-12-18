@@ -33,11 +33,13 @@ pub struct StorePosition {
     namespace: String,
     position: i64,
 }
+
 impl StorePosition {
     /// Persistent store namespace, also used to reject cross-store pins.
     pub fn namespace(&self) -> &str {
         &self.namespace
     }
+
     /// Monotonic commit number. Transactions without journaled facts do not advance it.
     pub const fn number(&self) -> i64 {
         self.position
@@ -54,11 +56,13 @@ pub struct InspectionSnapshot {
     position: StorePosition,
     header: RunHeader,
 }
+
 impl InspectionSnapshot {
     /// Store-wide upper bound, shared by every included fact.
     pub fn position(&self) -> &StorePosition {
         &self.position
     }
+
     /// Historical header, including the exact committed journal upper bound.
     pub fn header(&self) -> &RunHeader {
         &self.header
@@ -81,6 +85,7 @@ pub struct InspectionRunFilter {
     /// Inclusive historical last-authoritative-time upper bound.
     pub until_ms: Option<i64>,
 }
+
 impl InspectionRunFilter {
     fn matches(&self, header: &RunHeader) -> bool {
         self.run_id.as_ref().is_none_or(|id| id == &header.run_id)
@@ -153,6 +158,7 @@ impl Store {
             Ok(db.query_row("SELECT (SELECT coalesce(sum(length(payload)),0) FROM checkpoint_payloads),(SELECT coalesce(sum(length(p.payload)),0) FROM record_heads h JOIN checkpoint_payloads p USING(payload_digest))+(SELECT coalesce(sum(length(p.payload)),0) FROM inspection_changes v JOIN checkpoint_payloads p USING(payload_digest))", [], |row| Ok((row.get(0)?, row.get(1)?)))?)
         }).await.map_err(StoreError::from_worker)
     }
+
     /// Resolve one accepted artifact's original producing run at a committed pin.
     /// The accepted identity index is immutable; the historical key creation bound
     /// excludes artifacts first published after `at`. No latest payload, adjunct
@@ -414,6 +420,7 @@ fn expiry(tombstone: StoredRecord, id: crate::identity::ArtifactId) -> Result<i6
     }
     Ok(*time)
 }
+
 fn position(db: &rusqlite::Connection, number: Option<i64>) -> Result<StorePosition, StoreError> {
     let (namespace,latest) = db.query_row("SELECT i.namespace,c.position FROM runtime_identity i CROSS JOIN inspection_clock c WHERE i.singleton=1 AND c.singleton=1",[],|row| Ok((row.get::<_,String>(0)?,row.get::<_,i64>(1)?)))?;
     if namespace.len() != 32 || !namespace.bytes().all(|b| b.is_ascii_hexdigit()) || latest < 0 {
@@ -425,6 +432,7 @@ fn position(db: &rusqlite::Connection, number: Option<i64>) -> Result<StorePosit
     }
     Ok(StorePosition { namespace, position })
 }
+
 fn checked_position(
     db: &rusqlite::Connection,
     at: Option<&StorePosition>,
@@ -435,6 +443,7 @@ fn checked_position(
     }
     Ok(pin)
 }
+
 fn uppers(db: &rusqlite::Connection, position: i64) -> Result<(i64, i64, i64), StoreError> {
     Ok(db.query_row(
         "SELECT run_upper,record_upper,change_upper FROM inspection_commits WHERE position=?1",
@@ -442,6 +451,7 @@ fn uppers(db: &rusqlite::Connection, position: i64) -> Result<(i64, i64, i64), S
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?)
 }
+
 fn historical_header(
     db: &rusqlite::Connection,
     run: &RunId,
@@ -454,6 +464,7 @@ fn historical_header(
     check_header(number, &header, limits)?;
     Ok((number, header))
 }
+
 struct Header {
     number: i64,
     fingerprint: String,
@@ -465,6 +476,7 @@ struct Header {
     expires: Option<i64>,
     time: i64,
 }
+
 impl Header {
     fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
         Ok(Self {
@@ -479,6 +491,7 @@ impl Header {
             time: row.get(8)?,
         })
     }
+
     fn decode(self, run: &RunId) -> Result<RunHeader, StoreError> {
         let status = match self.status.as_str() {
             "running" => RunStatus::Running,
@@ -501,6 +514,7 @@ impl Header {
         Ok(header)
     }
 }
+
 fn check_header(number: i64, header: &RunHeader, limits: &Limits) -> Result<(), StoreError> {
     if number < 1
         || header.sequence < 1
@@ -515,6 +529,7 @@ fn check_header(number: i64, header: &RunHeader, limits: &Limits) -> Result<(), 
         .map_err(StoreError::invalid)?;
     Ok(())
 }
+
 fn historical_record(
     db: &rusqlite::Connection,
     number: i64,
@@ -533,6 +548,7 @@ fn historical_record(
         payload: decode_stored(&raw, limits)?,
     })
 }
+
 fn header_value(header: &RunHeader) -> Value {
     Value::Array(vec![
         Value::Text(header.run_id.to_string()),
@@ -546,6 +562,7 @@ fn header_value(header: &RunHeader) -> Value {
         Value::Integer(header.last_time_ms),
     ])
 }
+
 fn record_value(record: &StoredRecord) -> Value {
     Value::Array(vec![
         Value::Text(record.key.family.as_str().into()),
@@ -555,11 +572,13 @@ fn record_value(record: &StoredRecord) -> Value {
         record.payload.clone(),
     ])
 }
+
 struct PageBudget<'a> {
     limits: &'a Limits,
     bytes: usize,
     count: usize,
 }
+
 impl<'a> PageBudget<'a> {
     fn new(limits: &'a Limits) -> Self {
         Self {
@@ -568,6 +587,7 @@ impl<'a> PageBudget<'a> {
             count: 0,
         }
     }
+
     fn add(&mut self, value: &Value) -> Result<bool, StoreError> {
         let size = cbor::encode(value, self.limits)?.len();
         let growth = usize::from(self.count + 1 == 24 || self.count + 1 == 256);

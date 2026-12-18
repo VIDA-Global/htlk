@@ -26,6 +26,7 @@ pub enum ToolResultFailure {
     /// Required normalized data is unavailable because extraction could not finish.
     RequiredExtraction,
 }
+
 impl ToolResultFailure {
     /// Stable graph-visible classification; protected diagnostics retain the evidence.
     pub const fn code(self) -> FailureCode {
@@ -38,6 +39,7 @@ impl ToolResultFailure {
         }
     }
 }
+
 /// Operational assessment failure. Exhaustion is never an ordinary schema mismatch.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -53,6 +55,7 @@ pub enum ToolNormalizationError {
     /// Native record encoding failed.
     Codec(cbor::Error),
 }
+
 impl fmt::Display for ToolNormalizationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -64,6 +67,7 @@ impl fmt::Display for ToolNormalizationError {
         }
     }
 }
+
 impl std::error::Error for ToolNormalizationError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
@@ -75,6 +79,7 @@ impl std::error::Error for ToolNormalizationError {
         }
     }
 }
+
 impl ToolNormalizationError {
     /// Stable operational classification, without treating processing limits as mismatch.
     pub fn code(&self) -> FailureCode {
@@ -95,6 +100,7 @@ impl ToolNormalizationError {
         }
     }
 }
+
 /// Complete immutable evidence, even when it cannot be published as tool success.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NormalizedToolResult {
@@ -102,15 +108,18 @@ pub struct NormalizedToolResult {
     extraction: ExtractionReport,
     failure: Option<ToolResultFailure>,
 }
+
 impl NormalizedToolResult {
     /// Protected result evidence. Its existence does not establish accepted success.
     pub fn envelope(&self) -> &McpToolResult {
         &self.envelope
     }
+
     /// Bounded original candidate locations, parse diagnostics and resource charges.
     pub fn extraction(&self) -> &ExtractionReport {
         &self.extraction
     }
+
     /// Required semantic rejection, if any. Callers must check before publication.
     pub fn failure(&self) -> Option<ToolResultFailure> {
         self.failure
@@ -174,11 +183,13 @@ pub fn normalize_mcp_tool_result(
     let failure = contracts.failure(policy, tool_error, extraction.status());
     contracts.finish(document, extraction, failure, limits)
 }
+
 struct Contracts {
     declared: Assessment,
     inferred: Assessment,
     application: Assessment,
 }
+
 impl Contracts {
     fn failure(
         &self,
@@ -208,6 +219,7 @@ impl Contracts {
             .rejected
             .then_some(ToolResultFailure::ApplicationSchema)
     }
+
     fn finish(
         self,
         document: &JsonDocument,
@@ -245,10 +257,12 @@ impl Contracts {
         })
     }
 }
+
 struct Assessment {
     value: Value,
     rejected: bool,
 }
+
 impl Assessment {
     fn inferred(
         policy: &htlk_executable::ToolResultPolicy,
@@ -273,6 +287,7 @@ impl Assessment {
             evaluator,
         )
     }
+
     fn unconfigured() -> Result<Self, ToolNormalizationError> {
         Ok(Self {
             value: object(vec![("status", Value::Text("not_configured".into()))])?,
@@ -280,6 +295,7 @@ impl Assessment {
         })
     }
 }
+
 fn assess(
     schema: Option<Digest>,
     value: Option<&Value>,
@@ -311,6 +327,7 @@ fn assess(
         ])?,
     })
 }
+
 fn object(fields: Vec<(&str, Value)>) -> Result<Value, ToolNormalizationError> {
     Ok(Value::Map(
         Map::try_from_entries(

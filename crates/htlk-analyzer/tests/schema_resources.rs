@@ -3,6 +3,7 @@ use htlk_analyzer::{SchemaResourceError as E, SchemaResources as R};
 use htlk_cbor::{LimitKind, Limits};
 use htlk_executable::cbor as htlk_cbor;
 use htlk_executable::{JsonDocument as J, JsonPointer as P};
+
 fn p(s: &str) -> P {
     P::new(s, &Limits::default()).unwrap()
 }
@@ -199,6 +200,7 @@ fn exercise() {
     assert_eq!(r.resolve(&leaf, "#/not", &l).unwrap(), &leaf);
     assert_eq!(r.clone(), r);
 }
+
 #[test]
 fn schema_resources_on_controlled_stacks() {
     const CHILD: &str = "HTLK_SCHEMA_RESOURCE_STACK";

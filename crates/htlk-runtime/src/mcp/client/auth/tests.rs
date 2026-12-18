@@ -143,6 +143,7 @@ fn redirect_exception_is_limited_to_numeric_loopback_http() {
 }
 
 struct LocalOnly;
+
 impl OAuthEndpointPolicy for LocalOnly {
     fn allows(&self, _: &CredentialBinding, kind: OAuthEndpointKind, endpoint: &Url) -> bool {
         assert!(matches!(kind, OAuthEndpointKind::Authorization));

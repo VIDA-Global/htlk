@@ -2,6 +2,7 @@
 use super::schedule::Tick;
 use super::*;
 use crate::execution::control;
+
 impl Tick<'_> {
     pub(super) async fn batch_local(
         &self,
@@ -30,6 +31,7 @@ impl Tick<'_> {
         self.publish(scope, draft).await?;
         Ok(Some(true))
     }
+
     async fn publish(&self, scope: &ScopeState, draft: PureDraft) -> Result<(), RuntimeError> {
         let Self {
             runtime, lease, sequence, ..
@@ -66,6 +68,7 @@ impl Tick<'_> {
         // durable sequence is also checked by every later scheduling observation.
         Ok(())
     }
+
     async fn plan(&self, original: &ScopeState, first: usize) -> Result<(), RuntimeError> {
         let nodes = &original.definition.fields().nodes;
         let mut scope = original.clone();
@@ -83,6 +86,7 @@ impl Tick<'_> {
         }
         Ok(())
     }
+
     async fn draft_one(
         &self,
         scope: &mut ScopeState,
@@ -113,6 +117,7 @@ impl Tick<'_> {
         }
         Ok(false)
     }
+
     async fn flush_active(
         &self,
         scope: &ScopeState,

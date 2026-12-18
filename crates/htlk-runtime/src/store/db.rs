@@ -18,13 +18,17 @@ pub(crate) enum Error {
     #[cfg(feature = "postgres")]
     CommitUnknown,
 }
+
 pub(crate) type Result<T> = std::result::Result<T, Error>;
+
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("runtime relational operation failed")
     }
 }
+
 impl std::error::Error for Error {}
+
 #[cfg(feature = "sqlite")]
 impl From<rusqlite::Error> for Error {
     fn from(error: rusqlite::Error) -> Self {
@@ -44,8 +48,10 @@ pub(crate) enum Value {
     Text(String),
     Blob(Vec<u8>),
 }
+
 pub(crate) mod types {
     use super::{Error, Result};
+
     #[derive(Clone, Copy)]
     pub(crate) enum ValueRef<'a> {
         Null,
@@ -53,6 +59,7 @@ pub(crate) mod types {
         Text(&'a str),
         Blob(&'a [u8]),
     }
+
     impl<'a> ValueRef<'a> {
         pub(crate) fn as_str(self) -> Result<&'a str> {
             match self {
@@ -60,6 +67,7 @@ pub(crate) mod types {
                 _ => Err(Error::Invalid),
             }
         }
+
         pub(crate) fn as_blob(self) -> Result<&'a [u8]> {
             match self {
                 Self::Blob(value) => Ok(value),
@@ -68,6 +76,7 @@ pub(crate) mod types {
         }
     }
 }
+
 impl Value {
     fn as_ref(&self) -> types::ValueRef<'_> {
         match self {
@@ -82,46 +91,55 @@ impl Value {
 pub(crate) trait ToSql {
     fn value(&self) -> Result<Value>;
 }
+
 impl<T: ToSql + ?Sized> ToSql for &T {
     fn value(&self) -> Result<Value> {
         (*self).value()
     }
 }
+
 impl<T: ToSql> ToSql for Option<T> {
     fn value(&self) -> Result<Value> {
         self.as_ref().map_or(Ok(Value::Null), ToSql::value)
     }
 }
+
 impl ToSql for str {
     fn value(&self) -> Result<Value> {
         Ok(Value::Text(self.into()))
     }
 }
+
 impl ToSql for String {
     fn value(&self) -> Result<Value> {
         self.as_str().value()
     }
 }
+
 impl ToSql for [u8] {
     fn value(&self) -> Result<Value> {
         Ok(Value::Blob(self.to_vec()))
     }
 }
+
 impl ToSql for Vec<u8> {
     fn value(&self) -> Result<Value> {
         self.as_slice().value()
     }
 }
+
 impl ToSql for bool {
     fn value(&self) -> Result<Value> {
         Ok(Value::Integer(i64::from(*self)))
     }
 }
+
 impl ToSql for f64 {
     fn value(&self) -> Result<Value> {
         Ok(Value::Real(*self))
     }
 }
+
 macro_rules! integers {
     ($($ty:ty),* $(,)?) => {$(
         impl ToSql for $ty {
@@ -144,22 +162,26 @@ integers!(i64, i32, u64, u32, usize, u8);
 pub(crate) trait Params {
     fn values(self) -> Result<Vec<Value>>;
 }
+
 impl Params for [(); 0] {
     fn values(self) -> Result<Vec<Value>> {
         Ok(Vec::new())
     }
 }
+
 macro_rules! arrays {
     ($($n:literal),*) => {$(impl<T: ToSql> Params for [T; $n] {
         fn values(self) -> Result<Vec<Value>> { self.iter().map(ToSql::value).collect() }
     })*};
 }
 arrays!(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16);
+
 impl Params for &[&dyn ToSql] {
     fn values(self) -> Result<Vec<Value>> {
         self.iter().map(ToSql::value).collect()
     }
 }
+
 macro_rules! params {
     ($($value:expr),* $(,)?) => {
         &[$(&$value as &dyn $crate::store::db::ToSql),*] as &[&dyn $crate::store::db::ToSql]
@@ -170,6 +192,7 @@ pub(crate) use params;
 pub(crate) trait FromSql: Sized {
     fn read(value: &Value) -> Result<Self>;
 }
+
 impl FromSql for String {
     fn read(value: &Value) -> Result<Self> {
         match value {
@@ -178,6 +201,7 @@ impl FromSql for String {
         }
     }
 }
+
 impl FromSql for Vec<u8> {
     fn read(value: &Value) -> Result<Self> {
         match value {
@@ -186,6 +210,7 @@ impl FromSql for Vec<u8> {
         }
     }
 }
+
 impl FromSql for bool {
     fn read(value: &Value) -> Result<Self> {
         match value {
@@ -195,6 +220,7 @@ impl FromSql for bool {
         }
     }
 }
+
 impl<T: FromSql> FromSql for Option<T> {
     fn read(value: &Value) -> Result<Self> {
         if matches!(value, Value::Null) {
@@ -204,9 +230,11 @@ impl<T: FromSql> FromSql for Option<T> {
         }
     }
 }
+
 pub(crate) trait OptionalExtension<T> {
     fn optional(self) -> Result<Option<T>>;
 }
+
 impl<T> OptionalExtension<T> for Result<T> {
     fn optional(self) -> Result<Option<T>> {
         match self {
@@ -221,6 +249,7 @@ pub(crate) struct Row<'a> {
     values: Vec<Value>,
     marker: std::marker::PhantomData<&'a ()>,
 }
+
 impl Row<'_> {
     pub(crate) fn get<I: TryInto<usize>, T: FromSql>(&self, index: I) -> Result<T> {
         T::read(
@@ -229,6 +258,7 @@ impl Row<'_> {
                 .ok_or(Error::Invalid)?,
         )
     }
+
     pub(crate) fn get_ref(&self, index: usize) -> Result<types::ValueRef<'_>> {
         Ok(self.values.get(index).ok_or(Error::Invalid)?.as_ref())
     }
@@ -240,6 +270,7 @@ pub(crate) struct SqliteConnection {
     max_field_bytes: usize,
     projection: std::cell::RefCell<crate::store::ProjectionBatch>,
 }
+
 #[cfg(feature = "sqlite")]
 impl SqliteConnection {
     fn new(inner: rusqlite::Connection) -> Self {
@@ -249,6 +280,7 @@ impl SqliteConnection {
             projection: Default::default(),
         }
     }
+
     fn close(self) -> std::result::Result<(), (Box<Self>, Error)> {
         let Self {
             inner,
@@ -267,9 +299,11 @@ impl SqliteConnection {
         })
     }
 }
+
 #[cfg(feature = "sqlite")]
 impl Deref for SqliteConnection {
     type Target = rusqlite::Connection;
+
     fn deref(&self) -> &Self::Target {
         &self.inner
     }
@@ -284,6 +318,7 @@ pub(crate) enum Connection {
     #[allow(dead_code)] // Pure-evaluation builds cannot construct a storage handle.
     Disabled,
 }
+
 #[derive(Clone, Copy)]
 pub(crate) enum TransactionBehavior {
     Deferred,
@@ -310,6 +345,7 @@ impl Connection {
             Err(Error::Invalid)
         }
     }
+
     pub(crate) fn open_in_memory() -> Result<Self> {
         #[cfg(feature = "sqlite")]
         {
@@ -322,6 +358,7 @@ impl Connection {
             Err(Error::Invalid)
         }
     }
+
     pub(crate) fn close(self) -> std::result::Result<(), (Self, Error)> {
         match self {
             #[cfg(feature = "sqlite")]
@@ -334,6 +371,7 @@ impl Connection {
             Self::Disabled => Ok(()),
         }
     }
+
     pub(crate) fn busy_timeout(&self, timeout: Duration) -> Result<()> {
         let _ = timeout;
         match self {
@@ -348,6 +386,7 @@ impl Connection {
             },
         }
     }
+
     pub(crate) fn set_max_field_bytes(&mut self, maximum: usize) {
         match self {
             #[cfg(feature = "sqlite")]
@@ -362,6 +401,7 @@ impl Connection {
             },
         }
     }
+
     pub(crate) fn pragma_update(
         &self,
         schema: Option<&str>,
@@ -389,6 +429,7 @@ impl Connection {
             },
         }
     }
+
     pub(crate) fn pragma_query_value<T>(
         &self,
         schema: Option<&str>,
@@ -400,6 +441,7 @@ impl Connection {
         }
         self.query_row(&format!("PRAGMA {name}"), [], f)
     }
+
     pub(crate) fn execute_batch(&self, sql: &str) -> Result<()> {
         match self {
             #[cfg(feature = "sqlite")]
@@ -413,6 +455,7 @@ impl Connection {
             },
         }
     }
+
     pub(crate) fn execute(&self, sql: &str, params: impl Params) -> Result<usize> {
         let values = params.values()?;
         match self {
@@ -430,6 +473,7 @@ impl Connection {
             },
         }
     }
+
     pub(crate) fn prepare(&self, sql: &str) -> Result<Statement<'_>> {
         match self {
             #[cfg(feature = "sqlite")]
@@ -443,6 +487,7 @@ impl Connection {
             },
         }
     }
+
     pub(crate) fn query_row<T>(
         &self,
         sql: &str,
@@ -471,9 +516,11 @@ impl Connection {
             },
         }
     }
+
     pub(crate) fn transaction(&mut self) -> Result<Transaction<'_>> {
         self.transaction_with_behavior(TransactionBehavior::Deferred)
     }
+
     #[cfg(any(feature = "sqlite", feature = "postgres"))]
     pub(crate) fn transaction_with_behavior(
         &mut self,
@@ -512,6 +559,7 @@ impl Connection {
             projection_before,
         })
     }
+
     #[cfg(not(any(feature = "sqlite", feature = "postgres")))]
     pub(crate) fn transaction_with_behavior(
         &mut self,
@@ -520,6 +568,7 @@ impl Connection {
         let _ = behavior;
         Err(Error::Invalid)
     }
+
     pub(crate) fn last_insert_rowid(&self) -> i64 {
         match self {
             #[cfg(feature = "sqlite")]
@@ -530,6 +579,7 @@ impl Connection {
             Self::Disabled => 0,
         }
     }
+
     pub(crate) fn begin_operation(&self, mode: OperationMode) -> Result<()> {
         if let Some(batch) = self.projection() {
             *batch.borrow_mut() = Default::default();
@@ -548,6 +598,7 @@ impl Connection {
             Self::Disabled => Err(Error::Invalid),
         }
     }
+
     pub(crate) fn projection(&self) -> Option<&std::cell::RefCell<crate::store::ProjectionBatch>> {
         match self {
             #[cfg(feature = "sqlite")]
@@ -558,6 +609,7 @@ impl Connection {
             Self::Disabled => None,
         }
     }
+
     pub(crate) fn affected_rows(&self) -> u64 {
         match self {
             #[cfg(feature = "sqlite")]
@@ -568,10 +620,12 @@ impl Connection {
             Self::Disabled => 0,
         }
     }
+
     #[cfg(feature = "postgres")]
     pub(crate) fn is_postgres(&self) -> bool {
         matches!(self, Self::Postgres(_))
     }
+
     #[cfg(feature = "postgres")]
     pub(crate) fn publication_clock(&self) -> Option<(std::time::Instant, u64)> {
         match self {
@@ -580,6 +634,7 @@ impl Connection {
             Self::Sqlite(_) => None,
         }
     }
+
     #[cfg(feature = "postgres")]
     pub(crate) fn publication_sample(&self) -> Option<crate::store::StorePublicationMetrics> {
         match self {
@@ -591,6 +646,7 @@ impl Connection {
             Self::Sqlite(_) => None,
         }
     }
+
     #[cfg(feature = "postgres")]
     pub(crate) fn project_postgres_records(
         &self,
@@ -606,6 +662,7 @@ impl Connection {
             Self::Sqlite(_) => Err(Error::Invalid),
         }
     }
+
     pub(crate) fn finish_operation(&self, success: bool) -> Result<()> {
         match self {
             #[cfg(feature = "postgres")]
@@ -637,6 +694,7 @@ pub(crate) struct Transaction<'a> {
     finished: bool,
     projection_before: (usize, usize),
 }
+
 impl Transaction<'_> {
     pub(crate) fn commit(mut self) -> Result<()> {
         #[cfg(feature = "sqlite")]
@@ -648,12 +706,15 @@ impl Transaction<'_> {
         Ok(())
     }
 }
+
 impl Deref for Transaction<'_> {
     type Target = Connection;
+
     fn deref(&self) -> &Self::Target {
         self.db
     }
 }
+
 impl Drop for Transaction<'_> {
     fn drop(&mut self) {
         if !self.finished {
@@ -677,9 +738,11 @@ pub(crate) enum Statement<'a> {
     #[allow(dead_code)] // No statement is issued without an enabled backend.
     Disabled(std::marker::PhantomData<&'a ()>),
 }
+
 impl Statement<'_> {
     // End the statement's borrow/resource lifetime before committing its transaction.
     pub(crate) fn finish(self) {}
+
     #[cfg(any(feature = "sqlite", feature = "postgres"))]
     pub(crate) fn query(&mut self, params: impl Params) -> Result<Rows<'_>> {
         let values = params.values()?;
@@ -701,11 +764,13 @@ impl Statement<'_> {
         };
         Ok(Rows { inner, current: None })
     }
+
     #[cfg(not(any(feature = "sqlite", feature = "postgres")))]
     pub(crate) fn query(&mut self, params: impl Params) -> Result<Rows<'_>> {
         let _ = params;
         Err(Error::Invalid)
     }
+
     pub(crate) fn query_map<T, F: FnMut(&Row<'_>) -> Result<T>>(
         &mut self,
         params: impl Params,
@@ -717,6 +782,7 @@ impl Statement<'_> {
         })
     }
 }
+
 enum RowSource<'a> {
     #[cfg(feature = "sqlite")]
     Sqlite(rusqlite::Rows<'a>, usize),
@@ -726,10 +792,12 @@ enum RowSource<'a> {
     #[allow(dead_code)] // No row cursor is opened in a pure-evaluation build.
     Disabled(std::marker::PhantomData<&'a ()>),
 }
+
 pub(crate) struct Rows<'a> {
     inner: RowSource<'a>,
     current: Option<Row<'static>>,
 }
+
 #[cfg(feature = "sqlite")]
 fn decode_sqlite(value: rusqlite::types::ValueRef<'_>, maximum: usize) -> Result<Value> {
     use rusqlite::types::ValueRef;
@@ -748,6 +816,7 @@ fn decode_sqlite(value: rusqlite::types::ValueRef<'_>, maximum: usize) -> Result
         ValueRef::Blob(value) => Value::Blob(value.to_vec()),
     })
 }
+
 impl Rows<'_> {
     #[cfg(any(feature = "sqlite", feature = "postgres"))]
     pub(crate) fn next(&mut self) -> Result<Option<&Row<'_>>> {
@@ -772,17 +841,21 @@ impl Rows<'_> {
         });
         Ok(self.current.as_ref())
     }
+
     #[cfg(not(any(feature = "sqlite", feature = "postgres")))]
     pub(crate) fn next(&mut self) -> Result<Option<&Row<'_>>> {
         Err(Error::Invalid)
     }
 }
+
 pub(crate) struct MappedRows<'a, F> {
     rows: Rows<'a>,
     f: F,
 }
+
 impl<T, F: FnMut(&Row<'_>) -> Result<T>> Iterator for MappedRows<'_, F> {
     type Item = Result<T>;
+
     fn next(&mut self) -> Option<Self::Item> {
         match self.rows.next() {
             Ok(Some(row)) => Some((self.f)(row)),

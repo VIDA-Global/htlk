@@ -23,6 +23,7 @@ pub struct McpReceiverSession {
     /// Compound server digest.
     pub server: Digest,
 }
+
 /// Requested receiver task lifetime and polling policy.
 #[derive(Clone, Copy, Debug)]
 pub struct McpReceivedTaskTiming {
@@ -33,6 +34,7 @@ pub struct McpReceivedTaskTiming {
     /// Suggested polling interval.
     pub poll_interval_ms: u64,
 }
+
 impl McpReceivedTaskTiming {
     fn validate(self) -> Result<(), StoreError> {
         let Self {
@@ -51,6 +53,7 @@ impl McpReceivedTaskTiming {
         Ok(())
     }
 }
+
 /// Frozen receiver retention and admission quotas. Expired rows remain bounded
 /// deduplication tombstones; expiration does not authorize recreation or release
 /// uncertain work. Result capacity plus a 1 KiB metadata/receipt allowance is
@@ -65,6 +68,7 @@ pub struct McpReceivedTaskLimits {
     result_bytes: usize,
     retained_bytes: usize,
 }
+
 impl McpReceivedTaskLimits {
     /// Checks finite quotas, including capacity for at least one full task row.
     /// The store independently caps result representation by its codec limits.
@@ -87,6 +91,7 @@ impl McpReceivedTaskLimits {
             &StoreOptions::default(),
         )
     }
+
     /// Validates receiver quotas against deployment-specific row and inventory budgets.
     /// The store rechecks its own row charge at admission.
     ///
@@ -129,26 +134,32 @@ impl McpReceivedTaskLimits {
             retained_bytes,
         })
     }
+
     /// Maximum retained task identities, including expired terminal tombstones.
     pub fn records(&self) -> usize {
         self.records
     }
+
     /// Maximum possibly active wrapped operations, including uncertain outcomes.
     pub fn active(&self) -> usize {
         self.active
     }
+
     /// Default granted retention from creation in milliseconds.
     pub fn default_ttl_ms(&self) -> u64 {
         self.default_ttl_ms
     }
+
     /// Maximum granted retention from creation in milliseconds.
     pub fn maximum_ttl_ms(&self) -> u64 {
         self.maximum_ttl_ms
     }
+
     /// Suggested requestor polling interval in milliseconds.
     pub fn poll_interval_ms(&self) -> u64 {
         self.poll_interval_ms
     }
+
     /// Reserved canonical final-payload bytes for each task.
     pub fn result_bytes(&self) -> usize {
         self.result_bytes
@@ -169,11 +180,13 @@ pub enum McpReceivedTaskStatus {
     /// Task cancellation committed; late work cannot change this status.
     Cancelled,
 }
+
 impl McpReceivedTaskStatus {
     /// Whether status and final payload are immutable.
     pub const fn is_terminal(self) -> bool {
         matches!(self, Self::Completed | Self::Failed | Self::Cancelled)
     }
+
     /// Selected-version wire spelling.
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -184,6 +197,7 @@ impl McpReceivedTaskStatus {
             Self::Cancelled => "cancelled",
         }
     }
+
     fn parse(value: &str) -> Result<Self, StoreError> {
         match value {
             "working" => Ok(Self::Working),
@@ -204,6 +218,7 @@ pub struct McpReceivedTaskResult {
     payload: JsonDocument,
     source_reply_digest: Option<Digest>,
 }
+
 impl fmt::Debug for McpReceivedTaskResult {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("McpReceivedTaskResult")
@@ -212,15 +227,18 @@ impl fmt::Debug for McpReceivedTaskResult {
             .finish_non_exhaustive()
     }
 }
+
 impl McpReceivedTaskResult {
     /// Whether this is the original operation's JSON-RPC error rather than result.
     pub fn is_error(&self) -> bool {
         self.is_error
     }
+
     /// Complete protected result/error object with related-task metadata.
     pub fn payload(&self) -> &JsonDocument {
         &self.payload
     }
+
     /// Original saved reply identity, absent for a task-local cancellation/timeout.
     pub fn source_reply_digest(&self) -> Option<Digest> {
         self.source_reply_digest
@@ -247,6 +265,7 @@ pub struct McpReceivedTask {
     result_capacity: usize,
     result: Option<McpReceivedTaskResult>,
 }
+
 impl fmt::Debug for McpReceivedTask {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("McpReceivedTask")
@@ -256,43 +275,53 @@ impl fmt::Debug for McpReceivedTask {
             .finish_non_exhaustive()
     }
 }
+
 impl McpReceivedTask {
     /// Opaque receiver-generated identity; do not derive one from a request ID.
     pub fn task_id(&self) -> &str {
         &self.task_id
     }
+
     /// Existing accounted interaction wrapped by this task.
     pub fn interaction_id(&self) -> Digest {
         self.interaction_id
     }
+
     /// Creation epoch, distinct from the current authorized retrieval epoch.
     pub fn session(&self) -> Digest {
         self.session
     }
+
     /// Exact initialized compound server digest.
     pub fn server(&self) -> Digest {
         self.server
     }
+
     /// Original task-augmented method.
     pub fn method(&self) -> &str {
         &self.method
     }
+
     /// Task protocol state, not underlying work delivery.
     pub fn status(&self) -> McpReceivedTaskStatus {
         self.status
     }
+
     /// Trusted absolute retention boundary; expiry does not imply work stopped.
     pub fn expires_ms(&self) -> i64 {
         self.expires_ms
     }
+
     /// Granted retention duration in milliseconds.
     pub fn ttl_ms(&self) -> u64 {
         self.ttl_ms
     }
+
     /// Stable final payload, present only in a terminal task state.
     pub fn result(&self) -> Option<&McpReceivedTaskResult> {
         self.result.as_ref()
     }
+
     /// Current Task object, with RFC3339 UTC timestamps and actual finite TTL.
     ///
     /// # Errors
@@ -300,6 +329,7 @@ impl McpReceivedTask {
     pub fn protocol_task(&self, limits: &Limits) -> Result<JsonDocument, StoreError> {
         task_document(self, self.status, self.updated_ms, limits)
     }
+
     /// Stable initial CreateTaskResult. Redelivery after completion still returns
     /// the original working acceptance, never a second acceptance or final result.
     ///
@@ -325,6 +355,7 @@ pub struct McpReceivedTaskPage {
     /// Opaque server cursor, absent only on the final page.
     pub next_cursor: Option<String>,
 }
+
 impl fmt::Debug for McpReceivedTaskPage {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("McpReceivedTaskPage")
@@ -364,6 +395,7 @@ impl SqliteStore {
             .map_err(StoreError::from_worker)
     }
 }
+
 struct Receiver<'a> {
     row_bytes: usize,
     tx: &'a Db,
@@ -372,6 +404,7 @@ struct Receiver<'a> {
     now: i64,
     limits: &'a Limits,
 }
+
 impl Receiver<'_> {
     fn current(&self, id: &str) -> Result<McpReceivedTask, StoreError> {
         current_task(
@@ -383,11 +416,13 @@ impl Receiver<'_> {
             self.limits,
         )
     }
+
     fn load(&self, id: &str) -> Result<McpReceivedTask, StoreError> {
         load_task(self.tx, &self.owner, self.source.server, id, self.limits)?
             .ok_or(StoreError::Corrupt)
     }
 }
+
 fn task_session(
     db: &Db,
     owner: &McpOwner,
@@ -405,10 +440,12 @@ fn task_session(
     }
     Ok(())
 }
+
 fn document(entries: Vec<(String, Value)>, limits: &Limits) -> Result<JsonDocument, StoreError> {
     JsonDocument::from_value(&Value::Map(Map::try_from_entries(entries)?), limits)
         .map_err(StoreError::invalid)
 }
+
 fn related_payload(
     value: &Value,
     task_id: &str,
@@ -438,6 +475,7 @@ fn related_payload(
     entries.push(("_meta".into(), Value::Map(Map::try_from_entries(meta)?)));
     document(entries, limits)
 }
+
 fn task_error(
     task: &str,
     code: i64,
@@ -457,6 +495,7 @@ fn task_error(
         limits,
     )
 }
+
 fn task_document(
     task: &McpReceivedTask,
     status: McpReceivedTaskStatus,
@@ -481,6 +520,7 @@ fn task_document(
         limits,
     )
 }
+
 fn protocol_time(ms: i64) -> Result<String, StoreError> {
     if !(0..=MAX_PROTOCOL_TIME).contains(&ms) {
         return Err(StoreError::Invalid);

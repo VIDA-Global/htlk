@@ -74,10 +74,12 @@ impl BuiltinType {
         (Self::McpToolResult, "McpToolResult"),
         (Self::Error, "Error"),
     ];
+
     /// Returns the exact canonical wire spelling, without source aliases.
     pub const fn as_str(self) -> &'static str {
         Self::NAMES[self as usize].1
     }
+
     fn parse(text: &str) -> Result<Self, TypeError> {
         Self::NAMES
             .iter()
@@ -238,10 +240,12 @@ impl Port {
     pub const fn new(value_type: ValueType, required: bool) -> Self {
         Self { value_type, required }
     }
+
     /// Borrows the declared normalized type.
     pub const fn value_type(&self) -> &ValueType {
         &self.value_type
     }
+
     /// Returns whether a value must be present.
     pub const fn required(&self) -> bool {
         self.required

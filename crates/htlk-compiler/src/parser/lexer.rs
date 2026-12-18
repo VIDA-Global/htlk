@@ -15,6 +15,7 @@ pub(crate) enum Token {
     Regex(String, String),
     Symbol(String),
 }
+
 pub(crate) fn lex(
     source: &str,
     location: SourceLocation,
@@ -23,6 +24,7 @@ pub(crate) fn lex(
 ) -> Result<Vec<Located<Token>>> {
     lex_inner(source, location, max_tokens, limits, false)
 }
+
 pub(crate) fn check_header(source: &str, location: SourceLocation, limits: &Limits) -> Result<()> {
     let tokens = lex_inner(source, location.clone(), 3, limits, true)?;
     if matches!(tokens.as_slice(),[
@@ -36,6 +38,7 @@ pub(crate) fn check_header(source: &str, location: SourceLocation, limits: &Limi
         Err(e)
     }
 }
+
 fn lex_inner(
     source: &str,
     location: SourceLocation,
@@ -86,6 +89,7 @@ struct Scanner<'a> {
     pos: usize,
     start: usize,
 }
+
 impl<'a> Scanner<'a> {
     fn require_progress(&self, previous: usize) -> Result<()> {
         if self.pos <= previous || !self.source.is_char_boundary(self.pos) {
@@ -93,24 +97,30 @@ impl<'a> Scanner<'a> {
         }
         Ok(())
     }
+
     fn error(&self, message: &str) -> crate::CompilationFailure {
         at(message, self.location.clone(), self.start, self.pos)
     }
+
     fn rest(&self) -> &'a str {
         &self.source[self.pos..]
     }
+
     fn current(&self) -> &'a str {
         &self.source[self.start..self.pos]
     }
+
     fn bump(&mut self) -> Option<char> {
         let ch = self.rest().chars().next()?;
         self.pos += ch.len_utf8();
         Some(ch)
     }
+
     fn consume(&mut self, test: impl Fn(&u8) -> bool) {
         let count = self.rest().bytes().take_while(test).count();
         self.pos += count;
     }
+
     fn skip_trivia(&mut self) -> Result<bool> {
         let rest = self.rest();
         if matches!(rest.as_bytes()[0], b' ' | b'\t' | b'\r' | b'\n') {
@@ -128,6 +138,7 @@ impl<'a> Scanner<'a> {
         }
         Ok(true)
     }
+
     fn token(&mut self) -> Result<Token> {
         match self.rest().as_bytes()[0] {
             b'"' => self.string(),
@@ -148,6 +159,7 @@ impl<'a> Scanner<'a> {
             _ => self.symbol(),
         }
     }
+
     fn string(&mut self) -> Result<Token> {
         let triple = self.rest().starts_with("\"\"\"");
         let delimiter = if triple {
@@ -175,6 +187,7 @@ impl<'a> Scanner<'a> {
             Token::String(s.clone())
         })
     }
+
     fn string_char(&mut self, encoded: &mut String, triple: bool) -> Result<()> {
         let ch = self
             .bump()
@@ -195,6 +208,7 @@ impl<'a> Scanner<'a> {
         }
         Ok(())
     }
+
     fn regex(&mut self) -> Result<Token> {
         self.pos += 1;
         let mut pattern = String::new();
@@ -226,6 +240,7 @@ impl<'a> Scanner<'a> {
 
         Ok(Token::Regex(pattern, flags.into()))
     }
+
     fn regex_char(&mut self) -> Result<char> {
         match self.bump() {
             None => Err(self.error("unterminated regex")),
@@ -233,6 +248,7 @@ impl<'a> Scanner<'a> {
             Some(ch) => Ok(ch),
         }
     }
+
     fn number(&mut self) -> Result<Token> {
         if self.rest().starts_with('-') {
             self.pos += 1;
@@ -260,6 +276,7 @@ impl<'a> Scanner<'a> {
         }
         Ok(Token::Number(self.current().into()))
     }
+
     fn exponent(&mut self) -> Result<()> {
         self.pos += 1;
         if self.rest().starts_with(['+', '-']) {
@@ -272,6 +289,7 @@ impl<'a> Scanner<'a> {
         }
         Ok(())
     }
+
     fn symbol(&mut self) -> Result<Token> {
         if matches!(self.rest().get(..2), Some("==" | "!=" | "<=" | ">=")) {
             self.pos += 2;
@@ -284,9 +302,11 @@ impl<'a> Scanner<'a> {
         Ok(Token::Symbol(self.current().into()))
     }
 }
+
 fn word_byte(b: &u8) -> bool {
     b.is_ascii_alphanumeric() || *b == b'_'
 }
+
 pub(crate) fn at(
     message: &str,
     source: SourceLocation,

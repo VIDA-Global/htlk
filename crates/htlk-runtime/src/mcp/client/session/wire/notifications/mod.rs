@@ -10,17 +10,20 @@ mod subscription;
 #[cfg(test)]
 mod tests;
 use McpNotificationIgnored as Ignored;
+
 pub(super) struct SubscriptionObservation {
     state: McpResourceUpdateState,
     inflight: usize,
     conflicted: bool,
     _memory: tokio::sync::OwnedSemaphorePermit,
 }
+
 pub(super) struct SubscriptionRequest {
     uri: String,
     subscribing: bool,
     previous: McpResourceUpdateState,
 }
+
 pub(super) struct CallbackProgress {
     token: McpProgressToken,
     cursor: ProgressCursor,
@@ -29,6 +32,7 @@ pub(super) struct CallbackProgress {
     context: McpInteractionContext,
     request: JsonDocument,
 }
+
 pub(super) struct ProgressLease {
     request_id: McpRequestId,
     token: McpProgressToken,
@@ -37,11 +41,13 @@ pub(super) struct ProgressLease {
     deadline: tokio::time::Instant,
     cancellation: Arc<McpCancellation>,
 }
+
 pub(super) struct TaskProgress {
     lease: ProgressLease,
     task_id: String,
     _memory: tokio::sync::OwnedSemaphorePermit,
 }
+
 pub(super) enum Control {
     RootsChanged,
     Progress {
@@ -50,6 +56,7 @@ pub(super) enum Control {
         update: McpProgress,
     },
 }
+
 pub(super) struct ControlCommand {
     control: Control,
     document: JsonDocument,
@@ -58,6 +65,7 @@ pub(super) struct ControlCommand {
     reply: oneshot::Sender<McpNotificationReply>,
     _memory: tokio::sync::OwnedSemaphorePermit,
 }
+
 impl Wire {
     fn capability(&self, name: &str, extension: Option<&str>) -> bool {
         self.initialization
@@ -69,6 +77,7 @@ impl Wire {
             .and_then(|p| as_map(p).ok())
             .is_some_and(|p| extension.is_none_or(|key| p.get(key) == Some(&Value::Bool(true))))
     }
+
     pub(super) fn notification(
         &self,
         method: &str,
@@ -93,6 +102,7 @@ impl Wire {
         self.decode_notification(method, document, associated)
             .map(Some)
     }
+
     fn decode_notification(
         &self,
         method: &str,
@@ -118,6 +128,7 @@ impl Wire {
             _ => unreachable!(),
         })
     }
+
     fn resource_update(&self, params: Option<&Map>) -> Result<McpNotification, RuntimeFailure> {
         let uri = as_text(get(
             params.ok_or_else(FailureCode::McpProtocol.on_missing())?,
@@ -132,6 +143,7 @@ impl Wire {
             .map_or(McpResourceUpdateState::Unknown, |state| state.state);
         Ok(McpNotification::ResourceUpdated { uri, subscription })
     }
+
     fn log_message(&self, params: Option<&Map>) -> Result<McpNotification, RuntimeFailure> {
         let params = params.ok_or_else(FailureCode::McpProtocol.on_missing())?;
         Ok(McpNotification::Logging {
@@ -145,7 +157,9 @@ impl Wire {
         })
     }
 }
+
 type Requirements = (McpMessageKind, Option<&'static str>, Option<&'static str>);
+
 fn requirements(method: &str) -> Option<Requirements> {
     Some(match method {
         "notifications/resources/updated" => (

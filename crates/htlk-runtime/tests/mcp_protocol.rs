@@ -9,9 +9,11 @@ use htlk_runtime::{
     expand_uri_template, validate_mcp_prompt_result, validate_mcp_tool_result,
     validate_resource_snapshot,
 };
+
 fn j(s: &str) -> J {
     J::new(s.as_bytes(), &Limits::default()).unwrap()
 }
+
 fn args(values: &[(&str, &str)]) -> Value {
     Value::Map(
         Map::try_from_entries(

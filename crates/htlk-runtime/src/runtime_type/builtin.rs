@@ -1,4 +1,5 @@
 use super::*;
+
 // Keep protocol/regex temporaries out of recursive collection validation frames.
 pub(super) fn matches_builtin(
     value: &Value,
@@ -18,6 +19,7 @@ pub(super) fn matches_builtin(
         _ => structured(value, p, schemas, meter, depth),
     }
 }
+
 fn structured(
     value: &Value,
     p: P,
@@ -38,6 +40,7 @@ fn structured(
         _ => Err(Error::UnresolvedType),
     }
 }
+
 fn tool(value: &Value, meter: &mut EvaluationMeter<'_>) -> Result<bool, Error> {
     let Some(json) = json_value(value, meter)? else {
         return Ok(false);
@@ -48,6 +51,7 @@ fn tool(value: &Value, meter: &mut EvaluationMeter<'_>) -> Result<bool, Error> {
         Err(error) => tool_error(error),
     }
 }
+
 fn tool_error(error: htlk_executable::McpResultError) -> Result<bool, Error> {
     use htlk_executable::McpResultError as E;
     match error {
@@ -58,6 +62,7 @@ fn tool_error(error: htlk_executable::McpResultError) -> Result<bool, Error> {
         _ => Ok(false),
     }
 }
+
 fn tool_protocol(value: &Value, meter: &mut EvaluationMeter<'_>) -> Result<bool, Error> {
     let Value::Map(result) = value else {
         return Ok(false);
@@ -70,6 +75,7 @@ fn tool_protocol(value: &Value, meter: &mut EvaluationMeter<'_>) -> Result<bool,
     };
     validate_tool(&protocol, meter)
 }
+
 fn validate_tool(protocol: &JsonDocument, meter: &EvaluationMeter<'_>) -> Result<bool, Error> {
     match crate::validate_mcp_tool_result(protocol, meter.program_limits()) {
         Ok(()) => Ok(true),
@@ -80,6 +86,7 @@ fn validate_tool(protocol: &JsonDocument, meter: &EvaluationMeter<'_>) -> Result
         Err(_) => Err(Error::OperandType),
     }
 }
+
 fn regex(value: &Value, meter: &mut EvaluationMeter<'_>) -> Result<bool, Error> {
     let Value::Map(m) = value else {
         return Ok(false);
@@ -97,6 +104,7 @@ fn regex(value: &Value, meter: &mut EvaluationMeter<'_>) -> Result<bool, Error> 
         Err(e) => Err(e),
     }
 }
+
 fn resource(value: &Value, meter: &mut EvaluationMeter<'_>) -> Result<bool, Error> {
     inspect_collections(value, meter)?;
     match crate::mcp::protocol::snapshot_shape(value, meter.codec_limits()) {
@@ -106,6 +114,7 @@ fn resource(value: &Value, meter: &mut EvaluationMeter<'_>) -> Result<bool, Erro
         _ => Err(Error::OperandType),
     }
 }
+
 fn prompt(value: &Value, meter: &mut EvaluationMeter<'_>) -> Result<bool, Error> {
     let Some(json) = json_value(value, meter)? else {
         return Ok(false);

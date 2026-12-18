@@ -32,6 +32,7 @@ pub struct NativeFunction {
     implementation: NativeFunctionImpl,
     base_work: u64,
 }
+
 impl NativeFunction {
     /// Declares a trusted pure implementation and its positive base work charge.
     ///
@@ -50,6 +51,7 @@ impl NativeFunction {
         })
     }
 }
+
 struct LinkedLibrary {
     standard: bool,
     bytes: usize,
@@ -67,6 +69,7 @@ pub struct NativeRegistry {
     bytes: usize,
     policies: BTreeSet<Digest>,
 }
+
 impl NativeRegistry {
     pub(crate) fn into_functions(
         mut self,
@@ -77,6 +80,7 @@ impl NativeRegistry {
             .map(|entry| entry.functions)
             .ok_or(NativeRegistryError::UnknownLibrary)
     }
+
     /// Creates an empty registry under validated host admission limits.
     ///
     /// # Errors
@@ -90,6 +94,7 @@ impl NativeRegistry {
             policies: BTreeSet::new(),
         })
     }
+
     /// Selects an exact host policy and returns its shipped native profile.
     /// Selection is idempotent and must come from trusted host configuration;
     /// untrusted executable policy contents do not select themselves.
@@ -115,6 +120,7 @@ impl NativeRegistry {
         }
         Ok(profile)
     }
+
     /// Links exactly the complete manifest's functions under its implementation
     /// identity. The host vouches for code identity, purity and metering; submitted
     /// executable metadata cannot register or replace implementations.
@@ -162,6 +168,7 @@ impl NativeRegistry {
         self.bytes = bytes;
         Ok(())
     }
+
     /// Atomically link the requested standard categories. Only registrations made
     /// through this API can satisfy a subsequent selection without reinstallation.
     ///
@@ -229,6 +236,7 @@ impl NativeRegistry {
     ) -> Result<StandardLibraryCatalog, NativeRegistryError> {
         self.link_standard(StandardLibrarySelection::All)
     }
+
     /// Checks complete library metadata, including unused public signatures.
     ///
     /// # Errors
@@ -244,10 +252,12 @@ impl NativeRegistry {
         }
         Ok(())
     }
+
     /// Borrows the host-linked complete manifest for an exact implementation.
     pub fn library(&self, identity: &Digest) -> Option<&Library> {
         self.libraries.get(identity).map(|l| &l.manifest)
     }
+
     /// Verifies the exact shipped native engine profile and policy identity.
     /// The native JSON Schema backend retains its documented capability contract:
     /// no whole-validation fuel counter, hard heap cap, or in-process deadline.
@@ -268,6 +278,7 @@ impl NativeRegistry {
         }
         Ok(())
     }
+
     /// Evaluates through exact linked native implementations. Frozen data/outcomes
     /// come from `frame`; library dispatch always uses this registry. Every supplied
     /// expression-environment library is checked before any branch executes.
@@ -287,6 +298,7 @@ impl NativeRegistry {
         }
         self.evaluate_admitted(expression, frame, schemas, policy)
     }
+
     pub(crate) fn evaluate_admitted(
         &self,
         expression: &CheckedExpression<'_>,
@@ -304,6 +316,7 @@ impl NativeRegistry {
             policy,
         )
     }
+
     fn function(
         &self,
         library: Digest,
@@ -334,6 +347,7 @@ pub struct NativeCallContext<'a> {
     context: &'a dyn EvaluationContext,
     schemas: Option<&'a NativeSchemas>,
 }
+
 enum NativeInvocation<'a> {
     Call(&'a ExpressionCallType),
     Callback {
@@ -342,19 +356,23 @@ enum NativeInvocation<'a> {
         expression_path: &'a [usize],
     },
 }
+
 impl NativeCallContext<'_> {
     pub(crate) fn admitted_schemas(&self) -> Result<&NativeSchemas, EvaluationError> {
         self.schemas.ok_or(EvaluationError::UnresolvedType)
     }
+
     /// Concrete positional types/presence after rank-one generic inference.
     pub fn parameters(&self) -> &[crate::Port] {
         self.signature().0
     }
+
     /// Concrete result type/presence, including inference from the caller's result
     /// annotation for functions with no value arguments.
     pub fn returns(&self) -> &crate::Port {
         self.signature().1
     }
+
     /// Canonical origin of this admitted call or static callback reference.
     pub fn expression_path(&self) -> &[usize] {
         match &self.invocation {
@@ -362,18 +380,21 @@ impl NativeCallContext<'_> {
             NativeInvocation::Callback { expression_path, .. } => expression_path,
         }
     }
+
     fn signature(&self) -> (&[crate::Port], &crate::Port) {
         match &self.invocation {
             NativeInvocation::Call(boundary) => (&boundary.parameters, &boundary.returns),
             NativeInvocation::Callback { parameters, returns, .. } => (parameters, returns),
         }
     }
+
     fn boundary(&self) -> Result<&ExpressionCallType, EvaluationError> {
         match self.invocation {
             NativeInvocation::Call(boundary) => Ok(boundary),
             NativeInvocation::Callback { .. } => Err(EvaluationError::UnresolvedType),
         }
     }
+
     /// Forwards ordinary values and statically admitted callback slots to a
     /// higher-order callback, retaining checked dispatch for further invocations.
     ///
@@ -388,6 +409,7 @@ impl NativeCallContext<'_> {
         self.boundary()?
             .invoke_callback_with(index, arguments, self.context, self.schemas, meter)
     }
+
     /// Invokes the statically admitted callback at the given argument position.
     ///
     /// # Errors
@@ -402,16 +424,19 @@ impl NativeCallContext<'_> {
             .invoke_callback(index, arguments, self.context, self.schemas, meter)
     }
 }
+
 struct RegistryContext<'a, C> {
     registry: &'a NativeRegistry,
     frame: &'a C,
     schemas: Option<&'a NativeSchemas>,
 }
+
 impl<C: EvaluationContext> EvaluationContext for RegistryContext<'_, C> {
     fn standard_category(&self, digest: Digest) -> Option<&str> {
         let library = self.registry.libraries.get(&digest)?;
         library.standard.then(|| library.manifest.library_id())
     }
+
     fn resolve(
         &self,
         reference: &ValueReference,
@@ -420,12 +445,15 @@ impl<C: EvaluationContext> EvaluationContext for RegistryContext<'_, C> {
     ) -> Result<EvaluationValue, EvaluationError> {
         self.frame.resolve(reference, path, meter)
     }
+
     fn outcome(&self, node: &Identifier) -> Option<&EvaluationOutcome> {
         self.frame.outcome(node)
     }
+
     fn template(&self, digest: &Digest) -> Option<&PromptTemplate> {
         self.frame.template(digest)
     }
+
     fn call_typed(
         &self,
         _: &Expression,
@@ -446,6 +474,7 @@ impl<C: EvaluationContext> EvaluationContext for RegistryContext<'_, C> {
             meter,
         )
     }
+
     fn call_callback(
         &self,
         callback: &ExpressionCallbackType,
@@ -473,6 +502,7 @@ impl<C: EvaluationContext> EvaluationContext for RegistryContext<'_, C> {
             meter,
         )
     }
+
     fn call_callback_typed(
         &self,
         callback: &ExpressionCallbackType,
@@ -494,6 +524,7 @@ impl<C: EvaluationContext> EvaluationContext for RegistryContext<'_, C> {
         )
     }
 }
+
 /// Redacted linked-registry admission failure.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -521,26 +552,31 @@ pub enum NativeRegistryError {
     /// Complete submitted manifest differs from the linked manifest.
     ManifestMismatch,
 }
+
 impl From<htlk_cbor::Error> for NativeRegistryError {
     fn from(e: htlk_cbor::Error) -> Self {
         Self::Codec(e)
     }
 }
+
 impl From<MetadataError> for NativeRegistryError {
     fn from(e: MetadataError) -> Self {
         Self::Metadata(e)
     }
 }
+
 impl From<crate::PolicyError> for NativeRegistryError {
     fn from(e: crate::PolicyError) -> Self {
         Self::Policy(e)
     }
 }
+
 impl fmt::Display for NativeRegistryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "native registry: {self:?}")
     }
 }
+
 impl std::error::Error for NativeRegistryError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {

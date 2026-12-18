@@ -1,8 +1,10 @@
 use super::*;
+
 impl Parser {
     fn qualified_head(&self) -> bool {
         matches!(self.tokens.get(self.pos + 1).map(|t| &t.value), Some(Token::Symbol(s)) if s == ".")
     }
+
     pub(super) fn expr(&mut self, min: u8) -> Result<Expr> {
         self.enter()?;
         let start = self.span();
@@ -32,6 +34,7 @@ impl Parser {
         self.depth -= 1;
         Ok(left)
     }
+
     fn prefix(&mut self, start: &SourceSpan) -> Result<Expr> {
         Ok(if self.is("not") && !self.qualified_head() {
             self.pos += 1;
@@ -43,6 +46,7 @@ impl Parser {
             self.primary()?
         })
     }
+
     fn operator(&self) -> Option<(u8, Op)> {
         if self.is("or") {
             Some((1, Op::Or))
@@ -62,6 +66,7 @@ impl Parser {
             .map(|(_, o)| (4, o))
         }
     }
+
     fn comparison(&self, compared: bool) -> Result<()> {
         if self
             .tokens
@@ -76,6 +81,7 @@ impl Parser {
         }
         Ok(())
     }
+
     fn primary(&mut self) -> Result<Expr> {
         let start = self.span();
         let value = self.atom()?;
@@ -90,6 +96,7 @@ impl Parser {
         }
         Ok(e)
     }
+
     fn step(&mut self) -> Result<Option<PathStep>> {
         Ok(if self.eat(".") {
             Some(PathStep::Field(self.identifier()?))
@@ -112,6 +119,7 @@ impl Parser {
             None
         })
     }
+
     fn atom(&mut self) -> Result<ExprKind> {
         if self.eat("(") {
             let e = self.expr(0)?;
@@ -128,6 +136,7 @@ impl Parser {
         }
         self.collection_or_scalar()
     }
+
     fn collection_or_scalar(&mut self) -> Result<ExprKind> {
         if self.eat("[") {
             return Ok(ExprKind::List(self.sequence("]", |p| p.expr(0))?));
@@ -141,6 +150,7 @@ impl Parser {
         }
         self.scalar()
     }
+
     fn scalar(&mut self) -> Result<ExprKind> {
         let token = self
             .tokens
@@ -160,6 +170,7 @@ impl Parser {
             _ => return Err(self.error("expected expression")),
         })
     }
+
     fn number(&self, n: &str) -> Result<ExprKind> {
         let lit = if n.contains(['.', 'e', 'E']) {
             ScalarLiteral::Float(
@@ -174,6 +185,7 @@ impl Parser {
         };
         Ok(ExprKind::Literal(lit))
     }
+
     fn named(&mut self, w: String) -> Result<ExprKind> {
         Ok(match w.as_str() {
             "true" if !self.is(".") => ExprKind::Literal(ScalarLiteral::Boolean(true)),
@@ -182,6 +194,7 @@ impl Parser {
             _ => self.call_or_name(w)?,
         })
     }
+
     fn call_or_name(&mut self, w: String) -> Result<ExprKind> {
         let mut name = vec![w];
         self.dotted_parts(Self::identifier, |part| name.push(part))?;

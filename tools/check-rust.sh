@@ -8,6 +8,10 @@ check() {
 }
 
 cargo fmt --all -- --check
+spacing=tools/item-spacing/Cargo.toml
+cargo fmt --manifest-path "$spacing" -- --check
+cargo test --locked --manifest-path "$spacing"
+cargo run --locked --manifest-path "$spacing"
 check --all-targets --all-features
 check --all-targets --no-default-features --features sqlite
 check --all-targets --no-default-features --features postgres

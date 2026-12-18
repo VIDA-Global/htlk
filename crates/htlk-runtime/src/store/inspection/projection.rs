@@ -1,5 +1,6 @@
 //! Collect change identities across savepoints, with a bounded pending batch.
 use super::*;
+
 #[derive(Default)]
 pub(crate) struct ProjectionBatch {
     pub(super) events: Vec<(String, Vec<RecordKey>)>,
@@ -23,10 +24,12 @@ impl ProjectionBatch {
             statements: statements.wrapping_sub(before),
         })
     }
+
     #[cfg(any(feature = "sqlite", feature = "postgres"))]
     pub(crate) fn mark(&self) -> (usize, usize) {
         (self.events.len(), self.bytes)
     }
+
     pub(crate) fn restore(&mut self, (count, bytes): (usize, usize)) {
         self.events.truncate(count);
         self.bytes = bytes;
@@ -75,6 +78,7 @@ fn identities(
     }
     Ok((keys, bytes))
 }
+
 fn body<'a>(kind: &str, value: &'a Value) -> Result<Option<&'a Value>, StoreError> {
     let body = match kind {
         "run_initialized" => array(value)?.first(),
@@ -85,6 +89,7 @@ fn body<'a>(kind: &str, value: &'a Value) -> Result<Option<&'a Value>, StoreErro
     };
     Ok(body)
 }
+
 fn record_key(write: &Value) -> Result<RecordKey, StoreError> {
     let fields = array(write)?;
     let (Some(Value::Text(family)), Some(Value::Text(id))) = (fields.first(), fields.get(1)) else {
@@ -95,6 +100,7 @@ fn record_key(write: &Value) -> Result<RecordKey, StoreError> {
         id: id.clone(),
     })
 }
+
 fn array(value: &Value) -> Result<&[Value], StoreError> {
     if let Value::Array(items) = value {
         Ok(items)

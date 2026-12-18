@@ -1,5 +1,6 @@
 //! Fenced ownership acquisition and renewal within the run write transaction.
 use super::*;
+
 impl Store {
     /// Acquires an unowned or expired run with a strictly higher fence. Owner names
     /// must identify coordinator instances, not reusable user/session identities.
@@ -43,6 +44,7 @@ impl Store {
             .await
             .map_err(StoreError::from_worker)
     }
+
     /// Extends current ownership without changing its fence. Expired or superseded
     /// owners cannot renew; reacquisition requires a new fence.
     ///
@@ -91,6 +93,7 @@ let (now,expires_at_ms)=renewal.window(&tx,now_ms,&header,&lease)?;
         }).await.map_err(StoreError::from_worker)
     }
 }
+
 impl Renewal {
     fn window(
         self,
@@ -116,6 +119,7 @@ impl Renewal {
         Ok((now, expires_at_ms))
     }
 }
+
 struct Claim {
     run: RunId,
     owner: String,
@@ -124,6 +128,7 @@ struct Claim {
     acquisition: Acquisition,
     limits: Limits,
 }
+
 impl Claim {
     fn apply(self, db: &mut rusqlite::Connection) -> Result<RunLease, StoreError> {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -161,6 +166,7 @@ impl Claim {
             fence,
         })
     }
+
     fn validate(
         &self,
         tx: &rusqlite::Transaction<'_>,
@@ -195,6 +201,7 @@ impl Claim {
         }
         Ok(now)
     }
+
     fn assign(
         &self,
         tx: &rusqlite::Transaction<'_>,

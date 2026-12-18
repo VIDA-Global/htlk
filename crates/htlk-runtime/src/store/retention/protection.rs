@@ -1,5 +1,6 @@
 //! A live consumer or an unelapsed audit interval prevents expiry.
 use super::*;
+
 pub(super) fn held(
     tx: &rusqlite::Transaction<'_>,
     run: &RunId,
@@ -13,6 +14,7 @@ pub(super) fn held(
     }
     consumers_hold(tx, run, &id.to_string(), now, audit, limits)
 }
+
 fn consumers_hold(
     tx: &rusqlite::Transaction<'_>,
     run: &RunId,
@@ -34,6 +36,7 @@ fn consumers_hold(
     }
     Ok(false)
 }
+
 fn consumer(
     row: &rusqlite::Row<'_>,
     run: &RunId,
@@ -47,6 +50,7 @@ fn consumer(
     }
     Ok(references(&checkpoint(row, 2, limits)?, id).then_some(source))
 }
+
 fn consumer_held(
     tx: &rusqlite::Transaction<'_>,
     row: &rusqlite::Row<'_>,
@@ -61,6 +65,7 @@ fn consumer_held(
     let run = RunId::new(source.into(), limits).map_err(StoreError::corrupt)?;
     Ok(now < protected_until(tx, &run, audit, limits)?)
 }
+
 fn terminal_time(
     tx: &rusqlite::Transaction<'_>,
     run: &RunId,
@@ -77,6 +82,7 @@ fn terminal_time(
     }
     Err(StoreError::Corrupt)
 }
+
 fn terminal(row: &rusqlite::Row<'_>, limits: &Limits) -> Result<bool, StoreError> {
     let kind: String = row.get(0)?;
     let bytes = row.get_ref(2)?.as_blob().map_err(StoreError::corrupt)?;
@@ -96,6 +102,7 @@ fn terminal(row: &rusqlite::Row<'_>, limits: &Limits) -> Result<bool, StoreError
     };
     Ok(matches!(body.get(1), Some(Value::Text(_))))
 }
+
 fn protected_until(
     tx: &rusqlite::Transaction<'_>,
     run: &RunId,
@@ -118,6 +125,7 @@ fn protected_until(
     };
     Ok(terminal_time(tx, run, limits)?.saturating_add(audit))
 }
+
 fn references(value: &Value, id: &str) -> bool {
     match value {
         Value::Text(s) => s == id,

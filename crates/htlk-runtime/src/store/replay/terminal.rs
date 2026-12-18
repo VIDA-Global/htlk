@@ -1,5 +1,6 @@
 //! Verify original terminal replies and label-preserving artifact tombstones.
 use super::*;
+
 impl ReplayState {
     pub(super) fn apply_terminal(
         &mut self,
@@ -24,6 +25,7 @@ impl ReplayState {
         }
         self.apply_body(&entry.payload, limits, false)
     }
+
     fn verify_artifact(
         &self,
         id: &str,
@@ -54,6 +56,7 @@ impl ReplayState {
         Ok(())
     }
 }
+
 fn final_write<'a>(
     entry: &JournalEntry,
     write: &'a Value,
@@ -75,6 +78,7 @@ fn final_write<'a>(
     };
     Ok((id, fields))
 }
+
 fn check_attribution(
     entry: &JournalEntry,
     id: &Value,

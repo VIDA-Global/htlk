@@ -8,11 +8,13 @@ use crate::{
 use std::{collections::BTreeMap, sync::Arc};
 
 struct Host;
+
 impl CoordinatorClock for Host {
     fn now_ms(&self) -> Result<i64, RuntimeFailure> {
         Ok(20)
     }
 }
+
 impl McpClientAuthorizer for Host {
     fn authorize(
         &self,
@@ -22,6 +24,7 @@ impl McpClientAuthorizer for Host {
         Ok(())
     }
 }
+
 impl McpClientHandler for Host {
     fn handle<'a>(
         &'a self,

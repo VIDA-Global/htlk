@@ -1,5 +1,6 @@
 //! Initialize empty SQLite databases under write authority before enabling WAL.
 use super::*;
+
 impl Store {
     pub(super) async fn initialize(
         connection: Connection,
@@ -26,6 +27,7 @@ impl Store {
         Ok(Self::from_connection(connection, config, options))
     }
 }
+
 fn schema(db: &mut rusqlite::Connection) -> Result<(), StoreError> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let application: i64 = tx.pragma_query_value(None, "application_id", |r| r.get(0))?;
@@ -38,6 +40,7 @@ fn schema(db: &mut rusqlite::Connection) -> Result<(), StoreError> {
     tx.commit()?;
     Ok(())
 }
+
 fn initialize_empty(tx: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
     let tables: i64 = tx.query_row(
         "SELECT count(*) FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'",
@@ -66,6 +69,7 @@ fn initialize_empty(tx: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())
 }
+
 fn wal(db: &rusqlite::Connection) -> Result<(), StoreError> {
     db.pragma_update(None, "journal_mode", "WAL")?;
     let mode: String = db.pragma_query_value(None, "journal_mode", |r| r.get(0))?;

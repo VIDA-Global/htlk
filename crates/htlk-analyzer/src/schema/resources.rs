@@ -37,6 +37,7 @@ pub fn embedded_schema_base(
     let digest = document.digest().to_string();
     bounded(format_args!("urn:htlk:schema:{}", &digest[7..]), limits)
 }
+
 use crate::{JsonDocument, JsonPointer, JsonPointerError, SchemaLocationError, SchemaLocations};
 use htlk_cbor::{LimitKind, Limits, Value};
 use htlk_executable::cbor as htlk_cbor;
@@ -56,6 +57,7 @@ pub struct SchemaResources {
     resources: BTreeMap<String, usize>,
     anchors: BTreeMap<usize, BTreeMap<String, (usize, bool)>>,
 }
+
 impl SchemaResources {
     /// Indexes one document using its absolute, fragment-free retrieval context.
     /// A nested `$id` changes the base and resource root at its actual pointer.
@@ -84,6 +86,7 @@ impl SchemaResources {
         result.index_locations(document, retrieval_uri, &mut budget)?;
         Ok(result)
     }
+
     fn index_locations(
         &mut self,
         document: &JsonDocument,
@@ -119,6 +122,7 @@ impl SchemaResources {
         }
         Ok(())
     }
+
     fn index_base(
         &mut self,
         value: &Value,
@@ -149,6 +153,7 @@ impl SchemaResources {
         self.bases.push(base);
         Ok(owner)
     }
+
     fn claim(
         &mut self,
         base: &str,
@@ -165,6 +170,7 @@ impl SchemaResources {
         }
         Ok(())
     }
+
     fn index_anchors(
         &mut self,
         value: &Value,
@@ -199,26 +205,32 @@ impl SchemaResources {
         }
         Ok(())
     }
+
     /// Complete JSON document identity associated with all returned locations.
     pub fn document_digest(&self) -> Digest {
         self.locations.document_digest()
     }
+
     /// Derived resource URI roots, in exact URI string order.
     pub fn resources(&self) -> impl Iterator<Item = (&str, &JsonPointer)> {
         self.resources
             .iter()
             .map(|(uri, i)| (uri.as_str(), &self.locations.pointers()[*i]))
     }
+
     /// Effective base URI at a known schema-bearing location.
     pub fn base_uri(&self, location: &JsonPointer) -> Option<&str> {
         self.index(location).map(|i| self.bases[i].as_str())
     }
+
     pub(crate) fn pointers(&self) -> &[JsonPointer] {
         self.locations.pointers()
     }
+
     pub(crate) fn has_resource(&self, uri: &str) -> bool {
         self.resources.contains_key(uri)
     }
+
     /// Resolves an initial reference target from a known schema location. Pointer
     /// fragments start at the selected resource's pointer, not the document root.
     /// Static and dynamic anchors both have an initial target; dynamic rebinding
@@ -236,6 +248,7 @@ impl SchemaResources {
         let uri = self.reference_uri(from, reference, limits)?;
         self.resolve_absolute(&uri, limits)
     }
+
     pub(crate) fn reference_uri(
         &self,
         from: &JsonPointer,
@@ -251,6 +264,7 @@ impl SchemaResources {
             .ok_or(SchemaResourceError::UnknownLocation)?;
         resolve_uri(base, reference, limits)
     }
+
     pub(crate) fn resolve_absolute(
         &self,
         uri: &str,
@@ -283,6 +297,7 @@ impl SchemaResources {
         };
         Ok(&self.locations.pointers()[target])
     }
+
     /// Whether a named anchor in a known resource was declared dynamic.
     /// This records metadata only; it does not resolve evaluation-time scope.
     pub fn is_dynamic_anchor(&self, resource_uri: &str, name: &str) -> bool {
@@ -293,12 +308,14 @@ impl SchemaResources {
                 .is_some_and(|(_, dynamic)| *dynamic)
         })
     }
+
     fn index(&self, p: &JsonPointer) -> Option<usize> {
         self.locations
             .pointers()
             .binary_search_by(|v| v.tokens().cmp(p.tokens()))
             .ok()
     }
+
     // Account retained child-index metadata before the containing catalog keeps
     // it. A failing child can temporarily occupy one additional bounded index.
     pub(crate) fn stored_metadata(
@@ -338,6 +355,7 @@ fn declared_base(
     UriAbsoluteStr::new(&base).map_err(|_| SchemaResourceError::InvalidKeyword("$id"))?;
     Ok(base)
 }
+
 fn resolve_uri(base: &str, reference: &str, l: &Limits) -> Result<String, SchemaResourceError> {
     text_limit(base, l)?;
     text_limit(reference, l)?;
@@ -362,6 +380,7 @@ fn resolve_uri(base: &str, reference: &str, l: &Limits) -> Result<String, Schema
     }
     .serialize(l)
 }
+
 fn check_base(
     base: &UriAbsoluteStr,
     reference: &UriReferenceStr,
@@ -377,6 +396,7 @@ fn check_base(
     }
     Ok(())
 }
+
 fn resolve_path<'a>(
     base: &'a UriAbsoluteStr,
     reference: &'a UriReferenceStr,
@@ -405,6 +425,7 @@ fn resolve_path<'a>(
     let merged = bounded(format_args!("{prefix}{path}"), l)?;
     Ok((remove_dots(&merged)?, reference.query_str()))
 }
+
 struct ResolvedUri<'a> {
     scheme: &'a str,
     authority: Option<&'a str>,
@@ -412,6 +433,7 @@ struct ResolvedUri<'a> {
     query: Option<&'a str>,
     fragment: Option<&'a str>,
 }
+
 impl ResolvedUri<'_> {
     fn serialize(self, limits: &Limits) -> Result<String, SchemaResourceError> {
         // A leading double slash would introduce an unintended authority.
@@ -421,6 +443,7 @@ impl ResolvedUri<'_> {
         bounded(self, limits)
     }
 }
+
 impl fmt::Display for ResolvedUri<'_> {
     fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Self {
@@ -444,6 +467,7 @@ impl fmt::Display for ResolvedUri<'_> {
         Ok(())
     }
 }
+
 fn remove_dots(mut input: &str) -> Result<String, SchemaResourceError> {
     let mut output = String::new();
     output.try_reserve_exact(input.len()).map_err(allocation)?;
@@ -456,6 +480,7 @@ fn remove_dots(mut input: &str) -> Result<String, SchemaResourceError> {
     }
     Ok(output)
 }
+
 fn consume_segment<'a>(input: &'a str, output: &mut String) -> &'a str {
     if let Some(rest) = input
         .strip_prefix("../")
@@ -484,6 +509,7 @@ fn consume_segment<'a>(input: &'a str, output: &mut String) -> &'a str {
         },
     }
 }
+
 fn anchor_name(s: &str) -> bool {
     let mut bytes = s.bytes();
     bytes
@@ -491,6 +517,7 @@ fn anchor_name(s: &str) -> bool {
         .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
         && bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_'))
 }
+
 fn decode_fragment(s: &str, l: &Limits) -> Result<String, SchemaResourceError> {
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(s.len()).map_err(allocation)?;
@@ -512,11 +539,13 @@ fn decode_fragment(s: &str, l: &Limits) -> Result<String, SchemaResourceError> {
     text_limit(&decoded, l)?;
     Ok(decoded)
 }
+
 struct Output<'a> {
     text: String,
     limits: &'a Limits,
     failure: Option<SchemaResourceError>,
 }
+
 impl fmt::Write for Output<'_> {
     fn write_str(&mut self, s: &str) -> fmt::Result {
         let result =
@@ -544,6 +573,7 @@ impl fmt::Write for Output<'_> {
         }
     }
 }
+
 fn bounded(v: impl fmt::Display, l: &Limits) -> Result<String, SchemaResourceError> {
     let mut output = Output {
         text: String::new(),
@@ -555,9 +585,11 @@ fn bounded(v: impl fmt::Display, l: &Limits) -> Result<String, SchemaResourceErr
     }
     Ok(output.text)
 }
+
 fn text_limit(s: &str, l: &Limits) -> Result<(), SchemaResourceError> {
     check(s.len(), l.max_document_bytes, LimitKind::DocumentBytes)
 }
+
 fn check(n: usize, maximum: usize, limit: LimitKind) -> Result<(), SchemaResourceError> {
     if n > maximum {
         Err(SchemaResourceError::LimitExceeded { limit, maximum })
@@ -565,19 +597,23 @@ fn check(n: usize, maximum: usize, limit: LimitKind) -> Result<(), SchemaResourc
         Ok(())
     }
 }
+
 fn owned(s: &str) -> Result<String, SchemaResourceError> {
     let mut text = String::new();
     text.try_reserve_exact(s.len()).map_err(allocation)?;
     text.push_str(s);
     Ok(text)
 }
+
 fn allocation(_: std::collections::TryReserveError) -> SchemaResourceError {
     SchemaResourceError::AllocationFailed
 }
+
 struct Accounting<'a> {
     limits: &'a Limits,
     bytes: usize,
 }
+
 impl Accounting<'_> {
     fn entry(&mut self) -> Result<(), SchemaResourceError> {
         // A one-byte record marker charges even empty metadata entries.
@@ -594,6 +630,7 @@ impl Accounting<'_> {
             LimitKind::DocumentBytes,
         )
     }
+
     fn text(&mut self, text: &str) -> Result<(), SchemaResourceError> {
         text_limit(text, self.limits)?;
         self.bytes =
@@ -609,6 +646,7 @@ impl Accounting<'_> {
             LimitKind::DocumentBytes,
         )
     }
+
     fn record(&mut self, text: &str) -> Result<(), SchemaResourceError> {
         self.entry()?;
         self.text(text)
@@ -657,21 +695,25 @@ pub enum SchemaResourceError {
     /// Storage reservation failed.
     AllocationFailed,
 }
+
 impl From<SchemaLocationError> for SchemaResourceError {
     fn from(e: SchemaLocationError) -> Self {
         Self::Locations(e)
     }
 }
+
 impl From<JsonPointerError> for SchemaResourceError {
     fn from(e: JsonPointerError) -> Self {
         Self::Pointer(e)
     }
 }
+
 impl fmt::Display for SchemaResourceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "schema resource error: {self:?}")
     }
 }
+
 impl std::error::Error for SchemaResourceError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
@@ -685,6 +727,7 @@ impl std::error::Error for SchemaResourceError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn rfc_3986_reference_resolution_vectors() {
         let base = "http://a/b/c/d;p?q";

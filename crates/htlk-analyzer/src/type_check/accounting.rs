@@ -1,10 +1,12 @@
 //! Bound both the supplied declarations and the retained analysis.
 use super::*;
 use crate::record_accounting::RecordAccounting;
+
 struct Storage<'a> {
     size: usize,
     limits: &'a Limits,
 }
+
 impl ExpressionAnalysis {
     pub(crate) fn stored_size(&self, limits: &Limits) -> Result<usize, ExpressionTypeError> {
         let mut storage = Storage {
@@ -27,6 +29,7 @@ impl ExpressionAnalysis {
         Ok(storage.size)
     }
 }
+
 impl Storage<'_> {
     fn boundary(
         &mut self,
@@ -39,6 +42,7 @@ impl Storage<'_> {
         }
         Ok(())
     }
+
     fn add(&mut self, bytes: usize) -> Result<(), ExpressionTypeError> {
         self.size = self
             .size
@@ -49,14 +53,17 @@ impl Storage<'_> {
         }
         Ok(())
     }
+
     fn ty(&mut self, ty: &T) -> Result<(), ExpressionTypeError> {
         self.add(ty.encode(TypeContext::Signature, self.limits)?.len())
     }
+
     fn node(&mut self, node: &ExpressionNodeType) -> Result<(), ExpressionTypeError> {
         self.add(size_of::<ExpressionNodeType>())?;
         self.add(size_of_val(node.expression_path.as_slice()))?;
         self.ty(node.port.value_type())
     }
+
     fn check(&mut self, check: &RuntimeTypeCheck) -> Result<(), ExpressionTypeError> {
         self.add(size_of::<RuntimeTypeCheck>())?;
         self.add(size_of_val(check.expression_path.as_slice()))?;
@@ -70,12 +77,14 @@ impl Storage<'_> {
             _ => Ok(()),
         }
     }
+
     fn step(&mut self, step: &PathStep) -> Result<(), ExpressionTypeError> {
         if let PathStep::Field(name) = step {
             self.add(name.len())?;
         }
         Ok(())
     }
+
     fn call(&mut self, call: &ExpressionCallType) -> Result<(), ExpressionTypeError> {
         self.add(size_of::<ExpressionCallType>())?;
         self.add(call.name.as_str().len())?;
@@ -90,6 +99,7 @@ impl Storage<'_> {
         }
         Ok(())
     }
+
     fn callback(&mut self, callback: &ExpressionCallbackType) -> Result<(), ExpressionTypeError> {
         self.add(size_of::<ExpressionCallbackType>())?;
         self.add(callback.name.as_str().len())?;
@@ -98,6 +108,7 @@ impl Storage<'_> {
         self.ty(&callback.signature)
     }
 }
+
 impl ExpressionTypeEnvironment {
     pub(super) fn validate(&self, limits: &Limits) -> Result<(), ExpressionTypeError> {
         let mut a = RecordAccounting::new(limits)?;
@@ -112,6 +123,7 @@ impl ExpressionTypeEnvironment {
         self.validate_libraries(&mut a, limits)?;
         self.validate_templates(&mut a, limits)
     }
+
     fn validate_references(
         &self,
         a: &mut RecordAccounting<'_>,
@@ -134,6 +146,7 @@ impl ExpressionTypeEnvironment {
         }
         Ok(())
     }
+
     fn validate_libraries(
         &self,
         a: &mut RecordAccounting<'_>,
@@ -152,6 +165,7 @@ impl ExpressionTypeEnvironment {
         }
         Ok(())
     }
+
     fn validate_templates(
         &self,
         a: &mut RecordAccounting<'_>,

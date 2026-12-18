@@ -117,9 +117,11 @@ impl Run {
     async fn new(change: impl FnOnce(&mut Vec<RecordWrite>)) -> Self {
         Self::with_limits(Limits::default(), change).await
     }
+
     async fn with_limits(limits: Limits, change: impl FnOnce(&mut Vec<RecordWrite>)) -> Self {
         Self::in_scope(limits, seed("callbacks").root_scope, change).await
     }
+
     async fn in_scope(
         limits: Limits,
         scope: ScopeInstanceId,

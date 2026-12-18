@@ -23,10 +23,12 @@ use std::{
     time::Duration,
 };
 use support::store::TestStore as SqliteStore;
+
 struct Policy {
     secret: AtomicBool,
     classifications: AtomicUsize,
 }
+
 impl RuntimePolicy for Policy {
     fn authorize(
         &self,
@@ -63,6 +65,7 @@ impl RuntimePolicy for Policy {
         }
         Ok(())
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -72,6 +75,7 @@ impl RuntimePolicy for Policy {
     ) -> Result<SecurityLabels, RuntimeFailure> {
         Ok(SecurityLabels::default())
     }
+
     fn wait_policy(
         &self,
         context: &HostContext,
@@ -87,6 +91,7 @@ impl RuntimePolicy for Policy {
             version: "policy-v1".into(),
         })
     }
+
     fn reply_labels(
         &self,
         context: &HostContext,
@@ -104,12 +109,15 @@ impl RuntimePolicy for Policy {
         })
     }
 }
+
 struct Clock;
+
 impl CoordinatorClock for Clock {
     fn now_ms(&self) -> Result<i64, RuntimeFailure> {
         Ok(1000)
     }
 }
+
 #[test]
 fn accepted_reply_labels_are_atomic_immutable_and_survive_copy_and_history() {
     actix::System::new().block_on(async {

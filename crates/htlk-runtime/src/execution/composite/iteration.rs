@@ -6,19 +6,23 @@ use crate::{
     records::InputManifest,
 };
 type Decisions = std::collections::BTreeMap<Identifier, BindingDecision>;
+
 struct Iteration<'a> {
     runtime: &'a Arc<Runtime>,
     lease: &'a RunLease,
     scope: &'a ScopeState,
 }
+
 struct Selection {
     next: Decisions,
     outputs: Decisions,
 }
+
 struct Values {
     next: Value,
     outputs: Value,
 }
+
 pub(in crate::execution) async fn close_iteration(
     runtime: &Arc<Runtime>,
     lease: &RunLease,
@@ -70,6 +74,7 @@ pub(in crate::execution) async fn close_iteration(
         .validate(Selection { next, outputs }, writes)
         .await
 }
+
 impl Iteration<'_> {
     async fn validate(
         &self,
@@ -98,6 +103,7 @@ impl Iteration<'_> {
         self.evaluate(Values { next, outputs }, influence, writes)
             .await
     }
+
     async fn fail(
         &self,
         error: RuntimeFailure,
@@ -115,6 +121,7 @@ impl Iteration<'_> {
         .await?;
         Ok(true)
     }
+
     async fn validate_ports(
         &self,
         selection: &Selection,
@@ -155,6 +162,7 @@ impl Iteration<'_> {
             output_validation,
         })
     }
+
     async fn until(
         &self,
         values: &Values,
@@ -183,6 +191,7 @@ impl Iteration<'_> {
         let until = frame.evaluate(&scope.executable, &scope.site, &ExpressionSite::Until)?;
         Ok(until)
     }
+
     async fn evaluate(
         &self,
         values: Values,
@@ -224,6 +233,7 @@ impl Iteration<'_> {
         };
         self.publish(values, value, influence, writes).await
     }
+
     async fn publish(
         &self,
         values: Values,
@@ -276,6 +286,7 @@ impl Iteration<'_> {
         Ok(true)
     }
 }
+
 impl Selection {
     fn record(
         &self,
@@ -298,6 +309,7 @@ impl Selection {
             &runtime.config.limits,
         )?)
     }
+
     fn missing(&self, scope: &ScopeState) -> bool {
         let Self { next, outputs } = self;
         for (ports, selected) in [
@@ -313,11 +325,14 @@ impl Selection {
         false
     }
 }
+
 use crate::execution::boundary::SelectionValidation;
+
 struct Validations {
     next_validation: SelectionValidation,
     output_validation: SelectionValidation,
 }
+
 impl Validations {
     fn manifests(
         self,

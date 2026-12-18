@@ -3,11 +3,13 @@ use crate::{JsonPointer, NativeSchemaError as N, SchemaCatalog, SchemaResourceEr
 use htlk_executable::cbor::{Limits, Map, Value};
 use std::collections::BTreeSet;
 type Pending<'a> = Vec<(&'a str, JsonPointer, &'a Value)>;
+
 struct Source<'a, 'p> {
     uri: &'a str,
     pointer: &'p JsonPointer,
     schema: &'a Map,
 }
+
 /// Backend annotation identifying declared fields at the original instance root.
 pub const DECLARED_FIELDS: &str = "x-htlk-private-declared-fields";
 
@@ -15,6 +17,7 @@ pub const DECLARED_FIELDS: &str = "x-htlk-private-declared-fields";
 pub(crate) struct ProjectionAdmission {
     bytes: usize,
 }
+
 impl ProjectionAdmission {
     fn charge(&mut self, bytes: usize, limits: &Limits) -> Result<(), crate::NativeSchemaError> {
         // Include one byte for each derived entry, even when its text is empty.
@@ -28,6 +31,7 @@ impl ProjectionAdmission {
         }
         Ok(())
     }
+
     pub(crate) fn fields(
         &mut self,
         catalog: &SchemaCatalog,
@@ -45,6 +49,7 @@ impl ProjectionAdmission {
         self.visit(catalog, limits, &mut pending, &mut visited, &mut fields)?;
         Ok(fields.into_iter().collect())
     }
+
     fn visit<'a>(
         &mut self,
         catalog: &'a SchemaCatalog,
@@ -74,6 +79,7 @@ impl ProjectionAdmission {
         }
         Ok(())
     }
+
     fn properties(
         &mut self,
         schema: &Map,
@@ -88,6 +94,7 @@ impl ProjectionAdmission {
         }
         Ok(())
     }
+
     fn references<'a>(
         &mut self,
         source: &Source<'a, '_>,
@@ -110,6 +117,7 @@ impl ProjectionAdmission {
         }
         Ok(())
     }
+
     fn children<'a>(
         &mut self,
         source: &Source<'a, '_>,
@@ -129,6 +137,7 @@ impl ProjectionAdmission {
 
         self.branches(source, limits, pending)
     }
+
     fn branches<'a>(
         &mut self,
         source: &Source<'a, '_>,
@@ -149,6 +158,7 @@ impl ProjectionAdmission {
         }
         Ok(())
     }
+
     fn child(
         &mut self,
         parent: &JsonPointer,

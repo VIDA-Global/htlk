@@ -24,7 +24,9 @@ use std::{
 };
 use support::store::TestStore as SqliteStore;
 use support::{catalogs, native_compiler};
+
 struct Policy;
+
 impl RuntimePolicy for Policy {
     fn authorize(&self, c: &HostContext, _: Authorization<'_>) -> Result<(), RuntimeFailure> {
         if c.principal() == "alice" {
@@ -33,6 +35,7 @@ impl RuntimePolicy for Policy {
             Err(RuntimeFailure::new(FailureCode::Policy))
         }
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -43,15 +46,19 @@ impl RuntimePolicy for Policy {
         Ok(SecurityLabels::new(vec!["private".into()], &Limits::default()).unwrap())
     }
 }
+
 struct Clock(AtomicI64);
+
 impl CoordinatorClock for Clock {
     fn now_ms(&self) -> Result<i64, RuntimeFailure> {
         Ok(self.0.load(Ordering::SeqCst))
     }
 }
+
 fn context(name: &str) -> HostContext {
     HostContext::new(name.into(), &Limits::default()).unwrap()
 }
+
 async fn setup() -> (
     Arc<Runtime>,
     ExecutionEngine,
@@ -103,6 +110,7 @@ async fn setup() -> (
         .run_id;
     (runtime, engine, clock, run, store)
 }
+
 async fn open(runtime: &Runtime, run: &RunId) -> htlk::runtime::identity::WaitId {
     for _ in 0..1000 {
         let view = runtime.inspect_run(&context("alice"), run).await.unwrap();
@@ -113,6 +121,7 @@ async fn open(runtime: &Runtime, run: &RunId) -> htlk::runtime::identity::WaitId
     }
     panic!("wait did not open")
 }
+
 async fn terminal(runtime: &Runtime, run: &RunId) -> RunStatus {
     for _ in 0..1000 {
         let view = runtime.inspect_run(&context("alice"), run).await.unwrap();
@@ -123,6 +132,7 @@ async fn terminal(runtime: &Runtime, run: &RunId) -> RunStatus {
     }
     panic!("run did not terminate")
 }
+
 #[test]
 fn parked_waits_release_the_only_execution_slot() {
     actix::System::new().block_on(async {
@@ -302,6 +312,7 @@ fn reply_type_policy_and_idempotency_are_checked_without_holding_workers() {
         );
     })
 }
+
 #[test]
 fn cancellation_closes_waits_and_expiry_is_not_an_approval_or_success() {
     actix::System::new().block_on(async {

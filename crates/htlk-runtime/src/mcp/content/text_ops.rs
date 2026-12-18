@@ -2,6 +2,7 @@
 use super::*;
 #[cfg(test)]
 mod tests;
+
 pub(super) fn join_text(
     arguments: &[A],
     _: &NativeCallContext<'_>,
@@ -12,6 +13,7 @@ pub(super) fn join_text(
     let output = join(values, separator, meter)?;
     Ok(V::Present(meter.copy_value(&Value::Text(output))?))
 }
+
 fn join(values: &[Value], separator: &str, meter: &mut EvaluationMeter<'_>) -> Result<String, E> {
     meter.visit(values.len() as u64)?;
     let size = joined_size(values, separator)?;
@@ -29,6 +31,7 @@ fn join(values: &[Value], separator: &str, meter: &mut EvaluationMeter<'_>) -> R
     }
     Ok(output)
 }
+
 fn joined_size(values: &[Value], separator: &str) -> Result<usize, E> {
     let mut size = separator
         .len()
@@ -41,6 +44,7 @@ fn joined_size(values: &[Value], separator: &str) -> Result<usize, E> {
     }
     Ok(size)
 }
+
 fn check_size(size: usize, limits: &Limits) -> Result<(), E> {
     let header = match size {
         0..=23 => 1,
@@ -57,6 +61,7 @@ fn check_size(size: usize, limits: &Limits) -> Result<(), E> {
     }
     Ok(())
 }
+
 pub(super) fn text_contains(
     arguments: &[A],
     _: &NativeCallContext<'_>,
@@ -67,6 +72,7 @@ pub(super) fn text_contains(
     meter.charge(input.len().saturating_add(needle.len()) as u64)?;
     Ok(V::Present(Value::Bool(input.contains(needle))))
 }
+
 pub(super) fn regex_capture(
     arguments: &[A],
     _: &NativeCallContext<'_>,
@@ -83,6 +89,7 @@ pub(super) fn regex_capture(
     let expression = crate::evaluate::compile_regex_for_match(pattern, flags, meter)?;
     capture(input, expression, index, meter)
 }
+
 fn capture_args(arguments: &[A]) -> Result<(&str, &str, usize), E> {
     let expression = value(arguments, 1)?;
     let pattern = text(field(expression, "pattern")?)?;
@@ -93,6 +100,7 @@ fn capture_args(arguments: &[A]) -> Result<(&str, &str, usize), E> {
     let index = usize::try_from(*index).map_err(|_| E::InvalidProjection)?;
     Ok((pattern, flags, index))
 }
+
 fn capture(
     input: &str,
     expression: regex::Regex,

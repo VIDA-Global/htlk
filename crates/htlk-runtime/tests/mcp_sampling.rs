@@ -26,13 +26,16 @@ use test_store::TestStore as SqliteStore;
 fn doc(raw: &str) -> JsonDocument {
     JsonDocument::new(raw.as_bytes(), &Limits::default()).unwrap()
 }
+
 fn field<'a>(value: &'a Value, key: &str) -> &'a Value {
     let Value::Map(fields) = value else {
         panic!()
     };
     fields.get(key).unwrap()
 }
+
 struct Policy;
+
 impl McpClientAuthorizer for Policy {
     fn authorize(
         &self,
@@ -46,6 +49,7 @@ impl McpClientAuthorizer for Policy {
         }
     }
 }
+
 struct Model {
     calls: AtomicUsize,
     completed: tokio::sync::mpsc::Sender<Digest>,
@@ -53,6 +57,7 @@ struct Model {
     interrupt_after_completion: bool,
     ambiguous_stdio: bool,
 }
+
 impl McpClientHandler for Model {
     fn handle<'a>(
         &'a self,
@@ -193,8 +198,11 @@ impl McpClientHandler for Model {
         })
     }
 }
+
 struct Peer(std::process::Child);
+
 struct WrongService;
+
 impl McpClientHandler for WrongService {
     fn handle<'a>(
         &'a self,
@@ -204,6 +212,7 @@ impl McpClientHandler for WrongService {
         panic!("combined request dispatched to a partial service")
     }
 }
+
 impl Drop for Peer {
     fn drop(&mut self) {
         let _ = self.0.kill();

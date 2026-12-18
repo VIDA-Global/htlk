@@ -21,6 +21,7 @@ pub struct JsonDocument {
     bytes: Vec<u8>,
     value: Value,
 }
+
 impl JsonDocument {
     /// Parses bounded authored JSON and normalizes it to JCS.
     ///
@@ -49,6 +50,7 @@ impl JsonDocument {
         let bytes = encode_json(&value, limits)?;
         Ok(Self { bytes, value })
     }
+
     /// Requires exact canonical JCS input; does not silently repair stored bytes.
     ///
     /// # Errors
@@ -60,6 +62,7 @@ impl JsonDocument {
         }
         Ok(result)
     }
+
     /// Explicitly crosses from native values to external JSON. Integral safe
     /// floats become native integers on the decoded side of this boundary.
     ///
@@ -69,14 +72,17 @@ impl JsonDocument {
         let bytes = encode_json(value, limits)?;
         Self::decode(&bytes, limits)
     }
+
     /// Borrows exact canonical JSON bytes.
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes
     }
+
     /// Borrows the normalized JSON value representation.
     pub fn value(&self) -> &Value {
         &self.value
     }
+
     /// Computes raw SHA-256 of JCS bytes, without an HTLK record prefix.
     pub fn digest(&self) -> Digest {
         hash_bytes(&self.bytes)
@@ -122,11 +128,13 @@ pub enum JsonError {
     /// String serialization failed independently of a tracked output limit.
     Serialization,
 }
+
 impl From<htlk_cbor::Error> for JsonError {
     fn from(e: htlk_cbor::Error) -> Self {
         Self::Codec(e)
     }
 }
+
 impl fmt::Display for JsonError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -141,6 +149,7 @@ impl fmt::Display for JsonError {
         }
     }
 }
+
 impl JsonError {
     fn description_text(&self) -> &'static str {
         match self {
@@ -153,6 +162,7 @@ impl JsonError {
         }
     }
 }
+
 impl std::error::Error for JsonError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
@@ -161,9 +171,11 @@ impl std::error::Error for JsonError {
         }
     }
 }
+
 fn allocation(_: std::collections::TryReserveError) -> JsonError {
     JsonError::AllocationFailed
 }
+
 fn check(n: usize, max: usize, limit: LimitKind) -> Result<(), JsonError> {
     if n > max {
         Err(JsonError::LimitExceeded { limit, maximum: max })
@@ -171,6 +183,7 @@ fn check(n: usize, max: usize, limit: LimitKind) -> Result<(), JsonError> {
         Ok(())
     }
 }
+
 fn add(a: usize, b: usize, max: usize, limit: LimitKind) -> Result<usize, JsonError> {
     let n = a
         .checked_add(b)
@@ -178,13 +191,16 @@ fn add(a: usize, b: usize, max: usize, limit: LimitKind) -> Result<usize, JsonEr
     check(n, max, limit)?;
     Ok(n)
 }
+
 struct Accounting<'a> {
     limits: &'a Limits,
 }
+
 impl<'a> Accounting<'a> {
     fn new(limits: &'a Limits) -> Self {
         Self { limits }
     }
+
     fn enter(&mut self, depth: usize) -> Result<(), JsonError> {
         check(depth, self.limits.max_depth, LimitKind::Depth)
     }
@@ -195,6 +211,7 @@ struct Parser<'a> {
     pos: usize,
     budget: Accounting<'a>,
 }
+
 impl Parser<'_> {
     fn space(&mut self) {
         while self
@@ -205,9 +222,11 @@ impl Parser<'_> {
             self.pos += 1;
         }
     }
+
     fn syntax(&self) -> JsonError {
         JsonError::Syntax { offset: self.pos }
     }
+
     fn eat(&mut self, b: u8) -> Result<(), JsonError> {
         self.space();
         if self.bytes.get(self.pos) != Some(&b) {
@@ -216,6 +235,7 @@ impl Parser<'_> {
         self.pos += 1;
         Ok(())
     }
+
     fn value(&mut self, depth: usize) -> Result<Value, JsonError> {
         self.budget.enter(depth)?;
         self.space();
@@ -230,6 +250,7 @@ impl Parser<'_> {
             _ => Err(self.syntax()),
         }
     }
+
     fn word(&mut self, word: &[u8], value: Value) -> Result<Value, JsonError> {
         if !self.bytes[self.pos..].starts_with(word) {
             return Err(self.syntax());
@@ -237,6 +258,7 @@ impl Parser<'_> {
         self.pos += word.len();
         Ok(value)
     }
+
     #[inline(never)]
     fn list(&mut self, depth: usize) -> Result<Value, JsonError> {
         self.eat(b'[')?;
@@ -259,6 +281,7 @@ impl Parser<'_> {
         }
         Ok(Value::Array(values))
     }
+
     #[inline(never)]
     fn object(&mut self, depth: usize) -> Result<Value, JsonError> {
         self.eat(b'{')?;
@@ -284,6 +307,7 @@ impl Parser<'_> {
         entries.extend(fields);
         Ok(Value::Map(Map::try_from_entries(entries)?))
     }
+
     fn member(
         &mut self,
         fields: &mut BTreeMap<String, Value>,
@@ -300,6 +324,7 @@ impl Parser<'_> {
         fields.insert(key, self.value(depth)?);
         Ok(())
     }
+
     // Scan/validate escapes and decoded byte length before serde allocates the
     // decoded string. The enclosing input was already bounded and UTF-8 checked.
     fn string(&mut self) -> Result<String, JsonError> {
@@ -335,6 +360,7 @@ impl Parser<'_> {
         serde_json::from_slice(&self.bytes[start..self.pos])
             .map_err(|_| JsonError::Syntax { offset: start })
     }
+
     fn escape_length(&mut self) -> Result<usize, JsonError> {
         self.pos += 1;
         match self.bytes.get(self.pos) {
@@ -349,6 +375,7 @@ impl Parser<'_> {
             _ => Err(self.syntax()),
         }
     }
+
     fn unicode_escape(&mut self) -> Result<char, JsonError> {
         let high = self.hex4()?;
         if !(0xd800..=0xdbff).contains(&high) {
@@ -365,6 +392,7 @@ impl Parser<'_> {
         char::from_u32(0x10000 + ((high - 0xd800) << 10) + low - 0xdc00)
             .ok_or_else(|| self.syntax())
     }
+
     fn hex4(&mut self) -> Result<u32, JsonError> {
         let mut n = 0;
         for _ in 0..4 {
@@ -380,6 +408,7 @@ impl Parser<'_> {
         }
         Ok(n)
     }
+
     fn number(&mut self) -> Result<Value, JsonError> {
         let start = self.pos;
         self.mantissa()?;
@@ -390,6 +419,7 @@ impl Parser<'_> {
         let number = token.parse::<f64>().map_err(|_| JsonError::UnsafeNumber)?;
         native_number(number)
     }
+
     fn mantissa(&mut self) -> Result<(), JsonError> {
         if self.bytes.get(self.pos) == Some(&b'-') {
             self.pos += 1;
@@ -415,6 +445,7 @@ impl Parser<'_> {
         }
         Ok(())
     }
+
     fn exponent(&mut self) -> Result<i64, JsonError> {
         let mut exponent = 0i64;
         if self
@@ -495,6 +526,7 @@ fn check_integral_token(mantissa: &[u8], exponent: i64) -> Result<(), JsonError>
     }
     Ok(())
 }
+
 fn native_number(n: f64) -> Result<Value, JsonError> {
     if !n.is_finite() {
         return Err(JsonError::UnsafeNumber);
@@ -516,6 +548,7 @@ struct Output {
     maximum: usize,
     failure: Option<JsonError>,
 }
+
 impl io::Write for Output {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         let result = (|| {
@@ -542,19 +575,23 @@ impl io::Write for Output {
             },
         }
     }
+
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
     }
 }
+
 impl Output {
     fn append(&mut self, bytes: &[u8]) -> Result<(), JsonError> {
         io::Write::write_all(self, bytes)
             .map_err(|_| self.failure.take().unwrap_or(JsonError::Serialization))
     }
+
     fn string(&mut self, s: &str) -> Result<(), JsonError> {
         serde_json::to_writer(&mut *self, s)
             .map_err(|_| self.failure.take().unwrap_or(JsonError::Serialization))
     }
+
     fn value(
         &mut self,
         v: &Value,
@@ -573,6 +610,7 @@ impl Output {
             Value::Map(values) => self.object(values, budget, depth),
         }
     }
+
     fn boolean(&mut self, flag: bool) -> Result<(), JsonError> {
         self.append(if flag {
             b"true"
@@ -580,10 +618,12 @@ impl Output {
             b"false"
         })
     }
+
     fn number(&mut self, n: f64) -> Result<(), JsonError> {
         native_number(n)?;
         self.append(ryu_js::Buffer::new().format_finite(n).as_bytes())
     }
+
     #[inline(never)]
     fn list(
         &mut self,
@@ -600,6 +640,7 @@ impl Output {
         }
         self.append(b"]")
     }
+
     #[inline(never)]
     fn object(
         &mut self,
@@ -621,6 +662,7 @@ impl Output {
         self.append(b"}")
     }
 }
+
 impl Output {
     fn sorted_entries<'a>(&self, values: &'a Map) -> Result<Vec<(&'a str, &'a Value)>, JsonError> {
         // Even the smallest JSON member needs bytes. Preflight before allocating
@@ -640,6 +682,7 @@ impl Output {
         Ok(entries)
     }
 }
+
 fn encode_json(v: &Value, limits: &Limits) -> Result<Vec<u8>, JsonError> {
     limits.validate()?;
     let mut out = Output {

@@ -1,5 +1,6 @@
 //! Calendar and offset checks retain the full fractional precision for ordering.
 use super::McpTaskError;
+
 // Normalized full-precision fractional spelling preserves timestamp ordering even
 // beyond clock nanosecond precision. Trailing zeros have no semantic significance.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -7,6 +8,7 @@ pub(super) struct Timestamp {
     seconds: i64,
     fraction: String,
 }
+
 impl Timestamp {
     pub(super) fn nanos(&self) -> i128 {
         let mut nanos = 0i128;
@@ -17,6 +19,7 @@ impl Timestamp {
         i128::from(self.seconds) * 1_000_000_000 + nanos
     }
 }
+
 // RFC3339 with calendar validation and timezone offsets.
 // No network date parser, locale dependence or unchecked server-time arithmetic.
 pub(super) fn timestamp(input: &str) -> Result<Timestamp, McpTaskError> {
@@ -31,6 +34,7 @@ pub(super) fn timestamp(input: &str) -> Result<Timestamp, McpTaskError> {
         fraction,
     })
 }
+
 fn check_layout(input: &str) -> Result<(), McpTaskError> {
     let bad = || McpTaskError::InvalidResponse;
     let b = input.as_bytes();
@@ -46,12 +50,14 @@ fn check_layout(input: &str) -> Result<(), McpTaskError> {
     }
     Ok(())
 }
+
 fn number(digits: &[u8]) -> Result<i64, McpTaskError> {
     if !digits.iter().all(u8::is_ascii_digit) {
         return Err(McpTaskError::InvalidResponse);
     }
     Ok(digits.iter().fold(0, |n, b| n * 10 + i64::from(b - b'0')))
 }
+
 fn calendar(input: &str) -> Result<i64, McpTaskError> {
     let b = input.as_bytes();
     let year = number(&b[..4])?;
@@ -74,6 +80,7 @@ fn calendar(input: &str) -> Result<i64, McpTaskError> {
     let days = era * 146097 + doe - 719468;
     Ok(days)
 }
+
 fn month_length(year: i64, month: i64) -> Result<i64, McpTaskError> {
     let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
     let days = match month {
@@ -90,6 +97,7 @@ fn month_length(year: i64, month: i64) -> Result<i64, McpTaskError> {
     };
     Ok(days)
 }
+
 fn clock(input: &str) -> Result<i64, McpTaskError> {
     let b = input.as_bytes();
     let hour = number(&b[11..13])?;
@@ -100,6 +108,7 @@ fn clock(input: &str) -> Result<i64, McpTaskError> {
     }
     Ok(hour * 3600 + minute * 60 + second)
 }
+
 fn fraction(input: &str) -> Result<(String, usize), McpTaskError> {
     let Some(tail) = input[19..].strip_prefix('.') else {
         return Ok((String::new(), 19));
@@ -110,6 +119,7 @@ fn fraction(input: &str) -> Result<(String, usize), McpTaskError> {
     }
     Ok((tail[..digits].trim_end_matches('0').to_owned(), 20 + digits))
 }
+
 fn offset(zone: &[u8]) -> Result<i64, McpTaskError> {
     match zone {
         [b'Z' | b'z'] => Ok(0),

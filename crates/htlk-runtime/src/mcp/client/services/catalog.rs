@@ -2,6 +2,7 @@
 use super::*;
 #[cfg(test)]
 mod tests;
+
 impl McpClientSession {
     /// Lists one fully validated page of any catalog category. No operation is
     /// invoked and no descriptor is adopted. The item ceiling also applies to this
@@ -28,6 +29,7 @@ impl McpClientSession {
             .await?;
         self.catalog_page(kind, &document, response_bytes)
     }
+
     fn catalog_page(
         &self,
         kind: McpCatalogKind,
@@ -115,6 +117,7 @@ impl McpClientSession {
         Ok(catalog)
     }
 }
+
 fn descriptors(
     items: &[Value],
     descriptor_kind: McpDescriptorKind,
@@ -132,6 +135,7 @@ fn descriptors(
         .collect::<Result<Vec<_>, McpServiceError>>()?;
     Ok(descriptors)
 }
+
 fn stop_reason(error: McpServiceError) -> McpCatalogStop {
     if let McpServiceError::Local { failure, .. } = &error {
         match failure.code() {
@@ -142,11 +146,13 @@ fn stop_reason(error: McpServiceError) -> McpCatalogStop {
     }
     McpCatalogStop::Failed(error)
 }
+
 struct Budget {
     started: std::time::Instant,
     deadline: Duration,
     limits: McpCatalogLimits,
 }
+
 impl Budget {
     fn new(mut limits: McpCatalogLimits, client: &crate::mcp::client::McpClientLimits) -> Self {
         limits.pages = limits.pages.min(client.catalog_pages);
@@ -157,6 +163,7 @@ impl Budget {
             limits,
         }
     }
+
     fn active(&self, cancellation: &McpCancellation) -> Result<(), McpCatalogStop> {
         if cancellation.is_cancelled() {
             return Err(McpCatalogStop::Cancelled);
@@ -166,6 +173,7 @@ impl Budget {
         }
         Ok(())
     }
+
     fn next(
         &self,
         catalog: &McpCatalog,
@@ -196,6 +204,7 @@ impl Budget {
             ..limits.page
         })
     }
+
     fn accept(
         &self,
         catalog: &mut McpCatalog,

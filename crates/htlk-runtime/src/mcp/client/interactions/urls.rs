@@ -1,5 +1,6 @@
 //! URL consent and required-error registration have distinct evidence and authority.
 use super::*;
+
 impl McpInteractionHost {
     /// Lists authorized URL lifecycle addresses for event-driven or polling hosts.
     /// No URL or remote completion ID is disclosed by this page.
@@ -51,6 +52,7 @@ impl McpInteractionHost {
         }
         Ok(McpUrlPage { interactions, next })
     }
+
     /// Inspects the full protected URL and exact server/session identity before
     /// consent. Expiry, disconnect, human consent and server completion remain
     /// independently observable; this operation performs no navigation or retry.
@@ -70,6 +72,7 @@ impl McpInteractionHost {
         }
         Ok(record)
     }
+
     /// Submits an addressed URL consent decision using the inspected parameter
     /// digest. Callback replies use the existing callback ledger; requirements
     /// from an RPC error save only local consent, without sending a fabricated RPC
@@ -107,6 +110,7 @@ impl McpInteractionHost {
             reply_digest,
         })
     }
+
     fn check_consent(
         &self,
         actor: &HostContext,
@@ -133,6 +137,7 @@ impl McpInteractionHost {
             Some(&decision.result),
         )
     }
+
     async fn save_consent(
         &self,
         actor: &HostContext,
@@ -163,6 +168,7 @@ impl McpInteractionHost {
             .await
             .map_err(RuntimeFailure::from_store)
     }
+
     /// Inspects exact original URL-required error evidence. Later consent/completion
     /// cannot rewrite the error, grant retry authority or modify delivery facts.
     ///
@@ -201,6 +207,7 @@ impl McpInteractionHost {
         }
         Ok(record)
     }
+
     async fn url_record(
         &self,
         owner: &McpOwner,
@@ -217,6 +224,7 @@ impl McpInteractionHost {
             .await
             .map_err(RuntimeFailure::from_store)
     }
+
     fn authorize_url(
         &self,
         actor: &HostContext,
@@ -240,6 +248,7 @@ impl McpInteractionHost {
             },
         )
     }
+
     pub(in crate::mcp::client) async fn receive_url_required(
         &self,
         source: Source<'_>,
@@ -274,6 +283,7 @@ impl McpInteractionHost {
             .await
             .map_err(RuntimeFailure::from_store)
     }
+
     fn error_labels(
         &self,
         owner: &McpOwner,
@@ -317,6 +327,7 @@ impl McpInteractionHost {
         )?;
         self.required_labels(owner, server, &required, labels, origin.as_ref())
     }
+
     fn required_labels(
         &self,
         owner: &McpOwner,

@@ -76,6 +76,7 @@ pub enum McpWorkState {
     /// Local cancellation committed; outstanding work may still be uncertain.
     Cancelled,
 }
+
 impl McpWorkState {
     fn parse(value: &str) -> Result<Self, StoreError> {
         match value {
@@ -137,6 +138,7 @@ pub struct McpStoredInteraction {
     /// concurrency; it cannot publish a reply or refund the spent call.
     pub settlement_digest: Option<Digest>,
 }
+
 impl fmt::Debug for McpStoredInteraction {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("McpStoredInteraction")
@@ -201,6 +203,7 @@ pub struct McpLateReply {
     /// Union of original and late-result protection.
     pub labels: SecurityLabels,
 }
+
 impl fmt::Debug for McpLateReply {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("McpLateReply")
@@ -232,6 +235,7 @@ impl SqliteStore {
             Ok(ids)
         }).await.map_err(StoreError::from_worker)
     }
+
     /// Computes the bounded identity of a server request without reading values or
     /// granting authority. The receive transaction independently uses this domain.
     ///
@@ -318,10 +322,12 @@ fn checked_usage(db: &Db, owner: &McpOwner) -> Result<McpOwnerUsage, StoreError>
     }
     Ok(totals)
 }
+
 fn identity(domain: &str, mut values: Vec<Value>, limits: &Limits) -> Result<Digest, StoreError> {
     values.insert(0, Value::Text(format!("htlk.mcp-{domain}/1")));
     Ok(hash_bytes(&cbor::encode(&Value::Array(values), limits)?))
 }
+
 fn map(value: &Value) -> Result<&cbor::Map, StoreError> {
     if let Value::Map(map) = value {
         Ok(map)
@@ -329,9 +335,11 @@ fn map(value: &Value) -> Result<&cbor::Map, StoreError> {
         Err(StoreError::Invalid)
     }
 }
+
 fn field<'a>(map: &'a cbor::Map, name: &str) -> Result<&'a Value, StoreError> {
     map.get(name).ok_or(StoreError::Invalid)
 }
+
 fn bounded_blob(
     row: &rusqlite::Row<'_>,
     index: usize,

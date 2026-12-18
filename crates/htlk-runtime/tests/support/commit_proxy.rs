@@ -36,6 +36,7 @@ impl CommitProxy {
     pub fn start() -> Self {
         Self::with_fault(Fault::LostAck)
     }
+
     pub fn with_fault(fault: Fault) -> Self {
         let source: postgres::Config = std::env::var("HTLK_TEST_POSTGRES_URL")
             .unwrap()
@@ -201,16 +202,20 @@ impl CommitProxy {
             worker: Some(worker),
         }
     }
+
     pub fn connection(&self) -> &str {
         &self.connection
     }
+
     pub fn arm(&self) {
         self.armed.store(true, Ordering::Release);
     }
+
     pub fn observed_commit(&self) -> bool {
         self.committed.load(Ordering::Acquire)
     }
 }
+
 impl Drop for CommitProxy {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
@@ -220,6 +225,7 @@ impl Drop for CommitProxy {
         }
     }
 }
+
 fn packet(stream: &mut TcpStream) -> io::Result<Vec<u8>> {
     let mut header = [0; 4];
     stream.read_exact(&mut header)?;
@@ -232,6 +238,7 @@ fn packet(stream: &mut TcpStream) -> io::Result<Vec<u8>> {
     stream.read_exact(&mut result[4..])?;
     Ok(result)
 }
+
 fn quote(value: &str) -> String {
     format!("'{}'", value.replace('\\', "\\\\").replace('\'', "\\'"))
 }

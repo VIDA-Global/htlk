@@ -11,6 +11,7 @@ use std::fmt;
 pub struct JsonPointer {
     tokens: Vec<String>,
 }
+
 impl JsonPointer {
     /// Parses the plain RFC 6901 string form. Empty text selects the root; every
     /// nonempty pointer starts with `/`. No Unicode or percent normalization occurs.
@@ -42,6 +43,7 @@ impl JsonPointer {
         }
         Ok(Self { tokens })
     }
+
     /// Parses a URI fragment beginning with `#`. Percent decoding precedes JSON
     /// Pointer escape decoding; `+` remains a plus. Non-ASCII fragment characters
     /// must use UTF-8 percent encoding. A named anchor is not a JSON Pointer.
@@ -77,10 +79,12 @@ impl JsonPointer {
             .map_err(|e| JsonPointerError::InvalidUtf8 { offset: e.valid_up_to() })?;
         Self::new(text, limits)
     }
+
     /// Exact decoded reference tokens; an empty sequence selects the root.
     pub fn tokens(&self) -> &[String] {
         &self.tokens
     }
+
     /// Resolves a location in the supplied JSON document without copying values.
     /// Object keys are exact strings; arrays require canonical decimal indices.
     ///
@@ -90,6 +94,7 @@ impl JsonPointer {
     pub fn resolve<'a>(&self, document: &'a JsonDocument) -> Result<&'a Value, JsonPointerError> {
         self.resolve_value(document.value())
     }
+
     /// Resolves a canonical record location in an already bounded native wire view.
     /// Byte strings are valid leaf values, including external JSON document bytes.
     ///
@@ -154,6 +159,7 @@ fn array_index(token: &str, segment: usize) -> Result<usize, JsonPointerError> {
         .parse()
         .map_err(|_| JsonPointerError::MissingTarget { segment })
 }
+
 impl fmt::Display for JsonPointer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for token in &self.tokens {
@@ -169,6 +175,7 @@ impl fmt::Display for JsonPointer {
         Ok(())
     }
 }
+
 fn fragment_byte(bytes: &[u8], pos: &mut usize) -> Result<u8, JsonPointerError> {
     let offset = *pos;
     let b = bytes[offset];
@@ -209,6 +216,7 @@ fn fragment_byte(bytes: &[u8], pos: &mut usize) -> Result<u8, JsonPointerError> 
         Err(JsonPointerError::InvalidFragment { offset })
     }
 }
+
 fn hex(b: u8) -> Option<u8> {
     match b {
         b'0'..=b'9' => Some(b - b'0'),
@@ -217,6 +225,7 @@ fn hex(b: u8) -> Option<u8> {
         _ => None,
     }
 }
+
 fn check(n: usize, maximum: usize, limit: LimitKind) -> Result<(), JsonPointerError> {
     if n > maximum {
         Err(JsonPointerError::LimitExceeded { limit, maximum })
@@ -224,6 +233,7 @@ fn check(n: usize, maximum: usize, limit: LimitKind) -> Result<(), JsonPointerEr
         Ok(())
     }
 }
+
 fn allocation(_: std::collections::TryReserveError) -> JsonPointerError {
     JsonPointerError::AllocationFailed
 }
@@ -274,16 +284,19 @@ pub enum JsonPointerError {
     /// Fallible storage reservation failed.
     AllocationFailed,
 }
+
 impl From<htlk_cbor::Error> for JsonPointerError {
     fn from(e: htlk_cbor::Error) -> Self {
         Self::Codec(e)
     }
 }
+
 impl fmt::Display for JsonPointerError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "JSON Pointer error: {self:?}")
     }
 }
+
 impl std::error::Error for JsonPointerError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         if let Self::Codec(e) = self {

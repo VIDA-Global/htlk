@@ -14,10 +14,12 @@ pub(crate) struct ArtifactReader {
     policy: Arc<dyn RuntimePolicy>,
     limits: Limits,
 }
+
 impl ArtifactReader {
     pub(crate) fn new(store: SqliteStore, policy: Arc<dyn RuntimePolicy>, limits: Limits) -> Self {
         Self { store, policy, limits }
     }
+
     pub(crate) async fn read(
         &self,
         context: &HostContext,

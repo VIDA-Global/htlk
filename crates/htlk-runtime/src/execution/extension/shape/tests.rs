@@ -59,6 +59,7 @@ fn operand_node(name: &str, scope: &Scope) -> NodeFields {
 fn node(fields: NodeFields) -> Node {
     Node::new(fields, &Limits::default()).unwrap()
 }
+
 fn wire(id: &str, from: &str, to: &str) -> Edge {
     let port = || "value".parse().unwrap();
     Edge::new(

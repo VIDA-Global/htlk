@@ -23,6 +23,7 @@ pub struct NativeSchemaOptions {
     /// Native regex compiler size ceiling per pattern.
     pub max_regex_compiled_bytes: usize,
 }
+
 impl Default for NativeSchemaOptions {
     fn default() -> Self {
         let regex = crate::RegexOptions::default();
@@ -63,6 +64,7 @@ fn diagnostic_root<'a>(
     });
     Ok(original)
 }
+
 struct Preparation<'a> {
     catalog: &'a SchemaCatalog,
     options: NativeSchemaOptions,
@@ -70,6 +72,7 @@ struct Preparation<'a> {
     location: &'a mut Option<SchemaDiagnosticLocation>,
     projection: super::projection::ProjectionAdmission,
 }
+
 impl Preparation<'_> {
     fn documents(&mut self, uris: &[&str]) -> Result<BTreeMap<String, Json>, NativeSchemaError> {
         let mut documents = BTreeMap::new();
@@ -85,6 +88,7 @@ impl Preparation<'_> {
         }
         Ok(documents)
     }
+
     fn prepare(&mut self, uri: &str) -> Result<Json, NativeSchemaError> {
         let limits = self.limits;
         let document = self
@@ -114,12 +118,14 @@ impl Preparation<'_> {
         }
         Ok(native)
     }
+
     fn locate(&mut self, document: &JsonDocument, pointer: &JsonPointer) {
         *self.location = Some(SchemaDiagnosticLocation {
             document: document.digest(),
             pointer: pointer.clone(),
         });
     }
+
     fn check(
         &mut self,
         document: &JsonDocument,
@@ -144,6 +150,7 @@ impl Preparation<'_> {
         })?;
         Ok(())
     }
+
     fn rewrite(
         &mut self,
         map: &mut serde_json::Map<String, Json>,
@@ -194,6 +201,7 @@ impl Preparation<'_> {
         Ok(())
     }
 }
+
 impl NativeSchemas {
     /// Borrow an original document by an already compiled retrieval root.
     /// This lookup never resolves a URI externally.
@@ -234,6 +242,7 @@ impl NativeSchemas {
         paths.sort_unstable();
         Ok(paths)
     }
+
     /// Compiles all supplied schema documents without filesystem/network retrieval.
     /// Validates standard keyword shapes, supported vocabularies and regex limits.
     ///
@@ -247,6 +256,7 @@ impl NativeSchemas {
     ) -> Result<Self, NativeSchemaError> {
         Self::compile_diagnostic(catalog, options, limits).map_err(|diagnostic| diagnostic.error)
     }
+
     /// Compiles with original schema-document/pointer locations on failures.
     ///
     /// # Errors
@@ -260,6 +270,7 @@ impl NativeSchemas {
         Self::compile_at(catalog, options, limits, &mut location)
             .map_err(|error| NativeSchemaDiagnostic { location, error })
     }
+
     fn compile_at(
         catalog: &SchemaCatalog,
         options: NativeSchemaOptions,
@@ -282,6 +293,7 @@ impl NativeSchemas {
         .documents(&uris)?;
         Self::compile_roots(catalog, options, limits, location, &documents)
     }
+
     fn compile_roots(
         catalog: &SchemaCatalog,
         options: NativeSchemaOptions,
@@ -338,6 +350,7 @@ impl NativeSchemas {
             catalog: catalog.clone(),
         })
     }
+
     /// Validates a JSON instance without mutating it or inserting defaults.
     ///
     /// # Errors
@@ -362,6 +375,7 @@ impl NativeSchemas {
             },
         }
     }
+
     /// Applies JSON numeric semantics to a native value through a bounded temporary
     /// JSON representation; the caller's native integer/float/absence data is unchanged.
     ///
@@ -379,6 +393,7 @@ impl NativeSchemas {
             limits,
         )
     }
+
     /// Confirms the draft's callable-root admission rule: an explicit object
     /// constraint at the root or along a direct static reference chain.
     ///
@@ -396,10 +411,12 @@ impl NativeSchemas {
             Err(NativeSchemaError::ObjectRootRequired)
         }
     }
+
     /// Original JCS identity of a compiled retrieval root.
     pub fn document_digest(&self, root_uri: &str) -> Option<Digest> {
         self.roots.get(root_uri).map(|r| r.digest)
     }
+
     /// Validates a schema-typed native value at its prescribed embedded root,
     /// preserving the original native representation.
     ///
@@ -417,6 +434,7 @@ impl NativeSchemas {
             .ok_or(NativeSchemaError::UnknownRoot)?;
         self.validate_value(uri, value, limits)
     }
+
     /// Validates bounded JSON against a prescribed immutable schema root.
     ///
     /// # Errors
@@ -433,10 +451,12 @@ impl NativeSchemas {
             .ok_or(NativeSchemaError::UnknownRoot)?;
         self.validate(uri, value, limits)
     }
+
     /// Whether a digest identifies a compiled prescribed schema root.
     pub fn has_schema_type(&self, schema: &Digest) -> bool {
         self.schema_types.contains_key(schema)
     }
+
     pub(crate) fn projection_hint(
         &self,
         schema: &Digest,
@@ -449,6 +469,7 @@ impl NativeSchemas {
             .ok_or(NativeSchemaError::UnknownRoot)?;
         super::hints::projection_hint(&self.catalog, uri, path, limits)
     }
+
     /// Writes native evaluation annotations for an already valid root instance.
     /// Runtime integrations supply a bounded writer and meter value conversion.
     ///
@@ -474,6 +495,7 @@ impl NativeSchemas {
         serde_json::to_writer(output, &evaluation.hierarchical())
             .map_err(|_| NativeSchemaError::EngineFailure)
     }
+
     /// Native implementation/profile identity (not a hash of caller-supplied schemas).
     ///
     /// # Errors
@@ -496,10 +518,12 @@ fn parse(document: &JsonDocument, limits: &Limits) -> Result<Json, NativeSchemaE
     deserializer.disable_recursion_limit();
     Json::deserialize(&mut deserializer).map_err(|_| NativeSchemaError::EngineFailure)
 }
+
 struct PlanSize<'a> {
     total: usize,
     limits: &'a Limits,
 }
+
 impl std::io::Write for PlanSize<'_> {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         self.total = self
@@ -511,10 +535,12 @@ impl std::io::Write for PlanSize<'_> {
         }
         Ok(bytes.len())
     }
+
     fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
     }
 }
+
 fn internal_uri(uri: &str) -> String {
     format!("urn:htlk:native-schema:{}", hash_bytes(uri.as_bytes()))
 }
@@ -553,6 +579,7 @@ fn check_vocabulary(v: &Value) -> Result<(), NativeSchemaError> {
     }
     Ok(())
 }
+
 fn check_profile(value: &Value, options: NativeSchemaOptions) -> Result<(), NativeSchemaError> {
     let Value::Map(m) = value else {
         return Ok(());
@@ -570,6 +597,7 @@ fn check_profile(value: &Value, options: NativeSchemaOptions) -> Result<(), Nati
     }
     Ok(())
 }
+
 fn pattern_limit(pattern: &str, options: NativeSchemaOptions) -> Result<(), NativeSchemaError> {
     if pattern.len() > options.max_pattern_bytes {
         return Err(NativeSchemaError::PatternLimit);
@@ -589,6 +617,7 @@ fn pattern_limit(pattern: &str, options: NativeSchemaOptions) -> Result<(), Nati
         .map_err(|_| NativeSchemaError::InvalidSchema)?;
     Ok(())
 }
+
 fn standard_keyword(key: &str) -> bool {
     matches!(
         key,
@@ -651,6 +680,7 @@ fn standard_keyword(key: &str) -> bool {
             | "contentSchema"
     )
 }
+
 fn object_root(
     catalog: &SchemaCatalog,
     root_uri: &str,
@@ -696,6 +726,7 @@ fn object_root(
         value = target.value();
     }
 }
+
 fn engine_error(error: &jsonschema::ValidationError<'_>) -> Result<(), NativeSchemaError> {
     use jsonschema::error::ValidationErrorKind as K;
     match error.kind() {
@@ -715,7 +746,9 @@ fn engine_error(error: &jsonschema::ValidationError<'_>) -> Result<(), NativeSch
         _ => Ok(()),
     }
 }
+
 struct NoRetrieval;
+
 impl jsonschema::Retrieve for NoRetrieval {
     fn retrieve(
         &self,
@@ -735,6 +768,7 @@ pub struct SchemaDiagnosticLocation {
     /// Schema location within the original document.
     pub pointer: JsonPointer,
 }
+
 /// Redacted native schema admission failure with an original canonical location.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NativeSchemaDiagnostic {
@@ -743,16 +777,19 @@ pub struct NativeSchemaDiagnostic {
     /// Underlying native schema failure.
     pub error: NativeSchemaError,
 }
+
 impl fmt::Display for NativeSchemaDiagnostic {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "schema at {:?}: {}", self.location, self.error)
     }
 }
+
 impl std::error::Error for NativeSchemaDiagnostic {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         Some(&self.error)
     }
 }
+
 /// Native validation failures contain no submitted schema/instance contents.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -782,26 +819,31 @@ pub enum NativeSchemaError {
     /// Backend failure, distinct from ordinary invalid instance data.
     EngineFailure,
 }
+
 impl From<JsonError> for NativeSchemaError {
     fn from(e: JsonError) -> Self {
         Self::Json(e)
     }
 }
+
 impl From<crate::TypeError> for NativeSchemaError {
     fn from(e: crate::TypeError) -> Self {
         Self::Type(e)
     }
 }
+
 impl From<SchemaResourceError> for NativeSchemaError {
     fn from(e: SchemaResourceError) -> Self {
         Self::Resources(e)
     }
 }
+
 impl fmt::Display for NativeSchemaError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "native schema validation: {self:?}")
     }
 }
+
 impl std::error::Error for NativeSchemaError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {

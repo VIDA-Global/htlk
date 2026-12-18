@@ -26,18 +26,22 @@ library!("htlk.mcp-validation","validation.rs",
         boolean(super::schema::valid(x,text(a,1,m)?,c,m)?)
     };
 );
+
 fn extraction(a: &[Arg]) -> Result<&Value, E> {
     field(value(a, 0)?, "extraction")
 }
+
 fn selected(a: &[Arg]) -> Result<Option<&Value>, E> {
     Ok(object(extraction(a)?)?.get("selected_candidate_id"))
 }
+
 fn candidates(a: &[Arg]) -> Result<&[Value], E> {
     let Value::Array(xs) = field(extraction(a)?, "candidates")? else {
         return Err(E::OperandType);
     };
     Ok(xs)
 }
+
 fn origin<'a>(a: &'a [Arg], m: &mut Meter<'_>) -> Result<Option<&'a str>, E> {
     let Some(id) = selected(a)? else {
         return Ok(None);
@@ -51,6 +55,7 @@ fn origin<'a>(a: &'a [Arg], m: &mut Meter<'_>) -> Result<Option<&'a str>, E> {
     }
     Err(E::InvalidProjection)
 }
+
 fn source_origin<'a>(x: &'a Value, m: &mut Meter<'_>) -> Result<Option<&'a str>, E> {
     let Value::Array(sources) = field(x, "sources")? else {
         return Err(E::OperandType);
@@ -66,12 +71,14 @@ fn source_origin<'a>(x: &'a Value, m: &mut Meter<'_>) -> Result<Option<&'a str>,
     }
     Ok(text.then_some("text"))
 }
+
 fn declared(a: &[Arg]) -> Result<&str, E> {
     as_text(field(
         field(field(value(a, 0)?, "validation")?, "declared_schema")?,
         "status",
     )?)
 }
+
 fn errors<'a>(a: &'a [Arg], m: &mut Meter<'_>) -> Result<Vec<&'a Value>, E> {
     let assessments = object(field(value(a, 0)?, "validation")?)?;
     m.visit(assessments.len() as u64)?;

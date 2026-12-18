@@ -3,6 +3,7 @@ use super::*;
 #[cfg(test)]
 mod tests;
 type Relation = Result<Match, ExpressionTypeError>;
+
 impl Checker<'_> {
     pub(super) fn compatible(
         &mut self,
@@ -23,6 +24,7 @@ impl Checker<'_> {
             _ => self.concrete(actual, expected, depth),
         }
     }
+
     // Visit all alternatives even when an earlier arm determines the outcome:
     // each comparison contributes to the work budget.
     fn source_union(&mut self, members: &[T], expected: &T, depth: usize) -> Relation {
@@ -68,6 +70,7 @@ impl Checker<'_> {
             _ => self.structural(actual, expected, depth),
         }
     }
+
     fn enumerations(&mut self, a: &[String], b: &[String]) -> Relation {
         let mut present = 0;
         for value in a {
@@ -109,6 +112,7 @@ impl Checker<'_> {
             _ => Ok(Match::Runtime),
         }
     }
+
     fn string_record(&mut self, builtin: P) -> Result<T, ExpressionTypeError> {
         let names = match builtin {
             P::Error => ["code", "message"],
@@ -122,6 +126,7 @@ impl Checker<'_> {
                 .collect(),
         ))
     }
+
     fn records(&mut self, a: &[(String, Port)], b: &[(String, Port)], depth: usize) -> Relation {
         let mut result = Match::Yes;
         for (name, wanted) in b {
@@ -134,6 +139,7 @@ impl Checker<'_> {
         }
         Ok(result)
     }
+
     fn record_field(&mut self, supplied: Option<&Port>, wanted: &Port, depth: usize) -> Relation {
         let Some(supplied) = supplied else {
             return Ok(if wanted.required() {
@@ -151,6 +157,7 @@ impl Checker<'_> {
         }
         Ok(Match::Yes)
     }
+
     fn record_to_map(&mut self, fields: &[(String, Port)], item: &T, depth: usize) -> Relation {
         for (_, port) in fields {
             if self.compatible(port.value_type(), item, depth + 1)? == Match::Never
@@ -198,6 +205,7 @@ impl Checker<'_> {
         self.compatible(ar.value_type(), br.value_type(), depth + 1)
     }
 }
+
 fn json_relation(actual: &T) -> Match {
     match actual.kind() {
         K::Builtin(

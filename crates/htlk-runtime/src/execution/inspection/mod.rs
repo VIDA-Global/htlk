@@ -18,22 +18,27 @@ mod node;
 mod run;
 mod waits;
 use waits::{wait_records, wait_view};
+
 fn parsed<T: std::str::FromStr>(v: &Value, name: &str) -> Result<T, RuntimeError> {
     string(v, name)?.parse().map_err(RuntimeError::invariant)
 }
+
 fn optional_id<T: std::str::FromStr>(v: &Value, name: &str) -> Result<Option<T>, RuntimeError> {
     optional_text(v, name)?
         .map(|s| s.parse().map_err(RuntimeError::invariant))
         .transpose()
 }
+
 fn iteration(v: &Value) -> Result<Option<u64>, RuntimeError> {
     optional_number(v, "iteration")?
         .map(|n| u64::try_from(n).map_err(RuntimeError::invariant))
         .transpose()
 }
+
 fn unsigned(v: &Value, name: &str) -> Result<u64, RuntimeError> {
     u64::try_from(number(v, name)?).map_err(RuntimeError::invariant)
 }
+
 fn decisions(records: Vec<StoredRecord>) -> Vec<DecisionView> {
     records
         .into_iter()
@@ -43,6 +48,7 @@ fn decisions(records: Vec<StoredRecord>) -> Vec<DecisionView> {
         })
         .collect()
 }
+
 /// Host-visible typed input/approval request; evidence bytes require separate access.
 #[derive(Clone, Debug)]
 pub struct WaitView {
@@ -71,6 +77,7 @@ pub struct WaitView {
     /// Open/terminal disposition.
     pub state: String,
 }
+
 /// Durable run observation with derived blocked status.
 #[derive(Clone, Debug)]
 pub struct RunView {
@@ -103,6 +110,7 @@ pub struct RunView {
     /// Additive installation history.
     pub extensions: Vec<Value>,
 }
+
 /// Node occurrence observation. Returned IDs grant no value access.
 #[derive(Clone, Debug)]
 pub struct NodeView {
@@ -162,6 +170,7 @@ pub struct NodeView {
     /// Stored graph-visible failure.
     pub failure: Option<RuntimeFailure>,
 }
+
 /// Immutable public graph definitions and admitted use hierarchy.
 pub struct GraphView {
     /// Native admission is currently available, independently of historical display.
@@ -175,6 +184,7 @@ pub struct GraphView {
     /// Root/task/loop analysis use locations.
     pub scope_uses: Vec<htlk_analyzer::ScopeUse>,
 }
+
 /// Protected runtime scope-instance metadata; returned artifact IDs grant no access.
 #[derive(Clone, Debug)]
 pub struct ScopeView {
@@ -197,6 +207,7 @@ pub struct ScopeView {
     /// Fixed stored failure, if any.
     pub failure: Option<RuntimeFailure>,
 }
+
 /// One protected guard/binding decision. Values contain metadata, not raw artifacts.
 #[derive(Clone, Debug)]
 pub struct DecisionView {
@@ -205,6 +216,7 @@ pub struct DecisionView {
     /// Canonical persisted decision/protection/causal evidence.
     pub decision: Value,
 }
+
 /// An attempt's observable durable facts, separate from invocation lifecycle.
 #[derive(Clone, Debug)]
 pub struct AttemptView {
@@ -231,6 +243,7 @@ pub struct AttemptView {
     /// Trusted replay permission recorded with intent.
     pub replay_authorized: Option<bool>,
 }
+
 /// Bounded audit event summary, without raw arguments, responses or private values.
 #[derive(Clone, Debug)]
 pub struct HistoryEntry {
@@ -247,6 +260,7 @@ pub struct HistoryEntry {
     /// Changed authoritative record keys only.
     pub changed_records: Vec<RecordKey>,
 }
+
 /// One authorized history page, bounded by the store's journal byte/row allowance.
 #[derive(Clone, Debug)]
 pub struct HistoryPage {
@@ -255,6 +269,7 @@ pub struct HistoryPage {
     /// Exclusive sequence cursor; None ends this pass.
     pub next: Option<i64>,
 }
+
 impl Runtime {
     /// Inspects canonical graph definitions, profiles and admitted hierarchy.
     ///
@@ -298,12 +313,14 @@ impl Runtime {
         })
     }
 }
+
 fn optional_text(value: &Value, name: &str) -> Result<Option<String>, RuntimeError> {
     match map(value)?.get(name) {
         None | Some(Value::Null) => Ok(None),
         Some(value) => Ok(Some(text(value)?.into())),
     }
 }
+
 fn optional_number(value: &Value, name: &str) -> Result<Option<i64>, RuntimeError> {
     match map(value)?.get(name) {
         None | Some(Value::Null) => Ok(None),
@@ -311,6 +328,7 @@ fn optional_number(value: &Value, name: &str) -> Result<Option<i64>, RuntimeErro
         _ => Err(err()),
     }
 }
+
 fn optional_limits(
     value: &Value,
     limits: &cbor::Limits,
@@ -322,6 +340,7 @@ fn optional_limits(
         )),
     }
 }
+
 fn optional_failure(
     value: &Value,
     limits: &cbor::Limits,
@@ -333,6 +352,7 @@ fn optional_failure(
         )),
     }
 }
+
 async fn all(
     runtime: &Runtime,
     run: &RunId,

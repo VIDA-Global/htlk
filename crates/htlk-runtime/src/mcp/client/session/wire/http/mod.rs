@@ -14,6 +14,7 @@ pub(super) struct Http {
     session: Mutex<Option<String>>,
     streams: AtomicU64,
 }
+
 struct Acquisition<'a> {
     http: &'a Http,
     wire: &'a Wire,
@@ -21,6 +22,7 @@ struct Acquisition<'a> {
     request_id: Option<&'a McpRequestId>,
     complete: bool,
 }
+
 impl Drop for Acquisition<'_> {
     fn drop(&mut self) {
         if !self.complete {
@@ -33,6 +35,7 @@ impl Drop for Acquisition<'_> {
         }
     }
 }
+
 impl Http {
     pub fn new(
         url: String,
@@ -73,6 +76,7 @@ impl Http {
             streams: AtomicU64::new(0),
         })
     }
+
     fn concern(
         &self,
         wire: &Wire,
@@ -91,6 +95,7 @@ impl Http {
                 reason,
             });
     }
+
     async fn request(
         &self,
         method: reqwest::Method,
@@ -135,6 +140,7 @@ impl Http {
         }
         Ok(request)
     }
+
     fn base_request(
         &self,
         method: &reqwest::Method,
@@ -155,6 +161,7 @@ impl Http {
         }
         Ok(request)
     }
+
     fn check(
         &self,
         response: &Response,
@@ -208,6 +215,7 @@ impl Http {
         }
         self.check_session(response, initialize)
     }
+
     fn check_session(&self, response: &Response, initialize: bool) -> Result<(), RuntimeFailure> {
         if let Some(session) = response.headers().get("mcp-session-id") {
             let session = session
@@ -229,6 +237,7 @@ impl Http {
         }
         Ok(())
     }
+
     pub async fn control(&self, bytes: &[u8], wire: &Wire) -> Result<(), RuntimeFailure> {
         let mut response = self
             .request(reqwest::Method::POST, wire, None)
@@ -251,6 +260,7 @@ impl Http {
         }
         Ok(())
     }
+
     pub async fn exchange(
         &self,
         bytes: &[u8],
@@ -291,6 +301,7 @@ impl Http {
         )?;
         self.resume(response, wire, id).await
     }
+
     async fn resume(
         &self,
         response: Response,
@@ -322,6 +333,7 @@ impl Http {
         }
         Ok(())
     }
+
     async fn get(
         &self,
         cursor: Option<&str>,
@@ -345,6 +357,7 @@ impl Http {
             .await
             .map_err(FailureCode::McpTransport.redact())
     }
+
     pub async fn events(&self, wire: &Arc<Wire>) -> Result<(), RuntimeFailure> {
         let mut cursor: Option<String> = None;
         let mut retry = 1000;
@@ -368,6 +381,7 @@ impl Http {
             tokio::time::sleep(Duration::from_millis(retry)).await;
         }
     }
+
     pub async fn close(&self, wire: &Wire) {
         if self.session.lock().is_ok_and(|session| session.is_some())
             && let Ok(request) = self.request(reqwest::Method::DELETE, wire, None).await
@@ -392,6 +406,7 @@ fn resumable(
         result => result,
     }
 }
+
 fn destination(
     url: &str,
     headers: &BTreeMap<String, String>,

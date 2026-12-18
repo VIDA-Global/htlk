@@ -2,6 +2,7 @@ use super::*;
 use std::sync::Arc;
 
 struct At(i64);
+
 impl crate::clock::CoordinatorClock for At {
     fn now_ms(&self) -> Result<i64, crate::failure::RuntimeFailure> {
         Ok(self.0)

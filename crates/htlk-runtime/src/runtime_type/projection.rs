@@ -1,10 +1,12 @@
 //! Retain declaration alternatives separately from eligible value paths.
 use super::*;
+
 fn copy_type(ty: &T, meter: &mut EvaluationMeter<'_>) -> Result<T, Error> {
     let bytes = ty.encode(TypeContext::Value, meter.program_limits())?;
     meter.charge(bytes.len() as u64)?;
     Ok(ty.clone())
 }
+
 enum Selection<'a> {
     Present(&'a Value),
     Absent,
@@ -36,6 +38,7 @@ pub(crate) fn project(
     }
     walk(value, ty, path, schemas, meter)
 }
+
 fn walk(
     value: &Value,
     ty: &T,
@@ -66,11 +69,13 @@ fn walk(
     }
     meter.copy_value(value).map(ResultValue::Present)
 }
+
 fn schema_head(types: &[(T, bool)]) -> bool {
     types
         .iter()
         .any(|(ty, eligible)| *eligible && contains_schema_head(ty))
 }
+
 fn project_eligible(
     value: &Value,
     types: &[(T, bool)],
@@ -85,6 +90,7 @@ fn project_eligible(
         .collect::<Result<Vec<_>, _>>()?;
     project_schema_members(value, &eligible, path, schemas, meter)
 }
+
 fn contains_schema_head(ty: &T) -> bool {
     match ty.kind() {
         K::Schema(_) => true,
@@ -94,6 +100,7 @@ fn contains_schema_head(ty: &T) -> bool {
         _ => false,
     }
 }
+
 fn project_schema_members(
     value: &Value,
     members: &[T],
@@ -119,6 +126,7 @@ fn project_schema_members(
     }
     schema_result(present, absent, absence_error)
 }
+
 fn visit_member(
     value: &Value,
     member: &T,
@@ -128,6 +136,7 @@ fn visit_member(
     meter.visit(1)?;
     matches_type(value, member, schemas, meter, 0)
 }
+
 fn schema_result(
     present: Option<Value>,
     absent: bool,
@@ -149,6 +158,7 @@ struct Projection<'a, 's> {
     schemas: Option<&'s NativeSchemas>,
     step: &'s PathStep,
 }
+
 impl<'a> Projection<'a, '_> {
     fn children(
         &self,
@@ -165,6 +175,7 @@ impl<'a> Projection<'a, '_> {
         }
         Ok(out)
     }
+
     fn choose(
         &self,
         types: &[(T, bool)],
@@ -178,6 +189,7 @@ impl<'a> Projection<'a, '_> {
         }
         Ok(selection)
     }
+
     fn projected_types(
         &self,
         ty: &T,
@@ -203,6 +215,7 @@ impl<'a> Projection<'a, '_> {
             _ => self.child(ty, eligible, out, meter),
         }
     }
+
     fn builtin_children(
         &self,
         p: P,
@@ -216,6 +229,7 @@ impl<'a> Projection<'a, '_> {
         }
         Ok(())
     }
+
     fn child(
         &self,
         ty: &T,
@@ -258,6 +272,7 @@ impl<'a> Projection<'a, '_> {
             _ => Ok(Selection::Invalid),
         }
     }
+
     fn select_builtin(
         &self,
         p: P,
@@ -270,6 +285,7 @@ impl<'a> Projection<'a, '_> {
         };
         self.select(&record, meter, union_variant, depth + 1)
     }
+
     fn select_union(
         &self,
         types: &[T],
@@ -285,6 +301,7 @@ impl<'a> Projection<'a, '_> {
         }
         Ok(selection)
     }
+
     fn select_record(
         &self,
         fields: &[(String, Port)],
@@ -334,6 +351,7 @@ impl<'a> Projection<'a, '_> {
         })
     }
 }
+
 impl<'a> Selection<'a> {
     fn include(&mut self, next: Self) {
         match next {
@@ -343,6 +361,7 @@ impl<'a> Selection<'a> {
         }
     }
 }
+
 fn declared_field<'a>(
     fields: &'a [(String, Port)],
     name: &str,

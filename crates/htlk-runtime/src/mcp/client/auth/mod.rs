@@ -77,11 +77,13 @@ pub enum OAuthError {
     /// Access token has expired or no expiry was supplied; refresh/authorize first.
     Expired,
 }
+
 impl fmt::Display for OAuthError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "MCP OAuth {self:?}")
     }
 }
+
 impl std::error::Error for OAuthError {}
 
 /// Exact trusted scope for a credential. `server` is the host's compound server
@@ -92,6 +94,7 @@ pub struct CredentialBinding {
     principal: String,
     resource: Url,
 }
+
 impl CredentialBinding {
     /// Derives the server key from the exact compound identity using the same
     /// canonical digest as native sessions. Principal comes from trusted ownership.
@@ -107,11 +110,13 @@ impl CredentialBinding {
             .to_string();
         Self::new(server, principal, resource)
     }
+
     /// Constructs a bounded exact scope. Resource URLs must not contain userinfo,
     /// fragments, or query parameters. No parent-path audience widening is inferred.
     pub fn new(server: String, principal: String, resource: Url) -> Result<Self, OAuthError> {
         Self::with_identity_bytes(server, principal, resource, 4096)
     }
+
     /// Constructs an exact scope with a byte ceiling per identity.
     pub fn with_identity_bytes(
         server: String,
@@ -134,19 +139,23 @@ impl CredentialBinding {
             resource,
         })
     }
+
     /// Exact host server identity.
     pub fn server(&self) -> &str {
         &self.server
     }
+
     /// Exact host-authenticated principal.
     pub fn principal(&self) -> &str {
         &self.principal
     }
+
     /// Exact protected resource indicator and credential destination.
     pub fn resource(&self) -> &Url {
         &self.resource
     }
 }
+
 impl fmt::Debug for CredentialBinding {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("CredentialBinding([redacted])")
@@ -193,6 +202,7 @@ pub struct OAuthLimits {
     /// Host endpoint policy must still approve each HTTP URL.
     pub allow_http_loopback: bool,
 }
+
 /// Deployment bounds for OAuth discovery and authorization.
 #[derive(Clone, Debug)]
 pub struct OAuthCeilings {
@@ -209,6 +219,7 @@ pub struct OAuthCeilings {
     /// Deployment ceiling on pending authorization lifetime.
     pub max_authorization_lifetime: Duration,
 }
+
 impl Default for OAuthCeilings {
     fn default() -> Self {
         Self {
@@ -221,6 +232,7 @@ impl Default for OAuthCeilings {
         }
     }
 }
+
 impl Default for OAuthLimits {
     fn default() -> Self {
         Self {
@@ -233,10 +245,12 @@ impl Default for OAuthLimits {
         }
     }
 }
+
 impl OAuthLimits {
     pub(super) fn validate(&self) -> Result<(), OAuthError> {
         self.validate_with(&OAuthCeilings::default())
     }
+
     fn validate_with(&self, ceilings: &OAuthCeilings) -> Result<(), OAuthError> {
         let valid_time = |duration: Duration, maximum: Duration| {
             !duration.is_zero()
@@ -257,6 +271,7 @@ impl OAuthLimits {
         }
         Ok(())
     }
+
     fn json(&self) -> Limits {
         Limits {
             max_document_bytes: self.bytes,
@@ -273,6 +288,7 @@ pub struct OAuthRegistration {
     redirect: Url,
     authentication: OAuthClientAuthentication,
 }
+
 /// Token endpoint client authentication for pre-registered clients.
 pub enum OAuthClientAuthentication {
     /// Public client; PKCE remains mandatory.
@@ -282,6 +298,7 @@ pub enum OAuthClientAuthentication {
     /// Secret sent in the token request body, only when advertised by metadata.
     ClientSecretPost(String),
 }
+
 impl fmt::Debug for OAuthClientAuthentication {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
@@ -291,6 +308,7 @@ impl fmt::Debug for OAuthClientAuthentication {
         })
     }
 }
+
 impl OAuthRegistration {
     /// Validates exact registered issuer and redirect. Redirects may use HTTPS or
     /// numeric loopback HTTP; callback query/fragment and issuer query are forbidden.
@@ -302,6 +320,7 @@ impl OAuthRegistration {
     ) -> Result<Self, OAuthError> {
         Self::with_credential_bytes(issuer, client_id, redirect, authentication, 4096)
     }
+
     /// Validates a registration with a byte ceiling per credential field.
     pub fn with_credential_bytes(
         issuer: Url,
@@ -330,6 +349,7 @@ impl OAuthRegistration {
             authentication,
         })
     }
+
     fn check_urls(issuer: &Url, redirect: &Url) -> Result<(), OAuthError> {
         if !http_url(issuer)
             || issuer.query().is_some()
@@ -341,6 +361,7 @@ impl OAuthRegistration {
         }
         Ok(())
     }
+
     fn auth_method(&self) -> &str {
         match self.authentication {
             OAuthClientAuthentication::None => "none",
@@ -349,6 +370,7 @@ impl OAuthRegistration {
         }
     }
 }
+
 impl fmt::Debug for OAuthRegistration {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("OAuthRegistration([redacted])")
@@ -406,6 +428,7 @@ pub struct McpAuthenticationConcern {
     /// Structured local acquisition failure or HTTP challenge.
     pub reason: McpAuthenticationReason,
 }
+
 impl fmt::Debug for McpAuthenticationConcern {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("McpAuthenticationConcern")
@@ -416,6 +439,7 @@ impl fmt::Debug for McpAuthenticationConcern {
             .finish_non_exhaustive()
     }
 }
+
 /// Latest-value authentication subscription. Slow consumers detect loss through
 /// sequence gaps. The latest concern survives failed open/close and event overflow.
 pub type McpAuthenticationConcerns =
@@ -425,13 +449,16 @@ pub type McpAuthenticationConcerns =
 pub(super) struct AuthenticationMonitor(
     tokio::sync::watch::Sender<Option<Arc<McpAuthenticationConcern>>>,
 );
+
 impl AuthenticationMonitor {
     pub fn new() -> Self {
         Self(tokio::sync::watch::channel(None).0)
     }
+
     pub fn subscribe(&self) -> McpAuthenticationConcerns {
         self.0.subscribe()
     }
+
     pub fn record(&self, mut concern: McpAuthenticationConcern) {
         self.0.send_modify(|latest| {
             concern.sequence = latest.as_ref().map_or(1, |c| c.sequence.saturating_add(1));
@@ -439,16 +466,19 @@ impl AuthenticationMonitor {
         });
     }
 }
+
 impl OAuthChallenge {
     /// Authoritative requested scopes, which need not be a subset of metadata.
     pub fn scopes(&self) -> Option<&[String]> {
         self.scopes.as_deref()
     }
+
     /// Whether the resource specifically requested a scope step-up.
     pub fn is_insufficient_scope(&self) -> bool {
         self.insufficient_scope
     }
 }
+
 impl fmt::Debug for OAuthChallenge {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("OAuthChallenge([redacted])")
@@ -463,11 +493,13 @@ pub struct OAuthChallengeBudget {
     remaining: usize,
     seen: BTreeSet<[u8; 32]>,
 }
+
 impl OAuthChallengeBudget {
     /// Creates a finite budget from validated limits.
     pub fn new(limits: &OAuthLimits) -> Result<Self, OAuthError> {
         Self::with_ceilings(limits, &OAuthCeilings::default())
     }
+
     /// Checks the challenge budget against explicit host ceilings.
     pub fn with_ceilings(
         limits: &OAuthLimits,
@@ -479,6 +511,7 @@ impl OAuthChallengeBudget {
             seen: BTreeSet::new(),
         })
     }
+
     /// Consumes a challenge; repeated identical challenges fail immediately.
     pub fn admit(&mut self, challenge: &OAuthChallenge) -> Result<(), OAuthError> {
         let mut h = Sha256::new();
@@ -513,16 +546,19 @@ pub struct OAuthDiscovery {
     issuer_in_callback: bool,
     client_id: String,
 }
+
 impl OAuthDiscovery {
     /// Scopes selected from the challenge, otherwise protected-resource metadata.
     pub fn scopes(&self) -> Option<&[String]> {
         self.scopes.as_deref()
     }
+
     /// Exact trusted issuer, validated against both registration and AS metadata.
     pub fn issuer(&self) -> &Url {
         &self.issuer
     }
 }
+
 impl fmt::Debug for OAuthDiscovery {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("OAuthDiscovery([redacted])")
@@ -536,6 +572,7 @@ pub struct OAuthEntropy {
     state: [u8; 32],
     verifier: [u8; 32],
 }
+
 impl OAuthEntropy {
     /// Takes two independently generated CSPRNG outputs. Shape checks do not prove
     /// randomness; the host is responsible for their cryptographic generation.
@@ -546,6 +583,7 @@ impl OAuthEntropy {
         Ok(Self { state, verifier })
     }
 }
+
 impl fmt::Debug for OAuthEntropy {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("OAuthEntropy([redacted])")
@@ -562,12 +600,14 @@ pub struct OAuthPendingAuthorization {
     verifier: String,
     expires: Instant,
 }
+
 impl OAuthPendingAuthorization {
     /// Protected URL for host-controlled consent/navigation. Do not log it.
     pub fn authorization_url(&self) -> &Url {
         &self.url
     }
 }
+
 impl fmt::Debug for OAuthPendingAuthorization {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("OAuthPendingAuthorization([redacted])")
@@ -587,27 +627,33 @@ pub struct OAuthTokens {
     expires: Option<Instant>,
     expires_in: Option<Duration>,
 }
+
 impl OAuthTokens {
     /// Protected access-token secret, solely for host secret persistence.
     pub fn access_token(&self) -> &str {
         &self.access
     }
+
     /// Protected refresh-token secret, solely for host secret persistence.
     pub fn refresh_token(&self) -> Option<&str> {
         self.refresh.as_deref()
     }
+
     /// Granted scopes. Omitted scope inherits the request's scopes.
     pub fn scopes(&self) -> Option<&[String]> {
         self.scopes.as_deref()
     }
+
     /// AS-reported lifetime, measured conservatively from request dispatch.
     pub fn expires_in(&self) -> Option<Duration> {
         self.expires_in
     }
+
     /// Exact binding to use as part of the host persistence key.
     pub fn binding(&self) -> &CredentialBinding {
         &self.binding
     }
+
     /// Builds a sensitive Authorization header only for the exact binding and
     /// exact resource URL. No prefix/origin-only matching or token-in-URL occurs.
     /// Unknown expiry requires explicit refresh rather than indefinite token use.
@@ -628,6 +674,7 @@ impl OAuthTokens {
         Ok(OAuthAuthorization(value))
     }
 }
+
 impl fmt::Debug for OAuthTokens {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("OAuthTokens([redacted])")
@@ -636,6 +683,7 @@ impl fmt::Debug for OAuthTokens {
 
 /// Sensitive header wrapper: Debug never prints the credential.
 pub struct OAuthAuthorization(HeaderValue);
+
 impl OAuthAuthorization {
     /// Applies the credential as an Authorization header. The transport must have
     /// disabled redirects and bound the request URL before calling its provider.
@@ -643,6 +691,7 @@ impl OAuthAuthorization {
         request.header(reqwest::header::AUTHORIZATION, self.0)
     }
 }
+
 impl fmt::Debug for OAuthAuthorization {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("OAuthAuthorization([redacted])")
@@ -652,6 +701,7 @@ impl fmt::Debug for OAuthAuthorization {
 /// Async credential-provider result for native transport integration.
 pub type OAuthCredentialFuture<'a> =
     Pin<Box<dyn Future<Output = Result<Option<OAuthAuthorization>, OAuthError>> + Send + 'a>>;
+
 /// Host-managed credential lookup/refresh boundary. Native HTTP must invoke this
 /// on **every** POST (including responses/notifications), GET/resumption, and
 /// DELETE. Implementations must verify exact server/resource/principal binding.
@@ -692,11 +742,13 @@ pub struct OAuthClient {
     ceilings: OAuthCeilings,
     http: Client,
 }
+
 impl fmt::Debug for OAuthClient {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("OAuthClient([redacted])")
     }
 }
+
 impl OAuthClient {
     /// Creates a redirect-disabled, proxy-independent protocol client. Ambient
     /// proxy settings are not used for token/metadata requests. No I/O occurs.
@@ -714,6 +766,7 @@ impl OAuthClient {
             OAuthCeilings::default(),
         )
     }
+
     /// Creates a client with explicit host ceilings for discovery and authorization.
     pub fn with_ceilings(
         binding: CredentialBinding,
@@ -745,6 +798,7 @@ impl OAuthClient {
         client.secure(&client.registration.issuer)?;
         Ok(client)
     }
+
     /// Rehydrates trusted host-persisted secrets for this exact binding and
     /// registration. The host must key its store by server, principal, resource,
     /// issuer and client ID, and compute remaining lifetime from a trusted clock.
@@ -781,6 +835,7 @@ impl OAuthClient {
             expires_in: remaining_lifetime,
         })
     }
+
     /// Builds an S256 authorization URL with exact redirect, resource and fresh
     /// state. The returned transaction must be kept private until its callback.
     pub fn begin_authorization(
@@ -823,6 +878,7 @@ impl OAuthClient {
             expires: Instant::now() + self.limits.authorization_lifetime,
         })
     }
+
     /// Validates a host-received full callback URL, consumes the transaction, and
     /// exchanges its code exactly once. Bad/expired callbacks produce zero token
     /// requests. A lost exchange response requires explicit reconciliation/new
@@ -845,6 +901,7 @@ impl OAuthClient {
         ];
         self.token_request(&pending.discovery, fields, None).await
     }
+
     /// Refreshes once, consuming old tokens to discourage reuse after ambiguous
     /// delivery or rotation. A host that persisted the old refresh token must mark
     /// it unusable/uncertain before dispatch and atomically replace it afterward.
@@ -872,6 +929,7 @@ impl OAuthClient {
         self.token_request(discovery, fields, Some((refresh, previous.scopes)))
             .await
     }
+
     fn secure(&self, url: &Url) -> Result<(), OAuthError> {
         if !http_url(url)
             || url.as_str().len() > self.limits.bytes
@@ -881,6 +939,7 @@ impl OAuthClient {
         }
         Ok(())
     }
+
     fn endpoint(&self, kind: OAuthEndpointKind, url: &Url) -> Result<(), OAuthError> {
         self.secure(url)?;
         if !self.policy.allows(&self.binding, kind, url) {
@@ -888,6 +947,7 @@ impl OAuthClient {
         }
         Ok(())
     }
+
     fn check_discovery(&self, d: &OAuthDiscovery) -> Result<(), OAuthError> {
         if d.binding != self.binding
             || d.issuer != self.registration.issuer
@@ -897,6 +957,7 @@ impl OAuthClient {
         }
         Ok(())
     }
+
     async fn first_document(
         &self,
         locations: Vec<Url>,
@@ -938,6 +999,7 @@ impl OAuthClient {
         }
         Err(OAuthError::DiscoveryUnavailable)
     }
+
     async fn document(&self, mut response: reqwest::Response) -> Result<JsonDocument, OAuthError> {
         if response
             .content_length()
@@ -972,6 +1034,7 @@ fn network_error(error: reqwest::Error) -> OAuthError {
         OAuthError::Transport
     }
 }
+
 fn valid_access(access: &str) -> bool {
     let (content, padding) = access
         .find('=')
@@ -982,6 +1045,7 @@ fn valid_access(access: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"-._~+/".contains(&b))
         && padding.bytes().all(|b| b == b'=')
 }
+
 fn http_url(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https")
         && url.host_str().is_some()
@@ -989,6 +1053,7 @@ fn http_url(url: &Url) -> bool {
         && url.password().is_none()
         && url.fragment().is_none()
 }
+
 fn loopback(url: &Url) -> bool {
     url.host_str().is_some_and(|host| {
         host.trim_start_matches('[')
@@ -997,6 +1062,7 @@ fn loopback(url: &Url) -> bool {
             .is_ok_and(|ip| ip.is_loopback())
     })
 }
+
 fn resource_locations(resource: &Url) -> Vec<Url> {
     let path = resource.path().trim_end_matches('/');
     let root = "/.well-known/oauth-protected-resource";
@@ -1006,6 +1072,7 @@ fn resource_locations(resource: &Url) -> Vec<Url> {
     }
     locations
 }
+
 fn issuer_locations(issuer: &Url) -> Vec<Url> {
     let path = issuer.path().trim_end_matches('/');
     let openid = "/.well-known/openid-configuration";
@@ -1021,12 +1088,14 @@ fn issuer_locations(issuer: &Url) -> Vec<Url> {
     }
     locations
 }
+
 fn metadata_url(base: &Url, path: &str) -> Url {
     let mut location = base.clone();
     location.set_query(None);
     location.set_path(path);
     location
 }
+
 fn reserved_authorization(key: &str) -> bool {
     matches!(
         key,
@@ -1040,6 +1109,7 @@ fn reserved_authorization(key: &str) -> bool {
             | "scope"
     )
 }
+
 fn object(value: &Value, error: OAuthError) -> Result<&Map, OAuthError> {
     if let Value::Map(map) = value {
         Ok(map)
@@ -1047,9 +1117,11 @@ fn object(value: &Value, error: OAuthError) -> Result<&Map, OAuthError> {
         Err(error)
     }
 }
+
 fn text<'a>(map: &'a Map, key: &str, error: OAuthError) -> Result<&'a str, OAuthError> {
     optional_text(map, key, error)?.ok_or(error)
 }
+
 fn optional_text<'a>(
     map: &'a Map,
     key: &str,
@@ -1061,6 +1133,7 @@ fn optional_text<'a>(
         _ => Err(error),
     }
 }
+
 fn strings(map: &Map, key: &str, error: OAuthError) -> Result<Option<Vec<String>>, OAuthError> {
     match map.get(key) {
         None => Ok(None),
@@ -1075,12 +1148,14 @@ fn strings(map: &Map, key: &str, error: OAuthError) -> Result<Option<Vec<String>
         _ => Err(error),
     }
 }
+
 fn parse_scopes(value: &str, error: OAuthError) -> Result<Vec<String>, OAuthError> {
     if value.is_empty() {
         return Err(error);
     }
     validate_scopes(value.split(' ').map(str::to_owned).collect()).map_err(|_| error)
 }
+
 fn validate_scopes(scopes: Vec<String>) -> Result<Vec<String>, OAuthError> {
     if scopes.iter().any(|s| {
         s.is_empty()
@@ -1096,11 +1171,13 @@ fn validate_scopes(scopes: Vec<String>) -> Result<Vec<String>, OAuthError> {
         .filter(|s| seen.insert(s.clone()))
         .collect())
 }
+
 fn form_component(value: &str) -> String {
     let mut url = Url::parse("https://form.invalid/").expect("constant URL");
     url.query_pairs_mut().append_pair("v", value);
     url.query().expect("query was set")[2..].to_owned()
 }
+
 mod challenge;
 mod discovery;
 mod exchange;

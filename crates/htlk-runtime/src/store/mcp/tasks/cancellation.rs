@@ -1,10 +1,12 @@
 //! A correlated cancellation receipt and terminal task commit together.
 use super::*;
+
 #[derive(Clone, Copy)]
 struct Receipt {
     key: Digest,
     digest: Digest,
 }
+
 impl SqliteStore {
     /// Commits terminal task cancellation and cancels the wrapped interaction in
     /// one transaction before any protocol response. Call charges, reservations
@@ -55,6 +57,7 @@ impl SqliteStore {
         )
         .await
     }
+
     /// Looks up a recorded cancellation RPC before authorization/disclosure. No
     /// mutation or fresh cancellation occurs. Saved receipts survive task expiry,
     /// while ownership/session fences still apply; this is replay, not revival.
@@ -79,6 +82,7 @@ impl SqliteStore {
         )
         .await
     }
+
     async fn cancel_received_task_inner(
         &self,
         owner: &McpOwner,
@@ -94,6 +98,7 @@ impl SqliteStore {
             .await
     }
 }
+
 impl Receiver<'_> {
     fn cancel(
         &self,
@@ -112,6 +117,7 @@ impl Receiver<'_> {
         }
         self.load(task_id)
     }
+
     fn stop(&self, task: &McpReceivedTask) -> Result<(), StoreError> {
         let Self {
             tx,
@@ -139,6 +145,7 @@ impl Receiver<'_> {
             limits,
         )
     }
+
     fn save_receipt(&self, task: &McpReceivedTask, receipt: Receipt) -> Result<(), StoreError> {
         let Self {
             row_bytes: _,
@@ -160,6 +167,7 @@ impl Receiver<'_> {
         .append(tx, owner, limits)?;
         Ok(())
     }
+
     fn receipt(
         &self,
         task_id: &str,
@@ -187,6 +195,7 @@ impl Receiver<'_> {
         Ok(Some(task))
     }
 }
+
 fn cancel_request(
     request: &JsonDocument,
     session: Digest,
@@ -205,6 +214,7 @@ fn cancel_request(
     )?;
     Ok((task_id.clone(), key, request.digest()))
 }
+
 fn check_envelope(fields: &Map) -> Result<(), StoreError> {
     if fields.get("jsonrpc") != Some(&Value::Text("2.0".into()))
         || fields.get("method") != Some(&Value::Text("tasks/cancel".into()))

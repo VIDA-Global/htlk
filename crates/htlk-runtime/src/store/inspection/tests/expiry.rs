@@ -7,6 +7,7 @@ use crate::{
     run::PreparedRun,
 };
 use htlk_executable::{BuiltinType, PortTable, ValueType};
+
 pub(super) async fn initialization_and_expiry(
     store: &Store,
 ) -> (PreparedArtifact, InspectionSnapshot) {
@@ -80,6 +81,7 @@ async fn check_tombstone(store: &Store, artifact: &PreparedArtifact, expired: &I
     assert_eq!(expiry(malformed, id), Err(StoreError::Corrupt));
     assert_eq!(expiry(original, id), Ok(20));
 }
+
 async fn initialize(store: &Store) -> (RunId, VerifiedExecutable<'static>) {
     let (admitted, bytes) = registration::tests::executable();
     store
@@ -96,6 +98,7 @@ async fn initialize(store: &Store) -> (RunId, VerifiedExecutable<'static>) {
     check_initial(store, &run, before).await;
     (run, admitted)
 }
+
 fn prepare(admitted: &VerifiedExecutable<'_>, run: RunId) -> (PreparedRun, runs::HostRequest) {
     let limits = Limits::default();
     let prepared = PreparedRun {
@@ -127,6 +130,7 @@ fn prepare(admitted: &VerifiedExecutable<'_>, run: RunId) -> (PreparedRun, runs:
     };
     (prepared, request)
 }
+
 async fn check_initial(store: &Store, run: &RunId, before: StorePosition) {
     let initialized = store.open_inspection_snapshot(run, None).await.unwrap();
     assert_eq!(initialized.position().number(), before.number() + 1);
@@ -152,6 +156,7 @@ async fn check_initial(store: &Store, run: &RunId, before: StorePosition) {
             .all(|c| c.position == *initialized.position() && c.sequence == 2)
     );
 }
+
 async fn publish(
     store: &Store,
     run: &RunId,
@@ -200,6 +205,7 @@ async fn publish(
     store.commit(&lease, publication).await.unwrap();
     artifact
 }
+
 async fn expire(
     store: &Store,
     run: &RunId,
@@ -247,6 +253,7 @@ async fn expire(
     );
     expired
 }
+
 async fn check_lazy_reads(
     store: &Store,
     artifact: &PreparedArtifact,

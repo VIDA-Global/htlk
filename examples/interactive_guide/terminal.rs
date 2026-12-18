@@ -11,17 +11,20 @@ pub enum Navigation {
     Menu,
     Quit,
 }
+
 impl fmt::Display for Navigation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{self:?}")
     }
 }
+
 impl std::error::Error for Navigation {}
 
 pub struct Terminal<R, W> {
     reader: Arc<Mutex<R>>,
     pub output: W,
 }
+
 impl<R: BufRead + Send + 'static, W: Write> Terminal<R, W> {
     pub fn new(reader: R, output: W) -> Self {
         Self {

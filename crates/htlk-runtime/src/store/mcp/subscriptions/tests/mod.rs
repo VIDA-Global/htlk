@@ -6,14 +6,17 @@ mod quotas;
 
 const SERVER: Digest = Digest::from_bytes([9; 32]);
 const URI: &str = "test://a";
+
 fn budget() -> McpSubscriptionLimits {
     McpSubscriptionLimits::new(8, 16, 32, 65536, 4).unwrap()
 }
+
 struct Fixture {
     store: SqliteStore,
     owner: McpOwner,
     session: Digest,
 }
+
 impl Fixture {
     async fn new() -> Self {
         let store = SqliteStore::in_memory(Default::default()).await.unwrap();
@@ -25,6 +28,7 @@ impl Fixture {
         let session = store.open_mcp_epoch(&owner, SERVER, 2).await.unwrap().id;
         Self { store, owner, session }
     }
+
     async fn set(&self, uri: &str, key: &str, desired: bool) -> McpSubscriptionClaim {
         let intent = McpSubscriptionIntent::new(
             self.session,
@@ -40,6 +44,7 @@ impl Fixture {
             .await
             .unwrap()
     }
+
     async fn start(&self, uri: &str) -> McpSubscriptionOperation {
         let Dispatch { record, operation } = self.set(uri, "first", true).await else {
             panic!()
@@ -49,6 +54,7 @@ impl Fixture {
         assert_eq!(operation.action(), McpSubscriptionAction::Subscribe);
         operation
     }
+
     async fn read(&self) -> Result<McpStoredSubscription, StoreError> {
         self.store
             .mcp_subscription(&self.owner, SERVER, URI, 10)

@@ -2,6 +2,7 @@
 use super::*;
 use crate::artifact::ArtifactMetadata;
 use htlk_executable::Port;
+
 struct Inputs<'a> {
     attempt: &'a Attempt<'a>,
     previous: &'a Previous,
@@ -10,6 +11,7 @@ struct Inputs<'a> {
     artifacts: Vec<PreparedArtifact>,
     protection: Vec<SecurityLabels>,
 }
+
 impl Attempt<'_> {
     pub(super) async fn inputs(
         &self,
@@ -58,6 +60,7 @@ impl Attempt<'_> {
         ))
     }
 }
+
 impl Inputs<'_> {
     async fn entry(
         &mut self,
@@ -93,6 +96,7 @@ impl Inputs<'_> {
         }
         self.prepare(name, port, &value, labels)
     }
+
     async fn inherit(
         &mut self,
         name: &Identifier,
@@ -113,6 +117,7 @@ impl Inputs<'_> {
         self.labels(name, value.as_ref())?;
         Ok(entry.clone())
     }
+
     fn labels(
         &mut self,
         name: &Identifier,
@@ -135,6 +140,7 @@ impl Inputs<'_> {
         self.protection.push(labels.clone());
         Ok(labels)
     }
+
     fn validate(&mut self, value: &Value, port: &Port) -> Result<(), RuntimeError> {
         let runtime = self.attempt.runtime;
         let executable = self.attempt.new;
@@ -149,6 +155,7 @@ impl Inputs<'_> {
         .map_err(RuntimeError::invalid_input)?;
         Ok(())
     }
+
     fn prepare(
         &mut self,
         name: &Identifier,
@@ -181,6 +188,7 @@ impl Inputs<'_> {
         Ok(result)
     }
 }
+
 fn entry(metadata: &ArtifactMetadata) -> ManifestEntry {
     ManifestEntry::Value {
         artifact_id: metadata.artifact_id(),

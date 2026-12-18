@@ -71,6 +71,7 @@ fn issuer_advertisement_requires_an_exact_callback_issuer_and_clean_code() {
         );
     }
 }
+
 impl OAuthEndpointPolicy for ResourceOnly {
     fn allows(&self, _: &CredentialBinding, kind: OAuthEndpointKind, endpoint: &Url) -> bool {
         matches!(kind, OAuthEndpointKind::ResourceMetadata) && endpoint == &self.0

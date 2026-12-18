@@ -5,6 +5,7 @@ use crate::mcp::McpDelivery;
 use htlk_executable::McpBinding;
 #[cfg(test)]
 mod tests;
+
 impl Recovery<'_> {
     pub(super) async fn attempts(&self) -> Result<(), RuntimeError> {
         let runtime = self.runtime;
@@ -15,6 +16,7 @@ impl Recovery<'_> {
         }
         Ok(())
     }
+
     async fn check_attempt(&self, attempt: &StoredRecord) -> Result<(), RuntimeError> {
         let runtime = self.runtime;
         let (invocation, node) = self.invocation(attempt)?;
@@ -28,6 +30,7 @@ impl Recovery<'_> {
         protocol(attempt, node, limits)
     }
 }
+
 fn binding<'a>(
     executable: &'a Executable,
     definition: &Node,
@@ -43,6 +46,7 @@ fn binding<'a>(
         .ok_or_else(corrupt)?;
     Ok(binding)
 }
+
 async fn arguments(runtime: &Runtime, node: &StoredRecord) -> Result<Value, RuntimeError> {
     let args = if let Some(value) = map(field(&node.payload, "inputs")?)?.get("arguments") {
         let id = entry(value)?.ok_or_else(corrupt)?;
@@ -57,6 +61,7 @@ async fn arguments(runtime: &Runtime, node: &StoredRecord) -> Result<Value, Runt
     };
     Ok(args)
 }
+
 fn request(
     attempt: &StoredRecord,
     binding: &McpBinding,
@@ -94,6 +99,7 @@ fn authority(
     }
     check_limits(timeout, owner, fence, &effective)
 }
+
 fn check_limits(
     timeout: i64,
     owner: i64,
@@ -141,6 +147,7 @@ fn protocol(
     }
     encoding(attempt, limits)
 }
+
 fn encoding(attempt: &StoredRecord, limits: &Limits) -> Result<(), RuntimeError> {
     let Value::Bytes(encoded) = field(&attempt.payload, "encoded_request")? else {
         return Err(corrupt());
@@ -187,6 +194,7 @@ fn check_response(response: &StoredRecord, limits: &Limits) -> Result<(), Runtim
         McpDelivery::parse(&string(&response.payload, "delivery")?).ok_or_else(corrupt)?;
     evidence(response, delivery)
 }
+
 fn evidence(response: &StoredRecord, delivery: McpDelivery) -> Result<(), RuntimeError> {
     let fields = map(&response.payload)?;
     if let Some(raw) = fields.get("raw") {
@@ -205,6 +213,7 @@ fn evidence(response: &StoredRecord, delivery: McpDelivery) -> Result<(), Runtim
     }
     Ok(())
 }
+
 fn failures(response: &StoredRecord, delivery: McpDelivery) -> Result<(), RuntimeError> {
     let fields = map(&response.payload)?;
     if fields.get("raw_digest").is_some() {

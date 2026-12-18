@@ -1,5 +1,6 @@
 //! Bind raw callbacks to the current epoch and independently authorize their labels.
 use super::*;
+
 impl McpInteractionHost {
     pub(in crate::mcp::client) async fn receive(
         &self,
@@ -37,6 +38,7 @@ impl McpInteractionHost {
         }
         .map_err(RuntimeFailure::from_store)
     }
+
     fn admit(
         &self,
         owner: &McpOwner,

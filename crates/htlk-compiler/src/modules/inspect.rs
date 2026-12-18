@@ -19,6 +19,7 @@ pub enum ExportKind {
     /// Reusable graph implementation.
     Task,
 }
+
 /// A discoverable exported name and kind.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExportIndexEntry {
@@ -27,6 +28,7 @@ pub struct ExportIndexEntry {
     /// Declaration kind.
     pub kind: ExportKind,
 }
+
 /// Verified implementation-derived summary; contains no prompt/task body.
 #[derive(Clone, Debug)]
 pub enum ExportSummary {
@@ -66,6 +68,7 @@ pub enum ExportSummary {
         limits: ExecutionLimits,
     },
 }
+
 /// Public module inspection tied to exact source/profile identities.
 #[derive(Clone, Debug)]
 pub struct ModuleInspectionSuccess {
@@ -82,6 +85,7 @@ pub struct ModuleInspectionSuccess {
     /// Semantic warnings.
     pub diagnostics: Vec<Diagnostic>,
 }
+
 impl Compiler {
     /// Checks the selected module/import closure before filtering public summaries.
     /// An empty symbols list requests only the complete export index.
@@ -119,6 +123,7 @@ impl Compiler {
             diagnostics,
         })
     }
+
     fn bound_report(
         &self,
         available_exports: &[ExportIndexEntry],
@@ -144,6 +149,7 @@ impl Compiler {
         Ok(())
     }
 }
+
 fn summaries(
     session: &mut crate::lower::Session<'_>,
     root: usize,
@@ -181,6 +187,7 @@ fn summaries(
     }
     Ok((available_exports, exports))
 }
+
 fn export_kind(kind: &DeclKind) -> ExportKind {
     match kind {
         DeclKind::Type(_) => ExportKind::Type,
@@ -189,6 +196,7 @@ fn export_kind(kind: &DeclKind) -> ExportKind {
         _ => unreachable!("parser restricts exports"),
     }
 }
+
 fn summary(
     session: &mut crate::lower::Session<'_>,
     root: usize,
@@ -224,6 +232,7 @@ fn summary(
         _ => unreachable!(),
     })
 }
+
 impl ExportSummary {
     fn report_bytes(&self, l: &cbor::Limits) -> Result<usize> {
         Ok(match self {
@@ -247,6 +256,7 @@ impl ExportSummary {
             Self::Task { .. } => return self.task_bytes(l),
         })
     }
+
     fn task_bytes(&self, l: &cbor::Limits) -> Result<usize> {
         let Self::Task {
             name,

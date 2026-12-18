@@ -62,6 +62,7 @@ async fn competing_host_replays_cannot_advance_the_journal_or_replace_an_accepte
 }
 
 struct Deadline(i64);
+
 impl CoordinatorClock for Deadline {
     fn now_ms(&self) -> Result<i64, crate::failure::RuntimeFailure> {
         Ok(self.0)

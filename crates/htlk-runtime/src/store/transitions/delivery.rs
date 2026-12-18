@@ -1,5 +1,6 @@
 //! Bounded journal pages and independently acknowledged outbox hints.
 use super::*;
+
 impl SqliteStore {
     /// Reads a bounded journal page after an exclusive sequence cursor. A page may
     /// contain fewer than the requested rows to respect the aggregate byte budget.
@@ -15,6 +16,7 @@ impl SqliteStore {
     ) -> Result<Vec<JournalEntry>, StoreError> {
         self.journal_until(run, after, i64::MAX, page_size).await
     }
+
     pub(in crate::store) async fn journal_until(
         &self,
         run: &RunId,
@@ -36,6 +38,7 @@ impl SqliteStore {
             .await
             .map_err(StoreError::from_worker)
     }
+
     /// Lists bounded pending delivery hints. Repeated reads intentionally return
     /// the same hints until their delivery is acknowledged.
     ///
@@ -61,6 +64,7 @@ impl SqliteStore {
             .await
             .map_err(StoreError::from_worker)
     }
+
     /// Idempotently acknowledges notification delivery. This changes no run state
     /// or journal outcome and grants no graph-execution authority.
     ///
@@ -82,8 +86,10 @@ impl SqliteStore {
             .map_err(StoreError::from_worker)
     }
 }
+
 const JOURNAL: &str = "SELECT sequence,event_type,record_version,actor,timestamp_ms,causation,command_id,payload FROM journal WHERE run_id=?1 AND sequence>?2 AND sequence<=?4 ORDER BY sequence LIMIT ?3";
 const OUTBOX: &str = "SELECT run_id,sequence,span,pending FROM outbox WHERE pending<>0 ORDER BY run_id,sequence LIMIT ?1";
+
 fn journal_page(
     rows: &mut rusqlite::Rows<'_>,
     run: &RunId,
@@ -110,6 +116,7 @@ fn journal_page(
     }
     Ok(result)
 }
+
 fn pending_range(
     tx: &rusqlite::Transaction<'_>,
     notice: &OutboxNotice,
@@ -125,6 +132,7 @@ fn pending_range(
     }
     Ok((end, range))
 }
+
 fn clear_notice(tx: &rusqlite::Transaction<'_>, notice: &OutboxNotice) -> Result<(), StoreError> {
     let (end, range) = pending_range(tx, notice)?;
     let pending = range.pending;
@@ -139,6 +147,7 @@ fn clear_notice(tx: &rusqlite::Transaction<'_>, notice: &OutboxNotice) -> Result
     }
     Ok(())
 }
+
 fn notice_range(
     row: &rusqlite::Row<'_>,
     limits: &Limits,
@@ -147,6 +156,7 @@ fn notice_range(
     let range = outbox_range(row.get(1)?, row.get(2)?, row.get(3)?)?;
     Ok((run, range))
 }
+
 fn append_notices(
     result: &mut Vec<OutboxNotice>,
     bytes: &mut usize,
@@ -188,11 +198,13 @@ fn append_notices(
     }
     Ok(true)
 }
+
 struct OutboxRange {
     first: i64,
     span: i64,
     pending: i64,
 }
+
 fn outbox_range(end: i64, span: i64, pending: i64) -> Result<OutboxRange, StoreError> {
     if !(1..=8).contains(&span) || end < span || pending < 0 || pending >= 1 << span {
         return Err(StoreError::Corrupt);
@@ -227,6 +239,7 @@ fn payload<'a>(row: &'a rusqlite::Row<'_>, limits: &Limits) -> Result<&'a [u8], 
     }
     Ok(raw)
 }
+
 struct Details {
     actor: String,
     causation: String,
@@ -236,6 +249,7 @@ struct Details {
     sequence: i64,
     timestamp_ms: i64,
 }
+
 impl Details {
     fn read(row: &rusqlite::Row<'_>, limits: &Limits) -> Result<Self, StoreError> {
         let actor = text(row, 3, limits)?;
@@ -259,6 +273,7 @@ impl Details {
             timestamp_ms,
         })
     }
+
     fn size(&self, run: &RunId, raw: &[u8], limits: &Limits) -> Result<usize, StoreError> {
         let Self {
             actor,
@@ -284,6 +299,7 @@ impl Details {
             cbor::encode(&event_value(run.as_str(), sequence, &metadata, raw), limits)?.len();
         Ok(size)
     }
+
     fn entry(self, run: &RunId, raw: &[u8], limits: &Limits) -> Result<JournalEntry, StoreError> {
         let Self {
             actor,

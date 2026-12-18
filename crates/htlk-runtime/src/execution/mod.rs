@@ -78,6 +78,7 @@ pub struct ExecutionConfig {
     /// One preserves independently pinnable transitions; two through eight opt in.
     pub pure_batch_steps: usize,
 }
+
 /// Scheduler ceilings, reconciliation and working cache settings.
 #[derive(Clone, Debug)]
 pub struct ExecutionOptions {
@@ -96,6 +97,7 @@ pub struct ExecutionOptions {
     /// Per-coordinator scheduling cache limits.
     pub working: WorkingLimits,
 }
+
 impl Default for ExecutionOptions {
     fn default() -> Self {
         Self {
@@ -109,6 +111,7 @@ impl Default for ExecutionOptions {
         }
     }
 }
+
 impl Default for ExecutionConfig {
     fn default() -> Self {
         Self {
@@ -122,12 +125,14 @@ impl Default for ExecutionConfig {
         }
     }
 }
+
 /// A running execution service. Dropping control Runtime data does not rewrite run
 /// outcomes; shutdown stops workers and preserves durable state for recovery.
 #[derive(Clone)]
 pub struct ExecutionEngine {
     address: Addr<Supervisor>,
 }
+
 impl ExecutionConfig {
     fn valid(&self, options: &ExecutionOptions) -> bool {
         (1..=options.worker_ceiling).contains(&self.workers)
@@ -144,6 +149,7 @@ impl ExecutionConfig {
             && (1..=8).contains(&self.pure_batch_steps)
     }
 }
+
 impl ExecutionEngine {
     /// Starts supervision inside the application's Actix system. Source admission
     /// can be used separately; this service consumes durable work and recovery hints.
@@ -154,6 +160,7 @@ impl ExecutionEngine {
     pub fn launch(runtime: Arc<Runtime>, config: ExecutionConfig) -> Result<Self, RuntimeError> {
         Self::launch_with_options(runtime, config, ExecutionOptions::default())
     }
+
     /// Launches supervision with explicit scheduling budgets.
     ///
     /// # Errors
@@ -211,6 +218,7 @@ impl ExecutionEngine {
             .await
             .map_err(RuntimeError::invariant)?
     }
+
     /// Stops local coordination without changing terminal outcomes or redispatching
     /// effects. Restart reacquires ownership after existing leases expire.
     ///
@@ -223,10 +231,13 @@ impl ExecutionEngine {
             .map_err(RuntimeError::invariant)
     }
 }
+
 struct Worker;
+
 impl Actor for Worker {
     type Context = SyncContext<Self>;
 }
+
 struct Work {
     stop: Arc<crate::mcp::McpCancellation>,
     runtime: Arc<Runtime>,
@@ -235,11 +246,14 @@ struct Work {
     pure_batch_steps: usize,
     working: working::Slot,
 }
+
 impl Message for Work {
     type Result = (Result<step::Progress, RuntimeError>, working::Slot);
 }
+
 impl Handler<Work> for Worker {
     type Result = MessageResult<Work>;
+
     fn handle(&mut self, msg: Work, _: &mut Self::Context) -> Self::Result {
         if msg.stop.is_cancelled() {
             return MessageResult((Ok(step::Progress::Blocked), None));
@@ -257,6 +271,7 @@ impl Handler<Work> for Worker {
         MessageResult((result, cache))
     }
 }
+
 pub(crate) struct Supervisor {
     stop: Arc<crate::mcp::McpCancellation>,
     runtime: Arc<Runtime>,
@@ -271,12 +286,15 @@ pub(crate) struct Supervisor {
     next_eligible: Option<Instant>,
     cursor: Option<RunId>,
 }
+
 impl Actor for Supervisor {
     type Context = Context<Self>;
+
     fn started(&mut self, ctx: &mut Self::Context) {
         ctx.set_mailbox_capacity(64);
         ctx.notify(Poll);
     }
+
     fn stopped(&mut self, ctx: &mut Self::Context) {
         self.stop.cancel();
         // A delayed stop from an earlier engine cannot detach its replacement.
@@ -290,7 +308,9 @@ impl Actor for Supervisor {
         }
     }
 }
+
 struct Poll;
+
 impl Message for Poll {
     type Result = ();
 }
@@ -304,11 +324,14 @@ pub(crate) fn hint(runtime: &Runtime) {
 }
 
 struct AttachRun(RunId);
+
 impl Message for AttachRun {
     type Result = Result<(), RuntimeError>;
 }
+
 impl Handler<AttachRun> for Supervisor {
     type Result = AtomicResponse<Self, Result<(), RuntimeError>>;
+
     fn handle(&mut self, msg: AttachRun, _: &mut Self::Context) -> Self::Result {
         let runtime = self.runtime.clone();
         AtomicResponse::new(Box::pin(
@@ -337,23 +360,31 @@ impl Handler<AttachRun> for Supervisor {
         ))
     }
 }
+
 struct Finished(RunId);
+
 impl Message for Finished {
     type Result = ();
 }
+
 impl Handler<Finished> for Supervisor {
     type Result = ();
+
     fn handle(&mut self, msg: Finished, ctx: &mut Self::Context) {
         self.active.remove(&msg.0);
         ctx.notify(Poll);
     }
 }
+
 struct Stop;
+
 impl Message for Stop {
     type Result = ();
 }
+
 impl Handler<Stop> for Supervisor {
     type Result = ();
+
     fn handle(&mut self, _: Stop, ctx: &mut Self::Context) {
         self.stop.cancel();
         for (_, actor) in std::mem::take(&mut self.active) {
@@ -362,6 +393,7 @@ impl Handler<Stop> for Supervisor {
         ctx.stop();
     }
 }
+
 struct Coordinator {
     stop: Arc<crate::mcp::McpCancellation>,
     runtime: Arc<Runtime>,
@@ -388,6 +420,7 @@ enum CoordinationState {
     Recovering(RunLease),
     Ready(RunLease),
 }
+
 impl CoordinationState {
     fn lease(&self) -> Option<&RunLease> {
         match self {
@@ -395,24 +428,32 @@ impl CoordinationState {
             Self::Recovering(lease) | Self::Ready(lease) => Some(lease),
         }
     }
+
     fn is_recovered(&self) -> bool {
         matches!(self, Self::Ready(_))
     }
+
     fn mark_recovered(&mut self) {
         if let Self::Recovering(lease) = self {
             *self = Self::Ready(lease.clone());
         }
     }
 }
+
 struct CheckDeadline;
+
 impl Message for CheckDeadline {
     type Result = ();
 }
+
 struct RenewLease;
+
 impl Message for RenewLease {
     type Result = ();
 }
+
 struct Pulse;
+
 impl Message for Pulse {
     type Result = ();
 }

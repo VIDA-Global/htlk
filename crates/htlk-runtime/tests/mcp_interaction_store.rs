@@ -23,7 +23,9 @@ use std::{
 use test_store::TestStore as SqliteStore;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
+
 struct Database(PathBuf);
+
 impl Database {
     fn new() -> Self {
         Self(std::env::temp_dir().join(format!(
@@ -37,6 +39,7 @@ impl Database {
             )))
     }
 }
+
 impl Drop for Database {
     fn drop(&mut self) {
         for path in [
@@ -48,15 +51,19 @@ impl Drop for Database {
         }
     }
 }
+
 fn host(name: &str) -> HostContext {
     HostContext::new(name.into(), &Limits::default()).unwrap()
 }
+
 fn labels(name: &str) -> SecurityLabels {
     SecurityLabels::new(vec![name.into()], &Limits::default()).unwrap()
 }
+
 fn request(id: &str) -> Vec<u8> {
     format!(r#"{{"jsonrpc":"2.0","id":{id},"method":"sampling/createMessage","params":{{"messages":[],"maxTokens":10}}}}"#).into_bytes()
 }
+
 fn reply(id: &str) -> Vec<u8> {
     format!(r#"{{"jsonrpc":"2.0","id":{id},"result":{{"role":"assistant","model":"fixture","content":{{"type":"text","text":"private-result"}}}}}}"#).into_bytes()
 }

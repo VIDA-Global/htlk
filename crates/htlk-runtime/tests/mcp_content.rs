@@ -24,17 +24,20 @@ fn budget() -> EvaluatorLimits {
         max_steps: 1_000_000,
     }
 }
+
 fn object(fields: Vec<(&str, Value)>) -> Value {
     Value::Map(
         Map::try_from_entries(fields.into_iter().map(|(key, value)| (key.into(), value))).unwrap(),
     )
 }
+
 fn json(text: &str) -> Value {
     JsonDocument::new(text.as_bytes(), &Limits::default())
         .unwrap()
         .value()
         .clone()
 }
+
 fn envelope(texts: &[&str], structured: Option<Value>) -> Value {
     let mut blocks: Vec<_> = texts
         .iter()
@@ -84,6 +87,7 @@ fn envelope(texts: &[&str], structured: Option<Value>) -> Value {
         .to_value(&Limits::default())
         .unwrap()
 }
+
 fn evaluate(
     name: &str,
     arguments: Vec<Value>,
@@ -139,6 +143,7 @@ fn evaluate(
     .unwrap();
     registry.evaluate(&checked, &frame, None, policy)
 }
+
 fn call(name: &str, arguments: Vec<Value>) -> V {
     evaluate(name, arguments, None, &budget()).unwrap().value
 }

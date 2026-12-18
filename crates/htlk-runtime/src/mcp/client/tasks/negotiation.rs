@@ -1,5 +1,6 @@
 //! Freeze task support and request augmentation before any dispatch.
 use super::*;
+
 impl McpClientSession {
     /// Interprets only the negotiated server's task capabilities. Receiving
     /// sampling/elicitation tasks is a separate, installed durable client service.
@@ -57,6 +58,7 @@ impl McpClientSession {
             logical_key: self.fresh_task_key(),
         })
     }
+
     fn check_mode(&self, mode: McpToolTaskMode, support: &str) -> Result<(), McpTaskError> {
         let task = matches!(mode, McpToolTaskMode::Task { .. });
         if (task && (!self.task_capabilities()?.tool_call || support == "forbidden"))
@@ -70,6 +72,7 @@ impl McpClientSession {
         Ok(())
     }
 }
+
 fn tool_call(tasks: &Map) -> Result<bool, McpTaskError> {
     let tool_call = match tasks.get("requests") {
         None => false,
@@ -80,6 +83,7 @@ fn tool_call(tasks: &Map) -> Result<bool, McpTaskError> {
     };
     Ok(tool_call)
 }
+
 fn support(descriptor: &Map) -> Result<&str, McpTaskError> {
     let support = match descriptor.get("execution") {
         None => "forbidden",
@@ -91,6 +95,7 @@ fn support(descriptor: &Map) -> Result<&str, McpTaskError> {
     };
     Ok(support)
 }
+
 fn check_fields(fields: &Map, descriptor: &Map) -> Result<(), McpTaskError> {
     if fields.get("name") != descriptor.get("name")
         || fields.get("task").is_some()
@@ -112,6 +117,7 @@ fn check_fields(fields: &Map, descriptor: &Map) -> Result<(), McpTaskError> {
     }
     Ok(())
 }
+
 fn augment(
     fields: &Map,
     mode: McpToolTaskMode,

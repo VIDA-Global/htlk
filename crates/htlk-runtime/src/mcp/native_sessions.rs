@@ -13,6 +13,7 @@ pub(super) struct NativeSessions {
     timeout_ms: u64,
     task_policy: client::McpGraphTaskPolicy,
 }
+
 impl NativeSessions {
     pub fn launch(
         endpoints: BTreeMap<String, McpEndpoint>,
@@ -31,6 +32,7 @@ impl NativeSessions {
         .with_server_event_stream(false);
         Self::configured(endpoints, config)
     }
+
     pub fn configured(
         endpoints: BTreeMap<String, McpEndpoint>,
         config: McpClientConfig,
@@ -44,9 +46,11 @@ impl NativeSessions {
             task_policy,
         })
     }
+
     pub async fn shutdown(&self) -> Result<(), RuntimeFailure> {
         self.client.shutdown().await
     }
+
     pub async fn connect(
         &self,
         binding: &McpBinding,
@@ -71,6 +75,7 @@ impl NativeSessions {
             },
         }
     }
+
     async fn open(
         &self,
         binding: &McpBinding,
@@ -110,6 +115,7 @@ impl NativeSessions {
             })?;
         Ok(session)
     }
+
     fn select_task_mode(
         &self,
         session: &McpClientSession,
@@ -139,6 +145,7 @@ impl NativeSessions {
         }
         Ok(mode)
     }
+
     fn preferred_mode(
         &self,
         required: bool,
@@ -156,6 +163,7 @@ impl NativeSessions {
         };
         Ok(mode)
     }
+
     async fn prepare(
         &self,
         session: &McpClientSession,
@@ -180,6 +188,7 @@ impl NativeSessions {
         }
         Err(fail(FailureCode::McpProtocol))
     }
+
     async fn page(
         &self,
         session: &McpClientSession,
@@ -208,6 +217,7 @@ impl NativeSessions {
         Ok(result)
     }
 }
+
 fn check_capability(
     session: &McpClientSession,
     binding: &McpBinding,
@@ -223,6 +233,7 @@ fn check_capability(
     }
     Ok(())
 }
+
 fn catalog(binding: &McpBinding) -> (&str, &str, &str, &str) {
     match binding.kind() {
         McpBindingKind::Tool { name, .. } => ("tools/list", "tools", "name", name),
@@ -236,6 +247,7 @@ fn catalog(binding: &McpBinding) -> (&str, &str, &str, &str) {
         ),
     }
 }
+
 fn next_cursor(
     fields: &Map,
     seen: &mut std::collections::BTreeSet<htlk_executable::digest::Digest>,
@@ -250,6 +262,7 @@ fn next_cursor(
         _ => Err(fail(FailureCode::McpProtocol)),
     }
 }
+
 fn find_descriptor(
     fields: &Map,
     collection: &str,
@@ -279,6 +292,7 @@ pub(super) struct NativeLease {
     context: Option<McpAttemptContext>,
     task_mode: client::McpToolTaskMode,
 }
+
 impl McpConnection for NativeLease {
     fn invoke_with_context<'a>(
         &'a mut self,
@@ -288,9 +302,11 @@ impl McpConnection for NativeLease {
         self.context = Some(context);
         self.invoke(request)
     }
+
     fn descriptor(&self) -> &JsonDocument {
         &self.descriptor
     }
+
     fn invoke<'a>(&'a mut self, mut request: McpRequest) -> McpAttemptFuture<'a> {
         Box::pin(async move {
             self.protocol_error = None;
@@ -349,14 +365,17 @@ impl McpConnection for NativeLease {
             }
         })
     }
+
     fn close(&mut self) -> McpFuture<'_, ()> {
         self.closed = true;
         Box::pin(async { Ok(()) })
     }
+
     fn take_protocol_error(&mut self) -> Option<client::McpRpcError> {
         self.protocol_error.take()
     }
 }
+
 impl NativeLease {
     async fn invoke_task(
         &mut self,
@@ -393,6 +412,7 @@ impl NativeLease {
         self.wait_for_task(accepted, until, limits, max_response_bytes, cancel)
             .await
     }
+
     fn task_limits(
         &self,
         bytes: usize,
@@ -407,6 +427,7 @@ impl NativeLease {
             self.session.client_options().graph_task_poll_ms,
         )
     }
+
     async fn wait_for_task(
         &self,
         accepted: client::McpTaskReply<client::McpToolTaskAcceptance>,
@@ -439,6 +460,7 @@ impl NativeLease {
         task_outcome(outcome)
     }
 }
+
 fn task_outcome(
     outcome: client::McpTaskWait,
 ) -> Result<client::McpClientReply, (McpDelivery, RuntimeFailure)> {
@@ -468,6 +490,7 @@ fn task_outcome(
         },
     }
 }
+
 fn task_failure(error: client::McpTaskError) -> (McpDelivery, RuntimeFailure) {
     let code = match error {
         client::McpTaskError::Persistence(code) => code,

@@ -17,6 +17,7 @@ fn seed(name: &str) -> RunSeed {
         timestamp_ms: 0,
     }
 }
+
 fn write(id: &str, revision: Option<i64>, value: i64) -> RecordWrite {
     RecordWrite {
         key: RecordKey {
@@ -28,6 +29,7 @@ fn write(id: &str, revision: Option<i64>, value: i64) -> RecordWrite {
         payload: Value::Integer(value),
     }
 }
+
 fn transition(command: &str, writes: Vec<RecordWrite>, time: i64) -> Transition {
     Transition {
         context: TransitionContext {

@@ -24,6 +24,7 @@ fn settings() -> PostgresConfig {
     );
     settings
 }
+
 fn seed(name: &str) -> RunSeed {
     let limits = Limits::default();
     let run_id = RunId::new(name.into(), &limits).unwrap();
@@ -37,6 +38,7 @@ fn seed(name: &str) -> RunSeed {
         timestamp_ms: 1,
     }
 }
+
 fn change(id: &str, revision: Option<i64>) -> Transition {
     Transition {
         context: TransitionContext {
@@ -59,6 +61,7 @@ fn change(id: &str, revision: Option<i64>) -> Transition {
         expected_fingerprint: None,
     }
 }
+
 #[test]
 fn native_layout_reopen_fencing_cas_and_exact_opaque_identities() {
     actix::System::new().block_on(async {
@@ -166,6 +169,7 @@ fn incompatible_state_is_preserved_and_concurrent_initialization_is_atomic() {
     assert_foreign_untouched(&mut admin);
     assert_open_does_not_create(&mut admin);
 }
+
 fn assert_foreign_untouched(admin: &mut Client) {
     let foreign = settings();
     admin.batch_execute(&format!("CREATE SCHEMA \"{}\"; CREATE TABLE \"{}\".unrelated(value text); INSERT INTO \"{}\".unrelated VALUES('retained')", foreign.schema, foreign.schema, foreign.schema)).unwrap();
@@ -186,6 +190,7 @@ fn assert_foreign_untouched(admin: &mut Client) {
         "retained"
     );
 }
+
 fn assert_open_does_not_create(admin: &mut Client) {
     let absent = settings();
     actix::System::new().block_on(async {

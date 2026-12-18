@@ -31,6 +31,7 @@ pub struct ReplyReceipt {
     /// Durable reply state, independently of node postcondition.
     pub disposition: String,
 }
+
 /// Stable cancellation result; already committed terminal outcomes win.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CancelReceipt {
@@ -39,6 +40,7 @@ pub struct CancelReceipt {
     /// Immutable result if terminal.
     pub status: RunStatus,
 }
+
 #[derive(Clone)]
 pub(crate) enum Operation {
     Extend {
@@ -57,6 +59,7 @@ pub(crate) enum Operation {
         reason: String,
     },
 }
+
 #[derive(Clone)]
 pub(crate) struct Command {
     pub run: RunId,
@@ -67,11 +70,14 @@ pub(crate) struct Command {
     pub digest: Digest,
     pub operation: Operation,
 }
+
 impl Message for Command {
     type Result = Result<Value, RuntimeError>;
 }
+
 impl Handler<Command> for Supervisor {
     type Result = ResponseFuture<Result<Value, RuntimeError>>;
+
     fn handle(&mut self, msg: Command, _: &mut Self::Context) -> Self::Result {
         let actor = self.active.get(&msg.run).cloned();
         Box::pin(async move {
@@ -83,8 +89,10 @@ impl Handler<Command> for Supervisor {
         })
     }
 }
+
 impl Handler<Command> for Coordinator {
     type Result = AtomicResponse<Self, Result<Value, RuntimeError>>;
+
     fn handle(&mut self, msg: Command, _: &mut Self::Context) -> Self::Result {
         if !self.state.is_recovered() {
             return AtomicResponse::new(Box::pin(
@@ -107,9 +115,11 @@ impl Handler<Command> for Coordinator {
 }
 
 struct WakeCommand(Command);
+
 impl Message for WakeCommand {
     type Result = Result<Value, RuntimeError>;
 }
+
 fn receipt_key(
     context: &HostContext,
     method: &str,
@@ -130,6 +140,7 @@ fn receipt_key(
     .map_err(RuntimeError::invariant)?
     .to_string())
 }
+
 pub(super) async fn recorded(
     runtime: &Runtime,
     command: &Command,
@@ -156,6 +167,7 @@ pub(super) async fn recorded(
         Err(error) => Err(error.into()),
     }
 }
+
 pub(super) fn receipt(
     runtime: &Runtime,
     command: &Command,
@@ -180,6 +192,7 @@ pub(super) fn receipt(
         true,
     ))
 }
+
 pub(super) async fn route(runtime: &Runtime, command: Command) -> Result<Value, RuntimeError> {
     if let Some(response) = recorded(runtime, &command).await? {
         return Ok(response);
@@ -203,6 +216,7 @@ pub(super) async fn route(runtime: &Runtime, command: Command) -> Result<Value, 
     }
     first
 }
+
 async fn apply(
     runtime: Arc<Runtime>,
     lease: RunLease,
@@ -246,6 +260,7 @@ impl Command {
         ReplyReceipt::decode(wait_id, &response)
     }
 }
+
 impl ReplyReceipt {
     fn decode(wait_id: WaitId, response: &Value) -> Result<Self, RuntimeError> {
         Ok(Self {
@@ -254,6 +269,7 @@ impl ReplyReceipt {
         })
     }
 }
+
 async fn expired(runtime: &Runtime, record: &StoredRecord) -> Result<bool, RuntimeError> {
     Ok(runtime
         .store
@@ -261,6 +277,7 @@ async fn expired(runtime: &Runtime, record: &StoredRecord) -> Result<bool, Runti
         .await?
         >= number(&record.payload, "expires_at")?)
 }
+
 async fn wait_invocation(
     runtime: &Runtime,
     lease: &RunLease,

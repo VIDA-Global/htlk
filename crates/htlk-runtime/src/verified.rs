@@ -12,6 +12,7 @@ enum RegistryLink<'a> {
     Borrowed(&'a NativeRegistry),
     Owned(Arc<NativeRegistry>),
 }
+
 impl RegistryLink<'_> {
     fn registry(&self) -> &NativeRegistry {
         match self {
@@ -31,32 +32,39 @@ pub struct VerifiedExecutable<'a> {
     fingerprint: Digest,
     registry: RegistryLink<'a>,
 }
+
 impl VerifiedExecutable<'_> {
     /// Semantic result recomputed during this runtime admission, tied to the
     /// authoritative immutable document and including structural bounds.
     pub fn analysis(&self) -> &crate::AnalyzedDocument {
         &self.analysis
     }
+
     /// Fingerprint verified from the original canonical envelope.
     pub fn fingerprint(&self) -> Digest {
         self.fingerprint
     }
+
     /// Authoritative immutable canonical graph document.
     pub fn document(&self) -> &CanonicalDocument {
         self.analysis.document()
     }
+
     /// Exact admitted policy and evaluator ceilings.
     pub fn policy(&self) -> &PolicyDocument {
         self.analysis.policy()
     }
+
     /// Immutable offline native validators linked from the document's closure.
     pub fn schemas(&self) -> &NativeSchemas {
         self.analysis.schemas()
     }
+
     /// Derived scope-use and checked-boundary plans.
     pub fn graphs(&self) -> &GraphVerification {
         self.analysis.graphs()
     }
+
     /// Evaluates an admitted authored expression with frozen runtime data. The
     /// verified policy, schema closure and linked registry cannot be substituted.
     /// Guards/contracts return strict Booleans when settled; pending remains a
@@ -99,6 +107,7 @@ impl VerifiedExecutable<'_> {
             &self.policy().fields().evaluator_limits,
         )
     }
+
     /// Validates a proposed destination value against its admitted edge boundary.
     /// Absence/selection/error ordering remains the runtime binding reducer's job.
     ///
@@ -127,6 +136,7 @@ impl VerifiedExecutable<'_> {
             &self.policy().fields().evaluator_limits,
         )
     }
+
     fn scope_use(&self, site: &ScopeUse) -> Result<(&Scope, Option<&Expression>), EvaluationError> {
         let fields = self.document().fields();
         let (digest, until) = match site {
@@ -158,6 +168,7 @@ impl VerifiedExecutable<'_> {
         ))
     }
 }
+
 fn expression_at<'a>(
     scope: &'a Scope,
     until: Option<&'a Expression>,
@@ -188,6 +199,7 @@ fn expression_at<'a>(
         ExpressionSite::EdgeBoundary(_) => Err(EvaluationError::UnknownExpression),
     }
 }
+
 fn node_expression<'a>(
     fields: &'a crate::ScopeFields,
     id: &crate::Identifier,
@@ -213,6 +225,7 @@ fn node_expression<'a>(
         _ => Err(EvaluationError::UnknownExpression),
     }
 }
+
 fn postconditions(operation: &Operation) -> C {
     match operation {
         Operation::Scope(_) => C::WrapperPostconditions,
@@ -280,6 +293,7 @@ fn verify<'a>(
         registry,
     })
 }
+
 /// Stage-specific composed verification failure; graph errors retain scope/use/site
 /// locations. Submitted value bytes and native validator messages are not retained.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -296,6 +310,7 @@ pub enum ExecutableVerificationError {
     /// Semantic linkage, schema/MCP, expression, graph or structural failure.
     Analysis(Box<crate::DocumentAnalysisError>),
 }
+
 macro_rules! convert {
     ($ty:ty,$variant:ident) => {
         impl From<$ty> for ExecutableVerificationError {
@@ -308,21 +323,25 @@ macro_rules! convert {
 convert!(crate::EnvelopeError, Envelope);
 convert!(crate::PolicyError, Policy);
 convert!(crate::NativeRegistryError, Registry);
+
 impl From<crate::DocumentError> for ExecutableVerificationError {
     fn from(e: crate::DocumentError) -> Self {
         Self::Document(Box::new(e))
     }
 }
+
 impl From<crate::DocumentAnalysisError> for ExecutableVerificationError {
     fn from(e: crate::DocumentAnalysisError) -> Self {
         Self::Analysis(Box::new(e))
     }
 }
+
 impl std::fmt::Display for ExecutableVerificationError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "executable verification: {self:?}")
     }
 }
+
 impl std::error::Error for ExecutableVerificationError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         Some(match self {

@@ -83,6 +83,7 @@ pub struct McpEvidenceView {
     /// A separate local reconstruction failure; cannot change the recorded outcome.
     pub reconstruction_failure: Option<FailureCode>,
 }
+
 impl std::fmt::Debug for McpEvidenceView {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("McpEvidenceView")

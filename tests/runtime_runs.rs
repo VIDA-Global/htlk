@@ -29,16 +29,19 @@ use support::store::TestStore as SqliteStore;
 use support::{catalogs, native_compiler};
 
 struct Clock(AtomicI64);
+
 impl CoordinatorClock for Clock {
     fn now_ms(&self) -> Result<i64, RuntimeFailure> {
         Ok(self.0.load(Ordering::SeqCst))
     }
 }
+
 struct Policy {
     deny: AtomicBool,
     extra: AtomicBool,
     label_calls: AtomicUsize,
 }
+
 impl Policy {
     fn new() -> Self {
         Self {
@@ -48,6 +51,7 @@ impl Policy {
         }
     }
 }
+
 impl RuntimePolicy for Policy {
     fn authorize(
         &self,
@@ -62,6 +66,7 @@ impl RuntimePolicy for Policy {
         }
         Ok(())
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -80,6 +85,7 @@ impl RuntimePolicy for Policy {
         Ok(SecurityLabels::new(vec![label.into()], &Limits::default()).unwrap())
     }
 }
+
 struct Fixture {
     compiler: Compiler,
     runtime: Arc<Runtime>,
@@ -87,6 +93,7 @@ struct Fixture {
     clock: Arc<Clock>,
     policy: Arc<Policy>,
 }
+
 impl Fixture {
     async fn new(retention: u64) -> Self {
         let (compiler, registry) = native_compiler();
@@ -112,6 +119,7 @@ impl Fixture {
             policy,
         }
     }
+
     async fn compile(&self, source: &str) -> CompilationSuccess {
         let output = self.compiler.compile_source(source, &catalogs()).unwrap();
         self.runtime
@@ -121,18 +129,22 @@ impl Fixture {
         output
     }
 }
+
 fn context(name: &str) -> HostContext {
     HostContext::new(name.into(), &Limits::default()).unwrap()
 }
+
 fn inputs(entries: &[(&str, InputValue)]) -> BTreeMap<Identifier, InputValue> {
     entries
         .iter()
         .map(|(name, value)| (name.parse().unwrap(), value.clone()))
         .collect()
 }
+
 fn inline(value: Value) -> InputValue {
     InputValue::Inline(value)
 }
+
 async fn checkpoint(
     f: &Fixture,
     output: &CompilationSuccess,

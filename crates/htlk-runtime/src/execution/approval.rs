@@ -13,6 +13,7 @@ use crate::{
 };
 use htlk_executable::{McpBinding, cbor::Value, digest::Digest};
 use std::sync::Arc;
+
 pub(super) async fn gate(
     runtime: &Arc<Runtime>,
     lease: &RunLease,
@@ -36,12 +37,14 @@ pub(super) async fn gate(
         .map_err(RuntimeError::invariant)?;
     gate.reconcile(scope, request, digest).await
 }
+
 struct Gate<'a> {
     runtime: &'a Arc<Runtime>,
     lease: &'a RunLease,
     record: &'a StoredRecord,
     invocation: InvocationId,
 }
+
 impl Gate<'_> {
     fn request(
         &self,
@@ -83,6 +86,7 @@ impl Gate<'_> {
         ])?;
         Ok(request)
     }
+
     async fn reconcile(
         &self,
         scope: &ScopeState,
@@ -114,6 +118,7 @@ impl Gate<'_> {
         }
         self.open(scope, request, digest, generation, writes).await
     }
+
     async fn check(
         &self,
         old: &StoredRecord,
@@ -133,6 +138,7 @@ impl Gate<'_> {
         }
         self.decision(old).await
     }
+
     async fn decision(&self, old: &StoredRecord) -> Result<Option<bool>, RuntimeError> {
         let Self {
             runtime, lease, record, ..
@@ -154,6 +160,7 @@ impl Gate<'_> {
             _ => Ok(None),
         }
     }
+
     async fn expire(&self, old: &StoredRecord) -> Result<(), RuntimeError> {
         let Self {
             runtime, lease, record, ..
@@ -183,6 +190,7 @@ impl Gate<'_> {
         .await?;
         Ok(())
     }
+
     async fn open(
         &self,
         scope: &ScopeState,
@@ -231,6 +239,7 @@ impl Gate<'_> {
         .await?;
         Ok(false)
     }
+
     async fn deny(&self, writes: Vec<RecordWrite>) -> Result<(), RuntimeError> {
         let Self {
             runtime, lease, record, ..
@@ -248,6 +257,7 @@ impl Gate<'_> {
         .await?;
         Ok(())
     }
+
     fn payload(
         &self,
         scope: &ScopeState,

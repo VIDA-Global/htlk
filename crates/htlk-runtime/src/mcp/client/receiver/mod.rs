@@ -39,6 +39,7 @@ pub struct McpTaskReceiverWait {
     page_size: usize,
     response_bytes: usize,
 }
+
 impl McpTaskReceiverWait {
     /// Checks positive bounded waits, page sizes and response capacity. Effective
     /// waits/pages are also capped by the client and store configuration.
@@ -53,6 +54,7 @@ impl McpTaskReceiverWait {
     ) -> Result<Self, RuntimeFailure> {
         Self::with_page_ceiling(timeout_ms, poll_ms, page_size, response_bytes, 4096)
     }
+
     /// Selects a deployment page ceiling in addition to store limits.
     ///
     /// # Errors
@@ -96,6 +98,7 @@ pub struct McpTaskReceiverSettings {
     limits: McpReceivedTaskLimits,
     wait: McpTaskReceiverWait,
 }
+
 impl McpTaskReceiverSettings {
     /// Selects finite receiver services. At least one task request type is needed.
     /// Handler/persistence consistency is checked by McpTaskReceiver::new.
@@ -112,10 +115,12 @@ impl McpTaskReceiverSettings {
         }
         Ok(Self { methods, limits, wait })
     }
+
     /// Frozen request-type selection, for capability/configuration validation.
     pub fn methods(&self) -> McpTaskReceiverMethods {
         self.methods
     }
+
     /// Exact tasks capability object. Advertise it only after new() validates the
     /// actual durable receiver plus its ordinary service handlers.
     ///
@@ -138,6 +143,7 @@ impl McpTaskReceiverSettings {
         )
         .map_err(FailureCode::Profile.redact())
     }
+
     fn request_capabilities(&self) -> Result<Vec<(String, Value)>, RuntimeFailure> {
         let mut requests = vec![];
         if self.methods.sampling {
@@ -148,6 +154,7 @@ impl McpTaskReceiverSettings {
         }
         Ok(requests)
     }
+
     fn check_handlers(&self, config: &McpClientConfig) -> Result<(), RuntimeFailure> {
         if config.authorizer.is_none()
             || config.limits.retained_bytes < config.options.cancel_reserve_bytes
@@ -185,6 +192,7 @@ pub struct McpTaskReceiver {
     settings: McpTaskReceiverSettings,
     representation: Limits,
 }
+
 impl McpTaskReceiver {
     /// Checks real persistence, authorization, handler installation and finite
     /// receiver bounds. Merely setting capability JSON cannot install this service.
@@ -218,6 +226,7 @@ impl McpTaskReceiver {
             representation,
         })
     }
+
     /// Whether this exact method has receiver task augmentation installed.
     pub fn supports(&self, method: &str) -> bool {
         match method {
@@ -226,6 +235,7 @@ impl McpTaskReceiver {
             _ => false,
         }
     }
+
     /// Associates an admitted interaction before work intent or CreateTaskResult
     /// delivery. Unsupported methods return None without inspecting task metadata.
     /// No augmentation also returns None and retains ordinary callback behavior.
@@ -290,6 +300,7 @@ impl McpTaskReceiver {
             .map_err(FailureCode::McpProtocol.redact())?;
         Ok(true)
     }
+
     fn store_error_reply(
         &self,
         request: &JsonDocument,
@@ -308,6 +319,7 @@ impl McpTaskReceiver {
             _ => Err(fail(error.code())),
         }
     }
+
     fn error_reply(
         &self,
         request: &JsonDocument,
@@ -323,6 +335,7 @@ impl McpTaskReceiver {
             )?),
         )
     }
+
     fn result_reply(
         &self,
         request: &JsonDocument,
@@ -330,6 +343,7 @@ impl McpTaskReceiver {
     ) -> Result<JsonDocument, RuntimeFailure> {
         self.reply(request, Ok(result))
     }
+
     fn reply(
         &self,
         request: &JsonDocument,

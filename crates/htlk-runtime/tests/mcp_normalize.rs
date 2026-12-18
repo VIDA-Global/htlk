@@ -12,6 +12,7 @@ use htlk_runtime::{ToolResultFailure as F, normalize_mcp_tool_result};
 fn json(text: &str) -> JsonDocument {
     JsonDocument::new(text.as_bytes(), &Limits::default()).unwrap()
 }
+
 fn evaluator() -> EvaluatorLimits {
     EvaluatorLimits {
         max_expression_depth: 64,
@@ -23,6 +24,7 @@ fn evaluator() -> EvaluatorLimits {
         max_steps: 100000,
     }
 }
+
 fn fixture(
     declared: Option<&JsonDocument>,
     policy: ToolResultPolicy,
@@ -75,6 +77,7 @@ fn fixture(
         NativeSchemas::compile(&catalog, NativeSchemaOptions::default(), &limits).unwrap(),
     )
 }
+
 fn field<'a>(value: &'a Value, key: &str) -> &'a Value {
     let Value::Map(value) = value else {
         panic!("record")

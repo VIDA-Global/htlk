@@ -2,6 +2,7 @@
 use super::*;
 #[cfg(test)]
 mod tests;
+
 impl OAuthClient {
     /// Discovers protected-resource metadata, then the pre-registered issuer's
     /// OAuth/OIDC metadata in specification priority order. Header-provided metadata
@@ -39,6 +40,7 @@ impl OAuthClient {
         let map = object(metadata.value(), OAuthError::Metadata)?;
         self.server(map, issuer_identifier, scopes)
     }
+
     fn resource_issuer(&self, map: &Map) -> Result<String, OAuthError> {
         let audience = Url::parse(text(map, "resource", OAuthError::Metadata)?)
             .map_err(|_| OAuthError::Metadata)?;
@@ -57,6 +59,7 @@ impl OAuthClient {
             .ok_or(OAuthError::Metadata)?;
         Ok(issuer_identifier)
     }
+
     fn server(
         &self,
         map: &Map,
@@ -83,6 +86,7 @@ impl OAuthClient {
             client_id: self.registration.client_id.clone(),
         })
     }
+
     fn check_auth(&self, map: &Map) -> Result<(), OAuthError> {
         let auth = strings(
             map,
@@ -95,6 +99,7 @@ impl OAuthClient {
         }
         Ok(())
     }
+
     fn endpoints(&self, map: &Map) -> Result<(Url, Url), OAuthError> {
         let authorization = Url::parse(text(map, "authorization_endpoint", OAuthError::Metadata)?)
             .map_err(|_| OAuthError::Metadata)?;
@@ -112,6 +117,7 @@ impl OAuthClient {
         Ok((authorization, token))
     }
 }
+
 fn check_flow(map: &Map) -> Result<(), OAuthError> {
     let methods = strings(
         map,
@@ -126,6 +132,7 @@ fn check_flow(map: &Map) -> Result<(), OAuthError> {
     }
     Ok(())
 }
+
 fn grants(map: &Map) -> Result<(Option<Vec<String>>, bool), OAuthError> {
     let grants = strings(map, "grant_types_supported", OAuthError::Metadata)?;
     let issuer_in_callback = match map.get("authorization_response_iss_parameter_supported") {

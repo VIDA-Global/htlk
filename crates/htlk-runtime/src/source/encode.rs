@@ -1,5 +1,6 @@
 //! Preflight authored data before allocating the complete detached representation.
 use super::*;
+
 impl SourceSidecar {
     /// Encodes a complete bounded detached report; it is never executable data.
     ///
@@ -26,6 +27,7 @@ impl SourceSidecar {
         cbor::encode(&value, limits)?;
         Ok(value)
     }
+
     fn preflight(&self, limits: &Limits) -> Result<(), RuntimeError> {
         let mut preflight = RecordAccounting::new(limits)?;
         preflight
@@ -50,6 +52,7 @@ impl SourceSidecar {
         Ok(())
     }
 }
+
 fn preflight_origin(
     origin: &SourceOrigin,
     preflight: &mut RecordAccounting<'_>,
@@ -68,6 +71,7 @@ fn preflight_origin(
     }
     Ok(())
 }
+
 fn encode_entry(entry: &SourceEntry) -> Result<Value, RuntimeError> {
     let origin = match &entry.origin {
         SourceOrigin::Inline => Value::Array(vec![Value::Text("inline".into())]),
@@ -107,6 +111,7 @@ fn encode_entry(entry: &SourceEntry) -> Result<Value, RuntimeError> {
         ),
     ])
 }
+
 fn encode_span(entry: &SourceEntry) -> Result<Value, RuntimeError> {
     let span = match (entry.span, &entry.origin) {
         (None, SourceOrigin::Synthetic { .. }) => Value::Null,

@@ -51,15 +51,18 @@ pub struct InspectionContext {
     host: HostContext,
     caller_run: Option<RunId>,
 }
+
 impl InspectionContext {
     /// Retains host-established context; construction does not authenticate it.
     pub fn new(host: HostContext, caller_run: Option<RunId>) -> Self {
         Self { host, caller_run }
     }
+
     /// Authenticated identity established by the embedding application.
     pub fn host(&self) -> &HostContext {
         &self.host
     }
+
     /// Host-established executing run, if any.
     pub fn caller_run(&self) -> Option<&RunId> {
         self.caller_run.as_ref()
@@ -140,19 +143,23 @@ pub struct Reference {
     entity: EntityId,
     witness: Option<RecordKey>,
 }
+
 impl Reference {
     /// Original run identity.
     pub fn run_id(&self) -> &RunId {
         &self.run
     }
+
     /// Exact entity selector.
     pub fn entity(&self) -> &EntityId {
         &self.entity
     }
+
     /// Persistent store namespace.
     pub fn namespace(&self) -> &str {
         &self.namespace
     }
+
     /// Committed boundary, not a journal sequence.
     pub const fn position_number(&self) -> i64 {
         self.position
@@ -164,19 +171,23 @@ impl Reference {
 pub struct Snapshot {
     stored: InspectionSnapshot,
 }
+
 impl Snapshot {
     /// Pinned run identity.
     pub fn run_id(&self) -> &RunId {
         &self.stored.header().run_id
     }
+
     /// Store-wide committed boundary.
     pub fn position(&self) -> &StorePosition {
         self.stored.position()
     }
+
     /// Transportable run identity at this pin.
     pub fn reference(&self) -> Reference {
         self.reference_for(EntityId::Run)
     }
+
     fn reference_for(&self, entity: EntityId) -> Reference {
         Reference {
             namespace: self.position().namespace().into(),
@@ -206,6 +217,7 @@ pub struct PageRequest {
     /// Previous continuation for exactly the same query and pin.
     pub cursor: Option<Cursor>,
 }
+
 impl PageRequest {
     /// Start a bounded scan. Validation occurs at the service boundary.
     pub const fn new(limit: usize) -> Self {
@@ -280,8 +292,10 @@ pub struct DiscoveryTarget<'a> {
 pub trait InspectionPolicy: Send + Sync {
     /// Permit disclosure that the selected run/entity exists.
     fn discover(&self, context: &InspectionContext, target: &DiscoveryTarget<'_>) -> bool;
+
     /// Permit allowlisted structural metadata and navigation.
     fn structure(&self, context: &InspectionContext, target: &InspectionTarget<'_>) -> bool;
+
     /// Permit the exact selected full payload or artifact value.
     fn content(
         &self,
@@ -529,6 +543,7 @@ pub enum InspectionError {
     /// Backend operational failure, without backend diagnostics.
     Storage(StoreError),
 }
+
 impl fmt::Display for InspectionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
@@ -543,7 +558,9 @@ impl fmt::Display for InspectionError {
         })
     }
 }
+
 impl std::error::Error for InspectionError {}
+
 impl From<StoreError> for InspectionError {
     fn from(e: StoreError) -> Self {
         match e {
@@ -554,6 +571,7 @@ impl From<StoreError> for InspectionError {
         }
     }
 }
+
 type Result<T> = std::result::Result<T, InspectionError>;
 
 /// Narrow read-only service. Owns only a store handle and application policy;
@@ -572,6 +590,7 @@ struct Selected {
     protection: Protection,
     expired_at_ms: Option<i64>,
 }
+
 impl Selected {
     fn target<'a>(
         &'a self,
@@ -756,6 +775,7 @@ impl Inspector {
     fn limits(&self) -> &Limits {
         &self.store.config().limits
     }
+
     fn charge(&self, bytes: &mut usize, value: Value) -> Result<()> {
         let encoded = cbor::encode(&value, self.limits()).map_err(|_| InspectionError::Limit)?;
         *bytes = bytes
@@ -766,6 +786,7 @@ impl Inspector {
         }
         Ok(())
     }
+
     fn limit(&self, limit: usize) -> Result<()> {
         if limit == 0
             || limit
@@ -779,10 +800,12 @@ impl Inspector {
         }
         Ok(())
     }
+
     fn run_visible(&self, context: &InspectionContext, snapshot: &Snapshot) -> bool {
         self.check_discovery(context, snapshot, &snapshot.reference())
             .is_ok()
     }
+
     fn check_discovery(
         &self,
         context: &InspectionContext,
@@ -800,6 +823,7 @@ impl Inspector {
         }
         Ok(())
     }
+
     async fn check_snapshot(&self, context: &InspectionContext, snapshot: &Snapshot) -> Result<()> {
         self.resolve_position(
             snapshot.position().namespace(),
@@ -811,6 +835,7 @@ impl Inspector {
         }
         Ok(())
     }
+
     async fn check_reference(
         &self,
         context: &InspectionContext,
@@ -825,6 +850,7 @@ impl Inspector {
         }
         self.check_snapshot(context, snapshot).await
     }
+
     fn authorize_structure(
         &self,
         context: &InspectionContext,
@@ -839,6 +865,7 @@ impl Inspector {
         }
         Ok(())
     }
+
     async fn page_pin(&self, cursor: Option<&Cursor>) -> Result<StorePosition> {
         match cursor {
             Some(cursor) => self
@@ -848,6 +875,7 @@ impl Inspector {
             None => Ok(self.store.inspection_position().await?),
         }
     }
+
     fn after(&self, page: &PageRequest, pin: &StorePosition, query: Digest) -> Result<i64> {
         match &page.cursor {
             Some(c)
@@ -862,6 +890,7 @@ impl Inspector {
             None => Ok(0),
         }
     }
+
     fn cursor(&self, pin: &StorePosition, query: Digest, after: i64) -> Cursor {
         Cursor {
             namespace: pin.namespace().into(),
@@ -870,6 +899,7 @@ impl Inspector {
             after,
         }
     }
+
     async fn document(&self, fingerprint: Digest) -> Result<CanonicalDocument> {
         let bytes = self.store.graph_bytes(fingerprint).await?;
         let envelope = ExecutableEnvelope::decode(&bytes, self.limits())

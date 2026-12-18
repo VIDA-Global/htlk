@@ -18,7 +18,9 @@ use htlk_executable::{
 };
 use std::{collections::BTreeMap, error::Error, sync::Arc, time::Duration};
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
+
 struct Policy;
+
 impl RuntimePolicy for Policy {
     fn authorize(
         &self,
@@ -43,6 +45,7 @@ impl RuntimePolicy for Policy {
             Err(RuntimeFailure::new(FailureCode::Policy))
         }
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -52,6 +55,7 @@ impl RuntimePolicy for Policy {
     ) -> std::result::Result<SecurityLabels, RuntimeFailure> {
         Ok(SecurityLabels::new(vec!["demo".into()], &Limits::default()).unwrap())
     }
+
     fn mcp_policy(
         &self,
         _: &HostContext,
@@ -64,9 +68,11 @@ impl RuntimePolicy for Policy {
         })
     }
 }
+
 struct ScriptedTool {
     descriptors: BTreeMap<Digest, JsonDocument>,
 }
+
 impl McpAdapter for ScriptedTool {
     fn descriptor<'a>(
         &'a self,
@@ -76,6 +82,7 @@ impl McpAdapter for ScriptedTool {
     ) -> McpFuture<'a, JsonDocument> {
         Box::pin(async move { Ok(self.descriptors[&binding.descriptor()].clone()) })
     }
+
     fn invoke<'a>(
         &'a self,
         _: &'a McpBinding,
@@ -87,6 +94,7 @@ impl McpAdapter for ScriptedTool {
         })
     }
 }
+
 fn compiler() -> Result<(Compiler, Arc<NativeRegistry>)> {
     let limits = Limits::default();
     let policy = executable::PolicyDocument::new(
@@ -125,6 +133,7 @@ fn compiler() -> Result<(Compiler, Arc<NativeRegistry>)> {
     })?;
     Ok((compiler, Arc::new(registry)))
 }
+
 fn sources(result: &CompilationSuccess, source: &str) -> Result<SourceSidecar> {
     let entries = result
         .source_map
@@ -155,6 +164,7 @@ fn sources(result: &CompilationSuccess, source: &str) -> Result<SourceSidecar> {
         entries,
     })
 }
+
 async fn waiting(
     runtime: &Runtime,
     context: &HostContext,
@@ -170,6 +180,7 @@ async fn waiting(
     }
     Err("request did not open".into())
 }
+
 async fn output(
     runtime: &Runtime,
     context: &HostContext,
@@ -195,6 +206,7 @@ async fn output(
     }
     Err("run did not finish".into())
 }
+
 async fn planning(
     compiler: &Compiler,
     registry: Arc<NativeRegistry>,
@@ -313,6 +325,7 @@ async fn planning(
     engine.shutdown().await?;
     Ok(())
 }
+
 async fn approval(
     compiler: &Compiler,
     registry: Arc<NativeRegistry>,
@@ -373,6 +386,7 @@ async fn approval(
     engine.shutdown().await?;
     Ok(())
 }
+
 fn main() -> Result<()> {
     actix::System::new().block_on(async {
         let (compiler, registry) = compiler()?;

@@ -1,4 +1,5 @@
 use super::*;
+
 impl Session<'_> {
     pub fn ty(&mut self, module: usize, t: &Ty) -> Result<ValueType> {
         self.enter()?;
@@ -13,6 +14,7 @@ impl Session<'_> {
         }
         result
     }
+
     fn lower_type(&mut self, module: usize, t: &Ty) -> Result<ValueType> {
         let kind = match t {
             Ty::Name(n) => return self.named_type(module, n),
@@ -28,6 +30,7 @@ impl Session<'_> {
         };
         self.make_type(kind)
     }
+
     fn record_type(&mut self, module: usize, fields: &[(String, PortTy)]) -> Result<ValueType> {
         let mut out = vec![];
         for (n, p) in fields {
@@ -35,6 +38,7 @@ impl Session<'_> {
         }
         self.make_type(ValueTypeKind::Record(out))
     }
+
     fn named_type(&mut self, module: usize, n: &str) -> Result<ValueType> {
         if let Some(b) = builtin(n) {
             Ok(ValueType::builtin(b))
@@ -61,12 +65,15 @@ impl Session<'_> {
             }
         }
     }
+
     pub(super) fn make_type(&self, k: ValueTypeKind) -> Result<ValueType> {
         ValueType::new(k, TypeContext::Value, self.l()).map_err(type_error)
     }
+
     pub(super) fn port(&mut self, m: usize, p: &PortTy) -> Result<Port> {
         Ok(Port::new(self.ty(m, &p.ty)?, p.required))
     }
+
     pub(super) fn ports(&mut self, m: usize, ports: Option<&Ports>) -> Result<PortTable> {
         let mut out = vec![];
         for (n, p) in ports.into_iter().flatten() {

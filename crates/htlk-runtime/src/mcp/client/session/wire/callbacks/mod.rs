@@ -10,6 +10,7 @@ mod execution;
 mod tests;
 use crate::store::McpRemoteTaskRecord;
 use tokio::time::Instant;
+
 pub(super) struct Callback {
     pub(super) host: McpInteractionHost,
     pub(super) context: McpInteractionContext,
@@ -18,6 +19,7 @@ pub(super) struct Callback {
     pub(super) deadline: Instant,
     pub(super) reservation: tokio::sync::OwnedSemaphorePermit,
 }
+
 impl Wire {
     pub(super) fn callback_supported(&self, method: &str) -> bool {
         let has = |service| self.config.handler(service).is_some();
@@ -30,6 +32,7 @@ impl Wire {
             _ => false,
         }
     }
+
     pub(super) fn start_callback(
         self: &Arc<Self>,
         request: JsonDocument,
@@ -56,6 +59,7 @@ impl Wire {
             reservation,
         })
     }
+
     fn callback_identity(
         &self,
         request_id: &McpRequestId,
@@ -75,6 +79,7 @@ impl Wire {
             .map_err(RuntimeFailure::from_store)?;
         Ok((persistence, id))
     }
+
     fn dispatch(self: &Arc<Self>, callback: Callback) -> Result<(), RuntimeFailure> {
         if let Some(receiver) = self.receiver_for(&callback.request)? {
             self.start_task_callback(callback, receiver);
@@ -82,6 +87,7 @@ impl Wire {
         }
         self.submit_callback(callback)
     }
+
     fn register_callback(
         self: &Arc<Self>,
         request_id: &McpRequestId,
@@ -114,6 +120,7 @@ impl Wire {
         incoming.insert(request_id.clone(), (request.digest(), token.clone()));
         Ok(true)
     }
+
     fn receiver_for(
         &self,
         request: &JsonDocument,
@@ -133,6 +140,7 @@ impl Wire {
         }
         Ok(None)
     }
+
     fn submit_callback(self: &Arc<Self>, callback: Callback) -> Result<(), RuntimeFailure> {
         let Callback {
             host,

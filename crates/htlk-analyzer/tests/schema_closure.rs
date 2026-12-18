@@ -3,6 +3,7 @@ use htlk_analyzer::{SchemaCatalog as C, SchemaReferenceKind as K, SchemaResource
 use htlk_cbor::{LimitKind, Limits};
 use htlk_executable::JsonDocument as J;
 use htlk_executable::cbor as htlk_cbor;
+
 fn j(s: &str) -> J {
     J::new(s.as_bytes(), &Limits::default()).unwrap()
 }

@@ -41,31 +41,38 @@ pub struct McpHostWorkReceipt {
     /// Minimum protection of operation inputs and evidence.
     labels: crate::records::SecurityLabels,
 }
+
 impl McpHostWorkReceipt {
     /// Stable parent interaction address.
     pub fn interaction_id(&self) -> Digest {
         self.interaction_id
     }
+
     /// Stable durable identity of the single accounted operation.
     pub fn claim_id(&self) -> Digest {
         self.claim_id
     }
+
     /// Real originating invocation and attempt, when established.
     pub fn origin(&self) -> Option<&McpOperationOrigin> {
         self.origin.as_ref()
     }
+
     /// Inherited absolute deadline; hosts cannot extend this authority.
     pub fn deadline_ms(&self) -> i64 {
         self.deadline_ms
     }
+
     /// Parent-linked cooperative cancellation.
     pub fn cancellation(&self) -> &Arc<McpCancellation> {
         &self.cancellation
     }
+
     /// Minimum operation protection.
     pub fn labels(&self) -> &crate::records::SecurityLabels {
         &self.labels
     }
+
     /// Dispatches the one native child RPC covered by this receipt. Its callbacks
     /// inherit real interaction ancestry, cancellation and all run reservations.
     /// This cannot create a second workflow with independent budgets. The host
@@ -128,6 +135,7 @@ impl McpHostWorkReceipt {
             .invoke_parent(request, context, None, Some(Arc::new(self.clone())))
             .await
     }
+
     fn matches_session(&self) -> bool {
         let session = &self.session;
         session.owner().key() == self.owner.key()
@@ -138,6 +146,7 @@ impl McpHostWorkReceipt {
                 .ok()
                 == Some(self.server)
     }
+
     pub(super) async fn claim_native_dispatch(&self) -> Result<(), RuntimeFailure> {
         self.host
             .persistence
@@ -151,6 +160,7 @@ impl McpHostWorkReceipt {
             .await
             .map_err(|error| fail(error.code()))
     }
+
     pub(super) async fn retain_native_outcome(
         &self,
         reply: &McpClientReply,
@@ -197,6 +207,7 @@ pub struct McpHostWork {
     record: McpStoredInteraction,
     cancellation: Arc<McpCancellation>,
 }
+
 impl McpHostWork {
     pub(super) fn new(
         host: McpInteractionHost,
@@ -213,6 +224,7 @@ impl McpHostWork {
             cancellation,
         }
     }
+
     /// Stable parent address, usable for protected evidence inspection.
     pub fn interaction_id(&self) -> Digest {
         self.record.id
@@ -261,6 +273,7 @@ impl McpHostWork {
         let saved = self.host.finish(&self.owner, &old, outcome).await?;
         decode(&saved, None, &self.host.limits)
     }
+
     async fn authorize_dispatch(
         &self,
         old: &mut McpStoredInteraction,
@@ -286,6 +299,7 @@ impl McpHostWork {
         )?;
         Ok(labels)
     }
+
     async fn claim(
         &self,
         id: Digest,
@@ -329,6 +343,7 @@ impl McpHostWork {
         Ok((old, receipt))
     }
 }
+
 impl McpInteractionHost {
     /// Inspects actual claimed operation evidence under the interaction's current
     /// grant. Inspection performs no dispatch and cannot release uncertain work.
@@ -359,6 +374,7 @@ impl McpInteractionHost {
         )?;
         Ok(evidence)
     }
+
     /// Recovers a known host-work outcome by its original stable interaction ID.
     /// This never opens a connection or launches work. Unknown completion requires
     /// explicit provider reconciliation, including after callback interruption.
@@ -393,6 +409,7 @@ impl McpInteractionHost {
         decode(&record, settlement.as_ref(), &self.limits)
     }
 }
+
 fn decode(
     record: &McpStoredInteraction,
     settlement: Option<&crate::store::McpLateReply>,
@@ -425,6 +442,7 @@ fn decode(
             .transpose()?,
     })
 }
+
 fn usage(value: &Value) -> Result<McpUsage, RuntimeFailure> {
     let fields = as_map(value)?;
     Ok(McpUsage {
@@ -441,6 +459,7 @@ fn operation_id(value: &Value) -> Result<Option<String>, RuntimeFailure> {
         value => Ok(Some(crate::mcp::as_text(value)?.into())),
     }
 }
+
 fn counter(value: &Value) -> Result<Option<u64>, RuntimeFailure> {
     match value {
         Value::Null => Ok(None),
@@ -448,6 +467,7 @@ fn counter(value: &Value) -> Result<Option<u64>, RuntimeFailure> {
         _ => Err(fail(FailureCode::McpProtocol)),
     }
 }
+
 fn cost(value: &Value) -> Result<Option<McpCost>, RuntimeFailure> {
     if matches!(value, Value::Null) {
         return Ok(None);
@@ -458,6 +478,7 @@ fn cost(value: &Value) -> Result<Option<McpCost>, RuntimeFailure> {
         unit: crate::mcp::as_text(get(cost, "unit")?)?.into(),
     }))
 }
+
 #[cfg(all(test, feature = "sqlite"))]
 mod audit_tests {
     mod authority;
@@ -466,12 +487,15 @@ mod audit_tests {
     use crate::store::McpLateEvidence;
 
     struct Clock;
+
     impl CoordinatorClock for Clock {
         fn now_ms(&self) -> Result<i64, RuntimeFailure> {
             Ok(10)
         }
     }
+
     struct Policy;
+
     impl McpClientAuthorizer for Policy {
         fn authorize(
             &self,
@@ -481,6 +505,7 @@ mod audit_tests {
             Ok(())
         }
     }
+
     fn doc(raw: &str) -> JsonDocument {
         JsonDocument::new(raw.as_bytes(), &Limits::default()).unwrap()
     }

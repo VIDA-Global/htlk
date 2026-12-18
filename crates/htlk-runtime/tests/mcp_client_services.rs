@@ -83,16 +83,21 @@ for await(const line of createInterface({input:process.stdin})) {
 fn cancellation() -> Arc<McpCancellation> {
     Arc::new(McpCancellation::new())
 }
+
 fn service_limits() -> McpServiceLimits {
     McpServiceLimits::new(16_384, 2_000).unwrap()
 }
+
 fn catalog_limits() -> McpCatalogLimits {
     McpCatalogLimits::new(10, 100, 16_384, 65_536, 2_000).unwrap()
 }
+
 fn document(text: &str) -> JsonDocument {
     JsonDocument::new(text.as_bytes(), &Limits::default()).unwrap()
 }
+
 struct Events(tokio::sync::mpsc::UnboundedSender<McpClientEvent>);
+
 impl McpEventHandler for Events {
     fn receive<'a>(&'a self, event: McpClientEvent) -> McpFuture<'a, ()> {
         Box::pin(async move {
@@ -101,6 +106,7 @@ impl McpEventHandler for Events {
         })
     }
 }
+
 async fn open(
     mode: &str,
     limits: McpClientLimits,
@@ -149,6 +155,7 @@ async fn open(
         .unwrap();
     (client, session)
 }
+
 async fn stats(session: &McpClientSession) -> JsonDocument {
     session
         .request("ping", document("{}"), cancellation())
@@ -157,18 +164,21 @@ async fn stats(session: &McpClientSession) -> JsonDocument {
         .unwrap()
         .unwrap()
 }
+
 fn field<'a>(document: &'a JsonDocument, key: &str) -> &'a Value {
     let Value::Map(fields) = document.value() else {
         panic!("expected object")
     };
     fields.get(key).unwrap()
 }
+
 fn count(document: &JsonDocument, key: &str) -> i64 {
     let Value::Integer(n) = field(document, key) else {
         panic!("expected count")
     };
     *n
 }
+
 fn incomplete(catalog: &McpCatalog) -> &McpCatalogStop {
     let McpCatalogStatus::Incomplete(stop) = catalog.status() else {
         panic!("expected explicit incomplete catalog")
@@ -535,6 +545,7 @@ fn completion(reference: McpCompletionReference) -> McpCompletionRequest {
     )
     .unwrap()
 }
+
 #[test]
 fn completion_and_logging_are_capability_gated_and_preserve_structured_results() {
     let bare = McpCompletionRequest::new(

@@ -14,6 +14,7 @@ use htlk_executable::{
 fn d(n: u8) -> Digest {
     Digest::from_bytes([n; 32])
 }
+
 fn policy_fields() -> PolicyFields {
     PolicyFields {
         cost_unit: "credits".into(),
@@ -37,6 +38,7 @@ fn policy_fields() -> PolicyFields {
         maximum_expanded_nodes: 1000,
     }
 }
+
 fn base(l: &Limits) -> DocumentFields {
     let policy = PolicyDocument::new(policy_fields(), l).unwrap();
     let engine = EngineIdentity::new("engine".into(), "1".into(), "1".into(), d(0), l).unwrap();
@@ -56,6 +58,7 @@ fn base(l: &Limits) -> DocumentFields {
         .insert(policy.digest(), policy.document().clone());
     f
 }
+
 fn replace(v: &Value, key: &str, replacement: Option<Value>) -> Value {
     let Value::Map(m) = v else {
         panic!()
@@ -70,6 +73,7 @@ fn replace(v: &Value, key: &str, replacement: Option<Value>) -> Value {
     }
     Value::Map(Map::try_from_entries(fields).unwrap())
 }
+
 fn ports(name: &str, l: &Limits) -> PortTable {
     PortTable::new(
         vec![(
@@ -80,12 +84,14 @@ fn ports(name: &str, l: &Limits) -> PortTable {
     )
     .unwrap()
 }
+
 fn root(f: &mut DocumentFields, fields: ScopeFields, l: &Limits) {
     f.scopes.remove(&f.root_scope);
     let scope = Scope::new(fields, l).unwrap();
     f.root_scope = scope.digest(l).unwrap();
     f.scopes.insert(f.root_scope, scope);
 }
+
 fn eval(f: &mut DocumentFields, kind: ExpressionKind, l: &Limits) {
     let e = Expression::new(kind, l).unwrap();
     let mut n = NodeFields::new("worker".parse().unwrap(), Operation::Eval(e));
@@ -689,6 +695,7 @@ fn definition_depth_exercise() {
         })
     ));
 }
+
 #[test]
 fn structural_definitions_on_controlled_stacks() {
     const CHILD: &str = "HTLK_STRUCTURAL_DEPTH_STACK";
@@ -729,6 +736,7 @@ fn schema_ports(name: &str, digest: Digest, l: &Limits) -> PortTable {
     .unwrap();
     PortTable::new(vec![(name.parse().unwrap(), Port::new(ty, true))], l).unwrap()
 }
+
 fn select_binding(f: &mut DocumentFields, binding: McpBinding, l: &Limits) {
     let id = binding.digest(l).unwrap();
     let mut n = NodeFields::new(
@@ -763,6 +771,7 @@ fn select_binding(f: &mut DocumentFields, binding: McpBinding, l: &Limits) {
     f.bindings.clear();
     f.bindings.insert(id, binding);
 }
+
 fn tool_fixture(l: &Limits) -> DocumentFields {
     let mut f = base(l);
     let descriptor = JsonDocument::new(br#"{"name":"Tool/Exact","description":"Planning text","inputSchema":{"type":"object"},"outputSchema":{"type":"object","description":"result"},"extension":{"unchanged":true}}"#, l).unwrap();
@@ -794,6 +803,7 @@ fn tool_fixture(l: &Limits) -> DocumentFields {
     select_binding(&mut f, binding, l);
     f
 }
+
 fn change_descriptor(f: &mut DocumentFields, replacement: Value, l: &Limits) {
     let inputs = f.scopes[&f.root_scope].fields().nodes[0]
         .fields()
@@ -808,6 +818,7 @@ fn change_descriptor(f: &mut DocumentFields, replacement: Value, l: &Limits) {
     select_binding(f, binding, l);
     set_prompt_inputs(f, inputs, l);
 }
+
 // Encode internally consistent table hashes without calling document assembly.
 // This exercises canonical ingress as well as authored rejection.
 fn expect_integrity_failure(f: DocumentFields, expected: Error, l: &Limits) {
@@ -1122,6 +1133,7 @@ fn builtin_ports(name: &str, ty: BuiltinType, l: &Limits) -> PortTable {
     )
     .unwrap()
 }
+
 fn prompt_ports(fields: &[(&str, bool)], l: &Limits) -> PortTable {
     let fields = fields
         .iter()
@@ -1140,6 +1152,7 @@ fn prompt_ports(fields: &[(&str, bool)], l: &Limits) -> PortTable {
     .unwrap();
     PortTable::new(vec![("arguments".parse().unwrap(), Port::new(ty, true))], l).unwrap()
 }
+
 fn prompt_fixture(json: &[u8], fields: &[(&str, bool)], l: &Limits) -> DocumentFields {
     let mut f = base(l);
     let descriptor = JsonDocument::new(json, l).unwrap();
@@ -1163,6 +1176,7 @@ fn prompt_fixture(json: &[u8], fields: &[(&str, bool)], l: &Limits) -> DocumentF
     set_prompt_inputs(&mut f, prompt_ports(fields, l), l);
     f
 }
+
 fn set_prompt_inputs(f: &mut DocumentFields, inputs: PortTable, l: &Limits) {
     let mut fields = f.scopes[&f.root_scope].fields().clone();
     let mut node = fields.nodes[0].fields().clone();
@@ -1399,6 +1413,7 @@ fn schema_root_uris(f: &mut DocumentFields, l: &Limits) {
         }
     }
 }
+
 fn tool_schemas(input: JsonDocument, output: JsonDocument, l: &Limits) -> DocumentFields {
     let mut f = tool_fixture(l);
     let old = f.bindings.values().next().unwrap().clone();

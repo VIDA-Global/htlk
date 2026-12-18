@@ -71,16 +71,20 @@ fn admin(settings: &PostgresConfig) -> postgres::Client {
 }
 
 struct Clock(AtomicI64);
+
 impl CoordinatorClock for Clock {
     fn now_ms(&self) -> Result<i64, RuntimeFailure> {
         Ok(self.0.load(Ordering::SeqCst))
     }
 }
+
 struct Policy;
+
 impl RuntimePolicy for Policy {
     fn authorize(&self, _: &HostContext, _: Authorization<'_>) -> Result<(), RuntimeFailure> {
         Ok(())
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -91,6 +95,7 @@ impl RuntimePolicy for Policy {
         Ok(SecurityLabels::default())
     }
 }
+
 fn runtime(
     store: PostgresStore,
     registry: &Arc<NativeRegistry>,
@@ -108,6 +113,7 @@ fn runtime(
     .unwrap()
     .with_clock(clock)
 }
+
 fn caller() -> HostContext {
     HostContext::new("host".into(), &Limits::default()).unwrap()
 }

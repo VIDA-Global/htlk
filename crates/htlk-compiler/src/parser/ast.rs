@@ -11,12 +11,15 @@ pub(crate) struct Located<T> {
     pub value: T,
     pub span: SourceSpan,
 }
+
 impl<T> Located<T> {
     pub(super) fn new(value: T, span: SourceSpan) -> Self {
         Self { value, span }
     }
 }
+
 pub(crate) type Expr = Located<ExprKind>;
+
 #[derive(Clone, Debug)]
 pub(crate) enum ExprKind {
     Literal(ScalarLiteral),
@@ -31,6 +34,7 @@ pub(crate) enum ExprKind {
     Not(Box<Expr>),
     Binary(BinaryOperator, Box<Expr>, Box<Expr>),
 }
+
 #[derive(Clone, Debug)]
 pub(crate) enum Ty {
     Name(String),
@@ -40,11 +44,13 @@ pub(crate) enum Ty {
     Enum(Vec<String>),
     Record(Vec<(String, PortTy)>),
 }
+
 #[derive(Clone, Debug)]
 pub(crate) struct PortTy {
     pub ty: Ty,
     pub required: bool,
 }
+
 pub(crate) type Ports = Vec<(String, PortTy)>;
 
 #[derive(Clone, Debug, Default)]
@@ -67,6 +73,7 @@ pub(crate) struct Block {
     pub until: Option<Expr>,
     pub max_iterations: Option<i64>,
 }
+
 #[derive(Clone, Debug)]
 pub(crate) enum AstOperation {
     Eval(PortTy, Expr),
@@ -75,12 +82,14 @@ pub(crate) enum AstOperation {
     Wait(Ty),
     Loop,
 }
+
 #[derive(Clone, Debug)]
 pub(crate) struct AstNode {
     pub id: String,
     pub operation: AstOperation,
     pub options: Block,
 }
+
 #[derive(Clone, Debug)]
 pub(crate) struct AstEdge {
     pub id: String,
@@ -89,6 +98,7 @@ pub(crate) struct AstEdge {
     pub guard: Option<Expr>,
     pub description: Option<String>,
 }
+
 #[derive(Clone, Debug)]
 pub(crate) enum DeclKind {
     Type(Ty),
@@ -98,6 +108,7 @@ pub(crate) enum DeclKind {
     Task(Block),
     Graph(Block),
 }
+
 #[derive(Clone, Debug)]
 pub(crate) struct Decl {
     pub name: String,
@@ -105,6 +116,7 @@ pub(crate) struct Decl {
     pub kind: DeclKind,
     pub span: SourceSpan,
 }
+
 #[derive(Clone, Debug)]
 pub(crate) struct Module {
     pub tokens: usize,

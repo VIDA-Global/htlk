@@ -5,9 +5,11 @@ use htlk_executable::cbor;
 fn text(value: &str) -> Value {
     Value::Text(value.into())
 }
+
 fn bytes(values: Vec<Value>) -> Vec<u8> {
     cbor::encode(&Value::Array(values), &Limits::default()).unwrap()
 }
+
 fn reference(entity: Value) -> Vec<Value> {
     vec![
         text("htlk.inspection.reference.1"),

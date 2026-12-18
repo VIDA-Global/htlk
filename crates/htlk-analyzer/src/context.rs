@@ -54,6 +54,7 @@ pub fn check_expression_context(
 pub(crate) fn scope(scope: &Scope, c: ScopeContext) -> Result<(), GraphRecordError> {
     scope_at(scope, c, "", &mut None)
 }
+
 pub(crate) fn scope_at(
     scope: &Scope,
     c: ScopeContext,
@@ -81,6 +82,7 @@ pub(crate) fn scope_at(
     }
     Ok(())
 }
+
 fn check_role(f: &ScopeFields, c: ScopeContext) -> Result<(), GraphRecordError> {
     if c == ScopeContext::Ordinary && !f.carried.is_empty() {
         return Err(GraphRecordError::InvalidScopeRole);
@@ -94,6 +96,7 @@ fn check_role(f: &ScopeFields, c: ScopeContext) -> Result<(), GraphRecordError> 
     }
     Ok(())
 }
+
 fn check_initializers(
     f: &ScopeFields,
     base: &str,
@@ -110,6 +113,7 @@ fn check_initializers(
     }
     Ok(())
 }
+
 fn source(
     endpoint: &EdgeSource,
     f: &ScopeFields,
@@ -135,6 +139,7 @@ fn source(
     }
     Ok(())
 }
+
 fn destination(
     endpoint: &EdgeDestination,
     f: &ScopeFields,
@@ -160,12 +165,14 @@ fn destination(
     }
     Ok(())
 }
+
 fn truth(e: &Expression) -> bool {
     matches!(
         e.kind(),
         ExpressionKind::Literal(ScalarLiteral::Boolean(true))
     )
 }
+
 fn require_port(
     table: &PortTable,
     name: &Identifier,
@@ -206,6 +213,7 @@ pub(crate) fn reference(r: &ValueReference, c: ExpressionContext) -> Result<(), 
         Err(ExpressionError::ForbiddenReference(label))
     }
 }
+
 pub(crate) fn outcome(c: ExpressionContext) -> Result<(), ExpressionError> {
     if matches!(
         c,
@@ -242,6 +250,7 @@ pub fn check_prompt_template(
     value.to_value(limits)?;
     template(value)
 }
+
 pub(crate) fn template(value: &PromptTemplate) -> Result<(), ExpressionError> {
     let mut slots = Vec::new();
     for part in value.parts() {

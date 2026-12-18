@@ -1,5 +1,6 @@
 //! Reserve calls and concurrency atomically and release only concurrency.
 use super::*;
+
 fn replace(value: &Value, updates: &[(&str, Value)]) -> Result<Value, StoreError> {
     let mut fields: std::collections::BTreeMap<_, _> = map(value)?
         .iter()
@@ -10,6 +11,7 @@ fn replace(value: &Value, updates: &[(&str, Value)]) -> Result<Value, StoreError
     }
     Ok(Value::Map(cbor::Map::try_from_entries(fields)?))
 }
+
 fn write(record: &StoredRecord, payload: Value, final_record: bool) -> RecordWrite {
     RecordWrite {
         key: record.key.clone(),
@@ -69,6 +71,7 @@ pub(in crate::store::mcp) fn reserve(
     }
     .commit(tx, owner, now, limits)
 }
+
 fn check_admission(
     tx: &Db,
     owner: &McpOwner,
@@ -83,6 +86,7 @@ fn check_admission(
     }
     Ok(())
 }
+
 fn reservation_keys(
     tx: &Db,
     origin: &McpOperationOrigin,
@@ -105,6 +109,7 @@ fn reservation_keys(
     };
     Ok(keys.clone())
 }
+
 fn charges(
     tx: &Db,
     origin: &McpOperationOrigin,
@@ -119,6 +124,7 @@ fn charges(
         })
         .collect()
 }
+
 fn checked_keys<'a>(
     tx: &Db,
     origin: &McpOperationOrigin,
@@ -141,6 +147,7 @@ fn checked_keys<'a>(
     }
     Ok(ordered)
 }
+
 fn available(usage: &StoredRecord, limits: &Limits) -> Result<(i64, i64), StoreError> {
     let bounds = ExecutionLimits::from_value(field(map(&usage.payload)?, "limits")?, limits)
         .map_err(StoreError::corrupt)?;
@@ -160,6 +167,7 @@ fn available(usage: &StoredRecord, limits: &Limits) -> Result<(i64, i64), StoreE
     }
     Ok((spent, concurrent))
 }
+
 fn charge(usage: &StoredRecord, limits: &Limits) -> Result<RecordWrite, StoreError> {
     let (spent, concurrent) = available(usage, limits)?;
     Ok(write(
@@ -180,6 +188,7 @@ fn charge(usage: &StoredRecord, limits: &Limits) -> Result<RecordWrite, StoreErr
         false,
     ))
 }
+
 pub(in crate::store::mcp) fn release(
     tx: &rusqlite::Transaction<'_>,
     owner: &McpOwner,
@@ -222,6 +231,7 @@ pub(in crate::store::mcp) fn release(
     }
     .commit(tx, owner, now, limits)
 }
+
 pub(super) fn outstanding_keys<'a>(
     tx: &Db,
     origin: &McpOperationOrigin,
@@ -240,6 +250,7 @@ pub(super) fn outstanding_keys<'a>(
     };
     checked_keys(tx, origin, keys, limits)
 }
+
 fn release_one(usage: &StoredRecord) -> Result<RecordWrite, StoreError> {
     let concurrent = number(&usage.payload, "concurrency_reserved")?;
     if concurrent <= 0 {
@@ -254,11 +265,13 @@ fn release_one(usage: &StoredRecord) -> Result<RecordWrite, StoreError> {
         false,
     ))
 }
+
 struct Change {
     id: Digest,
     action: &'static str,
     writes: Vec<RecordWrite>,
 }
+
 impl Change {
     fn commit(
         self,
@@ -294,6 +307,7 @@ impl Change {
         Ok(())
     }
 }
+
 fn usage_keys(
     db: &Db,
     origin: &McpOperationOrigin,
@@ -316,6 +330,7 @@ fn usage_keys(
     }
     Err(StoreError::Corrupt)
 }
+
 fn usage_scope(
     db: &Db,
     run: &RunId,

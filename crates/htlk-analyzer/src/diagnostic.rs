@@ -14,6 +14,7 @@ pub struct AnalysisLocation {
     /// Actual root/task/loop use that supplied this context.
     pub scope_use: Option<ScopeUse>,
 }
+
 impl AnalysisLocation {
     pub(crate) fn stored_size(&self) -> usize {
         size_of::<Self>()
@@ -30,6 +31,7 @@ impl AnalysisLocation {
             })
     }
 }
+
 /// Severity of a semantic report entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiagnosticSeverity {
@@ -38,6 +40,7 @@ pub enum DiagnosticSeverity {
     /// An admitted graph requires the reported runtime check.
     Warning,
 }
+
 /// Deterministic compiler-facing report; source spans can be joined by canonical path.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AnalysisDiagnostic {
@@ -52,6 +55,7 @@ pub struct AnalysisDiagnostic {
     /// Other records participating in this failure or warning.
     pub related_locations: Vec<AnalysisLocation>,
 }
+
 impl AnalysisDiagnostic {
     pub(crate) fn check_limits(&self, limits: &Limits) -> Result<(), LinkageError> {
         let mut bytes = size_of::<Self>();
@@ -68,6 +72,7 @@ impl AnalysisDiagnostic {
         Ok(())
     }
 }
+
 /// Linkage failure retaining the original category and its canonical origin.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LinkageDiagnostic {
@@ -78,19 +83,23 @@ pub struct LinkageDiagnostic {
     /// Original structured cause.
     pub error: LinkageError,
 }
+
 impl std::fmt::Display for LinkageDiagnostic {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "linkage at {:?}: {}", self.location, self.error)
     }
 }
+
 impl std::error::Error for LinkageDiagnostic {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         Some(&self.error)
     }
 }
+
 pub(crate) fn escape(text: &str) -> String {
     text.replace('~', "~0").replace('/', "~1")
 }
+
 pub(crate) fn location(
     path: &str,
     scope_use: Option<ScopeUse>,
@@ -102,6 +111,7 @@ pub(crate) fn location(
     })?;
     Ok(AnalysisLocation { pointer, scope_use })
 }
+
 pub(crate) fn child_path(expression: &Expression, base: &str, child: usize) -> Option<String> {
     Some(match expression.kind() {
         E::Get { .. } | E::Not(_) if child == 0 => format!("{base}/1"),
@@ -118,12 +128,14 @@ pub(crate) fn child_path(expression: &Expression, base: &str, child: usize) -> O
 
 use htlk_executable::{DocumentFields, Identifier, ScopeFields};
 type Site<'a> = Result<(String, Option<&'a Expression>), LinkageError>;
+
 fn node_index(s: &ScopeFields, id: &Identifier) -> Result<usize, LinkageError> {
     s.nodes
         .iter()
         .position(|n| n.id() == id)
         .ok_or(LinkageError::MissingRecord("node"))
 }
+
 pub(crate) fn expression_location(
     document: &CanonicalDocument,
     scope: Digest,
@@ -175,6 +187,7 @@ fn expression_site<'a>(
         ExpressionSite::Until => until_site(f, scope_use),
     }
 }
+
 fn node_site<'a>(
     s: &'a ScopeFields,
     base: &str,
@@ -196,6 +209,7 @@ fn node_site<'a>(
     };
     Ok((format!("{base}/nodes/{index}/{suffix}"), Some(e)))
 }
+
 fn edge_site<'a>(
     s: &'a ScopeFields,
     base: &str,
@@ -216,6 +230,7 @@ fn edge_site<'a>(
         (format!("{base}/edges/{index}"), None)
     })
 }
+
 fn until_site<'a>(f: &'a DocumentFields, scope_use: &ScopeUse) -> Site<'a> {
     let ScopeUse::Node { scope: owner, node } = scope_use else {
         return Err(LinkageError::ScopeInterfaceMismatch);
@@ -236,6 +251,7 @@ fn until_site<'a>(f: &'a DocumentFields, scope_use: &ScopeUse) -> Site<'a> {
         Some(until),
     ))
 }
+
 pub(crate) fn graph_location(
     document: &CanonicalDocument,
     error: &crate::GraphVerificationError,
@@ -278,6 +294,7 @@ fn graph_path(
     };
     Ok(path)
 }
+
 fn writer_locations(
     fields: &ScopeFields,
     base: &str,
@@ -305,6 +322,7 @@ fn writer_locations(
     }
     Ok(related)
 }
+
 impl LinkageError {
     /// Specification diagnostic family for this semantic failure.
     pub fn diagnostic_code(&self) -> &'static str {
@@ -321,6 +339,7 @@ impl LinkageError {
             other => other.interface_code(),
         }
     }
+
     fn interface_code(&self) -> &'static str {
         match self {
             Self::FunctionArity | Self::Metadata(_) => "C_LIBRARY",

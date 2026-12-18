@@ -28,6 +28,7 @@ pub struct ReplayState {
     start_receipt: Option<ReplayedStartReceipt>,
     retained_bytes: usize,
 }
+
 /// Reconstructed authenticated host start identity and retention facts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReplayedStartReceipt {
@@ -42,6 +43,7 @@ pub struct ReplayedStartReceipt {
     /// Advertised receipt expiry in authoritative coordinator time.
     pub expires_at_ms: i64,
 }
+
 impl ReplayState {
     /// Starts reconstruction from sequence one's creation event.
     ///
@@ -71,6 +73,7 @@ impl ReplayState {
             retained_bytes: 0,
         })
     }
+
     /// Reconstructs one subsequent committed decision. No MCP operation is invoked.
     /// Malformed events must be treated as failed recovery; discard the replay
     /// state after an error rather than continuing from a partially checked event.
@@ -94,6 +97,7 @@ impl ReplayState {
         self.header.last_time_ms = entry.timestamp_ms;
         Ok(())
     }
+
     fn check_successor(&self, entry: &JournalEntry, limits: &Limits) -> Result<(), StoreError> {
         if entry.run_id != self.header.run_id
             || entry.sequence
@@ -110,6 +114,7 @@ impl ReplayState {
         cbor::encode(&entry.payload, limits)?;
         Ok(())
     }
+
     fn account(&mut self, removed: usize, added: usize, limits: &Limits) -> Result<(), StoreError> {
         self.retained_bytes = self
             .retained_bytes
@@ -121,18 +126,22 @@ impl ReplayState {
         }
         Ok(())
     }
+
     /// Reconstructed authority header, for comparison with committed rows.
     pub fn header(&self) -> &RunHeader {
         &self.header
     }
+
     /// Authenticated host start receipt reconstructed from initialization, if any.
     pub fn start_receipt(&self) -> Option<&ReplayedStartReceipt> {
         self.start_receipt.as_ref()
     }
+
     /// Reconstructed authoritative record; derived indexes are not necessary.
     pub fn record(&self, key: &RecordKey) -> Option<&StoredRecord> {
         self.records.get(key).map(|(record, _)| record)
     }
+
     /// Reconstructed internal command receipt and its semantic request digest.
     pub fn command(&self, key: &str) -> Option<(Digest, CommitReceipt)> {
         self.commands
@@ -140,12 +149,14 @@ impl ReplayState {
             .map(|(digest, sequence)| (*digest, CommitReceipt { sequence: *sequence }))
     }
 }
+
 fn array<const N: usize>(value: &Value) -> Result<&[Value; N], StoreError> {
     let Value::Array(values) = value else {
         return Err(StoreError::Corrupt);
     };
     values.as_slice().try_into().map_err(StoreError::corrupt)
 }
+
 fn string(value: &Value) -> Result<&str, StoreError> {
     if let Value::Text(text) = value {
         Ok(text)
@@ -153,6 +164,7 @@ fn string(value: &Value) -> Result<&str, StoreError> {
         Err(StoreError::Corrupt)
     }
 }
+
 fn integer(value: &Value) -> Result<i64, StoreError> {
     if let Value::Integer(n) = value {
         Ok(*n)
@@ -160,6 +172,7 @@ fn integer(value: &Value) -> Result<i64, StoreError> {
         Err(StoreError::Corrupt)
     }
 }
+
 fn creation(entry: &JournalEntry) -> Result<(), StoreError> {
     if entry.sequence != 1
         || entry.event != JournalEvent::RunCreated

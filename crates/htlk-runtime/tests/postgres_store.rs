@@ -33,6 +33,7 @@ fn settings() -> PostgresConfig {
     settings.schema = format!("htlk_contract_{}", &digest[7..47]);
     settings
 }
+
 fn admin<R: Send + 'static>(
     settings: &PostgresConfig,
     work: impl FnOnce(&mut postgres::Client, &str) -> R + Send + 'static,
@@ -49,6 +50,7 @@ fn admin<R: Send + 'static>(
     .join()
     .unwrap()
 }
+
 fn seed() -> RunSeed {
     let run_id = RunId::new("contract\0run".into(), &Limits::default()).unwrap();
     let root_scope = ScopeInstanceId::root(&run_id, &Limits::default()).unwrap();
@@ -61,6 +63,7 @@ fn seed() -> RunSeed {
         timestamp_ms: 1,
     }
 }
+
 fn proposal(command: &str, revision: Option<i64>) -> Transition {
     Transition {
         context: TransitionContext {

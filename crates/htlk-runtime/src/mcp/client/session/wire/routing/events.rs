@@ -1,5 +1,6 @@
 //! Notification admission, cancellation signals and bounded delivery to host observers.
 use super::*;
+
 impl Wire {
     pub(super) async fn incoming_event(
         self: &Arc<Self>,
@@ -24,6 +25,7 @@ impl Wire {
             .map_err(FailureCode::McpProtocol.redact())?;
         self.queue_event(method, params, notification, size)
     }
+
     fn queue_event(
         &self,
         method: &str,
@@ -44,6 +46,7 @@ impl Wire {
         }
         Ok(())
     }
+
     fn cancel_incoming(&self, params: &Map) {
         let Some(id) = params
             .get("requestId")
@@ -69,6 +72,7 @@ impl Wire {
             signal.cancel();
         }
     }
+
     async fn complete_url(&self, document: &JsonDocument) -> Result<(), RuntimeFailure> {
         let elicitation = validate_url_completion(document)?;
         if self
@@ -84,6 +88,7 @@ impl Wire {
         }
         Ok(())
     }
+
     async fn record_completion(
         &self,
         elicitation: &str,

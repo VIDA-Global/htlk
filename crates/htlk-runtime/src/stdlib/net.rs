@@ -28,9 +28,11 @@ library!("htlk.net","net.rs",
         boolean(host(x)&&host(base)&&x.trim_end_matches('.').to_ascii_lowercase().ends_with(&format!(".{}",base.trim_end_matches('.').to_ascii_lowercase())))
     };
 );
+
 fn ip(a: &[Arg], m: &mut Meter<'_>) -> Result<IpAddr, E> {
     text(a, 0, m)?.parse().map_err(|_| E::OperandType)
 }
+
 fn network(s: &str) -> Option<(IpAddr, u32)> {
     let (addr, n) = s.split_once('/')?;
     let ip: IpAddr = addr.parse().ok()?;
@@ -44,6 +46,7 @@ fn network(s: &str) -> Option<(IpAddr, u32)> {
             })
     .then_some((ip, bits))
 }
+
 fn host(s: &str) -> bool {
     let s = s.strip_suffix('.').unwrap_or(s);
     s.len() <= 253

@@ -1,5 +1,6 @@
 //! Progress leases follow the original correlation and never extend its deadline.
 use super::*;
+
 impl Wire {
     pub(in crate::mcp::client::session::wire) fn install_task_progress(
         &self,
@@ -18,6 +19,7 @@ impl Wire {
             let _ = self.local_event("htlk/progress_unavailable", params);
         }
     }
+
     pub(in crate::mcp::client::session::wire) fn take_task_progress(
         &self,
         id: &McpRequestId,
@@ -35,6 +37,7 @@ impl Wire {
                 cancellation: request.cancellation.clone(),
             })
     }
+
     pub(in crate::mcp::client::session::wire) fn retain_task_progress(
         &self,
         lease: Option<ProgressLease>,
@@ -86,6 +89,7 @@ impl Wire {
         );
         Ok(())
     }
+
     fn clamp_deadline(
         &self,
         lease: &mut ProgressLease,
@@ -107,17 +111,20 @@ impl Wire {
         }
         Ok(())
     }
+
     pub(in crate::mcp::client::session::wire) fn rollback_task_progress(&self, id: &McpRequestId) {
         // Failed registration gives no authority over a prior use of the peer's task ID.
         if let Ok(mut progress) = self.task_progress.lock() {
             progress.retain(|_, p| &p.lease.request_id != id);
         }
     }
+
     pub(in crate::mcp::client::session::wire) fn finish_task_progress(&self, task: &str) {
         if let Ok(mut progress) = self.task_progress.lock() {
             progress.retain(|_, p| p.task_id != task);
         }
     }
+
     pub(super) fn progress(
         &self,
         document: &JsonDocument,
@@ -163,6 +170,7 @@ impl Wire {
             },
         )
     }
+
     fn task_update(
         &self,
         pending: &Pending,
@@ -194,6 +202,7 @@ impl Wire {
         })
     }
 }
+
 impl TaskProgress {
     fn matches(&self, pending: &Pending, id: &McpRequestId) -> bool {
         id == &self.lease.request_id

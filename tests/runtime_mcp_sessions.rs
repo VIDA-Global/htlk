@@ -38,18 +38,21 @@ fn field<'a>(value: &'a Value, key: &str) -> &'a Value {
     };
     map.get(key).unwrap_or_else(|| panic!("missing {key}"))
 }
+
 fn text(value: &Value) -> &str {
     let Value::Text(text) = value else {
         panic!("text expected")
     };
     text
 }
+
 fn json(raw: &str) -> Value {
     JsonDocument::new(raw.as_bytes(), &Limits::default())
         .unwrap()
         .value()
         .clone()
 }
+
 fn tools() -> Vec<Value> {
     let Value::Array(tools) = JsonDocument::new(TOOLS, &Limits::default())
         .unwrap()
@@ -60,6 +63,7 @@ fn tools() -> Vec<Value> {
     };
     tools
 }
+
 fn catalogs(transport: &str) -> MCPCatalogInputs {
     let common = format!(
         r#""catalog_version":"0.1","mcp_protocol_version":"2025-11-25","servers":{{"fixture":{{"deployment_id":"test","transport":"{transport}","implementation_name":"fixture","implementation_version":"1"}}}},"schema_documents":{{}}"#
@@ -77,6 +81,7 @@ fn catalogs(transport: &str) -> MCPCatalogInputs {
         .join(",");
     MCPCatalogInputs::from_json(format!(r#"{{"tools":{{{common},"tools":[{entries}]}},"resources":{{{common},"resources":[],"templates":[]}},"prompts":{{{common},"prompts":[]}}}}"#).as_bytes(), &Limits::default()).unwrap()
 }
+
 fn binding(peer: &Peer, name: &str) -> McpBinding {
     let limits = Limits::default();
     let tool = tools()
@@ -108,6 +113,7 @@ fn binding(peer: &Peer, name: &str) -> McpBinding {
     )
     .unwrap()
 }
+
 fn context(run: &str) -> McpRunContext {
     McpRunContext {
         run_id: RunId::new(run.into(), &Limits::default()).unwrap(),
@@ -116,6 +122,7 @@ fn context(run: &str) -> McpRunContext {
         cancellation: Arc::new(McpCancellation::new()),
     }
 }
+
 fn request(name: &str, arguments: &str, timeout_ms: u64) -> McpRequest {
     McpRequest {
         response_limits: Limits::default(),
@@ -128,6 +135,7 @@ fn request(name: &str, arguments: &str, timeout_ms: u64) -> McpRequest {
         idempotency_key: None,
     }
 }
+
 async fn call(
     adapter: &NativeMcpAdapter,
     peer: &Peer,
@@ -147,12 +155,14 @@ async fn call(
         .value()
         .clone()
 }
+
 fn methods(peer: &Peer, method: &str) -> Vec<Value> {
     peer.requests()
         .into_iter()
         .filter(|entry| text(field(entry, "method")) == method)
         .collect()
 }
+
 async fn wait_cleanup(peer: &Peer, count: usize) {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {

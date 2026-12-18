@@ -35,6 +35,17 @@ The shared Rust check script runs formatting, locked compilation and Clippy with
 warnings denied. It checks all targets with SQLite only, PostgreSQL only and both
 backends, and checks library-only embedding without a backend.
 
+To format Rust from the repository root, run:
+
+```console
+cargo fmt --all
+cargo run --locked --manifest-path tools/item-spacing/Cargo.toml -- --write
+```
+
+The second command separates functions, methods, structs, enums, unions, traits
+and impl blocks with a blank line. It leaves groups of imports and constants
+together. Omit `-- --write` to check spacing without editing files.
+
 Every public API should include rustdoc. Behavior changes should include tests
 and an entry under the `Unreleased` section of `CHANGELOG.md`.
 

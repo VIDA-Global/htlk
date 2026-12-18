@@ -42,6 +42,7 @@ fn float_parameters_round_trip_with_presence_and_normalization() {
         );
     }
 }
+
 fn value(parameters: Value, parts: Vec<Value>) -> Value {
     Value::Map(
         Map::try_from_entries([

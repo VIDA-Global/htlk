@@ -22,9 +22,11 @@ fn policy() -> EvaluatorLimits {
         max_steps: 100000,
     }
 }
+
 fn ty(kind: K) -> T {
     T::new(kind, TypeContext::Value, &Limits::default()).unwrap()
 }
+
 fn record(fields: Vec<(&str, T, bool)>) -> T {
     ty(K::Record(
         fields
@@ -33,9 +35,11 @@ fn record(fields: Vec<(&str, T, bool)>) -> T {
             .collect(),
     ))
 }
+
 fn map(fields: Vec<(&str, Value)>) -> Value {
     Value::Map(Map::try_from_entries(fields.into_iter().map(|(k, v)| (k.into(), v))).unwrap())
 }
+
 fn project(value: &Value, t: &T, fields: &[&str]) -> Result<EvaluationValue, Error> {
     Ok(project_typed_value(
         value,
@@ -215,6 +219,7 @@ fn regex_protocol_shapes_and_projection_steps_preserve_operational_limit_errors(
     let signature = T::new(K::Var("t".parse().unwrap()), TypeContext::Signature, &l).unwrap();
     assert!(validate_typed_value(&Value::Null, &signature, None, &l, &policy()).is_err());
 }
+
 #[test]
 fn optional_fields_extra_members_and_null_are_distinct() {
     let t = record(vec![("optional", T::builtin(P::Integer), false)]);
@@ -245,6 +250,7 @@ fn optional_fields_extra_members_and_null_are_distinct() {
         Err(Error::OperandType)
     );
 }
+
 #[test]
 fn union_projection_uses_declared_variants_at_each_path_step() {
     let a = record(vec![("a", T::builtin(P::Integer), true)]);
@@ -341,6 +347,7 @@ fn nested_projection_cannot_reactivate_a_rejected_outer_variant() {
         EvaluationValue::Present(Value::Bool(false))
     );
 }
+
 #[test]
 fn maps_indices_json_and_limits_are_strict() {
     let t = ty(K::Map(Box::new(T::builtin(P::Integer))));

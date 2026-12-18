@@ -226,14 +226,17 @@ impl RetryPolicy {
             backoff_ms: Vec::new(),
         }
     }
+
     /// Total allowed attempts, including the initial dispatch.
     pub const fn max_attempts(&self) -> u64 {
         self.max_attempts
     }
+
     /// Borrows the unique UTF-8-sorted failure-code set.
     pub fn on(&self) -> &[String] {
         &self.on
     }
+
     /// Borrows delays in semantic attempt order, including any explicit zeros.
     pub fn backoff_ms(&self) -> &[u64] {
         &self.backoff_ms
@@ -322,6 +325,7 @@ impl RetryPolicy {
         }
         Ok(())
     }
+
     fn charge_delays(
         &self,
         accounting: &mut RecordAccounting<'_>,
@@ -334,6 +338,7 @@ impl RetryPolicy {
         }
         Ok(())
     }
+
     fn parse(value: &Value) -> Result<Self, ExecutionOptionsError> {
         let map = Self::checked_fields(value)?;
         // Establish every top-level field's representation before numeric or
@@ -350,6 +355,7 @@ impl RetryPolicy {
         Self::validate_lists(backoff, codes)?;
         Self::copy_lists(max_attempts, backoff, codes)
     }
+
     fn checked_fields(value: &Value) -> Result<&Map, ExecutionOptionsError> {
         let Value::Map(map) = value else {
             return Err(ExecutionOptionsError::ExpectedRecord("retry policy"));
@@ -364,6 +370,7 @@ impl RetryPolicy {
         }
         Ok(map)
     }
+
     fn validate_lists(backoff: &[Value], codes: &[Value]) -> Result<(), ExecutionOptionsError> {
         for delay in backoff {
             integer(delay, "backoff_ms item", false)?;
@@ -380,6 +387,7 @@ impl RetryPolicy {
         }
         Ok(())
     }
+
     fn copy_lists(
         max_attempts: u64,
         backoff: &[Value],
@@ -429,6 +437,7 @@ fn validate_integer(
     }
     Ok(())
 }
+
 fn integer(
     value: &Value,
     field: &'static str,
@@ -441,12 +450,14 @@ fn integer(
     validate_integer(value, field, positive)?;
     Ok(value)
 }
+
 fn array<'a>(value: &'a Value, field: &'static str) -> Result<&'a [Value], ExecutionOptionsError> {
     match value {
         Value::Array(values) => Ok(values),
         _ => Err(ExecutionOptionsError::InvalidFieldType(field)),
     }
 }
+
 fn delay_count(max_attempts: u64, actual: usize) -> Result<(), ExecutionOptionsError> {
     // Call only after checking positivity, so subtraction cannot underflow.
     let expected = max_attempts - 1;
@@ -455,15 +466,18 @@ fn delay_count(max_attempts: u64, actual: usize) -> Result<(), ExecutionOptionsE
     }
     Ok(())
 }
+
 fn allocation(_: std::collections::TryReserveError) -> ExecutionOptionsError {
     ExecutionOptionsError::AllocationFailed
 }
+
 fn owned(text: &str) -> Result<String, ExecutionOptionsError> {
     let mut result = String::new();
     result.try_reserve_exact(text.len()).map_err(allocation)?;
     result.push_str(text);
     Ok(result)
 }
+
 fn push<T>(values: &mut Vec<T>, value: T) -> Result<(), ExecutionOptionsError> {
     values.try_reserve(1).map_err(allocation)?;
     values.push(value);
@@ -514,6 +528,7 @@ impl From<htlk_cbor::Error> for ExecutionOptionsError {
         Self::Codec(error)
     }
 }
+
 impl From<EncodingLimitError> for ExecutionOptionsError {
     fn from(error: EncodingLimitError) -> Self {
         Self::LimitExceeded {
@@ -522,6 +537,7 @@ impl From<EncodingLimitError> for ExecutionOptionsError {
         }
     }
 }
+
 impl fmt::Display for ExecutionOptionsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -539,6 +555,7 @@ impl fmt::Display for ExecutionOptionsError {
         }
     }
 }
+
 impl ExecutionOptionsError {
     fn field_message(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -557,6 +574,7 @@ impl ExecutionOptionsError {
         }
     }
 }
+
 impl std::error::Error for ExecutionOptionsError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {

@@ -1,6 +1,7 @@
 //! Validate stored state against the original callback or exact local failure.
 use super::*;
 use crate::store::db::Row;
+
 pub(super) fn load_task(
     db: &Db,
     owner: &McpOwner,
@@ -25,6 +26,7 @@ pub(super) fn load_task(
     }
     Ok(Some(task))
 }
+
 fn capacity(row: &Row<'_>, id: &str, limits: &Limits) -> Result<usize, StoreError> {
     let result_capacity: usize = row.get(11)?;
     if result_capacity > limits.max_document_bytes / 4
@@ -35,6 +37,7 @@ fn capacity(row: &Row<'_>, id: &str, limits: &Limits) -> Result<usize, StoreErro
     }
     Ok(result_capacity)
 }
+
 fn result(
     row: &Row<'_>,
     id: &str,
@@ -52,6 +55,7 @@ fn result(
     };
     Ok(result)
 }
+
 fn check_related(row: &Row<'_>, payload: &JsonDocument, id: &str) -> Result<(), StoreError> {
     if payload.digest().to_string() != row.get::<_, String>(14)? {
         return Err(StoreError::Corrupt);
@@ -62,6 +66,7 @@ fn check_related(row: &Row<'_>, payload: &JsonDocument, id: &str) -> Result<(), 
     }
     Ok(())
 }
+
 fn evidence(
     row: &Row<'_>,
     kind: String,
@@ -80,6 +85,7 @@ fn evidence(
             .transpose()?,
     })
 }
+
 struct Timing {
     created_ms: i64,
     updated_ms: i64,
@@ -87,6 +93,7 @@ struct Timing {
     ttl_ms: u64,
     poll_interval_ms: u64,
 }
+
 fn timing(row: &Row<'_>) -> Result<Timing, StoreError> {
     Ok(Timing {
         created_ms: row.get(4)?,
@@ -96,11 +103,13 @@ fn timing(row: &Row<'_>) -> Result<Timing, StoreError> {
         poll_interval_ms: row.get(8)?,
     })
 }
+
 fn digest(row: &Row<'_>, column: usize) -> Result<Digest, StoreError> {
     row.get::<_, String>(column)?
         .parse()
         .map_err(StoreError::corrupt)
 }
+
 fn decode(
     row: &Row<'_>,
     server: Digest,
@@ -139,12 +148,14 @@ fn decode(
         result,
     })
 }
+
 fn status(row: &Row<'_>) -> Result<(McpReceivedTaskStatus, i64), StoreError> {
     Ok((
         McpReceivedTaskStatus::parse(&row.get::<_, String>(9)?)?,
         row.get(10)?,
     ))
 }
+
 fn validate(task: &McpReceivedTask) -> Result<(), StoreError> {
     if task.status.is_terminal() != task.result.is_some()
         || task.created_ms < 0
@@ -158,6 +169,7 @@ fn validate(task: &McpReceivedTask) -> Result<(), StoreError> {
     }
     Ok(())
 }
+
 fn check_result(
     db: &Db,
     owner: &McpOwner,
@@ -184,6 +196,7 @@ fn check_result(
     }
     Ok(())
 }
+
 fn source_work(
     db: &Db,
     owner: &McpOwner,
@@ -203,6 +216,7 @@ fn source_work(
     }
     Ok(work)
 }
+
 fn verify_reply(
     work: &McpStoredInteraction,
     id: &str,

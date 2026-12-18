@@ -1,5 +1,6 @@
 //! Host leases and run authority share monotonic owner time and fenced epochs.
 use super::*;
+
 impl SqliteStore {
     /// Reads historical session identity under the exact owner namespace. This
     /// does not assert that a transport or its ownership lease remains live.
@@ -18,6 +19,7 @@ impl SqliteStore {
             Ok(McpStoredSession { id, epoch, server: server.parse().map_err(StoreError::corrupt)?, generation, closed })
         }).await.map_err(StoreError::from_worker)
     }
+
     /// Checks current host/run ownership independently of local transport state.
     /// Run owners are checked against the actual run fence and lifetime.
     ///
@@ -71,6 +73,7 @@ impl SqliteStore {
             .await
             .map_err(StoreError::from_worker)
     }
+
     /// Acquires an unowned/expired host-session namespace. The generation increases;
     /// existing spent calls and unresolved reservations do not reset on takeover.
     ///
@@ -217,6 +220,7 @@ let (generation,now)=next_generation(&tx,prototype.key(),now_ms,expires_ms)?;
             .map_err(StoreError::from_worker)
     }
 }
+
 fn allocate(
     tx: &Db,
     owner: &McpOwner,
@@ -253,6 +257,7 @@ fn allocate(
     )?;
     Ok((epoch, id))
 }
+
 fn extend(tx: &Db, owner: &McpOwner, now: i64, expires_ms: i64) -> Result<(), StoreError> {
     let old: i64 = tx.query_row(
         "SELECT expires_ms FROM mcp_owners WHERE owner_key=?1",
@@ -268,6 +273,7 @@ fn extend(tx: &Db, owner: &McpOwner, now: i64, expires_ms: i64) -> Result<(), St
     )?;
     Ok(())
 }
+
 fn next_generation(
     tx: &Db,
     key: Digest,
@@ -294,6 +300,7 @@ fn next_generation(
         .ok_or(StoreError::Invalid)?;
     Ok((generation, now))
 }
+
 struct Lease {
     principal: String,
     name: String,
@@ -301,9 +308,11 @@ struct Lease {
     expiry: i64,
     last: i64,
 }
+
 fn lease(db: &Db, owner: &McpOwner) -> Result<Lease, StoreError> {
     db.query_row("SELECT principal,name,generation,expires_ms,last_time_ms FROM mcp_owners WHERE owner_key=?1",[owner.key().to_string()],|r|Ok(Lease{principal:r.get(0)?,name:r.get(1)?,generation:r.get(2)?,expiry:r.get(3)?,last:r.get(4)?})).optional()?.ok_or(StoreError::Missing)
 }
+
 fn lifetime(
     db: &Db,
     owner: &McpOwner,
@@ -323,6 +332,7 @@ fn lifetime(
     };
     Ok((now, expiry))
 }
+
 pub(super) fn authority(db: &Db, owner: &McpOwner, observed: i64) -> Result<i64, StoreError> {
     let name = match owner.scope() {
         McpOwnerScope::Host(name) => name.as_str(),
@@ -343,6 +353,7 @@ pub(super) fn authority(db: &Db, owner: &McpOwner, observed: i64) -> Result<i64,
     )?;
     Ok(now)
 }
+
 pub(super) fn host_owner(owner: &McpOwner) -> Result<(), StoreError> {
     if matches!(owner.scope(), McpOwnerScope::Host(_)) {
         Ok(())
@@ -350,6 +361,7 @@ pub(super) fn host_owner(owner: &McpOwner) -> Result<(), StoreError> {
         Err(StoreError::Invalid)
     }
 }
+
 fn register_run_owner(
     db: &Db,
     owner: &McpOwner,
@@ -383,6 +395,7 @@ fn register_run_owner(
         params![owner.key().to_string(), owner.host().principal(), run.as_str(), owner.generation(), header.expires_at_ms, now])?;
     Ok(())
 }
+
 fn check_principal(
     db: &Db,
     owner: &McpOwner,
@@ -406,6 +419,7 @@ fn check_principal(
     statement.finish();
     Ok(())
 }
+
 pub(super) fn session_authority(
     db: &Db,
     owner: &McpOwner,

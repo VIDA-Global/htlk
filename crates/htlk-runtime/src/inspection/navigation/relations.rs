@@ -1,17 +1,21 @@
 //! Keep reverse scans bounded by the requested page, before filtering.
 use super::*;
+
 pub(in super::super) struct Traversal<'a> {
     pub snapshot: &'a Snapshot,
     pub source: &'a Reference,
     pub selected: &'a Selected,
     pub relation: RelationKind,
 }
+
 #[derive(Default)]
 pub(super) struct Targets {
     pub entities: Vec<EntityId>,
     pub witness: Option<RecordKey>,
 }
+
 type PageResult = Result<(Vec<Reference>, Option<i64>)>;
+
 impl Inspector {
     pub(in super::super) async fn related(
         &self,
@@ -43,6 +47,7 @@ impl Inspector {
         let targets = self.targets(request).await?;
         self.references(snapshot, targets, after, limit).await
     }
+
     async fn bindings(
         &self,
         snapshot: &Snapshot,
@@ -67,6 +72,7 @@ impl Inspector {
             .collect();
         Ok((targets, next))
     }
+
     async fn reverse_page(
         &self,
         snapshot: &Snapshot,
@@ -87,6 +93,7 @@ impl Inspector {
             .collect();
         Ok((targets, next))
     }
+
     async fn targets(&self, request: Traversal<'_>) -> Result<Targets> {
         let Traversal {
             snapshot,
@@ -124,6 +131,7 @@ impl Inspector {
             witness,
         })
     }
+
     async fn references(
         &self,
         snapshot: &Snapshot,
@@ -152,6 +160,7 @@ impl Inspector {
         }
         Ok((references, next))
     }
+
     async fn target(&self, snapshot: &Snapshot, entity: EntityId) -> Result<Option<Reference>> {
         let reference = if let EntityId::Record(key) = &entity
             && key.family == RecordFamily::Artifact
@@ -172,6 +181,7 @@ impl Inspector {
         Ok(Some(reference))
     }
 }
+
 fn reverse(family: RecordFamily, relation: RelationKind) -> Option<(RecordFamily, &'static str)> {
     match (family, relation) {
         (RecordFamily::Scope, RelationKind::ExecutionChild) => {
@@ -189,6 +199,7 @@ fn reverse(family: RecordFamily, relation: RelationKind) -> Option<(RecordFamily
         _ => None,
     }
 }
+
 fn identity(request: &Traversal<'_>, targets: &mut Vec<EntityId>, witness: &mut Option<RecordKey>) {
     let Traversal {
         source,

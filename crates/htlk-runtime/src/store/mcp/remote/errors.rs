@@ -1,5 +1,6 @@
 //! Creation rejection and retrieval errors are independent of deferred results.
 use super::*;
+
 impl SqliteStore {
     /// Retains a bounded protected tasks/result RPC error separately from the
     /// underlying operation's final payload. This never establishes completion.
@@ -19,6 +20,7 @@ impl SqliteStore {
         })
         .await
     }
+
     /// Retains a correlated creation error separately from acceptance and deferred
     /// results. The logical intent remains non-recreatable.
     ///
@@ -37,6 +39,7 @@ impl SqliteStore {
         })
         .await
     }
+
     fn error_address(
         &self,
         owner: &McpOwner,
@@ -53,6 +56,7 @@ impl SqliteStore {
         Ok(address)
     }
 }
+
 impl Remote<'_> {
     fn retrieval_error(&self, bytes: Vec<u8>) -> Result<(), StoreError> {
         let Self {
@@ -86,6 +90,7 @@ impl Remote<'_> {
         }
         Ok(())
     }
+
     fn creation_error(&self, bytes: Vec<u8>) -> Result<(), StoreError> {
         let key = self.address.key;
         let tx = self.tx;
@@ -97,6 +102,7 @@ impl Remote<'_> {
         self.log("remote_task_create_error")
     }
 }
+
 fn check_budget(tx: &Db, owner: &McpOwner, size: usize, limits: &Limits) -> Result<(), StoreError> {
     let (count, retained): (usize, usize) = tx.query_row("SELECT count(*),coalesce(sum(length(payload)),0) FROM mcp_events WHERE owner_key=?1 AND kind='remote_task_retrieval_error'", [owner.key().to_string()], |row| Ok((row.get(0)?, row.get(1)?)))?;
     if count >= 64 || retained.saturating_add(size) > limits.max_document_bytes {

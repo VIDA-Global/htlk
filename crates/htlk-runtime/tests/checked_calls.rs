@@ -25,12 +25,15 @@ fn policy() -> EvaluatorLimits {
         max_steps: 100000,
     }
 }
+
 fn id() -> Digest {
     Digest::from_bytes([5; 32])
 }
+
 fn port(p: P, required: bool) -> Port {
     Port::new(T::builtin(p), required)
 }
+
 fn variable() -> T {
     T::new(
         K::Var("t".parse().unwrap()),
@@ -39,6 +42,7 @@ fn variable() -> T {
     )
     .unwrap()
 }
+
 fn signature(generic: bool, parameters: Vec<Port>, returns: Port) -> FunctionSignature {
     FunctionSignature::new(
         if generic {
@@ -52,6 +56,7 @@ fn signature(generic: bool, parameters: Vec<Port>, returns: Port) -> FunctionSig
     )
     .unwrap()
 }
+
 fn environment(functions: Vec<(&str, FunctionSignature)>) -> ExpressionTypeEnvironment {
     let mut env = ExpressionTypeEnvironment::default();
     env.libraries.insert(
@@ -70,6 +75,7 @@ fn environment(functions: Vec<(&str, FunctionSignature)>) -> ExpressionTypeEnvir
     );
     env
 }
+
 fn call(name: &str, arguments: Vec<Expression>) -> Expression {
     Expression::new(
         E::Call {
@@ -83,12 +89,14 @@ fn call(name: &str, arguments: Vec<Expression>) -> Expression {
     )
     .unwrap()
 }
+
 struct Native {
     frame: EvaluationFrame,
     result: V,
     calls: Cell<usize>,
     boundary: RefCell<Option<ExpressionCallType>>,
 }
+
 impl Native {
     fn new(result: V) -> Self {
         Self {
@@ -99,6 +107,7 @@ impl Native {
         }
     }
 }
+
 impl EvaluationContext for Native {
     fn resolve(
         &self,
@@ -108,12 +117,15 @@ impl EvaluationContext for Native {
     ) -> Result<V, Error> {
         self.frame.resolve(reference, path, meter)
     }
+
     fn outcome(&self, _: &Identifier) -> Option<&EvaluationOutcome> {
         None
     }
+
     fn template(&self, _: &Digest) -> Option<&PromptTemplate> {
         None
     }
+
     fn call_typed(
         &self,
         _: &Expression,
@@ -336,6 +348,7 @@ struct CallbackNative {
     recurse: bool,
     boundary: RefCell<Option<ExpressionCallType>>,
 }
+
 impl EvaluationContext for CallbackNative {
     fn resolve(
         &self,
@@ -345,12 +358,15 @@ impl EvaluationContext for CallbackNative {
     ) -> Result<V, Error> {
         Err(Error::UnknownReference)
     }
+
     fn outcome(&self, _: &Identifier) -> Option<&EvaluationOutcome> {
         None
     }
+
     fn template(&self, _: &Digest) -> Option<&PromptTemplate> {
         None
     }
+
     fn call_typed(
         &self,
         _: &Expression,
@@ -362,6 +378,7 @@ impl EvaluationContext for CallbackNative {
         boundary.invoke_callback(0, &self.arguments, self, None, meter)?;
         Ok(V::Present(Value::Bool(true)))
     }
+
     fn call_callback(
         &self,
         callback: &htlk_analyzer::ExpressionCallbackType,
@@ -385,6 +402,7 @@ impl EvaluationContext for CallbackNative {
         }
     }
 }
+
 fn callback_fixture() -> (ExpressionTypeEnvironment, Expression) {
     let broad = T::new(
         K::Union(vec![T::builtin(P::Integer), T::builtin(P::String)]),
@@ -425,6 +443,7 @@ fn callback_fixture() -> (ExpressionTypeEnvironment, Expression) {
     .unwrap();
     (env, call("apply", vec![function]))
 }
+
 #[test]
 fn callback_invocation_enforces_actual_and_expected_variance_boundaries() {
     let (env, expression) = callback_fixture();
@@ -484,6 +503,7 @@ fn callback_invocation_enforces_actual_and_expected_variance_boundaries() {
     );
     assert_eq!(native.calls.get(), 4);
 }
+
 #[test]
 fn callback_recursion_shares_the_expression_depth_budget() {
     let (env, expression) = callback_fixture();
@@ -566,6 +586,7 @@ fn linked_apply(
     context.invoke_callback(0, &[V::Present(Value::Integer(1))], meter)?;
     Ok(V::Present(Value::Bool(true)))
 }
+
 fn linked_echo(
     arguments: &[EvaluationArgument],
     _: &htlk_runtime::NativeCallContext<'_>,
@@ -576,6 +597,7 @@ fn linked_echo(
     };
     Ok(V::Present(meter.copy_value(value)?))
 }
+
 fn linked_bad(
     _: &[EvaluationArgument],
     _: &htlk_runtime::NativeCallContext<'_>,
@@ -788,6 +810,7 @@ fn higher_fixture() -> (ExpressionTypeEnvironment, Expression) {
         .collect();
     (env, call("outer", refs))
 }
+
 fn forward_higher(
     _: &[EvaluationArgument],
     context: &htlk_runtime::NativeCallContext<'_>,
@@ -795,6 +818,7 @@ fn forward_higher(
 ) -> Result<V, Error> {
     context.invoke_callback_with(0, &[htlk_runtime::CallbackArgument::Function(1)], meter)
 }
+
 fn apply_higher(
     _: &[EvaluationArgument],
     context: &htlk_runtime::NativeCallContext<'_>,
@@ -803,6 +827,7 @@ fn apply_higher(
     assert_eq!(context.expression_path(), &[0]);
     context.invoke_callback(0, &[V::Present(Value::Bool(true))], meter)
 }
+
 fn higher_leaf(
     arguments: &[EvaluationArgument],
     context: &htlk_runtime::NativeCallContext<'_>,
@@ -813,6 +838,7 @@ fn higher_leaf(
     assert_eq!(context.returns(), &port(P::Boolean, true));
     linked_echo(arguments, context, meter)
 }
+
 #[test]
 fn registry_forwards_higher_order_capabilities_with_ground_signatures_and_original_locations() {
     use htlk_runtime::{NativeFunction, NativeRegistry};
@@ -849,6 +875,7 @@ fn registry_forwards_higher_order_capabilities_with_ground_signatures_and_origin
         V::Present(Value::Bool(true))
     );
 }
+
 #[test]
 fn incompatible_higher_order_forwarding_fails_before_callee_dispatch() {
     use htlk_runtime::{NativeFunction, NativeRegistry};

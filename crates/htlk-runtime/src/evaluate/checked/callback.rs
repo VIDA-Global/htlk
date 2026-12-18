@@ -1,6 +1,7 @@
 //! Validate the admitted callback and enclosing parameter before dispatch.
 use super::*;
 use crate::{ExpressionCallType as Call, ExpressionCallbackType as Callback, ValueTypeKind as K};
+
 /// Runtime callback dispatch for analyzer-inferred call signatures.
 pub trait CallbackInvocation {
     /// Invokes an admitted callback, allowing statically identified forwarding.
@@ -15,6 +16,7 @@ pub trait CallbackInvocation {
         schemas: Option<&NativeSchemas>,
         meter: &mut EvaluationMeter<'_>,
     ) -> Result<V, Error>;
+
     /// Invokes an admitted callback with ordinary value arguments.
     ///
     /// # Errors
@@ -28,6 +30,7 @@ pub trait CallbackInvocation {
         meter: &mut EvaluationMeter<'_>,
     ) -> Result<V, Error>;
 }
+
 impl CallbackInvocation for crate::ExpressionCallType {
     /// Invokes a callback with values and/or other already admitted static
     /// callbacks. Function arguments name slots of this enclosing call, never
@@ -60,6 +63,7 @@ impl CallbackInvocation for crate::ExpressionCallType {
             Ok(result)
         })
     }
+
     /// Invokes an admitted direct callback with ordinary value arguments. Enforces
     /// both the receiving parameter's function type and the callback's actual
     /// instantiated signature, including presence and variance-sensitive results.
@@ -94,6 +98,7 @@ impl CallbackInvocation for crate::ExpressionCallType {
         })
     }
 }
+
 /// Arguments to checked callback invocation; callable capabilities stay separate
 /// from native application values and refer only to statically admitted slots.
 pub enum CallbackArgument<'a> {
@@ -102,12 +107,14 @@ pub enum CallbackArgument<'a> {
     /// Positional function-reference argument of the enclosing native call.
     Function(usize),
 }
+
 struct ForwardedInvocation<'a> {
     callback: &'a crate::ExpressionCallbackType,
     boundary: crate::ExpressionCallType,
     arguments: Vec<EvaluationArgument>,
     expected_return: &'a Port,
 }
+
 #[inline(never)]
 fn prepare_forwarded_callback<'a>(
     boundary: &'a crate::ExpressionCallType,
@@ -155,6 +162,7 @@ fn forwarded_boundary(
     };
     Ok(call)
 }
+
 fn forward_arguments(
     boundary: &Call,
     call: &mut Call,
@@ -186,6 +194,7 @@ fn forward_arguments(
     }
     Ok(native)
 }
+
 fn forward_function<'a>(
     boundary: &'a Call,
     slot: usize,
@@ -210,6 +219,7 @@ fn forward_function<'a>(
     )?;
     Ok(source)
 }
+
 fn attach(
     callbacks: &mut Vec<Callback>,
     source: &Callback,
@@ -226,6 +236,7 @@ fn attach(
         name: source.name.clone(),
     })
 }
+
 fn lookup(boundary: &Call, index: usize) -> Result<&Callback, Error> {
     boundary
         .callbacks
@@ -234,6 +245,7 @@ fn lookup(boundary: &Call, index: usize) -> Result<&Callback, Error> {
         .and_then(|i| boundary.callbacks.get(i))
         .ok_or(Error::UnknownFunction)
 }
+
 struct Signature<'a> {
     callback: &'a Callback,
     actual: &'a [Port],
@@ -241,6 +253,7 @@ struct Signature<'a> {
     actual_return: &'a Port,
     expected_return: &'a Port,
 }
+
 fn signature<'a>(
     boundary: &'a Call,
     index: usize,
@@ -281,6 +294,7 @@ fn signature<'a>(
         expected_return,
     })
 }
+
 fn validate_value(
     value: &V,
     actual: &Port,
@@ -297,6 +311,7 @@ fn validate_value(
     port(value, expected, schemas, meter)?;
     Ok(())
 }
+
 fn copy_argument(value: &V, meter: &mut EvaluationMeter<'_>) -> Result<EvaluationArgument, Error> {
     Ok(EvaluationArgument::Value(match value {
         V::Present(value) => V::Present(meter.copy_value(value)?),
@@ -304,12 +319,14 @@ fn copy_argument(value: &V, meter: &mut EvaluationMeter<'_>) -> Result<Evaluatio
         V::Pending => return Err(Error::OperandType),
     }))
 }
+
 struct PreparedCallback<'a> {
     callback: &'a crate::ExpressionCallbackType,
     arguments: Vec<EvaluationArgument>,
     actual_return: &'a Port,
     expected_return: &'a Port,
 }
+
 // Admission temporaries must not remain on the recursive native invocation stack.
 #[inline(never)]
 fn prepare_callback<'a>(
@@ -343,6 +360,7 @@ fn prepare_callback<'a>(
         expected_return,
     })
 }
+
 fn require_callback_compatibility(
     actual: &crate::ValueType,
     expected: &crate::ValueType,
@@ -369,9 +387,11 @@ fn require_callback_compatibility(
         Err(e) => Err(e.into()),
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn callback_input_budget_failures_preserve_ordered_meter_charges() {
         let limits = Limits::default();

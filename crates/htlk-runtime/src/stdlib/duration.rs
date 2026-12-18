@@ -13,9 +13,11 @@ library!("htlk.duration","duration.rs",
     within(integer,integer) -> boolean = |a,_,_| boolean(integer(a,0)?<=integer(a,1)?);
     remaining(integer,integer) -> integer = |a,_,_| number(integer(a,0)?.checked_sub(integer(a,1)?).ok_or(E::OperandType)?.max(0));
 );
+
 fn scale(a: &[Arg], factor: i64) -> Output {
     number(integer(a, 0)?.checked_mul(factor).ok_or(E::OperandType)?)
 }
+
 fn parse(s: &str) -> Option<i64> {
     for (unit, factor) in [
         ("ms", 1),

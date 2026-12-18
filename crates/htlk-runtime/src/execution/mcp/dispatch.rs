@@ -4,6 +4,7 @@ use super::*;
 mod tests;
 use crate::failure::RuntimeFailure;
 use crate::mcp::{McpConnection, McpGraphAttempt};
+
 struct Dispatch<'a> {
     call: &'a Call<'a>,
     settings: Settings,
@@ -11,12 +12,14 @@ struct Dispatch<'a> {
     attempt_id: String,
     influence: SecurityLabels,
 }
+
 struct SendPlan {
     policy: McpPolicy,
     protocol_key: Option<String>,
     timeout: u64,
     graph_attempt: McpGraphAttempt,
 }
+
 impl Call<'_> {
     pub(super) async fn dispatch(&self, settings: Settings) -> Result<bool, RuntimeError> {
         let Call {
@@ -47,6 +50,7 @@ impl Call<'_> {
         dispatch.connect().await
     }
 }
+
 impl Dispatch<'_> {
     async fn verify(&self) -> Result<(), RuntimeError> {
         let attempt = &self.attempt;
@@ -69,6 +73,7 @@ impl Dispatch<'_> {
         }
         Ok(())
     }
+
     fn encoded(&self) -> Result<&[u8], RuntimeError> {
         let Value::Bytes(encoded) = field(&self.attempt.payload, "encoded_request")? else {
             return Err(err());
@@ -82,6 +87,7 @@ impl Dispatch<'_> {
         }
         Ok(encoded)
     }
+
     fn authorize(&self) -> Result<(), RuntimeError> {
         let attempt = &self.attempt;
         let parameters = &self.settings.parameters;
@@ -127,6 +133,7 @@ impl Dispatch<'_> {
         )?;
         Ok(())
     }
+
     async fn gate(&self, policy: &McpPolicy) -> Result<Option<bool>, RuntimeError> {
         let Call {
             runtime,
@@ -150,6 +157,7 @@ impl Dispatch<'_> {
         }
         Ok(None)
     }
+
     async fn now(&self) -> Result<i64, RuntimeError> {
         let Call { runtime, record, .. } = *self.call;
         let now = runtime
@@ -161,6 +169,7 @@ impl Dispatch<'_> {
         }
         Ok(now)
     }
+
     async fn connect_timeout(&self, token: &McpCancellation) -> Result<u64, RuntimeError> {
         let Call {
             runtime, lease, record, ..
@@ -183,6 +192,7 @@ impl Dispatch<'_> {
             .min((number(&record.payload, "deadline_ms")? - now) as u64);
         Ok(connect_timeout)
     }
+
     async fn connect(&self) -> Result<bool, RuntimeError> {
         let Call {
             runtime,
@@ -213,6 +223,7 @@ impl Dispatch<'_> {
         .await;
         self.finish_connection(connected, &cancellation.token).await
     }
+
     async fn finish_connection(
         &self,
         connected: Result<Result<Box<dyn McpConnection + '_>, RuntimeFailure>, McpDelivery>,
@@ -246,9 +257,11 @@ impl Dispatch<'_> {
         .await;
         result
     }
+
     fn id(&self) -> Result<AttemptId, RuntimeError> {
         self.attempt_id.parse().map_err(RuntimeError::invariant)
     }
+
     async fn not_sent(&self, error: RuntimeFailure) -> Result<bool, RuntimeError> {
         self.writer()
             .record(
@@ -263,6 +276,7 @@ impl Dispatch<'_> {
             )
             .await
     }
+
     fn writer(&self) -> OutcomeWriter<'_> {
         OutcomeWriter {
             runtime: self.call.runtime,
@@ -270,6 +284,7 @@ impl Dispatch<'_> {
             attempt: &self.attempt,
         }
     }
+
     fn policy(&self) -> Result<(McpPolicy, Option<String>), RuntimeError> {
         let Call {
             runtime,
@@ -298,6 +313,7 @@ impl Dispatch<'_> {
         policy.replay_safe |= verified != Value::Null;
         Ok((policy, protocol_key))
     }
+
     async fn connected(
         &self,
         connection: &mut dyn McpConnection,
@@ -321,6 +337,7 @@ impl Dispatch<'_> {
         };
         self.invoke(connection, token, plan).await
     }
+
     async fn reserve(
         &self,
         now: i64,
@@ -366,6 +383,7 @@ impl Dispatch<'_> {
             graph_attempt,
         }))
     }
+
     fn dispatch_deadline(&self, now: i64) -> Result<i64, RuntimeError> {
         let record = self.call.record;
         let effective = &self.settings.effective;
@@ -373,6 +391,7 @@ impl Dispatch<'_> {
         let timeout = effective.attempt_timeout_ms().ok_or_else(err)?;
         Ok(node_deadline.min(now.saturating_add(i64::try_from(timeout).unwrap_or(i64::MAX))))
     }
+
     fn reference(&self, dispatch_deadline: i64) -> Result<McpGraphAttempt, RuntimeError> {
         let Call {
             runtime,
@@ -401,6 +420,7 @@ impl Dispatch<'_> {
         )?;
         Ok(graph_attempt)
     }
+
     fn intent(
         &self,
         policy: &McpPolicy,
@@ -445,6 +465,7 @@ impl Dispatch<'_> {
             false,
         ))
     }
+
     async fn invoke(
         &self,
         connection: &mut dyn McpConnection,

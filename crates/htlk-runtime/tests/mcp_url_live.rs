@@ -26,30 +26,37 @@ const PEER: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../tests/support/mcp_url_peer.mjs"
 );
+
 fn doc(raw: &str) -> JsonDocument {
     JsonDocument::new(raw.as_bytes(), &Limits::default()).unwrap()
 }
+
 fn field<'a>(value: &'a Value, key: &str) -> &'a Value {
     let Value::Map(fields) = value else {
         panic!("map")
     };
     fields.get(key).unwrap()
 }
+
 fn number(value: &Value) -> i64 {
     let Value::Integer(n) = value else {
         panic!("integer")
     };
     *n
 }
+
 fn actor(name: &str) -> HostContext {
     HostContext::new(name.into(), &Limits::default()).unwrap()
 }
+
 fn cancel() -> Arc<McpCancellation> {
     Arc::new(McpCancellation::new())
 }
+
 struct Policy {
     deny: bool,
 }
+
 impl McpClientAuthorizer for Policy {
     fn authorize(
         &self,
@@ -63,6 +70,7 @@ impl McpClientAuthorizer for Policy {
         }
         Ok(())
     }
+
     fn request_labels(
         &self,
         _: &McpOwner,
@@ -71,6 +79,7 @@ impl McpClientAuthorizer for Policy {
     ) -> Result<SecurityLabels, RuntimeFailure> {
         Ok(SecurityLabels::new(vec!["private-request".into()], &Limits::default()).unwrap())
     }
+
     fn result_labels(
         &self,
         _: &HostContext,
@@ -80,7 +89,9 @@ impl McpClientAuthorizer for Policy {
         Ok(SecurityLabels::new(vec!["private-response".into()], &Limits::default()).unwrap())
     }
 }
+
 struct Events(tokio::sync::mpsc::Sender<McpClientEvent>);
+
 impl McpEventHandler for Events {
     fn receive<'a>(&'a self, event: McpClientEvent) -> McpFuture<'a, ()> {
         Box::pin(async move {
@@ -91,7 +102,9 @@ impl McpEventHandler for Events {
         })
     }
 }
+
 struct IsolatedHuman(McpAwaitReply);
+
 impl McpClientHandler for IsolatedHuman {
     fn handle<'a>(
         &'a self,
@@ -108,13 +121,16 @@ impl McpClientHandler for IsolatedHuman {
         self.0.handle(context, request)
     }
 }
+
 struct Peer(Child);
+
 impl Drop for Peer {
     fn drop(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
 }
+
 fn endpoint(mode: &str, scenario: &str) -> (McpEndpoint, Option<Peer>) {
     if mode == "stdio" {
         (
@@ -144,6 +160,7 @@ fn endpoint(mode: &str, scenario: &str) -> (McpEndpoint, Option<Peer>) {
         )
     }
 }
+
 struct Fixture {
     mode: String,
     _peer: Option<Peer>,
@@ -154,6 +171,7 @@ struct Fixture {
     session: McpClientSession,
     events: tokio::sync::mpsc::Receiver<McpClientEvent>,
 }
+
 impl Fixture {
     async fn open(mode: &str, scenario: &str, deny: bool) -> Self {
         let store = SqliteStore::in_memory(StoreConfig::default())
@@ -230,12 +248,14 @@ impl Fixture {
             events: receive,
         }
     }
+
     async fn event(&mut self) -> McpClientEvent {
         tokio::time::timeout(Duration::from_secs(2), self.events.recv())
             .await
             .unwrap_or_else(|_| panic!("{} event timeout: {:?}", self.mode, self.session.ended()))
             .unwrap()
     }
+
     async fn barrier(&mut self) -> Vec<McpClientEvent> {
         let mut observed = Vec::new();
         loop {
@@ -267,6 +287,7 @@ impl Fixture {
         }
         observed
     }
+
     async fn stats(&self) {
         let reply = self
             .session
@@ -284,6 +305,7 @@ impl Fixture {
             "no URL/metadata navigation or prefetch"
         );
     }
+
     async fn close(self) {
         self.session.close().await.unwrap();
         self.client.shutdown().await.unwrap();

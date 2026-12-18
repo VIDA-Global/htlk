@@ -55,6 +55,7 @@ async fn poll_snapshot<S, T>(
 }
 
 struct GuidePolicy;
+
 impl RuntimePolicy for GuidePolicy {
     fn authorize(
         &self,
@@ -108,6 +109,7 @@ pub struct ScriptedTool {
     descriptors: BTreeMap<Digest, JsonDocument>,
     pub calls: AtomicUsize,
 }
+
 impl McpAdapter for ScriptedTool {
     fn descriptor<'a>(
         &'a self,
@@ -122,6 +124,7 @@ impl McpAdapter for ScriptedTool {
                 .ok_or_else(|| RuntimeFailure::new(FailureCode::McpDescriptor))
         })
     }
+
     fn invoke<'a>(
         &'a self,
         _: &'a McpBinding,
@@ -140,6 +143,7 @@ pub struct Host {
     pub catalogs: MCPCatalogInputs,
     registry: Arc<NativeRegistry>,
 }
+
 impl Host {
     pub fn new() -> Result<Self> {
         let limits = Limits::default();
@@ -241,6 +245,7 @@ pub struct Session {
     pub run: Option<RunId>,
     pub tool: Arc<ScriptedTool>,
 }
+
 impl Session {
     pub async fn start(&mut self, values: &[(&str, Value)]) -> Result<()> {
         let inputs = values

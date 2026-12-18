@@ -39,6 +39,7 @@ library!("htlk.json","json.rs",
     diff(json,json) -> json = diff;
     apply_patch(json,json) -> json = patch;
 );
+
 fn parse(a: &[Arg], m: &mut Meter<'_>, mode: &str) -> Output {
     let s = text(a, 0, m)?;
     m.charge((s.len() as u64).saturating_mul(8))?;
@@ -57,6 +58,7 @@ fn parse(a: &[Arg], m: &mut Meter<'_>, mode: &str) -> Output {
         Err(e) => Err(e.into()),
     }
 }
+
 fn serialize(a: &[Arg], _: &Context<'_>, m: &mut Meter<'_>) -> Output {
     let x = value(a, 0)?;
     m.inspect(x)?;
@@ -64,12 +66,14 @@ fn serialize(a: &[Arg], _: &Context<'_>, m: &mut Meter<'_>) -> Output {
     bounded(doc.as_bytes().len(), m)?;
     string(std::str::from_utf8(doc.as_bytes()).map_err(|_| E::OperandType)?)
 }
+
 fn ordered<'a>(x: &'a Value, m: &mut Meter<'_>) -> Result<BTreeMap<&'a str, &'a Value>, E> {
     m.inspect(x)?;
     let map = object(x)?;
     m.visit(map.len() as u64)?;
     Ok(map.iter().collect())
 }
+
 fn depth(x: &Value) -> i64 {
     match x {
         Value::Array(xs) => 1 + xs.iter().map(depth).max().unwrap_or(0),
@@ -77,6 +81,7 @@ fn depth(x: &Value) -> i64 {
         _ => 0,
     }
 }
+
 fn contains(x: &Value, fragment: &Value) -> bool {
     match (x, fragment) {
         (Value::Map(map), Value::Map(f)) => f
@@ -85,9 +90,11 @@ fn contains(x: &Value, fragment: &Value) -> bool {
         _ => x == fragment,
     }
 }
+
 fn owned(x: &Map) -> BTreeMap<String, Value> {
     x.iter().map(|(k, v)| (k.to_owned(), v.clone())).collect()
 }
+
 fn merge(x: Value, p: &Value, m: &mut Meter<'_>) -> Result<Value, E> {
     let Value::Map(changes) = p else {
         return m.copy_value(p);
@@ -107,6 +114,7 @@ fn merge(x: Value, p: &Value, m: &mut Meter<'_>) -> Result<Value, E> {
     }
     Ok(Value::Map(Map::try_from_entries(map)?))
 }
+
 fn diff(a: &[Arg], _: &Context<'_>, m: &mut Meter<'_>) -> Output {
     m.inspect(value(a, 0)?)?;
     let mut operations = vec![];
@@ -119,6 +127,7 @@ fn diff(a: &[Arg], _: &Context<'_>, m: &mut Meter<'_>) -> Output {
     }
     Ok(V::Present(Value::Array(operations)))
 }
+
 fn modify(a: &[Arg], m: &mut Meter<'_>, set: bool) -> Output {
     let x = m.copy_value(value(a, 0)?)?;
     let p = JsonPointer::new(text(a, 1, m)?, m.codec_limits())?;
@@ -129,6 +138,7 @@ fn modify(a: &[Arg], m: &mut Meter<'_>, set: bool) -> Output {
     };
     Ok(V::Present(edit(x, p.tokens(), v, false, m)?))
 }
+
 fn edit(
     x: Value,
     tokens: &[String],
@@ -149,6 +159,7 @@ fn edit(
         _ => Err(E::InvalidProjection),
     }
 }
+
 fn edit_map(
     map: &Map,
     key: &str,
@@ -173,6 +184,7 @@ fn edit_map(
     }
     Ok(Value::Map(Map::try_from_entries(xs)?))
 }
+
 fn array_index(key: &str, insert: bool, len: usize) -> Result<usize, E> {
     if key == "-" && insert {
         Ok(len)
@@ -183,6 +195,7 @@ fn array_index(key: &str, insert: bool, len: usize) -> Result<usize, E> {
         key.parse().map_err(|_| E::InvalidProjection)
     }
 }
+
 fn edit_array(
     mut xs: Vec<Value>,
     key: &str,
@@ -204,6 +217,7 @@ fn edit_array(
     }
     Ok(Value::Array(xs))
 }
+
 fn patch(a: &[Arg], _: &Context<'_>, m: &mut Meter<'_>) -> Output {
     let mut x = m.copy_value(value(a, 0)?)?;
     m.inspect(value(a, 1)?)?;
@@ -213,12 +227,14 @@ fn patch(a: &[Arg], _: &Context<'_>, m: &mut Meter<'_>) -> Output {
     }
     Ok(V::Present(x))
 }
+
 fn location(op: &Value, key: &str, m: &Meter<'_>) -> Result<JsonPointer, E> {
     Ok(JsonPointer::new(
         as_text(field(op, key)?)?,
         m.codec_limits(),
     )?)
 }
+
 fn apply(x: Value, op: &Value, m: &mut Meter<'_>) -> Result<Value, E> {
     let action = as_text(field(op, "op")?)?;
     let path = location(op, "path", m)?;
@@ -230,6 +246,7 @@ fn apply(x: Value, op: &Value, m: &mut Meter<'_>) -> Result<Value, E> {
         _ => Err(E::OperandType),
     }
 }
+
 fn put(
     x: Value,
     path: &JsonPointer,
@@ -243,12 +260,14 @@ fn put(
     let item = m.copy_value(field(op, "value")?)?;
     edit(x, path.tokens(), Some(item), insert, m)
 }
+
 fn test_value(x: Value, path: &JsonPointer, op: &Value) -> Result<Value, E> {
     if path.resolve_value(&x)? != field(op, "value")? {
         return Err(E::InvalidProjection);
     }
     Ok(x)
 }
+
 fn transfer(
     mut x: Value,
     path: &JsonPointer,

@@ -2,6 +2,7 @@ use super::*;
 use crate::mcp::client::{McpClientAction, McpClientLimits};
 
 struct Inspect(Option<(Digest, FailureCode)>);
+
 impl McpClientAuthorizer for Inspect {
     fn authorize(
         &self,

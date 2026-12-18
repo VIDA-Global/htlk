@@ -22,6 +22,7 @@ pub struct SchemaCatalog {
     entries: Vec<Entry>,
     resources: BTreeMap<String, usize>,
 }
+
 impl SchemaCatalog {
     /// Indexes supplied snapshots and merges their resource claims. Identical
     /// duplicate retrieval entries coalesce; conflicting content fails. Equal
@@ -51,6 +52,7 @@ impl SchemaCatalog {
         }
         Ok(catalog)
     }
+
     fn insert(&mut self, entry: Entry, accounting: &mut Accounting<'_>) -> Result<(), Error> {
         for (uri, root) in entry.index.resources() {
             if let Some(previous) = self.resources.get(uri) {
@@ -69,18 +71,22 @@ impl SchemaCatalog {
         self.entries.push(entry);
         Ok(())
     }
+
     /// Supplied retrieval URIs in exact string order, after identical duplicates coalesce.
     pub fn retrieval_uris(&self) -> impl Iterator<Item = &str> {
         self.entries.iter().map(|e| e.retrieval.as_str())
     }
+
     /// All derived resource URIs, including retrieval aliases and nested IDs.
     pub fn resource_uris(&self) -> impl Iterator<Item = &str> {
         self.resources.keys().map(String::as_str)
     }
+
     /// Borrows a complete supplied snapshot by exact retrieval URI.
     pub fn document(&self, retrieval_uri: &str) -> Option<&JsonDocument> {
         self.entry(retrieval_uri).map(|e| &e.document)
     }
+
     /// Resolves an initial reference from an explicit source document/location.
     /// No external retrieval or evaluation-time dynamic rebinding is performed.
     ///
@@ -109,18 +115,21 @@ impl SchemaCatalog {
             pointer,
         })
     }
+
     /// Whether the initial named target was declared as a dynamic anchor.
     pub fn is_dynamic_anchor(&self, resource_uri: &str, name: &str) -> bool {
         self.resources
             .get(resource_uri)
             .is_some_and(|i| self.entries[*i].index.is_dynamic_anchor(resource_uri, name))
     }
+
     fn entry(&self, uri: &str) -> Option<&Entry> {
         self.entries
             .binary_search_by(|e| e.retrieval.as_str().cmp(uri))
             .ok()
             .map(|i| &self.entries[i])
     }
+
     /// Discovers a conservative document-level closure from exact retrieval roots.
     /// Every standard schema location in a reached document is scanned, including
     /// unused definitions; references in instance/annotation data are ignored.
@@ -161,6 +170,7 @@ impl SchemaCatalog {
         let pending = self.discover(&mut work)?;
         self.finish(work, pending)
     }
+
     fn discover<'a>(&'a self, work: &mut ClosureWork<'a, '_>) -> Result<Vec<Pending<'a>>, Error> {
         let mut pending = Vec::new();
         while let Some(i) = work.pending.pop_first() {
@@ -177,6 +187,7 @@ impl SchemaCatalog {
         }
         Ok(pending)
     }
+
     fn scan<'a>(
         &'a self,
         i: usize,
@@ -214,6 +225,7 @@ impl SchemaCatalog {
         }
         Ok(())
     }
+
     fn follow<'a>(&'a self, resource: &str, work: &mut ClosureWork<'a, '_>) -> Result<(), Error> {
         if !work.resources.contains_key(resource)
             && let Ok(target) = self
@@ -224,6 +236,7 @@ impl SchemaCatalog {
         }
         Ok(())
     }
+
     fn finish<'a>(
         &'a self,
         mut work: ClosureWork<'a, '_>,
@@ -301,6 +314,7 @@ impl SchemaCatalog {
         })
     }
 }
+
 struct Pending<'a> {
     source: usize,
     pointer: &'a JsonPointer,
@@ -308,6 +322,7 @@ struct Pending<'a> {
     reference: &'a str,
     uri: String,
 }
+
 impl Entry {
     fn check_copy(
         &self,
@@ -325,6 +340,7 @@ impl Entry {
         Ok(())
     }
 }
+
 fn bound_documents<'l>(
     documents: &[(String, JsonDocument)],
     limits: &'l Limits,
@@ -355,6 +371,7 @@ fn bound_documents<'l>(
     }
     Ok(accounting)
 }
+
 fn coalesce(documents: &mut Vec<(String, JsonDocument)>) -> Result<(), Error> {
     documents.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     for pair in documents.windows(2) {
@@ -365,12 +382,14 @@ fn coalesce(documents: &mut Vec<(String, JsonDocument)>) -> Result<(), Error> {
     documents.dedup_by(|a, b| a.0 == b.0);
     Ok(())
 }
+
 struct ClosureWork<'a, 'l> {
     accounting: Accounting<'l>,
     reached: BTreeSet<usize>,
     pending: BTreeSet<usize>,
     resources: BTreeMap<&'a str, usize>,
 }
+
 fn account_pointer(accounting: &mut Accounting<'_>, pointer: &JsonPointer) -> Result<(), Error> {
     for token in pointer.tokens() {
         accounting.bytes(token.len())?;
@@ -379,6 +398,7 @@ fn account_pointer(accounting: &mut Accounting<'_>, pointer: &JsonPointer) -> Re
     }
     Ok(())
 }
+
 impl<'a> ClosureWork<'a, '_> {
     fn enqueue(&mut self, i: usize, entry: &'a Entry) -> Result<(), Error> {
         if self.reached.contains(&i) {
@@ -416,6 +436,7 @@ pub enum SchemaReferenceKind {
     /// Dynamic reference, before evaluation-time rebinding.
     DynamicRef,
 }
+
 impl SchemaReferenceKind {
     /// Exact JSON Schema keyword spelling.
     pub const fn as_str(self) -> &'static str {
@@ -425,6 +446,7 @@ impl SchemaReferenceKind {
         }
     }
 }
+
 /// Borrowed reference metadata retaining exact source and initial target context.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SchemaReference<'a> {
@@ -434,28 +456,34 @@ pub struct SchemaReference<'a> {
     reference: &'a str,
     target: ResolvedSchema<'a>,
 }
+
 impl<'a> SchemaReference<'a> {
     /// Exact retrieval context containing the reference.
     pub const fn source_retrieval_uri(self) -> &'a str {
         self.source_retrieval
     }
+
     /// Schema object carrying the reference keyword.
     pub const fn source_pointer(self) -> &'a JsonPointer {
         self.source_pointer
     }
+
     /// Static or dynamic reference keyword.
     pub const fn kind(self) -> SchemaReferenceKind {
         self.kind
     }
+
     /// Exact stored URI reference string.
     pub const fn reference(self) -> &'a str {
         self.reference
     }
+
     /// Initial target; no dynamic-scope rebinding has been performed.
     pub const fn target(self) -> ResolvedSchema<'a> {
         self.target
     }
 }
+
 /// Conservative closure over complete reached documents, not an executable
 /// acceptance result or a minimal validation-path subgraph.
 #[derive(Clone, Debug, PartialEq)]
@@ -463,11 +491,13 @@ pub struct SchemaClosure<'a> {
     retrievals: Vec<&'a str>,
     references: Vec<SchemaReference<'a>>,
 }
+
 impl<'a> SchemaClosure<'a> {
     /// Reached retrieval contexts in exact URI string order.
     pub fn retrieval_uris(&self) -> &[&'a str] {
         &self.retrievals
     }
+
     /// References sorted by source retrieval, decoded pointer tokens, and keyword.
     pub fn references(&self) -> &[SchemaReference<'a>] {
         &self.references
@@ -483,23 +513,28 @@ pub struct ResolvedSchema<'a> {
     digest: Digest,
     pointer: &'a JsonPointer,
 }
+
 impl<'a> ResolvedSchema<'a> {
     /// Retrieval context of the deterministic representative document.
     pub const fn retrieval_uri(self) -> &'a str {
         self.retrieval
     }
+
     /// Digest of the complete representative JSON document.
     pub const fn document_digest(self) -> Digest {
         self.digest
     }
+
     /// Location within the complete representative document.
     pub const fn pointer(self) -> &'a JsonPointer {
         self.pointer
     }
+
     /// Borrows the complete snapshot, preserving the target's context.
     pub const fn document(self) -> &'a JsonDocument {
         self.document
     }
+
     /// Borrows the object/Boolean schema at the resolved target.
     pub fn value(self) -> &'a Value {
         self.pointer
@@ -512,12 +547,14 @@ struct Accounting<'a> {
     limits: &'a Limits,
     bytes: usize,
 }
+
 impl Accounting<'_> {
     fn record(&mut self, text: Option<&str>) -> Result<(), Error> {
         // One byte per record marker, plus any associated text.
         self.bytes(1)?;
         self.bytes(text.map_or(0, str::len))
     }
+
     fn bytes(&mut self, count: usize) -> Result<(), Error> {
         self.bytes = self.bytes.checked_add(count).ok_or(Error::LimitExceeded {
             limit: LimitKind::DocumentBytes,
@@ -530,6 +567,7 @@ impl Accounting<'_> {
         )
     }
 }
+
 fn check(n: usize, maximum: usize, limit: LimitKind) -> Result<(), Error> {
     if n > maximum {
         Err(Error::LimitExceeded { limit, maximum })
@@ -537,6 +575,7 @@ fn check(n: usize, maximum: usize, limit: LimitKind) -> Result<(), Error> {
         Ok(())
     }
 }
+
 fn allocation(_: std::collections::TryReserveError) -> Error {
     Error::AllocationFailed
 }

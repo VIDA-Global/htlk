@@ -70,6 +70,7 @@ fn value(arguments: &[A], index: usize) -> Result<&Value, E> {
         _ => Err(E::OperandType),
     }
 }
+
 fn map(value: &Value) -> Result<&Map, E> {
     if let Value::Map(value) = value {
         Ok(value)
@@ -77,6 +78,7 @@ fn map(value: &Value) -> Result<&Map, E> {
         Err(E::OperandType)
     }
 }
+
 fn text(value: &Value) -> Result<&str, E> {
     if let Value::Text(value) = value {
         Ok(value)
@@ -84,9 +86,11 @@ fn text(value: &Value) -> Result<&str, E> {
         Err(E::OperandType)
     }
 }
+
 fn field<'a>(value: &'a Value, name: &str) -> Result<&'a Value, E> {
     map(value)?.get(name).ok_or(E::InvalidProjection)
 }
+
 fn array(value: &Value) -> Result<&[Value], E> {
     if let Value::Array(value) = value {
         Ok(value)
@@ -94,17 +98,20 @@ fn array(value: &Value) -> Result<&[Value], E> {
         Err(E::OperandType)
     }
 }
+
 fn optional(value: Option<&Value>, meter: &mut EvaluationMeter<'_>) -> Result<V, E> {
     value.map_or(Ok(V::Absent), |value| {
         Ok(V::Present(meter.copy_value(value)?))
     })
 }
+
 fn content(arguments: &[A]) -> Result<&[Value], E> {
     array(field(
         field(value(arguments, 0)?, "protocol_result")?,
         "content",
     )?)
 }
+
 fn text_blocks(
     arguments: &[A],
     _: &NativeCallContext<'_>,
@@ -121,9 +128,11 @@ fn text_blocks(
     }
     Ok(V::Present(meter.copy_value(&Value::Array(values))?))
 }
+
 fn is_text(block: &Value) -> Result<bool, E> {
     Ok(text(field(block, "type")?)? == "text")
 }
+
 fn content_kinds(
     arguments: &[A],
     _: &NativeCallContext<'_>,
@@ -140,6 +149,7 @@ fn content_kinds(
     }
     Ok(V::Present(meter.copy_value(&Value::Array(values))?))
 }
+
 fn structured_content(
     arguments: &[A],
     _: &NativeCallContext<'_>,
@@ -150,6 +160,7 @@ fn structured_content(
         meter,
     )
 }
+
 fn candidates(
     arguments: &[A],
     _: &NativeCallContext<'_>,
@@ -157,9 +168,11 @@ fn candidates(
 ) -> Result<V, E> {
     Ok(V::Present(meter.copy_value(candidate_list(arguments)?)?))
 }
+
 fn candidate_list(arguments: &[A]) -> Result<&Value, E> {
     field(field(value(arguments, 0)?, "extraction")?, "candidates")
 }
+
 fn data(
     arguments: &[A],
     _: &NativeCallContext<'_>,
@@ -167,6 +180,7 @@ fn data(
 ) -> Result<V, E> {
     optional(map(value(arguments, 0)?)?.get("data"), meter)
 }
+
 fn validation(
     arguments: &[A],
     _: &NativeCallContext<'_>,
@@ -176,6 +190,7 @@ fn validation(
         meter.copy_value(field(value(arguments, 0)?, "validation")?)?,
     ))
 }
+
 fn select_candidate(
     arguments: &[A],
     _: &NativeCallContext<'_>,
@@ -186,6 +201,7 @@ fn select_candidate(
     meter.visit(candidates.len() as u64)?;
     find_candidate(candidates, requested, meter)
 }
+
 fn find_candidate(
     candidates: &[Value],
     requested: &str,
@@ -200,6 +216,7 @@ fn find_candidate(
     }
     Ok(V::Absent)
 }
+
 fn parse_json(
     arguments: &[A],
     _: &NativeCallContext<'_>,
@@ -210,6 +227,7 @@ fn parse_json(
     let document = JsonDocument::new(input.as_bytes(), meter.program_limits())?;
     Ok(V::Present(meter.copy_value(document.value())?))
 }
+
 fn json_at(
     arguments: &[A],
     _: &NativeCallContext<'_>,
@@ -224,6 +242,7 @@ fn json_at(
         Err(error) => Err(error.into()),
     }
 }
+
 fn charged_pointer(pointer: &str, meter: &mut EvaluationMeter<'_>) -> Result<JsonPointer, E> {
     let levels = (usize::BITS - meter.codec_limits().max_document_bytes.leading_zeros()).max(1);
     meter.charge(
@@ -235,6 +254,7 @@ fn charged_pointer(pointer: &str, meter: &mut EvaluationMeter<'_>) -> Result<Jso
     meter.visit(pointer.tokens().len() as u64)?;
     Ok(pointer)
 }
+
 fn checked(
     arguments: &[A],
     _: &NativeCallContext<'_>,

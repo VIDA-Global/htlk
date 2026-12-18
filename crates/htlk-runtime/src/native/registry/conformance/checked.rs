@@ -6,12 +6,15 @@ use htlk_executable::{ExpressionContext, ExpressionKind as K, FunctionId, Scalar
 fn expr(kind: K) -> Expression {
     Expression::new(kind, &Limits::default()).unwrap()
 }
+
 fn int(n: i64) -> Expression {
     Expression::literal(L::Integer(n))
 }
+
 fn flag(b: bool) -> Expression {
     Expression::literal(L::Boolean(b))
 }
+
 impl Cases {
     fn id(&self, category: StandardLibrary) -> Digest {
         self.catalog
@@ -21,6 +24,7 @@ impl Cases {
             .1
             .implementation_digest()
     }
+
     fn call(
         &self,
         category: StandardLibrary,
@@ -35,6 +39,7 @@ impl Cases {
             arguments,
         })
     }
+
     fn evaluate(&self, expression: &Expression) -> V {
         let env = ExpressionTypeEnvironment {
             libraries: self.catalog.by_digest().collect(),

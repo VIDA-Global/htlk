@@ -1,5 +1,6 @@
 //! Verify original executable membership and instance identity at the selected pin.
 use super::*;
+
 impl Inspector {
     pub(in super::super) async fn load(
         &self,
@@ -27,6 +28,7 @@ impl Inspector {
         }
         Ok(selected)
     }
+
     async fn select_definition(
         &self,
         snapshot: &Snapshot,
@@ -48,6 +50,7 @@ impl Inspector {
         });
         Ok(())
     }
+
     async fn event(&self, snapshot: &Snapshot, sequence: i64) -> Result<Selected> {
         if sequence <= 0 {
             return Err(InspectionError::InvalidReference);
@@ -62,6 +65,7 @@ impl Inspector {
             .ok_or(InspectionError::Unknown)?;
         self.selected_event(snapshot, event).await
     }
+
     async fn select_record(
         &self,
         snapshot: &Snapshot,
@@ -82,6 +86,7 @@ impl Inspector {
         selected.record = Some(stored);
         Ok(())
     }
+
     async fn select_artifact(
         &self,
         snapshot: &Snapshot,
@@ -95,6 +100,7 @@ impl Inspector {
         selected.protection.artifact = Some(state.metadata);
         Ok(())
     }
+
     async fn check_graph_membership(
         &self,
         snapshot: &Snapshot,
@@ -154,6 +160,7 @@ impl Inspector {
             _ => Err(InspectionError::InvalidRequest),
         }
     }
+
     fn node_value(
         &self,
         doc: &CanonicalDocument,
@@ -177,6 +184,7 @@ impl Inspector {
             Some(node.digest(self.limits()).map_err(|_| invalid())?),
         ))
     }
+
     fn edge_value(
         &self,
         doc: &CanonicalDocument,
@@ -198,6 +206,7 @@ impl Inspector {
         let value = edge.to_value(self.limits()).map_err(|_| invalid())?;
         Ok((value, None))
     }
+
     async fn instance_identity(
         &self,
         snapshot: &Snapshot,
@@ -252,6 +261,7 @@ impl Inspector {
                 .map_err(|_| InspectionError::Corrupt)?,
         })
     }
+
     fn canonical_path(&self, doc: &CanonicalDocument, entity: &EntityId) -> Result<JsonPointer> {
         let path = match entity {
             EntityId::Graph(_) => String::new(),

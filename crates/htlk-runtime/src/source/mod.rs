@@ -14,6 +14,7 @@ mod decode;
 mod encode;
 #[cfg(test)]
 mod tests;
+
 /// Authored source identity or an explicitly generated record.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SourceOrigin {
@@ -34,6 +35,7 @@ pub enum SourceOrigin {
         reason: String,
     },
 }
+
 /// One canonical-record-to-source association. Several origins may share a target.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SourceEntry {
@@ -48,6 +50,7 @@ pub struct SourceEntry {
     /// Nonsemantic description, separate from graph code and failure messages.
     pub description: Option<String>,
 }
+
 /// Immutable host source report, independently keyed by provenance and graph.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SourceSidecar {
@@ -56,6 +59,7 @@ pub struct SourceSidecar {
     /// Bounded location/description inventory; multiple source origins are retained.
     pub entries: Vec<SourceEntry>,
 }
+
 /// Authorized detached source attachment.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SourceAttachment {
@@ -68,6 +72,7 @@ pub struct SourceAttachment {
     /// Original source report.
     pub sidecar: SourceSidecar,
 }
+
 /// A bounded provenance cursor page; denied source metadata is omitted.
 #[derive(Clone, Debug)]
 pub struct SourcePage {
@@ -76,6 +81,7 @@ pub struct SourcePage {
     /// Exclusive opaque provenance cursor; None ends this pass.
     pub next: Option<Digest>,
 }
+
 impl Runtime {
     pub(crate) async fn source_document(
         &self,
@@ -92,15 +98,19 @@ impl Runtime {
         Ok((bytes, document))
     }
 }
+
 fn invalid() -> RuntimeError {
     RuntimeError::failure(FailureCode::Input)
 }
+
 fn corrupt() -> RuntimeError {
     RuntimeError::failure(FailureCode::Digest)
 }
+
 fn field<'a>(map: &'a Map, name: &str) -> Result<&'a Value, RuntimeError> {
     map.get(name).ok_or_else(corrupt)
 }
+
 fn text(value: &Value) -> Result<&str, RuntimeError> {
     if let Value::Text(value) = value {
         Ok(value)
@@ -108,6 +118,7 @@ fn text(value: &Value) -> Result<&str, RuntimeError> {
         Err(corrupt())
     }
 }
+
 fn object<const N: usize>(entries: [(&str, Value); N]) -> Result<Value, RuntimeError> {
     Ok(Value::Map(Map::try_from_entries(
         entries.into_iter().map(|(k, v)| (k.into(), v)),

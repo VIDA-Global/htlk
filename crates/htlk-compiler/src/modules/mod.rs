@@ -33,6 +33,7 @@ pub(crate) fn session<'a>(
         root,
     ))
 }
+
 struct Traversal<'a> {
     c: &'a Compiler,
     b: &'a SourceBundle,
@@ -43,6 +44,7 @@ struct Traversal<'a> {
     tokens: usize,
     heights: Vec<usize>,
 }
+
 impl Traversal<'_> {
     fn visit(
         &mut self,
@@ -72,6 +74,7 @@ impl Traversal<'_> {
         self.active.remove(r);
         self.register(r, module, imports)
     }
+
     fn cached(&self, i: usize, imported: bool) -> Result<usize> {
         if self.active.len().saturating_add(self.heights[i]) > self.c.config.frontend.max_depth {
             return Err(fail("C_SOURCE_LIMIT", "module import depth exceeded"));
@@ -86,6 +89,7 @@ impl Traversal<'_> {
         }
         Ok(i)
     }
+
     fn parse(&mut self, r: &ModuleRef, imported: bool, inspection: bool) -> Result<Module> {
         if self.active.len() >= self.c.config.frontend.max_depth {
             return Err(fail("C_SOURCE_LIMIT", "module import depth exceeded"));
@@ -112,6 +116,7 @@ impl Traversal<'_> {
         }
         Ok(module)
     }
+
     fn imports(
         &mut self,
         r: &ModuleRef,
@@ -133,6 +138,7 @@ impl Traversal<'_> {
         }
         Ok(imports)
     }
+
     fn target(&self, r: &ModuleRef, path: &str) -> Result<ModuleRef> {
         let (package, module) = path
             .split_once('/')
@@ -152,6 +158,7 @@ impl Traversal<'_> {
             module_path: module.into(),
         })
     }
+
     fn register(
         &mut self,
         r: &ModuleRef,
@@ -174,6 +181,7 @@ impl Traversal<'_> {
         Ok(index)
     }
 }
+
 impl Compiler {
     /// Compiles an exact finite source bundle's entry module and import closure.
     ///
