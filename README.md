@@ -13,7 +13,8 @@ input in a workflow your application can inspect and recover.
 You write the workflow in HTLK IR. The compiler checks it and produces a portable
 executable graph. Your Rust application supplies authentication, policy, inputs,
 and service connections; the runtime executes the graph and stores durable progress
-in SQLite. A checked graph still needs application-specific verification of its
+in SQLite by default or in [PostgreSQL](docs/runtime-guide.md#choose-and-provision-storage)
+with the `postgres` feature. A checked graph still needs application-specific verification of its
 real-world results.
 
 ## Try it

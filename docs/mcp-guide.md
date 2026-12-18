@@ -67,7 +67,8 @@ operator-selected resource for 15 seconds after discovery:
 cargo run -p htlk-runtime --example mcp_client --locked -- --store ./mcp-client.sqlite --root file:///absolute/workspace/ --subscribe context://status --watch-seconds 15 http SERVER_NAME SERVER_VERSION https://service.example/mcp
 ```
 
-The store defaults to SQLite in-memory when neither backend option is supplied.
+With the default `sqlite` feature, omitting both backend options selects an
+in-memory SQLite store. A PostgreSQL-only build requires `--postgres-env`.
 A file store retains
 interaction evidence and subscription intent across runs; the example acquires a
 300-second owner lease, covering the maximum 120-second startup, 20-second discovery,
@@ -769,8 +770,11 @@ let library = link_mcp_content_library(&mut registry, &limits)?;
 config.libraries.insert(library.implementation_digest(), library.clone());
 ```
 
-Use that returned digest in a source `predicate_library` declaration selecting
-`htlk.mcp-content` version `1`. Print the current complete manifest with:
+After `ir_version` and any imports, declare
+`function_library content = functions.library("htlk.mcp-content")` with
+`version = "1"` and the returned implementation digest in the declaration body.
+The legacy spelling `predicate_library content = predicates.library("htlk.mcp-content")`
+selects the same manifest with those pins. Print the complete version 1 manifest with:
 
 ```console
 cargo run -p htlk-runtime --example mcp_content_manifest --locked
