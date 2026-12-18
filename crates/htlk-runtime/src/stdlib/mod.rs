@@ -7,6 +7,8 @@ mod support;
 mod compare;
 mod content;
 mod convert;
+mod errors;
+mod execution;
 mod json;
 mod list;
 mod logic;
@@ -65,6 +67,8 @@ inventory! {
     Map => ("htlk.map", "map", maps::link),
     Json => ("htlk.json", "json", json::link),
     Schema => ("htlk.schema", "schema", schema::link),
+    Execution => ("htlk.execution", "execution", execution::link),
+    Error => ("htlk.error", "errors", errors::link),
 }
 
 impl StandardLibrary {

@@ -52,6 +52,17 @@ fn evaluate(ty: &str, expression: &str) -> Value {
 }
 
 #[test]
+fn terminal_predicates_do_not_count_skips_as_failures() {
+    assert_eq!(
+        evaluate(
+            "boolean",
+            r#"std.execution.none_failed(["succeeded","skipped"]) and not std.errors.exists(null)"#
+        ),
+        Value::Bool(true)
+    );
+}
+
+#[test]
 fn json_diff_applies_to_original() {
     assert_eq!(
         evaluate(

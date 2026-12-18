@@ -146,6 +146,11 @@ fn port(name: &str, vars: &mut BTreeSet<Identifier>, limits: &Limits) -> Result<
                 limits,
             )?),
         },
+        "status" => K::Enum(
+            ["succeeded", "failed", "skipped", "cancelled"]
+                .map(String::from)
+                .to_vec(),
+        ),
         "integer" => K::Builtin(P::Integer),
         "boolean" => K::Builtin(P::Boolean),
         "string" => K::Builtin(P::String),

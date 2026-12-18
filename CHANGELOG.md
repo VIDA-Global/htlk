@@ -41,6 +41,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Inspect terminal outcomes and graph-visible failures with `htlk.execution`
+  and `htlk.error`.
+
 - Select extended `htlk.mcp-content` version 2 and `htlk.mcp-validation` through
   the standard catalog. The original version 1 entry point remains available.
 

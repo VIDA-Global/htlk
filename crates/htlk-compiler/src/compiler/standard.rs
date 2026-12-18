@@ -20,6 +20,8 @@ const CATEGORIES: &[(&str, &str)] = &[
     ("map", "htlk.map"),
     ("json", "htlk.json"),
     ("schema", "htlk.schema"),
+    ("execution", "htlk.execution"),
+    ("errors", "htlk.error"),
 ];
 
 pub(crate) struct Bundle {
