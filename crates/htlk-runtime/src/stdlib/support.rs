@@ -13,6 +13,29 @@ use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) type Output = Result<V, E>;
+pub(super) fn object(x: &Value) -> Result<&htlk_executable::cbor::Map, E> {
+    match x {
+        Value::Map(map) => Ok(map),
+        _ => Err(E::OperandType),
+    }
+}
+pub(super) fn field<'a>(x: &'a Value, k: &str) -> Result<&'a Value, E> {
+    object(x)?.get(k).ok_or(E::InvalidProjection)
+}
+pub(super) fn pointer<'a>(
+    x: &'a Value,
+    p: &str,
+    m: &mut Meter<'_>,
+) -> Result<Option<&'a Value>, E> {
+    m.charge((p.len() as u64 + 1).saturating_mul(32))?;
+    let pointer = htlk_executable::JsonPointer::new(p, m.program_limits())?;
+    m.visit(pointer.tokens().len() as u64)?;
+    match pointer.resolve_value(x) {
+        Ok(v) => Ok(Some(v)),
+        Err(htlk_executable::JsonPointerError::MissingTarget { .. }) => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
 pub(super) fn optional_text(x: Option<&str>) -> Output {
     x.map_or(Ok(V::Absent), string)
 }

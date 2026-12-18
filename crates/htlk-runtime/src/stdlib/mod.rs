@@ -6,12 +6,14 @@ use std::collections::{BTreeMap, BTreeSet};
 mod support;
 mod compare;
 mod convert;
+mod json;
 mod list;
 mod logic;
 mod maps;
 mod math;
 mod patterns;
 mod presence;
+mod schema;
 mod sets;
 mod strings;
 mod types;
@@ -58,6 +60,8 @@ inventory! {
     Regex => ("htlk.regex", "regex", patterns::link),
     Set => ("htlk.set", "set", sets::link),
     Map => ("htlk.map", "map", maps::link),
+    Json => ("htlk.json", "json", json::link),
+    Schema => ("htlk.schema", "schema", schema::link),
 }
 
 impl StandardLibrary {

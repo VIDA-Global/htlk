@@ -52,6 +52,17 @@ fn evaluate(ty: &str, expression: &str) -> Value {
 }
 
 #[test]
+fn json_diff_applies_to_original() {
+    assert_eq!(
+        evaluate(
+            "boolean",
+            r#"std.json.equals(std.json.apply_patch([1],std.json.diff([1],[2,3])),[2,3])"#
+        ),
+        Value::Bool(true)
+    );
+}
+
+#[test]
 fn set_union_retains_first_encounters() {
     assert_eq!(
         evaluate("list(integer)", "std.set.union([3,3,1],[1,2])"),

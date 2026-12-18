@@ -195,6 +195,45 @@ impl Preparation<'_> {
     }
 }
 impl NativeSchemas {
+    /// Borrow an original document by an already compiled retrieval root.
+    /// This lookup never resolves a URI externally.
+    pub fn admitted_document(&self, uri: &str) -> Option<&JsonDocument> {
+        self.roots.get(uri)?;
+        self.catalog.document(uri)
+    }
+
+    /// Return bounded, sorted instance and schema pointer pairs for violations.
+    ///
+    /// # Errors
+    /// Fails for unknown roots, invalid instances, exhausted diagnostic space or
+    /// backend failures. Results are never silently truncated.
+    pub fn validation_paths(
+        &self,
+        uri: &str,
+        value: &Value,
+        limits: &Limits,
+    ) -> Result<Vec<(String, String)>, NativeSchemaError> {
+        let root = self.roots.get(uri).ok_or(NativeSchemaError::UnknownRoot)?;
+        let instance = parse(&JsonDocument::from_value(value, limits)?, limits)?;
+        let mut remaining = limits.max_document_bytes;
+        let mut paths = Vec::new();
+        for error in root.validator.iter_errors(&instance) {
+            engine_error(&error)?;
+            let instance = error.instance_path().as_str();
+            let schema = error.schema_path().as_str();
+            remaining = remaining
+                .checked_sub(
+                    instance
+                        .len()
+                        .saturating_add(schema.len())
+                        .saturating_add(2),
+                )
+                .ok_or(NativeSchemaError::AdmissionLimit)?;
+            paths.push((instance.to_owned(), schema.to_owned()));
+        }
+        paths.sort_unstable();
+        Ok(paths)
+    }
     /// Compiles all supplied schema documents without filesystem/network retrieval.
     /// Validates standard keyword shapes, supported vocabularies and regex limits.
     ///

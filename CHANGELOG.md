@@ -41,6 +41,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Use `htlk.json` for strict parsing, pointers and patches, and `htlk.schema`
+  for validation and diagnostics at already admitted retrieval roots.
+
 - Transform sets and maps with stable member and key order through `htlk.set`
   and `htlk.map`.
 

@@ -332,6 +332,9 @@ enum NativeInvocation<'a> {
     },
 }
 impl NativeCallContext<'_> {
+    pub(crate) fn admitted_schemas(&self) -> Result<&NativeSchemas, EvaluationError> {
+        self.schemas.ok_or(EvaluationError::UnresolvedType)
+    }
     /// Concrete positional types/presence after rank-one generic inference.
     pub fn parameters(&self) -> &[crate::Port] {
         self.signature().0

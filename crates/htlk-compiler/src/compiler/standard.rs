@@ -17,6 +17,8 @@ const CATEGORIES: &[(&str, &str)] = &[
     ("regex", "htlk.regex"),
     ("set", "htlk.set"),
     ("map", "htlk.map"),
+    ("json", "htlk.json"),
+    ("schema", "htlk.schema"),
 ];
 
 pub(crate) struct Bundle {
