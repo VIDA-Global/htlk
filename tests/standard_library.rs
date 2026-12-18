@@ -52,6 +52,17 @@ fn evaluate(ty: &str, expression: &str) -> Value {
 }
 
 #[test]
+fn lexical_boundaries_are_component_based() {
+    assert_eq!(
+        evaluate(
+            "boolean",
+            r#"not std.path.is_within("/rooted","/root") and std.net.in_cidr("::1","::/0") and std.uri.same_origin("https://EXAMPLE.org","https://example.org:443/a")"#
+        ),
+        Value::Bool(true)
+    );
+}
+
+#[test]
 fn timestamps_normalize_offsets_before_arithmetic() {
     assert_eq!(
         evaluate(

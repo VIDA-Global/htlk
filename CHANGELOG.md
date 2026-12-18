@@ -41,6 +41,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Inspect URIs, network addresses and slash-separated paths without I/O through
+  `htlk.uri`, `htlk.net` and `htlk.path`.
+
 - Validate formats and calculate UTC timestamps and fixed durations from explicit
   values with `htlk.format`, `htlk.time` and `htlk.duration`.
 

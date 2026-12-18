@@ -13,6 +13,36 @@ use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) type Output = Result<V, E>;
+pub(super) fn percent_encode(s: &str, m: &mut Meter<'_>) -> Output {
+    let mut out = String::new();
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+            out.push(char::from(b))
+        } else {
+            push(&mut out, &format!("%{b:02X}"), m)?;
+        }
+    }
+    bounded(out.len(), m)?;
+    string(out)
+}
+pub(super) fn percent_decode(s: &str) -> Result<String, E> {
+    let mut bytes = s.bytes();
+    let mut out = Vec::new();
+    while let Some(b) = bytes.next() {
+        if b == b'%' {
+            let mut digit = || {
+                bytes
+                    .next()
+                    .and_then(|b| char::from(b).to_digit(16))
+                    .ok_or(E::OperandType)
+            };
+            out.push((digit()? * 16 + digit()?) as u8);
+        } else {
+            out.push(b);
+        }
+    }
+    String::from_utf8(out).map_err(|_| E::OperandType)
+}
 pub(super) fn object(x: &Value) -> Result<&htlk_executable::cbor::Map, E> {
     match x {
         Value::Map(map) => Ok(map),

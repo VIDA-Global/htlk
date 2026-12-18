@@ -16,6 +16,8 @@ mod list;
 mod logic;
 mod maps;
 mod math;
+mod net;
+mod path;
 mod patterns;
 mod presence;
 mod schema;
@@ -23,6 +25,7 @@ mod sets;
 mod strings;
 mod temporal;
 mod types;
+mod uri;
 mod validation;
 
 macro_rules! inventory {
@@ -75,6 +78,9 @@ inventory! {
     Time => ("htlk.time", "time", temporal::link),
     Duration => ("htlk.duration", "duration", duration::link),
     Format => ("htlk.format", "format", format::link),
+    Uri => ("htlk.uri", "uri", uri::link),
+    Net => ("htlk.net", "net", net::link),
+    Path => ("htlk.path", "path", path::link),
 }
 
 impl StandardLibrary {
