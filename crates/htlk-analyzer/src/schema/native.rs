@@ -25,9 +25,10 @@ pub struct NativeSchemaOptions {
 }
 impl Default for NativeSchemaOptions {
     fn default() -> Self {
+        let regex = crate::RegexOptions::default();
         Self {
-            max_pattern_bytes: 64 * 1024,
-            max_regex_compiled_bytes: 2 * 1024 * 1024,
+            max_pattern_bytes: regex.max_pattern_bytes,
+            max_regex_compiled_bytes: regex.max_compiled_bytes,
         }
     }
 }

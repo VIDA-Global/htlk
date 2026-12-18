@@ -353,6 +353,12 @@ pub trait RuntimePolicy: Send + Sync {
 pub struct RuntimeConfig {
     /// Complete canonical executable/metadata bounds.
     pub limits: Limits,
+    /// Deployment ceiling for cached executables.
+    pub cache_ceiling: usize,
+    /// Positive bound on rebuildable scheduler observations.
+    pub max_quiescent_runs: usize,
+    /// Speculative batch budget; overflow falls back to single steps.
+    pub max_draft_bytes: usize,
     /// Maximum cached admitted executables; zero disables the cache. Individual
     /// analysis bounds remain in force, without promising exact process heap usage.
     pub max_cached_executables: usize,
@@ -370,6 +376,9 @@ impl Default for RuntimeConfig {
     fn default() -> Self {
         Self {
             limits: Limits::default(),
+            cache_ceiling: 1024,
+            max_quiescent_runs: 4096,
+            max_draft_bytes: 1024 * 1024,
             max_cached_executables: 16,
             execution_limits: htlk_executable::ExecutionLimits::new(),
             idempotency_retention_ms: 24 * 60 * 60 * 1000,
@@ -409,7 +418,11 @@ impl RuntimeConfig {
         self.execution_limits
             .to_value(&self.limits)
             .map_err(|_| RuntimeError::failure(FailureCode::Profile))?;
-        if self.max_cached_executables > 1024 || !self.valid_retention() || !self.valid_grace() {
+        if self.max_cached_executables > self.cache_ceiling
+            || self.max_quiescent_runs == 0
+            || !self.valid_retention()
+            || !self.valid_grace()
+        {
             return Err(RuntimeError::failure(FailureCode::Profile));
         }
         Ok(())

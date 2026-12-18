@@ -101,6 +101,7 @@ fn compiler(limits: &Limits) -> Result<(Compiler, NativeRegistry)> {
             profile,
             policy,
             libraries: BTreeMap::from([(content.implementation_digest(), content)]),
+            default_mcp_retry: Default::default(),
             mcp_result_policies: BTreeMap::new(),
             mcp_result_documents: BTreeMap::new(),
             limits: limits.clone(),

@@ -8,7 +8,16 @@ impl Tick<'_> {
         scope: &ScopeState,
         first: usize,
     ) -> Result<Option<bool>, RuntimeError> {
-        let mut plan = Box::pin(PURE_DRAFT.scope(Default::default(), self.plan(scope, first)));
+        let mut plan = Box::pin(
+            PURE_DRAFT.scope(
+                PureDraft {
+                    max_bytes: self.runtime.config.max_draft_bytes,
+                    ..Default::default()
+                }
+                .into(),
+                self.plan(scope, first),
+            ),
+        );
         let result = plan.as_mut().await;
         let draft = plan.as_mut().take_value().ok_or_else(err)?.into_inner();
         if draft.oversize {

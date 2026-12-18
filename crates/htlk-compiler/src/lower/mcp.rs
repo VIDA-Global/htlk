@@ -12,7 +12,7 @@ impl Session<'_> {
         let (binding, inputs, outputs) = self.binding(kind, server, selection, b.pin.as_deref())?;
         let retry = match &b.retry {
             Some(policy) => self.retry(policy)?,
-            None => RetryPolicy::no_retry(),
+            None => self.compiler.config.default_mcp_retry.clone(),
         };
         Ok((Operation::Mcp { binding, retry }, inputs, outputs))
     }

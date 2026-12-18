@@ -54,6 +54,8 @@ pub struct CompilerConfig {
     pub policy: PolicyDocument,
     /// Complete linked library manifests keyed by implementation digest.
     pub libraries: BTreeMap<Digest, Library>,
+    /// Emitted for MCP operations without an authored retry policy. Defaults to one attempt.
+    pub default_mcp_retry: RetryPolicy,
     /// Trusted result interpretations keyed by (compound server, original descriptor).
     /// Unlisted selections use the complete default ToolResultPolicy.
     pub mcp_result_policies: BTreeMap<(Digest, Digest), ToolResultPolicy>,

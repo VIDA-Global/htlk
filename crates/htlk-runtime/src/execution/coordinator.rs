@@ -4,7 +4,11 @@ use super::*;
 mod tests;
 impl Coordinator {
     fn wake_deadline(&mut self, ctx: &mut Context<Self>, delay: Duration) {
-        let delay = delay.min(self.config.poll_interval.max(Duration::from_millis(250)));
+        let delay = delay.min(
+            self.config
+                .poll_interval
+                .max(self.config.reconciliation_interval),
+        );
         let at = Instant::now() + delay;
         if let Some((old_at, handle)) = self.deadline_wake {
             if old_at <= at {
@@ -102,8 +106,10 @@ impl Handler<CheckDeadline> for Coordinator {
                                 .unwrap_or(observed.now)
                                 .max(observed.now);
                             // The cap reconciles independent writers and clock jumps.
-                            let ceiling =
-                                actor.config.poll_interval.max(Duration::from_millis(250));
+                            let ceiling = actor
+                                .config
+                                .poll_interval
+                                .max(actor.config.reconciliation_interval);
                             next.map_or(ceiling, |at| deadline_delay(at, now))
                         }
                         Err(RuntimeError::Storage(

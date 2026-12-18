@@ -9,8 +9,28 @@ use std::{
 pub(super) type Slot = Option<WorkingSet>;
 tokio::task_local! { pub(super) static WORKING: RefCell<Slot>; }
 
+/// Per-run scheduling cache budgets. Zero disables the corresponding cache.
+#[derive(Clone, Copy, Debug)]
+pub struct WorkingLimits {
+    /// Deferred dependencies.
+    pub waiting: usize,
+    /// Retained records.
+    pub records: usize,
+    /// Charged bytes, also bounded by the document limit.
+    pub bytes: usize,
+}
+impl Default for WorkingLimits {
+    fn default() -> Self {
+        Self {
+            waiting: 4096,
+            records: 4096,
+            bytes: 1024 * 1024,
+        }
+    }
+}
 #[derive(Default)]
 pub(super) struct WorkingSet {
+    budget: WorkingLimits,
     pub sequence: i64,
     pub scopes_complete: bool,
     pub deadline_hint: Option<i64>,
@@ -21,6 +41,12 @@ pub(super) struct WorkingSet {
 }
 
 impl WorkingSet {
+    pub fn new(budget: WorkingLimits) -> Self {
+        Self {
+            budget,
+            ..Self::default()
+        }
+    }
     pub fn note_deadline(&mut self, deadline: Option<i64>) {
         self.deadline_hint = self.deadline_hint.into_iter().chain(deadline).min();
     }
@@ -28,6 +54,7 @@ impl WorkingSet {
     pub fn reset(&mut self, sequence: i64) {
         *self = Self {
             sequence,
+            budget: self.budget,
             ..Self::default()
         };
     }
@@ -41,7 +68,7 @@ impl WorkingSet {
     }
 
     pub fn defer(&mut self, dependent: &str, producer: &str) {
-        if self.waiting.len() < 4096 && self.waiting.insert(dependent.to_owned()) {
+        if self.waiting.len() < self.budget.waiting && self.waiting.insert(dependent.to_owned()) {
             self.dependents
                 .entry(producer.to_owned())
                 .or_default()
@@ -58,7 +85,7 @@ impl WorkingSet {
     }
 
     pub fn retain(&mut self, record: StoredRecord, limits: &Limits) -> bool {
-        if self.records.len() >= 4096 && !self.records.contains_key(&record.key) {
+        if self.records.len() >= self.budget.records && !self.records.contains_key(&record.key) {
             return false;
         }
         let key = record.key.clone();
@@ -72,7 +99,7 @@ impl WorkingSet {
             .len()
             .saturating_add(key.id.len())
             .saturating_add(64);
-        if self.bytes.saturating_add(size) <= limits.max_document_bytes.min(1024 * 1024) {
+        if self.bytes.saturating_add(size) <= limits.max_document_bytes.min(self.budget.bytes) {
             self.bytes += size;
             self.records.insert(key, (record, size));
             true

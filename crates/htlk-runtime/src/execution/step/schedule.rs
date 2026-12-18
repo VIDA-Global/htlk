@@ -327,7 +327,9 @@ impl Tick<'_> {
         }
         if external {
             let mut observations = runtime.quiescent.lock().map_err(RuntimeError::invariant)?;
-            if observations.len() >= 4096 && !observations.contains_key(lease.run_id()) {
+            if observations.len() >= runtime.config.max_quiescent_runs
+                && !observations.contains_key(lease.run_id())
+            {
                 observations.pop_first();
             }
             observations.insert(lease.run_id().clone(), (sequence, wake_at));

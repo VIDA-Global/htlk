@@ -122,6 +122,7 @@ fn compiler(attempt_ms: u64) -> Result<(Compiler, NativeRegistry, Digest)> {
             profile,
             policy,
             libraries: BTreeMap::from([(content, library)]),
+            default_mcp_retry: Default::default(),
             mcp_result_policies: BTreeMap::new(),
             mcp_result_documents: BTreeMap::new(),
             limits,

@@ -26,6 +26,7 @@ mod waits;
 mod working;
 pub use host::{CancelReceipt, ReplyReceipt};
 pub use waits::WaitPolicy;
+pub use working::WorkingLimits;
 mod frame;
 mod model;
 mod step;
@@ -68,8 +69,22 @@ pub struct ExecutionConfig {
     pub max_runs: usize,
     /// Ownership lease duration in milliseconds.
     pub lease_ms: i64,
+    /// Idle reconciliation interval, floored by active polling.
+    pub reconciliation_interval: Duration,
+    /// Maximum active poll interval.
+    pub max_poll_interval: Duration,
+    /// Deployment worker ceiling.
+    pub worker_ceiling: usize,
+    /// Concurrent run ceiling.
+    pub run_ceiling: usize,
+    /// Lifetime attachment ceiling.
+    pub attachment_ceiling: usize,
+    /// Minimum lease; allow at least three milliseconds for renewal.
+    pub min_lease_ms: i64,
+    /// Per-coordinator scheduling cache limits.
+    pub working: WorkingLimits,
     /// Active scheduling and retry interval. Idle discovery uses hints and the
-    /// next known eligibility, with reconciliation at least every 250 ms or this
+    /// next known eligibility, with reconciliation at least every reconciliation interval or this
     /// interval, whichever is longer.
     pub poll_interval: Duration,
     /// Maximum ready local decisions committed together within a scope.
@@ -85,6 +100,13 @@ impl Default for ExecutionConfig {
             workers: 2,
             max_runs: 64,
             lease_ms: 30000,
+            reconciliation_interval: Duration::from_millis(250),
+            max_poll_interval: Duration::from_secs(10),
+            worker_ceiling: 64,
+            run_ceiling: 4096,
+            attachment_ceiling: 4096,
+            min_lease_ms: 100,
+            working: WorkingLimits::default(),
             poll_interval: Duration::from_millis(20),
             pure_batch_steps: 1,
         }
@@ -98,12 +120,17 @@ pub struct ExecutionEngine {
 }
 impl ExecutionConfig {
     fn valid(&self) -> bool {
-        (1..=64).contains(&self.workers)
-            && (1..=4096).contains(&self.max_runs)
-            && (1..=4096).contains(&self.max_attached_runs)
-            && self.lease_ms >= 100
+        (1..=self.worker_ceiling).contains(&self.workers)
+            && (1..=self.run_ceiling).contains(&self.max_runs)
+            && (1..=self.attachment_ceiling).contains(&self.max_attached_runs)
+            && self.min_lease_ms >= 3
+            && self.lease_ms >= self.min_lease_ms
             && !self.poll_interval.is_zero()
-            && self.poll_interval <= Duration::from_secs(10)
+            && self.poll_interval <= self.max_poll_interval
+            && !self.reconciliation_interval.is_zero()
+            && Instant::now()
+                .checked_add(self.poll_interval.max(self.reconciliation_interval))
+                .is_some()
             && (1..=8).contains(&self.pure_batch_steps)
     }
 }

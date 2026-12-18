@@ -18,6 +18,10 @@ pub(super) fn config(config: &CompilerConfig) -> Result<()> {
         ));
     }
     check_capabilities(&config.policy.fields().defaults, config.capabilities)?;
+    config
+        .default_mcp_retry
+        .to_value(&config.limits)
+        .map_err(crate::diagnostic::policy)?;
     limits(config)?;
     libraries(config)?;
     result_policies(config)
