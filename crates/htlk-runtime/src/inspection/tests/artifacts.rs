@@ -113,6 +113,7 @@ fn selected_artifact_bytes_are_separate_and_current_expiry_survives_an_old_pin()
         expiry(&inspector, &host, &snapshot, &reference, &policy).await;
     });
 }
+
 async fn retained(
     inspector: &Inspector,
     host: &InspectionContext,
@@ -153,6 +154,7 @@ async fn retained(
         _ => panic!("expected retained artifact"),
     }
 }
+
 async fn denied(
     store: &Store,
     inspector: &Inspector,
@@ -194,6 +196,7 @@ async fn denied(
         InspectionError::Denied
     );
 }
+
 async fn expiry(
     inspector: &Inspector,
     host: &InspectionContext,
@@ -242,6 +245,7 @@ async fn expiry(
         ContentResult::Unavailable(UnavailableReason::Expired)
     ));
 }
+
 pub(super) async fn cross_run_artifact_contract(store: &Store) {
     let admitted = graph(store, "cross.artifact").await;
     let producer = run(store, &admitted, "producer").await;
@@ -291,6 +295,7 @@ pub(super) async fn cross_run_artifact_contract(store: &Store) {
     )
     .await;
 }
+
 async fn publish(
     store: &Store,
     admitted: &VerifiedExecutable<'_>,
@@ -337,6 +342,7 @@ async fn publish(
     );
     artifact
 }
+
 async fn bind(store: &Store, consumer: &Run, artifact: &PreparedArtifact) -> String {
     let l = Limits::default();
     let id = artifact.metadata().artifact_id();
@@ -363,6 +369,7 @@ async fn bind(store: &Store, consumer: &Run, artifact: &PreparedArtifact) -> Str
         .unwrap();
     binding_id
 }
+
 async fn read_origin(
     inspector: &Inspector,
     host: &InspectionContext,
@@ -390,6 +397,7 @@ async fn read_origin(
         ContentResult::Available(_)
     ));
 }
+
 async fn check_caller(
     inspector: &Inspector,
     consumer: &Run,
@@ -420,6 +428,7 @@ async fn check_caller(
         InspectionError::Denied
     );
 }
+
 async fn faults(
     inspector: &Inspector,
     host: &InspectionContext,
@@ -479,6 +488,7 @@ async fn faults(
     )
     .await;
 }
+
 async fn missing(
     store: &Store,
     inspector: &Inspector,

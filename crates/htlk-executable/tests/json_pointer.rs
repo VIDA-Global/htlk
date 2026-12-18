@@ -237,6 +237,7 @@ fn maximum_depth_lookup_is_iterative_and_borrowed() {
         })
     ));
 }
+
 #[test]
 fn canonical_native_wire_views_allow_byte_string_leaves() {
     use htlk_executable::cbor::{Map, Value};

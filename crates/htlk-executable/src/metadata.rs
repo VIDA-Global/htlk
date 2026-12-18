@@ -62,6 +62,7 @@ pub enum MetadataError {
     /// Fallible storage reservation failed.
     AllocationFailed,
 }
+
 macro_rules! error_from {
     ($t:ty, $variant:ident) => {
         impl From<$t> for MetadataError {
@@ -76,6 +77,7 @@ error_from!(ParseIdentifierError, Identifier);
 error_from!(ParseDigestError, Digest);
 error_from!(TypeError, Type);
 error_from!(McpResultError, ToolResultPolicy);
+
 impl From<EncodingLimitError> for MetadataError {
     fn from(e: EncodingLimitError) -> Self {
         Self::LimitExceeded {
@@ -84,6 +86,7 @@ impl From<EncodingLimitError> for MetadataError {
         }
     }
 }
+
 impl fmt::Display for MetadataError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -101,6 +104,7 @@ impl fmt::Display for MetadataError {
         }
     }
 }
+
 impl MetadataError {
     fn schema_message(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -111,6 +115,7 @@ impl MetadataError {
             other => f.write_str(other.category()),
         }
     }
+
     fn category(&self) -> &'static str {
         match self {
             Self::UnsupportedCoreVersion => "unsupported evaluator-core version",
@@ -124,6 +129,7 @@ impl MetadataError {
         }
     }
 }
+
 impl std::error::Error for MetadataError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
@@ -139,8 +145,10 @@ impl std::error::Error for MetadataError {
 
 trait Record: Sized {
     fn build(&self, limits: &Limits) -> Result<Value, MetadataError>;
+
     fn parse(value: &Value, limits: &Limits) -> Result<Self, MetadataError>;
 }
+
 macro_rules! codec_methods {
     ($ty:ty) => {
         impl $ty {
@@ -185,6 +193,7 @@ pub struct EngineIdentity {
     data_version: String,
     implementation_digest: Digest,
 }
+
 impl EngineIdentity {
     /// Preserves exact engine strings and verifies codec bounds.
     ///
@@ -206,23 +215,28 @@ impl EngineIdentity {
         result.to_value(limits)?;
         Ok(result)
     }
+
     /// Exact engine name.
     pub fn name(&self) -> &str {
         &self.name
     }
+
     /// Exact external implementation version; no SemVer rewriting occurs.
     pub fn version(&self) -> &str {
         &self.version
     }
+
     /// Exact data-table/version identity, including an empty string when supplied.
     pub fn data_version(&self) -> &str {
         &self.data_version
     }
+
     /// Claimed implementation digest, matched against linked implementations later.
     pub const fn implementation_digest(&self) -> Digest {
         self.implementation_digest
     }
 }
+
 codec_methods!(EngineIdentity);
 
 /// Pinned core/protocol/engine/policy metadata. Construction does not load engines
@@ -235,6 +249,7 @@ pub struct ExecutionProfile {
     uri_template_engine: EngineIdentity,
     policy_document: Digest,
 }
+
 impl ExecutionProfile {
     /// Creates the supported core-0.1/MCP-2025-11-25 profile, bounding the complete
     /// embedded engine records. External engine version strings are preserved.
@@ -259,35 +274,43 @@ impl ExecutionProfile {
         result.to_value(limits)?;
         Ok(result)
     }
+
     /// Supported evaluator-core format version.
     pub const fn core_version(&self) -> &'static str {
         CORE_VERSION
     }
+
     /// Claimed evaluator-core implementation identity.
     pub const fn core_digest(&self) -> Digest {
         self.core_digest
     }
+
     /// Supported pinned MCP protocol version.
     pub const fn mcp_protocol_version(&self) -> &'static str {
         MCP_PROTOCOL_VERSION
     }
+
     /// Regex engine identity.
     pub fn regex_engine(&self) -> &EngineIdentity {
         &self.regex_engine
     }
+
     /// Schema validator identity.
     pub fn schema_validator(&self) -> &EngineIdentity {
         &self.schema_validator
     }
+
     /// URI-template engine identity.
     pub fn uri_template_engine(&self) -> &EngineIdentity {
         &self.uri_template_engine
     }
+
     /// Referenced policy JCS document digest.
     pub const fn policy_document(&self) -> Digest {
         self.policy_document
     }
 }
+
 codec_methods!(ExecutionProfile);
 
 /// Rank-one signature metadata, with declared variables and positional ports.
@@ -299,6 +322,7 @@ pub struct FunctionSignature {
     parameters: Vec<Port>,
     returns: Port,
 }
+
 impl FunctionSignature {
     /// Bounds signature data and checks duplicate declarations. The analyzer
     /// resolves variable uses against those declarations.
@@ -320,19 +344,23 @@ impl FunctionSignature {
         result.to_value(limits)?;
         Ok(result)
     }
+
     /// Declared generic variables, in declaration order.
     pub fn type_parameters(&self) -> &[Identifier] {
         &self.type_parameters
     }
+
     /// Positional parameter ports, including their presence rules.
     pub fn parameters(&self) -> &[Port] {
         &self.parameters
     }
+
     /// Result type and presence rule.
     pub fn returns(&self) -> &Port {
         &self.returns
     }
 }
+
 codec_methods!(FunctionSignature);
 
 /// Complete supplied public library signature manifest. Its implementation digest
@@ -344,6 +372,7 @@ pub struct Library {
     implementation_digest: Digest,
     functions: Vec<(Identifier, FunctionSignature)>,
 }
+
 impl Library {
     /// Validates a supplied manifest and normalizes function-map iteration order.
     /// No functions are pruned and no implementation identity is recomputed.
@@ -367,22 +396,27 @@ impl Library {
         result.functions.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         Ok(result)
     }
+
     /// Exact library registry ID.
     pub fn library_id(&self) -> &str {
         &self.library_id
     }
+
     /// Exact manifest version, not a version-selection range.
     pub fn version(&self) -> &str {
         &self.version
     }
+
     /// Claimed linked implementation identity.
     pub const fn implementation_digest(&self) -> Digest {
         self.implementation_digest
     }
+
     /// Public signatures, exposed in decoded UTF-8 name order.
     pub fn functions(&self) -> &[(Identifier, FunctionSignature)] {
         &self.functions
     }
+
     /// Looks up an exact function name without interpretation or invocation.
     pub fn function(&self, name: &str) -> Option<&FunctionSignature> {
         self.functions
@@ -391,6 +425,7 @@ impl Library {
             .map(|i| &self.functions[i].1)
     }
 }
+
 codec_methods!(Library);
 
 /// The closed MCP transport identities used by the executable format.
@@ -401,6 +436,7 @@ pub enum McpTransport {
     /// MCP streamable HTTP transport.
     StreamableHttp,
 }
+
 impl McpTransport {
     /// Exact canonical spelling.
     pub const fn as_str(self) -> &'static str {
@@ -409,6 +445,7 @@ impl McpTransport {
             Self::StreamableHttp => "streamable_http",
         }
     }
+
     fn parse(s: &str) -> Result<Self, MetadataError> {
         match s {
             "stdio" => Ok(Self::Stdio),
@@ -428,6 +465,7 @@ pub struct ServerIdentity {
     implementation_name: String,
     implementation_version: String,
 }
+
 impl ServerIdentity {
     /// Preserves exact identity strings and checks canonical encoding bounds.
     ///
@@ -449,22 +487,27 @@ impl ServerIdentity {
         result.to_value(limits)?;
         Ok(result)
     }
+
     /// Exact host deployment ID.
     pub fn deployment_id(&self) -> &str {
         &self.deployment_id
     }
+
     /// Selected transport kind.
     pub const fn transport(&self) -> McpTransport {
         self.transport
     }
+
     /// Exact server implementation name.
     pub fn implementation_name(&self) -> &str {
         &self.implementation_name
     }
+
     /// Exact server implementation version.
     pub fn implementation_version(&self) -> &str {
         &self.implementation_version
     }
+
     /// Computes record_digest("server", record), not producer authentication.
     ///
     /// # Errors
@@ -473,6 +516,7 @@ impl ServerIdentity {
         Ok(record_digest(RecordKind::Server, &self.to_value(l)?, l)?)
     }
 }
+
 codec_methods!(ServerIdentity);
 
 /// The selected MCP descriptor kind and its kind-specific executable fields.
@@ -515,6 +559,7 @@ pub struct McpBinding {
     descriptor: Digest,
     kind: McpBindingKind,
 }
+
 impl McpBinding {
     /// Creates one closed kind-specific binding record under codec limits.
     ///
@@ -530,18 +575,22 @@ impl McpBinding {
         result.to_value(limits)?;
         Ok(result)
     }
+
     /// Compound server identity.
     pub fn server(&self) -> &ServerIdentity {
         &self.server
     }
+
     /// Exact descriptor document digest.
     pub const fn descriptor(&self) -> Digest {
         self.descriptor
     }
+
     /// Borrowed kind-specific selection fields.
     pub fn kind(&self) -> &McpBindingKind {
         &self.kind
     }
+
     /// Every genuine input/declared/adopted/selection/application schema root.
     /// Origins remain separate in the binding; identical documents can share bytes.
     pub fn schema_roots(&self) -> impl Iterator<Item = Digest> + '_ {
@@ -568,6 +617,7 @@ impl McpBinding {
         };
         roots.into_iter().flatten()
     }
+
     /// Frozen tool-result interpretation, distinct from current execution authority.
     pub fn result_policy(&self) -> Option<&ToolResultPolicy> {
         match &self.kind {
@@ -575,6 +625,7 @@ impl McpBinding {
             _ => None,
         }
     }
+
     /// Separate immutable adopted-inference evidence document, never a schema root.
     pub fn inference_evidence(&self) -> Option<Digest> {
         self.result_policy().and_then(|policy| {
@@ -584,6 +635,7 @@ impl McpBinding {
                 .map(|adopted| adopted.evidence)
         })
     }
+
     /// Computes record_digest("binding", record).
     ///
     /// # Errors
@@ -592,46 +644,54 @@ impl McpBinding {
         Ok(record_digest(RecordKind::Binding, &self.to_value(l)?, l)?)
     }
 }
+
 codec_methods!(McpBinding);
 
 fn allocation(_: std::collections::TryReserveError) -> MetadataError {
     MetadataError::AllocationFailed
 }
+
 fn owned(s: &str) -> Result<String, MetadataError> {
     let mut v = String::new();
     v.try_reserve_exact(s.len()).map_err(allocation)?;
     v.push_str(s);
     Ok(v)
 }
+
 fn push<T>(v: &mut Vec<T>, item: T) -> Result<(), MetadataError> {
     v.try_reserve(1).map_err(allocation)?;
     v.push(item);
     Ok(())
 }
+
 fn digest_text(d: Digest) -> Result<String, MetadataError> {
     let mut s = String::new();
     s.try_reserve_exact(71).map_err(allocation)?;
     write!(&mut s, "{d}").expect("String formatting cannot fail");
     Ok(s)
 }
+
 fn text<'a>(v: &'a Value, site: &'static str) -> Result<&'a str, MetadataError> {
     match v {
         Value::Text(s) => Ok(s),
         _ => Err(MetadataError::InvalidShape(site)),
     }
 }
+
 fn array<'a>(v: &'a Value, site: &'static str) -> Result<&'a [Value], MetadataError> {
     match v {
         Value::Array(v) => Ok(v),
         _ => Err(MetadataError::InvalidShape(site)),
     }
 }
+
 fn map<'a>(v: &'a Value, site: &'static str) -> Result<&'a Map, MetadataError> {
     match v {
         Value::Map(v) => Ok(v),
         _ => Err(MetadataError::InvalidShape(site)),
     }
 }
+
 fn closed<'a>(
     v: &'a Value,
     name: &'static str,
@@ -648,12 +708,15 @@ fn closed<'a>(
     }
     Ok(m)
 }
+
 fn field<'a>(m: &'a Map, key: &str) -> &'a Value {
     m.get(key).expect("required fields checked")
 }
+
 fn string(m: &Map, key: &'static str) -> Result<String, MetadataError> {
     owned(text(field(m, key), key)?)
 }
+
 fn digest(m: &Map, key: &'static str) -> Result<Digest, MetadataError> {
     Ok(text(field(m, key), key)?.parse()?)
 }
@@ -662,6 +725,7 @@ struct Builder<'a> {
     accounting: RecordAccounting<'a>,
     fields: Vec<(String, Value)>,
 }
+
 impl<'a> Builder<'a> {
     fn new(count: usize, l: &'a Limits) -> Result<Self, MetadataError> {
         let mut accounting = RecordAccounting::new(l)?;
@@ -671,19 +735,23 @@ impl<'a> Builder<'a> {
             fields: Vec::new(),
         })
     }
+
     fn text(&mut self, key: &str, value: &str) -> Result<(), MetadataError> {
         self.accounting.text(key, 1)?;
         self.accounting.text(value, 1)?;
         push(&mut self.fields, (owned(key)?, Value::Text(owned(value)?)))
     }
+
     fn digest(&mut self, key: &str, value: Digest) -> Result<(), MetadataError> {
         self.text(key, &digest_text(value)?)
     }
+
     fn child(&mut self, key: &str, value: Value) -> Result<(), MetadataError> {
         self.accounting.text(key, 1)?;
         self.accounting.value(&value, 1)?;
         push(&mut self.fields, (owned(key)?, value))
     }
+
     fn finish(self) -> Result<Value, MetadataError> {
         Ok(Value::Map(Map::try_from_entries(self.fields)?))
     }
@@ -698,6 +766,7 @@ impl Record for EngineIdentity {
         b.digest("implementation_digest", self.implementation_digest)?;
         b.finish()
     }
+
     fn parse(v: &Value, _: &Limits) -> Result<Self, MetadataError> {
         let m = closed(
             v,
@@ -720,6 +789,7 @@ impl ExecutionProfile {
         b.child("uri_template_engine", self.uri_template_engine.to_value(l)?)?;
         Ok(())
     }
+
     fn check_versions(m: &Map) -> Result<(), MetadataError> {
         if text(field(m, "core_version"), "core_version")? != CORE_VERSION {
             return Err(MetadataError::UnsupportedCoreVersion);
@@ -730,6 +800,7 @@ impl ExecutionProfile {
         Ok(())
     }
 }
+
 impl Record for ExecutionProfile {
     fn build(&self, l: &Limits) -> Result<Value, MetadataError> {
         let mut b = Builder::new(7, l)?;
@@ -741,6 +812,7 @@ impl Record for ExecutionProfile {
         b.digest("policy_document", self.policy_document)?;
         b.finish()
     }
+
     fn parse(v: &Value, l: &Limits) -> Result<Self, MetadataError> {
         let m = closed(
             v,
@@ -766,6 +838,7 @@ impl Record for ExecutionProfile {
         })
     }
 }
+
 impl Record for FunctionSignature {
     fn build(&self, l: &Limits) -> Result<Value, MetadataError> {
         let mut b = Builder::new(3, l)?;
@@ -776,6 +849,7 @@ impl Record for FunctionSignature {
         self.validate_declarations()?;
         b.finish()
     }
+
     fn parse(v: &Value, l: &Limits) -> Result<Self, MetadataError> {
         let m = closed(
             v,
@@ -800,6 +874,7 @@ impl Record for FunctionSignature {
         Ok(result)
     }
 }
+
 impl FunctionSignature {
     fn build_names(&self, b: &mut Builder<'_>) -> Result<(), MetadataError> {
         b.accounting.text("type_parameters", 1)?;
@@ -815,6 +890,7 @@ impl FunctionSignature {
         )?;
         Ok(())
     }
+
     fn build_parameters(&self, b: &mut Builder<'_>, l: &Limits) -> Result<(), MetadataError> {
         b.accounting.text("parameters", 1)?;
         b.accounting.collection(self.parameters.len(), 1)?;
@@ -827,6 +903,7 @@ impl FunctionSignature {
         push(&mut b.fields, (owned("parameters")?, Value::Array(params)))?;
         Ok(())
     }
+
     fn parse_names(m: &Map) -> Result<Vec<Identifier>, MetadataError> {
         let mut type_parameters = Vec::new();
         for name in array(field(m, "type_parameters"), "type_parameters")? {
@@ -837,6 +914,7 @@ impl FunctionSignature {
         }
         Ok(type_parameters)
     }
+
     fn validate_declarations(&self) -> Result<(), MetadataError> {
         let mut declared = BTreeSet::new();
         for name in &self.type_parameters {
@@ -867,6 +945,7 @@ impl Library {
         Ok(())
     }
 }
+
 impl Builder<'_> {
     fn function(
         &mut self,
@@ -881,6 +960,7 @@ impl Builder<'_> {
         Ok((owned(name.as_str())?, value))
     }
 }
+
 impl Record for Library {
     fn build(&self, l: &Limits) -> Result<Value, MetadataError> {
         let mut b = Builder::new(4, l)?;
@@ -890,6 +970,7 @@ impl Record for Library {
         self.build_functions(&mut b, l)?;
         b.finish()
     }
+
     fn parse(v: &Value, l: &Limits) -> Result<Self, MetadataError> {
         let m = closed(
             v,
@@ -920,6 +1001,7 @@ impl Record for Library {
         })
     }
 }
+
 impl Record for ServerIdentity {
     fn build(&self, l: &Limits) -> Result<Value, MetadataError> {
         let mut b = Builder::new(4, l)?;
@@ -929,6 +1011,7 @@ impl Record for ServerIdentity {
         b.text("implementation_version", &self.implementation_version)?;
         b.finish()
     }
+
     fn parse(v: &Value, _: &Limits) -> Result<Self, MetadataError> {
         let m = closed(
             v,
@@ -965,6 +1048,7 @@ impl McpBindingKind {
             Self::Prompt { name } => b.named_binding("prompt", "name", name),
         }
     }
+
     fn fields(kind: &str) -> Result<&'static [&'static str], MetadataError> {
         let fields: &[&'static str] = match kind {
             "tool" => &[
@@ -984,6 +1068,7 @@ impl McpBindingKind {
 
         Ok(fields)
     }
+
     fn parse(m: &Map, kind: &str, l: &Limits) -> Result<Self, MetadataError> {
         match kind {
             "tool" => Self::parse_tool(m, l),
@@ -995,6 +1080,7 @@ impl McpBindingKind {
             _ => Err(MetadataError::UnknownBindingKind),
         }
     }
+
     fn parse_tool(m: &Map, l: &Limits) -> Result<Self, MetadataError> {
         Ok(Self::Tool {
             name: string(m, "name")?,
@@ -1007,11 +1093,13 @@ impl McpBindingKind {
         })
     }
 }
+
 impl Builder<'_> {
     fn named_binding(&mut self, kind: &str, key: &str, value: &str) -> Result<(), MetadataError> {
         self.text("kind", kind)?;
         self.text(key, value)
     }
+
     fn tool(
         &mut self,
         name: &str,
@@ -1035,6 +1123,7 @@ impl Builder<'_> {
         Ok(())
     }
 }
+
 impl Record for McpBinding {
     fn build(&self, l: &Limits) -> Result<Value, MetadataError> {
         let mut b = Builder::new(
@@ -1050,6 +1139,7 @@ impl Record for McpBinding {
         self.kind.build_fields(&mut b, l)?;
         b.finish()
     }
+
     fn parse(v: &Value, l: &Limits) -> Result<Self, MetadataError> {
         let m = map(v, "MCP binding")?;
         let kind = text(

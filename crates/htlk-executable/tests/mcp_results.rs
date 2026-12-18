@@ -14,6 +14,7 @@ fn json(value: &str) -> Value {
         .value()
         .clone()
 }
+
 fn change(value: &Value, key: &str, replacement: Option<Value>) -> Value {
     let Value::Map(record) = value else {
         panic!("record")
@@ -28,12 +29,14 @@ fn change(value: &Value, key: &str, replacement: Option<Value>) -> Value {
     }
     Value::Map(Map::try_from_entries(entries).unwrap())
 }
+
 fn member<'a>(value: &'a Value, key: &str) -> &'a Value {
     let Value::Map(value) = value else {
         panic!("record")
     };
     value.get(key).unwrap()
 }
+
 fn selected_null() -> Value {
     json(
         r#"{

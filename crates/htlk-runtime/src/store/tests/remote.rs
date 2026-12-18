@@ -6,6 +6,7 @@ use htlk_executable::{JsonDocument, digest::hash_bytes};
 fn doc(raw: &str) -> JsonDocument {
     JsonDocument::new(raw.as_bytes(), &Limits::default()).unwrap()
 }
+
 fn intent() -> McpRemoteTaskIntent {
     McpRemoteTaskIntent {
         descriptor: doc(

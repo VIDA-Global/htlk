@@ -116,6 +116,7 @@ fn all_failure_codes_round_trip_and_malformed_closed_records_fail_without_leakin
     assert!(error.source().is_some());
     assert!(!error.to_string().is_empty());
 }
+
 fn entry(producer: &str, labels: &[&str]) -> ManifestEntry {
     let l = Limits::default();
     let content_digest = ValueDigest::new(
@@ -139,6 +140,7 @@ fn entry(producer: &str, labels: &[&str]) -> ManifestEntry {
             .unwrap(),
     }
 }
+
 fn freeze(port: &PortTable, entry: ManifestEntry, influence: SecurityLabels) -> InputManifest {
     InputManifest::freeze(
         port,

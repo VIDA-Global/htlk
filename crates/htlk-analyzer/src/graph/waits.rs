@@ -1,9 +1,11 @@
 //! Deterministic wait ordering and reverse observability.
 use super::*;
+
 pub(super) struct WaitGraph {
     pub(super) vertices: BTreeSet<WaitVertex>,
     pub(super) observed: BTreeSet<WaitVertex>,
 }
+
 impl WaitGraph {
     pub(super) fn new() -> Self {
         Self {
@@ -11,6 +13,7 @@ impl WaitGraph {
             observed: BTreeSet::new(),
         }
     }
+
     pub(super) fn finish(
         self,
         mut checker: ScopeChecker<'_>,
@@ -55,6 +58,7 @@ impl WaitGraph {
         })
     }
 }
+
 fn order(
     mut degrees: Vec<usize>,
     forward: &[Vec<usize>],
@@ -82,6 +86,7 @@ fn order(
     }
     Ok(topological_order)
 }
+
 fn check_live(
     observed: &BTreeSet<WaitVertex>,
     indexes: &BTreeMap<&WaitVertex, usize>,

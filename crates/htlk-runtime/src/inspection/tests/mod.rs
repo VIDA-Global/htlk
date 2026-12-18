@@ -25,6 +25,7 @@ struct Policy {
     content: AtomicBool,
     hidden: Mutex<Option<EntityId>>,
 }
+
 impl Policy {
     fn all() -> Arc<Self> {
         Arc::new(Self {
@@ -35,6 +36,7 @@ impl Policy {
         })
     }
 }
+
 impl InspectionPolicy for Policy {
     fn discover(&self, context: &InspectionContext, target: &DiscoveryTarget<'_>) -> bool {
         self.discover.load(Ordering::SeqCst)
@@ -42,28 +44,35 @@ impl InspectionPolicy for Policy {
                 || context.caller_run() == Some(target.reference.run_id()))
             && self.hidden.lock().unwrap().as_ref() != Some(target.reference.entity())
     }
+
     fn structure(&self, _: &InspectionContext, _: &InspectionTarget<'_>) -> bool {
         self.structure.load(Ordering::SeqCst)
     }
+
     fn content(&self, _: &InspectionContext, _: &InspectionTarget<'_>, _: ContentKind) -> bool {
         self.content.load(Ordering::SeqCst)
     }
 }
+
 fn context(principal: &str, caller_run: Option<RunId>) -> InspectionContext {
     InspectionContext::new(
         HostContext::new(principal.into(), &Limits::default()).unwrap(),
         caller_run,
     )
 }
+
 fn object(entries: impl IntoIterator<Item = (&'static str, Value)>) -> Value {
     Value::Map(Map::try_from_entries(entries.into_iter().map(|(k, v)| (k.into(), v))).unwrap())
 }
+
 fn text(s: impl ToString) -> Value {
     Value::Text(s.to_string())
 }
+
 fn labels() -> SecurityLabels {
     SecurityLabels::new(vec!["source-secret".into()], &Limits::default()).unwrap()
 }
+
 fn ports(name: &str) -> PortTable {
     PortTable::new(
         vec![(
@@ -74,6 +83,7 @@ fn ports(name: &str) -> PortTable {
     )
     .unwrap()
 }
+
 fn literal(value: ScalarLiteral) -> Expression {
     Expression::new(ExpressionKind::Literal(value), &Limits::default()).unwrap()
 }
@@ -125,6 +135,7 @@ async fn graph(store: &Store, name: &str) -> VerifiedExecutable<'static> {
         .unwrap();
     admitted
 }
+
 fn nodes(body_id: Digest) -> Vec<Node> {
     let l = Limits::default();
     let mut work = NodeFields::new(
@@ -154,6 +165,7 @@ fn nodes(body_id: Digest) -> Vec<Node> {
     .unwrap();
     vec![work, mount, repeat]
 }
+
 fn observed() -> Expression {
     let l = Limits::default();
     ["mount", "repeat", "work"].into_iter().fold(
@@ -182,6 +194,7 @@ fn observed() -> Expression {
         },
     )
 }
+
 fn root_scope(body_id: Digest) -> Scope {
     let l = Limits::default();
     let observed = observed();
@@ -228,6 +241,7 @@ fn root_scope(body_id: Digest) -> Scope {
     )
     .unwrap()
 }
+
 fn write(
     family: RecordFamily,
     id: impl ToString,
@@ -244,6 +258,7 @@ fn write(
         payload,
     }
 }
+
 fn transition(command: &str, writes: Vec<RecordWrite>) -> Transition {
     Transition {
         context: TransitionContext {
@@ -258,12 +273,14 @@ fn transition(command: &str, writes: Vec<RecordWrite>) -> Transition {
         expected_fingerprint: None,
     }
 }
+
 struct Run {
     id: RunId,
     root: ScopeInstanceId,
     work: InvocationId,
     lease: RunLease,
 }
+
 async fn run(store: &Store, admitted: &VerifiedExecutable<'_>, name: &str) -> Run {
     let l = Limits::default();
     let id = RunId::new(name.into(), &l).unwrap();
@@ -315,6 +332,7 @@ async fn run(store: &Store, admitted: &VerifiedExecutable<'_>, name: &str) -> Ru
         .unwrap();
     Run { id, root, work, lease }
 }
+
 fn scope_write(admitted: &VerifiedExecutable<'_>, root: ScopeInstanceId) -> RecordWrite {
     let l = Limits::default();
     write(
@@ -334,6 +352,7 @@ fn scope_write(admitted: &VerifiedExecutable<'_>, root: ScopeInstanceId) -> Reco
         ]),
     )
 }
+
 fn invocation_write(
     admitted: &VerifiedExecutable<'_>,
     root: ScopeInstanceId,
@@ -361,12 +380,14 @@ fn invocation_write(
         ]),
     )
 }
+
 fn reference(snapshot: &Snapshot, family: RecordFamily, id: impl ToString) -> Reference {
     snapshot.reference_for(EntityId::Record(RecordKey {
         family,
         id: id.to_string(),
     }))
 }
+
 fn payload(result: ContentResult) -> Value {
     match result {
         ContentResult::Available(content) => match content.value {

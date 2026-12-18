@@ -114,10 +114,13 @@ if(transport==='stdio'){
 fn cancel() -> Arc<McpCancellation> {
     Arc::new(McpCancellation::new())
 }
+
 fn document(raw: &str) -> JsonDocument {
     JsonDocument::new(raw.as_bytes(), &Limits::default()).unwrap()
 }
+
 struct Events(tokio::sync::mpsc::UnboundedSender<McpClientEvent>);
+
 impl McpEventHandler for Events {
     fn receive<'a>(&'a self, event: McpClientEvent) -> McpFuture<'a, ()> {
         Box::pin(async move {
@@ -126,9 +129,11 @@ impl McpEventHandler for Events {
         })
     }
 }
+
 struct Permit {
     deny_progress: bool,
 }
+
 impl McpClientAuthorizer for Permit {
     fn authorize(
         &self,
@@ -141,9 +146,11 @@ impl McpClientAuthorizer for Permit {
         } else { Ok(()) }
     }
 }
+
 // Session startup shares the callback timeout. Allow time for process startup
 // under instrumentation while keeping 18 progress intervals per deadline.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
+
 struct Roots {
     calls: AtomicUsize,
     bad: bool,
@@ -152,6 +159,7 @@ struct Roots {
     denied: bool,
     reporter: Mutex<Option<McpProgressReporter>>,
 }
+
 impl McpClientHandler for Roots {
     fn handle<'a>(
         &'a self,
@@ -255,11 +263,13 @@ impl McpClientHandler for Roots {
         })
     }
 }
+
 struct Peer {
     child: Option<std::process::Child>,
     endpoint: McpEndpoint,
     transport: McpTransport,
 }
+
 impl Peer {
     fn start(transport: &str, mode: &str) -> Self {
         let arguments = vec![
@@ -300,6 +310,7 @@ impl Peer {
         }
     }
 }
+
 impl Drop for Peer {
     fn drop(&mut self) {
         if let Some(child) = &mut self.child {
@@ -308,6 +319,7 @@ impl Drop for Peer {
         }
     }
 }
+
 async fn open(
     peer: &Peer,
     config: McpClientConfig,
@@ -333,6 +345,7 @@ async fn open(
         .unwrap();
     (client, session)
 }
+
 fn owner() -> McpOwner {
     McpOwner::new(
         HostContext::new("alice".into(), &Limits::default()).unwrap(),
@@ -342,9 +355,11 @@ fn owner() -> McpOwner {
     )
     .unwrap()
 }
+
 fn config(events: Option<Arc<dyn McpEventHandler>>) -> McpClientConfig {
     McpClientConfig::new(McpClientLimits::default(), BTreeMap::new(), events).unwrap()
 }
+
 async fn typed(
     receive: &mut tokio::sync::mpsc::UnboundedReceiver<McpClientEvent>,
 ) -> McpClientEvent {
@@ -359,6 +374,7 @@ async fn typed(
     .await
     .unwrap()
 }
+
 async fn stats(session: &McpClientSession, ask: bool) -> JsonDocument {
     session
         .request(
@@ -375,6 +391,7 @@ async fn stats(session: &McpClientSession, ask: bool) -> JsonDocument {
         .unwrap()
         .unwrap()
 }
+
 fn field<'a>(document: &'a JsonDocument, key: &str) -> &'a Value {
     let Value::Map(fields) = document.value() else {
         panic!()

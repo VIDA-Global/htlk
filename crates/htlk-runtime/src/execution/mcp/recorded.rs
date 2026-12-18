@@ -1,5 +1,6 @@
 //! Reconcile confirmed delivery, protected normalization and output acceptance.
 use super::*;
+
 struct Recorded<'a> {
     call: &'a Call<'a>,
     attempt: &'a StoredRecord,
@@ -8,6 +9,7 @@ struct Recorded<'a> {
     delivery: McpDelivery,
     policy: McpPolicy,
 }
+
 impl Call<'_> {
     pub(super) async fn recorded(
         &self,
@@ -52,12 +54,14 @@ impl Call<'_> {
         .process()
         .await
     }
+
     fn delivery(&self, response: &StoredRecord) -> Result<McpDelivery, RuntimeError> {
         let delivery =
             McpDelivery::parse(&string(&response.payload, "delivery")?).ok_or_else(err)?;
         protocol_error(&response.payload, &self.runtime.config.limits)?;
         Ok(delivery)
     }
+
     fn verify_replay(
         &self,
         attempt: &StoredRecord,
@@ -84,6 +88,7 @@ impl Call<'_> {
         }
         Ok(())
     }
+
     async fn release(&self, attempt_id: &str) -> Result<bool, RuntimeError> {
         let Call { runtime, lease, .. } = *self;
         let writes = release(runtime, lease, attempt_id).await?;
@@ -101,6 +106,7 @@ impl Call<'_> {
         Ok(false)
     }
 }
+
 fn influence(
     runtime: &Runtime,
     record: &StoredRecord,
@@ -115,6 +121,7 @@ fn influence(
         .union(&policy.result_labels, &runtime.config.limits)?;
     Ok(influence)
 }
+
 impl Recorded<'_> {
     async fn fail(&self, code: FailureCode) -> Result<bool, RuntimeError> {
         FailedAttempt {
@@ -126,6 +133,7 @@ impl Recorded<'_> {
         .resolve(self.call.runtime, self.call.lease, self.call.node)
         .await
     }
+
     fn failure(&self) -> Result<Option<FailureCode>, RuntimeError> {
         let Self {
             response,
@@ -152,6 +160,7 @@ impl Recorded<'_> {
         }
         Ok(None)
     }
+
     fn raw(&self) -> Result<&[u8], RuntimeError> {
         let Self { response, attempt, .. } = self;
         let Call { runtime, binding, .. } = *self.call;
@@ -168,6 +177,7 @@ impl Recorded<'_> {
         }
         Ok(raw)
     }
+
     async fn process(&self) -> Result<bool, RuntimeError> {
         if let Some(code) = self.failure()? {
             return self.fail(code).await;
@@ -184,6 +194,7 @@ impl Recorded<'_> {
             Err(error) => self.fail(error.code()).await,
         }
     }
+
     async fn observation(&self, evidence_id: &str) -> Result<Option<StoredRecord>, RuntimeError> {
         let Call { runtime, lease, .. } = *self.call;
         let saved = match runtime
@@ -197,6 +208,7 @@ impl Recorded<'_> {
         };
         Ok(saved)
     }
+
     async fn tool(&self, raw: &[u8]) -> Result<bool, RuntimeError> {
         let attempt = self.attempt;
         let Call {
@@ -233,6 +245,7 @@ impl Recorded<'_> {
         self.reconcile(saved, attempt_id, evidence_id, evidence, assessed)
             .await
     }
+
     async fn reconcile(
         &self,
         saved: Option<StoredRecord>,
@@ -277,6 +290,7 @@ impl Recorded<'_> {
             .map_err(|error| RuntimeError::from(crate::ToolNormalizationError::Model(error)))?;
         self.accept(value).await
     }
+
     async fn accept(&self, result: Value) -> Result<bool, RuntimeError> {
         let Call {
             runtime,

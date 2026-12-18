@@ -1,6 +1,7 @@
 //! Validate correlation before decoding protected payloads. Late replies never revive a waiter.
 use super::*;
 type RpcResult = Result<JsonDocument, McpRpcError>;
+
 impl Wire {
     pub(super) async fn response(
         &self,
@@ -24,6 +25,7 @@ impl Wire {
         }
         Ok(())
     }
+
     fn waiting(&self, id: &McpRequestId, bytes: &[u8]) -> Result<bool, RuntimeFailure> {
         let pending = self
             .pending
@@ -43,6 +45,7 @@ impl Wire {
         }
         Ok(true)
     }
+
     fn payload(
         &self,
         fields: &Map,
@@ -66,6 +69,7 @@ impl Wire {
         };
         Ok((result, raw_result))
     }
+
     async fn deliver(
         &self,
         id: McpRequestId,
@@ -98,6 +102,7 @@ impl Wire {
         )
         .await
     }
+
     fn finish_target(&self, request: &PendingRequest, result: &RpcResult) {
         if let Some((task_id, final_result)) = &request.task_target
             && let Ok(document) = result
@@ -113,6 +118,7 @@ impl Wire {
         }
     }
 }
+
 fn correlate(
     fields: &Map,
     associated: Option<&McpRequestId>,
@@ -125,6 +131,7 @@ fn correlate(
     check_shape(fields)?;
     Ok(id)
 }
+
 fn check_shape(fields: &Map) -> Result<(), RuntimeFailure> {
     match (fields.get("result"), fields.get("error")) {
         (Some(Value::Map(_)), None) => {},

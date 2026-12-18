@@ -1,5 +1,6 @@
 //! Enumerate complete task pages without adopting remote work.
 use super::*;
+
 impl McpClientSession {
     /// Gets one bounded tasks/list page. A page is an observation, not authority
     /// to adopt other principals' work. Cursors remain opaque, including empty ones.
@@ -31,6 +32,7 @@ impl McpClientSession {
             .transpose();
         Ok(McpTaskReply { reply, value })
     }
+
     fn page(
         &self,
         document: &JsonDocument,
@@ -107,6 +109,7 @@ impl McpClientSession {
         Ok(inventory)
     }
 }
+
 impl McpTaskInventory {
     fn retain_page(&mut self, page: McpTaskReply<McpTaskPage>) -> bool {
         let failed = !matches!(page.value, Ok(Some(_)));
@@ -114,6 +117,7 @@ impl McpTaskInventory {
         failed || self.complete || self.stop.is_some()
     }
 }
+
 fn unique_tasks(values: &[Value], limits: &Limits) -> Result<Vec<McpTaskState>, McpTaskError> {
     let mut ids = BTreeSet::new();
     let mut tasks = Vec::with_capacity(values.len());
@@ -126,11 +130,13 @@ fn unique_tasks(values: &[Value], limits: &Limits) -> Result<Vec<McpTaskState>, 
     }
     Ok(tasks)
 }
+
 #[derive(Default)]
 struct History {
     identities: BTreeSet<String>,
     cursors: BTreeSet<String>,
 }
+
 impl History {
     fn append(
         &mut self,

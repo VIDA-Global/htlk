@@ -1,4 +1,5 @@
 use super::*;
+
 async fn postgres_projection_batches(store: &Store) {
     let run = seed("bulk-projection");
     store.create_run(run.clone()).await.unwrap();
@@ -54,6 +55,7 @@ async fn postgres_projection_batches(store: &Store) {
     );
     check_changes(store, &run, &pinned, &now, &ids).await;
 }
+
 async fn check_changes(
     store: &Store,
     run: &RunSeed,
@@ -96,6 +98,7 @@ async fn check_changes(
     assert_eq!(headers, 1);
     assert_eq!(projected, ids);
 }
+
 async fn uncertain_commit(store: &Store, settings: &PostgresConfig) {
     let uncertain_run = seed("pure-commit-unknown");
     store.create_run(uncertain_run.clone()).await.unwrap();
@@ -151,6 +154,7 @@ async fn uncertain_commit(store: &Store, settings: &PostgresConfig) {
         2
     );
 }
+
 async fn rollback(store: &Store) {
     let run = seed("rollback");
     store.create_run(run.clone()).await.unwrap();
@@ -189,6 +193,7 @@ async fn rollback(store: &Store) {
     store.connection.call(|db| db.execute_batch("DROP TRIGGER reject_projection ON inspection_changes; DROP FUNCTION reject_inspection()")).await.unwrap();
     savepoints(store, run, lease, original).await;
 }
+
 async fn savepoints(
     store: &Store,
     run: RunSeed,
@@ -252,6 +257,7 @@ async fn savepoints(
             .all(|c| c.sequence == batched.header().sequence)
     );
 }
+
 #[test]
 fn postgres_historical_storage_contract() {
     let url = std::env::var("HTLK_TEST_POSTGRES_URL")
@@ -297,6 +303,7 @@ fn postgres_historical_storage_contract() {
     });
     cleanup(&url, schemas);
 }
+
 fn cleanup(url: &str, schemas: Vec<String>) {
     let mut client = ::postgres::Client::connect(url, ::postgres::NoTls).unwrap();
     for schema in schemas {

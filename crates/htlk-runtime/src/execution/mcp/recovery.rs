@@ -30,10 +30,12 @@ fn mismatch() -> RuntimeError {
 use crate::VerifiedExecutable;
 use htlk_executable::{McpBinding, Node, Scope};
 use std::sync::Arc;
+
 pub(super) struct Dispatch {
     pub fence: i64,
     pub deadline_ms: i64,
 }
+
 pub(super) fn attempt_reference(
     origin: McpOperationOrigin,
     executable: Digest,
@@ -105,12 +107,14 @@ impl Runtime {
         recovery.commit(context, lease, response, protection).await
     }
 }
+
 struct Records {
     header: RunHeader,
     invocation: StoredRecord,
     scope: StoredRecord,
     attempt: StoredRecord,
 }
+
 struct Recovery<'a> {
     runtime: &'a Runtime,
     records: &'a Records,
@@ -122,6 +126,7 @@ struct Recovery<'a> {
     execution_context: HostContext,
     params: &'a Value,
 }
+
 impl Records {
     async fn load(
         runtime: &Runtime,
@@ -156,6 +161,7 @@ impl Records {
             attempt,
         })
     }
+
     fn verify<'a>(
         &'a self,
         runtime: &'a Runtime,
@@ -191,6 +197,7 @@ impl Records {
             params,
         })
     }
+
     fn successor(
         &self,
         lease: &RunLease,
@@ -203,6 +210,7 @@ impl Records {
         let principal = string(&self.scope.payload, "principal")?;
         Ok((HostContext::new(principal, limits)?, self.params(limits)?))
     }
+
     fn resolve<'a>(
         &self,
         executable: &'a VerifiedExecutable<'_>,
@@ -232,6 +240,7 @@ impl Records {
             .ok_or_else(mismatch)?;
         Ok((scope_definition, node, *binding_id, binding))
     }
+
     fn node_identity(
         &self,
         scope_id: ScopeInstanceId,
@@ -252,6 +261,7 @@ impl Records {
         }
         Ok(())
     }
+
     fn attempt_identity(
         &self,
         origin: &McpOperationOrigin,
@@ -271,6 +281,7 @@ impl Records {
         }
         Ok(())
     }
+
     fn request_identity(&self, binding: &McpBinding, limits: &Limits) -> Result<(), RuntimeError> {
         let Self { attempt, invocation, .. } = self;
         if digest(&attempt.payload, "server_digest")?
@@ -281,6 +292,7 @@ impl Records {
         }
         Ok(())
     }
+
     fn params(&self, limits: &Limits) -> Result<&Value, RuntimeError> {
         let attempt = &self.attempt;
         let params = field(&attempt.payload, "params")?;
@@ -296,6 +308,7 @@ impl Records {
         }
         Ok(params)
     }
+
     fn protection(&self, limits: &Limits) -> Result<SecurityLabels, RuntimeError> {
         let Self {
             attempt,
@@ -311,6 +324,7 @@ impl Records {
                 limits,
             )?)
     }
+
     fn dispatch(&self) -> Result<Dispatch, RuntimeError> {
         let attempt = &self.attempt;
         let dispatch_fence = number(&attempt.payload, "owner_fence")?;
@@ -320,6 +334,7 @@ impl Records {
             deadline_ms,
         })
     }
+
     fn verify_dispatch(
         &self,
         claimed: &McpGraphAttempt,
@@ -342,6 +357,7 @@ impl Records {
         Ok(())
     }
 }
+
 async fn owner(
     runtime: &Runtime,
     lease: &RunLease,
@@ -360,6 +376,7 @@ async fn owner(
     }
     Ok(header)
 }
+
 impl Recovery<'_> {
     async fn authorize(&self, context: &HostContext) -> Result<SecurityLabels, RuntimeError> {
         let Self {
@@ -399,6 +416,7 @@ impl Recovery<'_> {
         )?;
         Ok(protection)
     }
+
     async fn include_response(
         &self,
         mut protection: SecurityLabels,
@@ -417,6 +435,7 @@ impl Recovery<'_> {
         }
         Ok(protection)
     }
+
     async fn commit(
         &self,
         context: &HostContext,
@@ -456,6 +475,7 @@ impl Recovery<'_> {
             )
             .await?)
     }
+
     fn transition(
         &self,
         context: &HostContext,
@@ -489,6 +509,7 @@ impl Recovery<'_> {
             expected_fingerprint: Some(header.fingerprint),
         })
     }
+
     fn check_dispatch(&self) -> Result<(), RuntimeError> {
         let Records { attempt, invocation, .. } = self.records;
         let origin = &self.claimed.origin;
@@ -500,6 +521,7 @@ impl Recovery<'_> {
         }
         self.check_protocol()
     }
+
     fn check_protocol(&self) -> Result<(), RuntimeError> {
         let Records { attempt, invocation, .. } = self.records;
         if field(&attempt.payload, "protocol_key")?
@@ -511,6 +533,7 @@ impl Recovery<'_> {
         }
         Ok(())
     }
+
     async fn eligible(&self) -> Result<i64, RuntimeError> {
         self.check_dispatch()?;
         let origin = &self.claimed.origin;
@@ -536,6 +559,7 @@ impl Recovery<'_> {
             active_deadline(self.runtime, header, invocation.clone(), scope.clone()).await?;
         Ok(self.claimed.deadline_ms.min(deadline))
     }
+
     fn scope(&self) -> Result<ScopeState, RuntimeError> {
         let Self {
             executable,
@@ -555,6 +579,7 @@ impl Recovery<'_> {
         };
         Ok(scope)
     }
+
     async fn check_request(&self, scope: &ScopeState) -> Result<(), RuntimeError> {
         let Records { attempt, invocation, .. } = self.records;
         let Self { binding, params, .. } = *self;
@@ -568,6 +593,7 @@ impl Recovery<'_> {
         }
         Ok(())
     }
+
     async fn check_response(
         &self,
         scope: &ScopeState,
@@ -588,6 +614,7 @@ impl Recovery<'_> {
         Ok(())
     }
 }
+
 fn saved_response(
     runtime: &Runtime,
     outcome: crate::mcp::McpOutcome,
@@ -610,6 +637,7 @@ fn saved_response(
     }
     mcp::response_payload(runtime, outcome, protocol_error, false)
 }
+
 async fn active_deadline(
     runtime: &Runtime,
     header: &RunHeader,
@@ -636,6 +664,7 @@ async fn active_deadline(
         }
     }
 }
+
 fn ancestry_deadline(
     invocation: &StoredRecord,
     scope: &StoredRecord,
@@ -650,6 +679,7 @@ fn ancestry_deadline(
         .min(number(&invocation.payload, "deadline_ms")?)
         .min(number(&scope.payload, "deadline_ms")?))
 }
+
 fn ensure_active(invocation: &StoredRecord, scope: &StoredRecord) -> Result<(), RuntimeError> {
     if invocation.final_record
         || scope.final_record
@@ -660,6 +690,7 @@ fn ensure_active(invocation: &StoredRecord, scope: &StoredRecord) -> Result<(), 
     }
     Ok(())
 }
+
 async fn parent_records(
     runtime: &Runtime,
     header: &RunHeader,

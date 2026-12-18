@@ -66,6 +66,7 @@ impl Fixture {
             .mcp_received_task_cancel_receipt(&self.owner, session, server, request, now)
             .await
     }
+
     async fn cancel(&self, request: &JsonDocument) -> Result<McpReceivedTask, StoreError> {
         let McpReceiverSession { session, server } = self.source;
         self.store

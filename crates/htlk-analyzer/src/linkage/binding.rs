@@ -30,6 +30,7 @@ pub(crate) fn descriptor(
         Kind::Resource { .. } | Kind::Template { .. } => Ok(()),
     }
 }
+
 fn descriptor_map<'a>(binding: &McpBinding, f: &'a DocumentFields) -> Result<&'a Map, Error> {
     let json = f
         .documents
@@ -40,6 +41,7 @@ fn descriptor_map<'a>(binding: &McpBinding, f: &'a DocumentFields) -> Result<&'a
     };
     Ok(m)
 }
+
 fn check_selection(m: &Map, kind: &Kind) -> Result<(), Error> {
     let (key, selected) = match kind {
         Kind::Tool { name, .. } | Kind::Prompt { name } => ("name", name),
@@ -51,6 +53,7 @@ fn check_selection(m: &Map, kind: &Kind) -> Result<(), Error> {
         _ => Err(Error::InvalidDescriptor(key)),
     }
 }
+
 fn tool_schema(
     m: &Map,
     key: &'static str,
@@ -92,6 +95,7 @@ pub(crate) fn ports(n: &NodeFields, binding: &McpBinding, f: &DocumentFields) ->
         Kind::Template { .. } => Ok(()), // The caller supplies the parsed variables to template_ports.
     }
 }
+
 fn prompt_ports(n: &NodeFields, binding: &McpBinding, f: &DocumentFields) -> Result<(), Error> {
     builtin_output(&n.outputs, BuiltinType::McpPromptResult)?;
 
@@ -131,6 +135,7 @@ fn argument_fields(n: &NodeFields) -> Result<&[(String, Port)], Error> {
     };
     Ok(fields)
 }
+
 pub(crate) fn inference(
     binding: &McpBinding,
     f: &DocumentFields,
@@ -173,6 +178,7 @@ pub(crate) fn inference(
     }
     Ok(())
 }
+
 fn builtin_output(table: &PortTable, ty: BuiltinType) -> Result<(), Error> {
     if table.len() == 1
         && table.get("value").is_some_and(|p| {
@@ -185,6 +191,7 @@ fn builtin_output(table: &PortTable, ty: BuiltinType) -> Result<(), Error> {
         Err(Error::McpInterfaceMismatch)
     }
 }
+
 pub(crate) fn template_ports(n: &NodeFields, variables: &BTreeSet<&str>) -> Result<(), Error> {
     builtin_output(&n.outputs, BuiltinType::McpResourceResult)?;
     let fields = argument_fields(n)?;
@@ -202,6 +209,7 @@ pub(crate) fn template_ports(n: &NodeFields, variables: &BTreeSet<&str>) -> Resu
     }
     Ok(())
 }
+
 fn argument_array(m: &Map) -> Result<&[Value], Error> {
     match m.get("arguments") {
         None => Ok(&[]),
@@ -209,6 +217,7 @@ fn argument_array(m: &Map) -> Result<&[Value], Error> {
         _ => Err(Error::InvalidDescriptor("arguments")),
     }
 }
+
 fn prompt_arguments(m: &Map) -> Result<BTreeMap<&str, bool>, Error> {
     let mut result = BTreeMap::new();
     for arg in argument_array(m)? {
@@ -235,6 +244,7 @@ fn prompt_arguments(m: &Map) -> Result<BTreeMap<&str, bool>, Error> {
     }
     Ok(result)
 }
+
 fn schema_port(table: &PortTable, name: &str, digest: Digest) -> Result<(), Error> {
     let valid = table.len() == 1
         && table.get(name).is_some_and(|p| {

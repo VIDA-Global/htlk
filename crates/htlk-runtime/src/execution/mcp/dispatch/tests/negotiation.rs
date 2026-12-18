@@ -16,6 +16,7 @@ impl McpAdapter for Provider {
     ) -> McpFuture<'a, JsonDocument> {
         Box::pin(async { Ok(self.descriptor.clone()) })
     }
+
     fn invoke<'a>(
         &'a self,
         _: &'a McpBinding,
@@ -27,6 +28,7 @@ impl McpAdapter for Provider {
             Ok(br#"{"contents":[{"uri":"file:///source","text":"ok"}]}"#.to_vec())
         })
     }
+
     fn deduplication(
         &self,
         _: &McpBinding,

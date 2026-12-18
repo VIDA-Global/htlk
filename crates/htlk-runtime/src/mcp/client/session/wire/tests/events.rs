@@ -1,6 +1,7 @@
 use super::*;
 
 struct Sink(mpsc::UnboundedSender<McpClientEvent>);
+
 impl McpEventHandler for Sink {
     fn receive<'a>(&'a self, event: McpClientEvent) -> McpFuture<'a, ()> {
         Box::pin(async move {

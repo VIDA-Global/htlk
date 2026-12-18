@@ -21,6 +21,7 @@ pub struct StructuralSummary {
     scope_depth: u64,
     expanded_nodes: u64,
 }
+
 impl StructuralSummary {
     /// Longest root-to-body scope chain, counting root and each body once.
     pub const fn scope_depth(self) -> u64 {
@@ -40,6 +41,7 @@ struct Pending {
 }
 
 type Parents = BTreeMap<Digest, Vec<(Digest, u64)>>;
+
 /// The caller has bounded the whole document and checked its definition closure.
 /// Reverse dependencies retain one entry per use, including repeated use of the
 /// same definition. Leaf-to-root propagation costs O(definitions + uses) map
@@ -99,6 +101,7 @@ fn index(
     }
     Ok(())
 }
+
 fn index_children(
     f: &DocumentFields,
     id: Digest,
@@ -123,6 +126,7 @@ fn index_children(
     }
     Ok(children)
 }
+
 fn propagate(
     pending: &mut BTreeMap<Digest, Pending>,
     parents: &Parents,
@@ -157,6 +161,7 @@ fn propagate(
     }
     Ok(())
 }
+
 impl Pending {
     fn include(
         &mut self,
@@ -198,6 +203,7 @@ impl Pending {
 fn exceeded(limit: StructuralLimit, maximum: u64) -> DocumentError {
     DocumentError::StructuralLimitExceeded { limit, maximum }
 }
+
 fn bound(value: u64, maximum: u64, limit: StructuralLimit) -> Result<(), DocumentError> {
     if value > maximum {
         Err(exceeded(limit, maximum))

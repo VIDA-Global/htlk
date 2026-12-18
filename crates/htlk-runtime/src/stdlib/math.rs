@@ -60,12 +60,15 @@ library!("htlk.math","math.rs",
     distance_integer(integer,integer) -> integer = |a,_,_| checked(integer(a,0)?.abs_diff(integer(a,1)?).try_into().ok());
     distance_float(float,float) -> float = |a,_,_| float((real(a,0)?-real(a,1)?).abs());
 );
+
 fn checked(n: Option<i64>) -> Output {
     number(n.ok_or(E::OperandType)?)
 }
+
 fn binary(a: &[Arg], op: fn(i64, i64) -> Option<i64>) -> Output {
     checked(op(integer(a, 0)?, integer(a, 1)?))
 }
+
 fn sign(a: &[Arg]) -> Result<i64, E> {
     match value(a, 0)? {
         Value::Integer(n) => Ok(n.signum()),
@@ -73,6 +76,7 @@ fn sign(a: &[Arg]) -> Result<i64, E> {
         _ => Err(E::OperandType),
     }
 }
+
 fn rounded(x: f64) -> Output {
     if (i64::MIN as f64..-(i64::MIN as f64)).contains(&x) {
         number(x as i64)

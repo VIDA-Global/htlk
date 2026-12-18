@@ -1,5 +1,6 @@
 //! Keep overlapping subscription acknowledgements uncertain.
 use super::*;
+
 impl Wire {
     pub(in crate::mcp::client::session::wire) fn begin_subscription(
         &self,
@@ -36,6 +37,7 @@ impl Wire {
         let state = subscriptions.get_mut(uri).expect("inserted");
         Ok(Some(state.begin(uri, method == "resources/subscribe")))
     }
+
     pub(in crate::mcp::client::session::wire) fn finish_subscription(
         &self,
         request: Option<SubscriptionRequest>,
@@ -53,6 +55,7 @@ impl Wire {
         }
     }
 }
+
 impl SubscriptionObservation {
     fn begin(&mut self, uri: &str, subscribing: bool) -> SubscriptionRequest {
         let previous = self.state;
@@ -74,6 +77,7 @@ impl SubscriptionObservation {
             previous,
         }
     }
+
     fn resolve(
         &self,
         request: SubscriptionRequest,

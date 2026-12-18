@@ -70,6 +70,7 @@ pub(super) async fn drive(
         result => result,
     }
 }
+
 fn corrupt() -> RuntimeError {
     RuntimeError::failure(FailureCode::Digest)
 }
@@ -77,6 +78,7 @@ fn corrupt() -> RuntimeError {
 type Executable = VerifiedExecutable<'static>;
 type Definitions = BTreeMap<ScopeInstanceId, (Arc<Executable>, Digest)>;
 type Invocations = BTreeMap<InvocationId, StoredRecord>;
+
 struct Recovery<'a> {
     runtime: &'a Arc<Runtime>,
     lease: &'a RunLease,
@@ -85,6 +87,7 @@ struct Recovery<'a> {
     definitions: Definitions,
     invocations: Invocations,
 }
+
 pub(super) async fn validate(runtime: &Arc<Runtime>, lease: &RunLease) -> Result<(), RuntimeError> {
     let header = runtime.store.run_header(lease.run_id()).await?;
     if header.status.is_terminal() {
@@ -144,6 +147,7 @@ impl<'a> Recovery<'a> {
             invocations: Invocations::new(),
         })
     }
+
     fn invocation(
         &self,
         record: &StoredRecord,
@@ -153,6 +157,7 @@ impl<'a> Recovery<'a> {
             .map_err(RuntimeError::corrupt)?;
         Ok((id, self.invocations.get(&id).ok_or_else(corrupt)?))
     }
+
     async fn validate_origins(&mut self) -> Result<BTreeSet<ArtifactId>, RuntimeError> {
         let mut artifacts = BTreeSet::new();
         for scope in &self.scopes {
@@ -167,6 +172,7 @@ impl<'a> Recovery<'a> {
         Ok(artifacts)
     }
 }
+
 async fn usage(runtime: &Arc<Runtime>, lease: &RunLease) -> Result<(), RuntimeError> {
     let mut outstanding = reservations(runtime, lease).await?;
     for usage in control::all(runtime, lease, RecordFamily::Usage).await? {
@@ -177,6 +183,7 @@ async fn usage(runtime: &Arc<Runtime>, lease: &RunLease) -> Result<(), RuntimeEr
     }
     Ok(())
 }
+
 fn check_usage(
     usage: &StoredRecord,
     outstanding: &mut BTreeMap<String, i64>,
@@ -192,6 +199,7 @@ fn check_usage(
     }
     Ok(())
 }
+
 async fn reservations(
     runtime: &Arc<Runtime>,
     lease: &RunLease,

@@ -1,6 +1,7 @@
 use super::*;
 #[cfg(test)]
 mod tests;
+
 #[inline(never)]
 pub(super) fn call(
     origin: &Expression,
@@ -32,6 +33,7 @@ pub(super) fn call(
     }
     Ok(result)
 }
+
 fn core_value(
     core: CoreFunction,
     value: EvaluationValue,
@@ -51,6 +53,7 @@ fn core_value(
     };
     length(value, meter)
 }
+
 fn length(value: Value, meter: &mut EvaluationMeter<'_>) -> Evaluated {
     let count = match &value {
         Value::Text(s) => {
@@ -66,6 +69,7 @@ fn length(value: Value, meter: &mut EvaluationMeter<'_>) -> Evaluated {
         i64::try_from(count).map_err(|_| EvaluationError::Limit("length"))?,
     )))
 }
+
 fn arguments(
     expressions: &[Expression],
     env: &impl EvaluationContext,
@@ -94,6 +98,7 @@ fn arguments(
     }
     Ok(Some(args))
 }
+
 fn callback(
     library: Digest,
     name: &Identifier,
@@ -109,6 +114,7 @@ fn callback(
         name: name.clone(),
     })
 }
+
 #[inline(never)]
 pub(super) fn render(
     template: &Digest,
@@ -127,6 +133,7 @@ pub(super) fn render(
     };
     interpolate(template, args, meter)
 }
+
 fn check_parameters(
     template: &PromptTemplate,
     expressions: &[(Identifier, Expression)],
@@ -142,6 +149,7 @@ fn check_parameters(
     }
     Ok(())
 }
+
 fn slots<'a>(
     template: &'a PromptTemplate,
     expressions: &[(Identifier, Expression)],
@@ -164,6 +172,7 @@ fn slots<'a>(
     }
     Ok(Some(args))
 }
+
 fn format_slot(kind: &ValueTypeKind, value: Value) -> Result<String, EvaluationError> {
     Ok(match (kind, value) {
         (ValueTypeKind::Builtin(BuiltinType::String), Value::Text(s)) => s,
@@ -182,6 +191,7 @@ fn format_slot(kind: &ValueTypeKind, value: Value) -> Result<String, EvaluationE
         _ => return Err(EvaluationError::OperandType),
     })
 }
+
 fn interpolate(
     template: &PromptTemplate,
     args: BTreeMap<&Identifier, String>,
@@ -198,6 +208,7 @@ fn interpolate(
     }
     Ok(EvaluationValue::Present(Value::Text(output)))
 }
+
 fn append(
     output: &mut String,
     text: &str,

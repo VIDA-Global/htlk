@@ -1,5 +1,6 @@
 //! Deterministic join wiring over verified operand interfaces.
 use super::*;
+
 struct Wiring<'a> {
     roots: [&'a Scope; 2],
     aliases: [Identifier; 2],
@@ -7,6 +8,7 @@ struct Wiring<'a> {
     edge_ids: BTreeSet<String>,
     edges: Vec<Edge>,
 }
+
 pub(super) fn compose(
     lf: &DocumentFields,
     rf: &DocumentFields,
@@ -39,12 +41,14 @@ pub(super) fn compose(
     )
     .map_err(crate::diagnostic::join)
 }
+
 fn index(side: JoinOperand) -> usize {
     match side {
         JoinOperand::Left => 0,
         JoinOperand::Right => 1,
     }
 }
+
 impl Wiring<'_> {
     fn input(&self, e: &JoinEndpoint) -> Result<Port> {
         self.roots[index(e.graph)]
@@ -54,6 +58,7 @@ impl Wiring<'_> {
             .cloned()
             .ok_or_else(|| fail("C_JOIN", "unknown operand public input"))
     }
+
     fn output(&self, e: &JoinEndpoint) -> Result<Port> {
         self.roots[index(e.graph)]
             .fields()
@@ -62,12 +67,14 @@ impl Wiring<'_> {
             .cloned()
             .ok_or_else(|| fail("C_JOIN", "unknown operand public output"))
     }
+
     fn source(&self, e: &JoinEndpoint) -> Result<EdgeSource> {
         Ok(EdgeSource::Output {
             node: self.aliases[index(e.graph)].clone(),
             port: id(&e.port)?,
         })
     }
+
     fn destination(&self, e: &JoinEndpoint) -> Result<EdgeDestination> {
         Ok(EdgeDestination::Input {
             node: self.aliases[index(e.graph)].clone(),
@@ -81,6 +88,7 @@ impl Wiring<'_> {
         }
         Ok(())
     }
+
     fn connect_edge(&mut self, e: &JoinEdge) -> Result<()> {
         if e.from.graph == e.to.graph {
             return Err(fail("C_JOIN", "join edge must connect different operands"));
@@ -97,6 +105,7 @@ impl Wiring<'_> {
         ));
         Ok(())
     }
+
     fn inputs(&mut self, join: &JoinSpec, l: &Limits) -> Result<PortTable> {
         let mut inputs = join.inputs.iter().collect::<Vec<_>>();
         inputs.sort_by(|a, b| a.name.cmp(&b.name));
@@ -113,6 +122,7 @@ impl Wiring<'_> {
         self.check_required()?;
         PortTable::new(ports, l).map_err(crate::diagnostic::join)
     }
+
     fn fan_out(&mut self, public: &JoinInput, counter: &mut usize) -> Result<Port> {
         let mut endpoints = public.to.iter().collect::<Vec<_>>();
         endpoints.sort();
@@ -131,6 +141,7 @@ impl Wiring<'_> {
         }
         Ok(port.expect("nonempty destinations"))
     }
+
     fn expose(&mut self, public: &JoinInput, e: &JoinEndpoint, counter: usize) -> Result<()> {
         let generated = format!("join_in_{counter}");
         if !self.edge_ids.insert(generated.clone()) {
@@ -143,6 +154,7 @@ impl Wiring<'_> {
         ));
         Ok(())
     }
+
     fn check_required(&self) -> Result<()> {
         for (side, root) in [
             (JoinOperand::Left, self.roots[0]),
@@ -164,6 +176,7 @@ impl Wiring<'_> {
         }
         Ok(())
     }
+
     fn outputs(&mut self, join: &JoinSpec, l: &Limits) -> Result<PortTable> {
         let mut outputs = join.outputs.iter().collect::<Vec<_>>();
         outputs.sort_by(|a, b| a.name.cmp(&b.name));
@@ -178,6 +191,7 @@ impl Wiring<'_> {
         }
         PortTable::new(ports, l).map_err(crate::diagnostic::join)
     }
+
     fn publish(&mut self, public: &JoinOutput, i: usize) -> Result<()> {
         let generated = format!("join_out_{i}");
         if !self.edge_ids.insert(generated.clone()) {
@@ -190,6 +204,7 @@ impl Wiring<'_> {
         ));
         Ok(())
     }
+
     fn nodes(&self, lf: &DocumentFields, rf: &DocumentFields, l: &Limits) -> Result<Vec<Node>> {
         let mut nodes = vec![];
         for (i, root) in self.roots.iter().enumerate() {
@@ -206,6 +221,7 @@ impl Wiring<'_> {
         Ok(nodes)
     }
 }
+
 fn combine(port: Option<Port>, target: Port) -> Result<Port> {
     Ok(if let Some(old) = port {
         if old.value_type() != target.value_type() {

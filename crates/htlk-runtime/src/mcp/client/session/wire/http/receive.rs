@@ -1,5 +1,6 @@
 //! Bound JSON responses and drain complete events before committing a resume cursor.
 use super::*;
+
 impl Http {
     pub(super) async fn receive(
         &self,
@@ -25,6 +26,7 @@ impl Http {
         events(response, wire, id, cursor, retry).await
     }
 }
+
 async fn json(
     mut response: Response,
     wire: &Arc<Wire>,
@@ -47,6 +49,7 @@ async fn json(
     }
     wire.route(&bytes, id, true).await
 }
+
 async fn events(
     mut response: Response,
     wire: &Arc<Wire>,
@@ -80,6 +83,7 @@ async fn events(
     }
     decoder.finish()
 }
+
 async fn admit(
     event: sse::Event,
     wire: &Arc<Wire>,

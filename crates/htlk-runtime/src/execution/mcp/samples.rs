@@ -28,6 +28,7 @@ pub struct McpInferenceSelection {
     /// Actual MCP invocation; generic graph JSON cannot impersonate its producer.
     pub invocation_id: InvocationId,
 }
+
 /// Proposed immutable revision retaining conservative source protection/provenance.
 /// Adoption, publication and any later execution remain explicit host operations.
 #[derive(Clone)]
@@ -37,6 +38,7 @@ pub struct ProtectedInferenceRevision {
     sources: Vec<McpInferenceSelection>,
     effect_outcome_uncertain: bool,
 }
+
 impl std::fmt::Debug for ProtectedInferenceRevision {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ProtectedInferenceRevision")
@@ -47,19 +49,23 @@ impl std::fmt::Debug for ProtectedInferenceRevision {
             .finish_non_exhaustive()
     }
 }
+
 impl ProtectedInferenceRevision {
     /// Proposed schema/evidence; this does not mutate any executable.
     pub fn revision(&self) -> &InferenceRevision {
         &self.revision
     }
+
     /// Preserve these labels when using existing artifact/publication mechanisms.
     pub fn labels(&self) -> &SecurityLabels {
         &self.labels
     }
+
     /// Explicit original selections, retaining run/invocation provenance.
     pub fn sources(&self) -> &[McpInferenceSelection] {
         &self.sources
     }
+
     /// External effect uncertainty is separate from a known complete JSON observation.
     pub fn effect_outcome_uncertain(&self) -> bool {
         self.effect_outcome_uncertain
@@ -104,6 +110,7 @@ impl Runtime {
         batch.finish(selections)
     }
 }
+
 impl Batch<'_> {
     fn finish(
         self,
@@ -133,6 +140,7 @@ impl Batch<'_> {
         })
     }
 }
+
 fn check_selection(
     selections: &[McpInferenceSelection],
     policy: &InferencePolicy,
@@ -160,6 +168,7 @@ fn check_selection(
     }
     Ok(())
 }
+
 struct Batch<'a> {
     runtime: &'a Runtime,
     context: &'a HostContext,
@@ -170,6 +179,7 @@ struct Batch<'a> {
     bytes: usize,
     expected: Option<InferenceContext>,
 }
+
 impl Batch<'_> {
     async fn observe(&mut self, selection: &McpInferenceSelection) -> Result<(), RuntimeError> {
         let view = self
@@ -200,6 +210,7 @@ impl Batch<'_> {
         });
         Ok(())
     }
+
     async fn binding(
         &mut self,
         view: &crate::execution::NodeView,
@@ -216,6 +227,7 @@ impl Batch<'_> {
         self.expected = Some(selected_context);
         Ok(selected_context)
     }
+
     async fn success(
         &mut self,
         selection: &McpInferenceSelection,
@@ -234,6 +246,7 @@ impl Batch<'_> {
         let source = format!("artifact:{id}");
         self.sample(data, source, true)
     }
+
     async fn tool_error(
         &mut self,
         selection: &McpInferenceSelection,
@@ -271,6 +284,7 @@ impl Batch<'_> {
         let source = format!("response:{}", attempt.attempt_id);
         self.sample(data, source, false)
     }
+
     fn sample(
         &mut self,
         data: &Value,
@@ -288,6 +302,7 @@ impl Batch<'_> {
         Ok((source, value, successful))
     }
 }
+
 fn sample_context(
     binding: &htlk_executable::McpBinding,
     limits: &Limits,
@@ -307,6 +322,7 @@ fn sample_context(
     };
     Ok(selected_context)
 }
+
 fn uncertain(view: &crate::execution::NodeView) -> bool {
     view.attempts.iter().any(|attempt| {
         attempt.dispatch_state == "possibly_sent"
@@ -315,6 +331,7 @@ fn uncertain(view: &crate::execution::NodeView) -> bool {
                 && attempt.delivery == Some(McpDelivery::ResponseReceived))
     })
 }
+
 fn output(view: &crate::execution::NodeView) -> Result<crate::identity::ArtifactId, RuntimeError> {
     if view.status != "succeeded" {
         return Err(RuntimeError::failure(FailureCode::Input));
@@ -325,6 +342,7 @@ fn output(view: &crate::execution::NodeView) -> Result<crate::identity::Artifact
         .map_err(RuntimeError::invariant)?;
     Ok(id)
 }
+
 fn check_producer(
     metadata: &crate::artifact::ArtifactMetadata,
     selection: &McpInferenceSelection,
@@ -342,6 +360,7 @@ fn check_producer(
     }
     Ok(())
 }
+
 fn selected_data(envelope: &Value) -> Result<&Value, RuntimeError> {
     let extraction = field(envelope, "extraction")?;
     if string(extraction, "status")? == "exhausted" {
@@ -354,6 +373,7 @@ fn selected_data(envelope: &Value) -> Result<&Value, RuntimeError> {
         .get("data")
         .ok_or_else(|| RuntimeError::failure(FailureCode::OutputMissing))
 }
+
 fn bounded_sample(
     value: &Value,
     reference: &str,

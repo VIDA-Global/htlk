@@ -1,5 +1,6 @@
 //! Decode exact fields and validate the complete report against the encoder.
 use super::*;
+
 impl SourceSidecar {
     /// Decodes an authoritative report, retaining exact source identities and spans.
     ///
@@ -23,6 +24,7 @@ impl SourceSidecar {
         Ok(source)
     }
 }
+
 fn exact_map(value: &Value, count: usize) -> Result<&Map, RuntimeError> {
     let Value::Map(fields) = value else {
         return Err(corrupt());
@@ -32,6 +34,7 @@ fn exact_map(value: &Value, count: usize) -> Result<&Map, RuntimeError> {
     }
     Ok(fields)
 }
+
 fn entry(value: &Value, limits: &Limits) -> Result<SourceEntry, RuntimeError> {
     let f = exact_map(value, 5)?;
     let origin = origin(field(f, "origin")?)?;
@@ -44,15 +47,18 @@ fn entry(value: &Value, limits: &Limits) -> Result<SourceEntry, RuntimeError> {
         description: optional(f, "description")?,
     })
 }
+
 fn canonical_path(fields: &Map, limits: &Limits) -> Result<JsonPointer, RuntimeError> {
     JsonPointer::new(text(field(fields, "canonical_path")?)?, limits).map_err(RuntimeError::corrupt)
 }
+
 fn optional(f: &Map, name: &str) -> Result<Option<String>, RuntimeError> {
     Ok(match field(f, name)? {
         Value::Null => None,
         value => Some(text(value)?.into()),
     })
 }
+
 fn origin(value: &Value) -> Result<SourceOrigin, RuntimeError> {
     let Value::Array(origin) = value else {
         return Err(corrupt());
@@ -70,6 +76,7 @@ fn origin(value: &Value) -> Result<SourceOrigin, RuntimeError> {
         _ => return Err(corrupt()),
     })
 }
+
 fn span(value: &Value) -> Result<Option<(u64, u64)>, RuntimeError> {
     Ok(match value {
         Value::Null => None,

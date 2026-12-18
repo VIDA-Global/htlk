@@ -19,10 +19,12 @@ const GRAPH: &str = r#"ir_version="0.1" graph test.recovery {
 }"#;
 
 struct RecoverPolicy;
+
 impl RuntimePolicy for RecoverPolicy {
     fn authorize(&self, _: &HostContext, _: Authorization<'_>) -> Result<(), RuntimeFailure> {
         Ok(())
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -32,6 +34,7 @@ impl RuntimePolicy for RecoverPolicy {
     ) -> Result<SecurityLabels, RuntimeFailure> {
         Ok(SecurityLabels::default())
     }
+
     fn authorize_graph_mcp_recovery(
         &self,
         context: &HostContext,
@@ -44,6 +47,7 @@ impl RuntimePolicy for RecoverPolicy {
         }
     }
 }
+
 fn recovery_host() -> HostContext {
     HostContext::new("recovery-host".into(), &Limits::default()).unwrap()
 }
@@ -52,10 +56,12 @@ struct SaveBeforeReturning {
     native: NativeMcpAdapter,
     schema: PostgresConfig,
 }
+
 struct SaveConnection<'a> {
     native: Box<dyn McpConnection + 'a>,
     schema: PostgresConfig,
 }
+
 impl McpAdapter for SaveBeforeReturning {
     fn connect<'a>(
         &'a self,
@@ -71,6 +77,7 @@ impl McpAdapter for SaveBeforeReturning {
             }) as Box<dyn McpConnection + 'a>)
         })
     }
+
     fn descriptor<'a>(
         &'a self,
         _: &'a McpBinding,
@@ -79,6 +86,7 @@ impl McpAdapter for SaveBeforeReturning {
     ) -> McpFuture<'a, JsonDocument> {
         unreachable!()
     }
+
     fn invoke<'a>(
         &'a self,
         _: &'a McpBinding,
@@ -88,13 +96,16 @@ impl McpAdapter for SaveBeforeReturning {
         unreachable!()
     }
 }
+
 impl McpConnection for SaveConnection<'_> {
     fn descriptor(&self) -> &JsonDocument {
         self.native.descriptor()
     }
+
     fn invoke<'a>(&'a mut self, _: McpRequest) -> McpAttemptFuture<'a> {
         unreachable!()
     }
+
     fn invoke_with_context<'a>(
         &'a mut self,
         request: McpRequest,
@@ -199,6 +210,7 @@ fn worker() {
 }
 
 struct Worker(Child);
+
 impl Drop for Worker {
     fn drop(&mut self) {
         let _ = self.0.kill();

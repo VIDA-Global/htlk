@@ -25,7 +25,9 @@ use std::{
 };
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
+
 struct Policy;
+
 impl RuntimePolicy for Policy {
     fn authorize(
         &self,
@@ -38,6 +40,7 @@ impl RuntimePolicy for Policy {
             Err(RuntimeFailure::new(FailureCode::Policy))
         }
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -48,29 +51,34 @@ impl RuntimePolicy for Policy {
         Ok(SecurityLabels::default())
     }
 }
+
 fn object(value: &Value) -> Result<&cbor::Map> {
     match value {
         Value::Map(map) => Ok(map),
         _ => Err("expected object".into()),
     }
 }
+
 fn field<'a>(value: &'a Value, key: &str) -> Result<&'a Value> {
     object(value)?
         .get(key)
         .ok_or_else(|| format!("missing {key}").into())
 }
+
 fn text(value: &Value) -> Result<&str> {
     match value {
         Value::Text(text) => Ok(text),
         _ => Err("expected string".into()),
     }
 }
+
 fn strings(value: &Value) -> Result<BTreeMap<String, String>> {
     object(value)?
         .iter()
         .map(|(key, value)| Ok((key.into(), text(value)?.into())))
         .collect()
 }
+
 fn compiler(limits: &Limits) -> Result<(Compiler, NativeRegistry)> {
     let policy = PolicyDocument::new(
         PolicyFields {
@@ -111,6 +119,7 @@ fn compiler(limits: &Limits) -> Result<(Compiler, NativeRegistry)> {
         registry,
     ))
 }
+
 async fn run(config_path: &Path) -> Result<()> {
     let limits = Limits::default();
     let config = JsonDocument::new(&std::fs::read(config_path)?, &limits)?;
@@ -211,6 +220,7 @@ async fn run(config_path: &Path) -> Result<()> {
     adapter.shutdown().await?;
     result
 }
+
 fn main() -> Result<()> {
     let config = std::env::args_os()
         .nth(1)

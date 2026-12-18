@@ -1,4 +1,5 @@
 use super::*;
+
 pub(super) async fn batch_abort_contract(store: &Store) {
     let run = seed("batch-abort");
     store.create_run(run.clone()).await.unwrap();
@@ -38,12 +39,15 @@ pub(super) async fn batch_abort_contract(store: &Store) {
     check_receipts(store, &lease, seq).await;
     check_notices(store, &lease, seq, pending, &after).await;
 }
+
 fn first() -> Transition {
     transition("first", vec![write("candidate", None, 1)], 11)
 }
+
 fn second(expected: i64) -> Transition {
     transition("second", vec![write("candidate", Some(expected), 2)], 11)
 }
+
 async fn reject_batches(store: &Store, lease: &RunLease, seq: i64) {
     assert_eq!(
         store
@@ -76,6 +80,7 @@ async fn reject_batches(store: &Store, lease: &RunLease, seq: i64) {
         Err(StoreError::Deadline(FailureCode::Timeout))
     );
 }
+
 async fn commit_batch(store: &Store, lease: &RunLease, seq: i64) {
     assert_eq!(
         store
@@ -109,6 +114,7 @@ async fn commit_batch(store: &Store, lease: &RunLease, seq: i64) {
         seq + 2
     );
 }
+
 async fn check_publication(
     store: &Store,
     run: RunSeed,
@@ -152,6 +158,7 @@ async fn check_publication(
     assert_eq!(counts, (1, 1));
     after
 }
+
 async fn check_receipts(store: &Store, lease: &RunLease, seq: i64) {
     let run = lease.run_id().clone();
     let receipt_rows = store.connection.read(move |db| db.query_row("SELECT (SELECT count(*) FROM commands WHERE run_id=?1),(SELECT count(*) FROM journal WHERE pure_receipt=1 AND run_id=?1)", [run.as_str()], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))).await.unwrap();
@@ -169,6 +176,7 @@ async fn check_receipts(store: &Store, lease: &RunLease, seq: i64) {
         Err(StoreError::IdempotencyConflict)
     );
 }
+
 async fn check_notices(
     store: &Store,
     lease: &RunLease,
@@ -205,6 +213,7 @@ async fn check_notices(
     );
     acknowledge(store, pending, &notices, after).await;
 }
+
 async fn acknowledge(
     store: &Store,
     pending: Vec<OutboxNotice>,
@@ -310,6 +319,7 @@ async fn batch_writes_one_run_header_and_rolls_back_on_outbox_failure() {
     );
     check_updates(&store, before.sequence).await;
 }
+
 #[cfg(feature = "sqlite")]
 async fn check_updates(store: &Store, sequence: i64) {
     let updates = store

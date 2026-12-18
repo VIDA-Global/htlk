@@ -143,6 +143,7 @@ impl BinaryOperator {
             Self::Ge => "ge",
         }
     }
+
     fn parse(tag: &str) -> Option<Self> {
         match tag {
             "and" => Some(Self::And),
@@ -262,10 +263,12 @@ impl Expression {
         result.to_value(limits)?;
         Ok(result)
     }
+
     /// Borrows the immutable normalized shape.
     pub fn kind(&self) -> &ExpressionKind {
         &self.kind
     }
+
     /// Borrows a direct child by canonical analysis-path index. Unary operands
     /// use zero, binary operands use left/right order, and collection/call/render
     /// children use their normalized stored order. Returns `None` out of range.
@@ -294,6 +297,7 @@ impl Expression {
             | ExpressionKind::Error(_) => None,
         }
     }
+
     /// Iterates direct children without allocation in canonical analysis order.
     /// Structural iteration visits both Boolean operands; evaluation remains lazy.
     pub fn children(&self) -> impl DoubleEndedIterator<Item = &Expression> + ExactSizeIterator {
@@ -314,6 +318,7 @@ impl Expression {
         };
         (0..count).map(|index| self.child(index).expect("index within direct child count"))
     }
+
     /// Converts to canonical CBOR data, checking size before large allocations.
     ///
     /// # Errors
@@ -321,6 +326,7 @@ impl Expression {
     pub fn to_value(&self, limits: &Limits) -> Result<Value, ExpressionError> {
         wire::expression_value(&self.kind, limits)
     }
+
     /// Validates canonical expression data without repairing its structure.
     ///
     /// # Errors
@@ -329,6 +335,7 @@ impl Expression {
         htlk_cbor::encode(value, limits)?;
         wire::parse_expression(value, limits, false)
     }
+
     /// Encodes one canonical expression.
     ///
     /// # Errors
@@ -336,6 +343,7 @@ impl Expression {
     pub fn encode(&self, limits: &Limits) -> Result<Vec<u8>, ExpressionError> {
         Ok(htlk_cbor::encode(&self.to_value(limits)?, limits)?)
     }
+
     /// Decodes exactly one canonical expression. Owning-context semantics are
     /// validated separately by the analyzer.
     ///

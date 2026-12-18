@@ -61,6 +61,7 @@ fn deployment_queries_and_static_authorization_are_exclusive_to_static_endpoints
 }
 
 struct Provider;
+
 impl auth::McpCredentialProvider for Provider {
     fn authorization<'a>(
         &'a self,

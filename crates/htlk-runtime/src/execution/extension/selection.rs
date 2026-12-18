@@ -1,6 +1,7 @@
 //! Match each possible preserved operand against its accepted input identities.
 use super::*;
 type Entries = BTreeMap<Identifier, ManifestEntry>;
+
 impl Attempt<'_> {
     pub(super) async fn select<'a>(
         &self,
@@ -37,6 +38,7 @@ impl Attempt<'_> {
         Err(failure)
     }
 }
+
 fn inherit(
     root: &Scope,
     preserved: &Node,
@@ -61,6 +63,7 @@ fn inherit(
     }
     Ok(Some(inherited))
 }
+
 fn compatible(
     root: &Scope,
     preserved: &Node,
@@ -91,6 +94,7 @@ fn compatible(
     }
     true
 }
+
 fn same_entry(a: &ManifestEntry, b: &ManifestEntry) -> bool {
     match (a, b) {
         (ManifestEntry::Absent, ManifestEntry::Absent) => true,

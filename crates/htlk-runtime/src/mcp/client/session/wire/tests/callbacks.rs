@@ -32,6 +32,7 @@ fn doc(raw: &str) -> JsonDocument {
 }
 
 struct Roots(mpsc::UnboundedSender<Digest>);
+
 impl McpClientAuthorizer for Roots {
     fn authorize(
         &self,
@@ -41,6 +42,7 @@ impl McpClientAuthorizer for Roots {
         Ok(())
     }
 }
+
 impl McpClientHandler for Roots {
     fn handle<'a>(
         &'a self,

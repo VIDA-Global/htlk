@@ -1,5 +1,6 @@
 //! Track consumer desire separately from dispatch claims and explicit restoration.
 use super::*;
+
 impl SqliteStore {
     /// Persists subscriber desire and, only when needed, a unique uncertain remote
     /// operation in one immediate transaction. Duplicate consumer keys do not add
@@ -21,6 +22,7 @@ impl SqliteStore {
         self.subscription_write(owner, now_ms, move |write| write.set(intent, budget))
             .await
     }
+
     /// Claims a necessary follow-up after a concurrent desire change. Uncertain
     /// operations are never reclaimed, and this operation never rebinds epochs.
     ///
@@ -50,6 +52,7 @@ impl SqliteStore {
         })
         .await
     }
+
     /// Explicitly authorizes restoration from the exact previous epoch. A still-
     /// live epoch cannot be replaced in the same generation. New generations may
     /// restore old desired intent while all old acknowledgement claims stay fenced.
@@ -71,6 +74,7 @@ impl SqliteStore {
             .await
     }
 }
+
 impl Write<'_> {
     fn set(
         &self,
@@ -90,6 +94,7 @@ impl Write<'_> {
         };
         Ok(claim)
     }
+
     fn desire(&self, id: Digest, intent: &McpSubscriptionIntent) -> Result<(), StoreError> {
         let Self { tx, owner, now, limits } = *self;
         tx.execute("INSERT INTO mcp_resource_subscriptions(subscription_id,owner_key,server_digest,uri,session_id,generation,revision,state,gap_count) VALUES(?1,?2,?3,?4,?5,?6,1,'inactive',0) ON CONFLICT(subscription_id) DO NOTHING", params![id.to_string(),owner.key().to_string(),intent.server.to_string(),intent.uri,intent.session.to_string(),owner.generation()])?;
@@ -101,6 +106,7 @@ impl Write<'_> {
         }
         Ok(())
     }
+
     fn restore(
         &self,
         restore: McpSubscriptionRestore,
@@ -133,6 +139,7 @@ impl Write<'_> {
         Ok(result)
     }
 }
+
 fn check_gap(
     tx: &Db,
     record: &McpStoredSubscription,
@@ -160,6 +167,7 @@ fn check_gap(
     }
     Ok(())
 }
+
 fn check_budget(
     db: &Db,
     owner: &McpOwner,
@@ -179,9 +187,11 @@ fn check_budget(
     }
     Ok(())
 }
+
 fn usage(row: &rusqlite::Row<'_>) -> Result<(i64, i64), rusqlite::Error> {
     Ok((row.get(0)?, row.get(1)?))
 }
+
 fn charged_bytes(
     resource_bytes: i64,
     consumer_bytes: i64,
@@ -193,6 +203,7 @@ fn charged_bytes(
         .ok_or(StoreError::Budget)?;
     Ok(bytes)
 }
+
 fn claim(
     db: &Db,
     owner: &McpOwner,
@@ -231,6 +242,7 @@ fn claim(
         operation,
     })
 }
+
 fn desired_action(record: &McpStoredSubscription) -> Option<McpSubscriptionAction> {
     match (record.state, record.desired_consumers > 0) {
         (McpSubscriptionState::Inactive, true) => Some(McpSubscriptionAction::Subscribe),
@@ -238,6 +250,7 @@ fn desired_action(record: &McpStoredSubscription) -> Option<McpSubscriptionActio
         _ => None,
     }
 }
+
 fn operation_id(
     record: &McpStoredSubscription,
     owner: &McpOwner,

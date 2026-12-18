@@ -2,6 +2,7 @@
 use super::*;
 use crate::identity::InvocationId;
 use crate::store::db::Transaction;
+
 pub(in crate::store) fn check_artifact_write(
     tx: &Transaction<'_>,
     run: &RunId,
@@ -25,6 +26,7 @@ pub(in crate::store) fn check_artifact_write(
     check_parents(tx, &metadata)?;
     reserve(tx, run, &metadata)
 }
+
 fn check_staged(tx: &Transaction<'_>, metadata: &ArtifactMetadata) -> Result<(), StoreError> {
     let exists: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM graphs WHERE fingerprint=?1)",
@@ -44,6 +46,7 @@ fn check_staged(tx: &Transaction<'_>, metadata: &ArtifactMetadata) -> Result<(),
     }
     Ok(())
 }
+
 fn check_producer(
     tx: &Transaction<'_>,
     run: &RunId,
@@ -63,6 +66,7 @@ fn check_producer(
     }
     Ok(())
 }
+
 fn load_invocation(
     tx: &Transaction<'_>,
     run: &RunId,
@@ -81,6 +85,7 @@ fn load_invocation(
     };
     Ok(invocation)
 }
+
 fn verify_output(
     invocation: &cbor::Map,
     port: &str,
@@ -103,6 +108,7 @@ fn verify_output(
     }
     Ok(())
 }
+
 fn check_parents(tx: &Transaction<'_>, metadata: &ArtifactMetadata) -> Result<(), StoreError> {
     for parent in metadata.input_artifact_ids() {
         let accepted:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM records WHERE family='artifact' AND record_id=?1 AND final=1)",[parent.to_string()],|r|r.get(0))?;
@@ -112,6 +118,7 @@ fn check_parents(tx: &Transaction<'_>, metadata: &ArtifactMetadata) -> Result<()
     }
     Ok(())
 }
+
 fn reserve(
     tx: &Transaction<'_>,
     run: &RunId,
@@ -143,6 +150,7 @@ fn reserve(
     tx.execute("INSERT INTO artifact_producers(producer_kind,producer_id,extension_number,port,artifact_id,run_id) VALUES(?1,?2,?3,?4,?5,?6)",params![kind,producer,extension,port.as_str(),metadata.artifact_id().to_string(),run.as_str()])?;
     Ok(())
 }
+
 pub(in crate::store) fn check_output_publication(
     tx: &Transaction<'_>,
     run: &RunId,
@@ -163,6 +171,7 @@ pub(in crate::store) fn check_output_publication(
     }
     Ok(())
 }
+
 fn published_outputs(
     tx: &Transaction<'_>,
     run: &RunId,
@@ -188,6 +197,7 @@ fn published_outputs(
     }
     Ok(())
 }
+
 fn publication_id(entry: &Value) -> Result<Option<&str>, StoreError> {
     let Value::Map(entry) = entry else {
         return Err(StoreError::Corrupt);
@@ -203,6 +213,7 @@ fn publication_id(entry: &Value) -> Result<Option<&str>, StoreError> {
     }
     Ok(Some(id))
 }
+
 fn published_metadata(
     tx: &Transaction<'_>,
     run: &RunId,

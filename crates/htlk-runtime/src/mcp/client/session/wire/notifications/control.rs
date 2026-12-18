@@ -1,5 +1,6 @@
 //! Recheck owner and delivery authorization before writing a queued control.
 use super::*;
+
 impl Wire {
     pub(in crate::mcp::client::session::wire) fn start_controls(
         self: &Arc<Self>,
@@ -28,6 +29,7 @@ impl Wire {
             jobs.abort_all();
         });
     }
+
     pub async fn roots_changed(
         &self,
         cancellation: Arc<McpCancellation>,
@@ -45,6 +47,7 @@ impl Wire {
         self.submit_control(Control::RootsChanged, document, cancellation)
             .await
     }
+
     async fn submit_control(
         &self,
         control: Control,
@@ -79,6 +82,7 @@ impl Wire {
             receive.await.map_err(|_|fail(FailureCode::McpTransport))
         }).await.map_err(|_|fail(FailureCode::McpTimeout))?
     }
+
     async fn send_control(&self, command: ControlCommand) {
         let mut delivery = McpDelivery::NotSent;
         let result = tokio::time::timeout_at(command.deadline, async {
@@ -107,6 +111,7 @@ impl Wire {
             .reply
             .send(McpNotificationReply { delivery, result });
     }
+
     fn check_control(&self, command: &ControlCommand) -> Result<(), RuntimeFailure> {
         match &command.control {
             Control::RootsChanged => {
@@ -125,6 +130,7 @@ impl Wire {
         }
         Ok(())
     }
+
     fn admit_progress(
         &self,
         request: &McpRequestId,
@@ -151,6 +157,7 @@ impl Wire {
         self.advance(state, update)?;
         Ok((state.context.clone(), state.request.clone()))
     }
+
     fn advance(
         &self,
         state: &mut CallbackProgress,
@@ -172,6 +179,7 @@ impl Wire {
         }
         Ok(())
     }
+
     fn authorize_progress(
         &self,
         context: McpInteractionContext,
@@ -208,6 +216,7 @@ impl Wire {
         )?;
         Ok(())
     }
+
     pub(in crate::mcp::client::session::wire) fn progress_reporter(
         self: &Arc<Self>,
         request: &JsonDocument,
@@ -272,6 +281,7 @@ impl Wire {
             }),
         }))
     }
+
     pub(in crate::mcp::client::session::wire) fn clear_progress(&self, id: &McpRequestId) {
         if let Ok(mut progress) = self.callback_progress.lock() {
             progress.remove(id);

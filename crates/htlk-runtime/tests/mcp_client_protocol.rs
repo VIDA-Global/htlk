@@ -6,6 +6,7 @@ mod history;
 use std::{collections::BTreeMap, sync::Arc};
 
 struct NoDispatch;
+
 impl McpClientHandler for NoDispatch {
     fn handle<'a>(
         &'a self,
@@ -15,6 +16,7 @@ impl McpClientHandler for NoDispatch {
         panic!("pure admission cannot invoke host services")
     }
 }
+
 fn config(services: &[McpClientService]) -> McpClientConfig {
     let handler: Arc<dyn McpClientHandler> = Arc::new(NoDispatch);
     McpClientConfig::new(
@@ -27,14 +29,17 @@ fn config(services: &[McpClientService]) -> McpClientConfig {
     )
     .unwrap()
 }
+
 fn doc(raw: &str) -> JsonDocument {
     JsonDocument::new(raw.as_bytes(), &Limits::default()).unwrap()
 }
+
 fn request(method: &str, params: &str) -> JsonDocument {
     doc(&format!(
         r#"{{"jsonrpc":"2.0","id":"server-request","method":"{method}","params":{params}}}"#
     ))
 }
+
 const TEXT: &str = r#"{"role":"assistant","model":"actual-model","content":{"type":"text","text":"Paris"},"stopReason":"endTurn"}"#;
 const TOOL: &str = r#"{"name":"weather","inputSchema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}"#;
 

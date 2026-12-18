@@ -6,6 +6,7 @@ use htlk_executable::{
 use htlk_runtime::{StandardLibrary as Category, StandardLibraryCatalog, StandardLibrarySelection};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
 fn main() -> Result<()> {
     let limits = Limits::default();
     let catalog = StandardLibraryCatalog::discover(StandardLibrarySelection::All, &limits)?;
@@ -35,17 +36,20 @@ fn main() -> Result<()> {
     }
     Ok(())
 }
+
 fn lookup<'a>(catalog: &'a StandardLibraryCatalog, id: &str) -> Result<(Category, &'a Library)> {
     catalog
         .iter()
         .find(|(category, _)| category.id() == id)
         .ok_or_else(|| "unknown library ID".into())
 }
+
 fn print_manifest(value: &Value, limits: &Limits) -> Result<()> {
     let doc = JsonDocument::from_value(value, limits)?;
     println!("{}", std::str::from_utf8(doc.as_bytes())?);
     Ok(())
 }
+
 fn class(category: Category, name: &str, sig: &FunctionSignature) -> &'static str {
     if category == Category::Convert || category == Category::Encoding && name != "is_utf8" {
         return "conversion";
@@ -127,6 +131,7 @@ fn class(category: Category, name: &str, sig: &FunctionSignature) -> &'static st
     }
     "transformation"
 }
+
 fn signature(sig: &FunctionSignature) -> String {
     format!(
         "({}) -> {}",
@@ -134,9 +139,11 @@ fn signature(sig: &FunctionSignature) -> String {
         port(sig.returns())
     )
 }
+
 fn parameters(ports: &[Port]) -> String {
     ports.iter().map(port).collect::<Vec<_>>().join(", ")
 }
+
 fn port(p: &Port) -> String {
     let value = ty(p.value_type());
     if p.required() {
@@ -145,6 +152,7 @@ fn port(p: &Port) -> String {
         format!("optional({value})")
     }
 }
+
 fn ty(t: &ValueType) -> String {
     match t.kind() {
         K::Builtin(b) => b.as_str().into(),
@@ -171,6 +179,7 @@ fn ty(t: &ValueType) -> String {
         K::Schema(id) => format!("schema({id})"),
     }
 }
+
 fn reference(catalog: &StandardLibraryCatalog) {
     println!(
         "# Standard function signatures\n\nSee the [function library guide](function-library.md) for linking, examples and evaluation rules. `T` and `U` are type parameters. `fn` requires a static callback. All names below assume the bundle alias `std`."

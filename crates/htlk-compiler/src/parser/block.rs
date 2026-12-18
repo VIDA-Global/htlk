@@ -1,4 +1,5 @@
 use super::*;
+
 impl Parser {
     pub(super) fn block(&mut self, role: &str) -> Result<Block> {
         self.enter()?;
@@ -22,6 +23,7 @@ impl Parser {
         self.depth -= 1;
         Ok(b)
     }
+
     fn required(role: &str) -> &'static [&'static str] {
         match role {
             "scope" => &["inputs", "outputs", "nodes", "edges"][..],
@@ -37,6 +39,7 @@ impl Parser {
             _ => &[][..],
         }
     }
+
     fn legal(role: &str, key: &str) -> bool {
         match role {
             "scope" => matches!(
@@ -80,6 +83,7 @@ impl Parser {
             ),
         }
     }
+
     fn member(&mut self, b: &mut Block, key: &str) -> Result<()> {
         match key {
             "limits" => self.limits().map(|v| b.limits = Some(v)),
@@ -90,6 +94,7 @@ impl Parser {
             _ => self.assignment(b, key),
         }
     }
+
     fn entries<T>(&mut self, read: fn(&mut Self) -> Result<T>) -> Result<Vec<T>> {
         self.expect("{")?;
         let mut items = Vec::new();
@@ -98,6 +103,7 @@ impl Parser {
         }
         Ok(items)
     }
+
     fn assignment(&mut self, b: &mut Block, key: &str) -> Result<()> {
         self.expect("=")?;
         match key {
@@ -108,6 +114,7 @@ impl Parser {
         }
         Ok(())
     }
+
     fn option(&mut self, b: &mut Block, key: &str) -> Result<()> {
         match key {
             "description" | "pin" | "topic" => return self.text_option(b, key),
@@ -117,6 +124,7 @@ impl Parser {
         }
         Ok(())
     }
+
     fn text_option(&mut self, b: &mut Block, key: &str) -> Result<()> {
         let value = Some(self.string()?);
         match key {
@@ -126,6 +134,7 @@ impl Parser {
         }
         Ok(())
     }
+
     fn condition(&mut self, b: &mut Block, key: &str) -> Result<()> {
         let e = self.expr(0)?;
         match key {
@@ -136,6 +145,7 @@ impl Parser {
         }
         Ok(())
     }
+
     fn limits(&mut self) -> Result<BTreeMap<String, i64>> {
         self.expect("{")?;
         let mut m = BTreeMap::new();
@@ -149,6 +159,7 @@ impl Parser {
         }
         Ok(m)
     }
+
     fn retry(&mut self) -> Result<BTreeMap<String, Expr>> {
         self.expect("{")?;
         let mut m = BTreeMap::new();
@@ -167,6 +178,7 @@ impl Parser {
         }
         Ok(m)
     }
+
     fn carried(&mut self) -> Result<Vec<(String, String)>> {
         self.expect("{")?;
         self.sequence("}", |p| {
@@ -177,6 +189,7 @@ impl Parser {
             Ok((k, p.identifier()?))
         })
     }
+
     fn node(&mut self) -> Result<Located<AstNode>> {
         let start = self.span();
         let id = self.identifier()?;
@@ -188,6 +201,7 @@ impl Parser {
             span: self.finish(start),
         })
     }
+
     fn node_operation(&mut self, op: String) -> Result<(AstOperation, Block)> {
         Ok(if op == "loop" {
             (AstOperation::Loop, self.block("loop")?)
@@ -203,6 +217,7 @@ impl Parser {
             (operation, options)
         })
     }
+
     fn operation(&mut self, op: &str) -> Result<AstOperation> {
         Ok(match op {
             "eval" => self.eval()?,
@@ -212,11 +227,13 @@ impl Parser {
             _ => return Err(self.error("unknown operation")),
         })
     }
+
     fn eval(&mut self) -> Result<AstOperation> {
         let ty = self.port_ty()?;
         self.expect(",")?;
         Ok(AstOperation::Eval(ty, self.expr(0)?))
     }
+
     fn mcp(&mut self, op: &str) -> Result<AstOperation> {
         self.expect("mcp")?;
         self.expect(".")?;
@@ -228,6 +245,7 @@ impl Parser {
         self.expect(")")?;
         Ok(AstOperation::Mcp(category, server, selection))
     }
+
     fn category(&mut self, op: &str) -> Result<CatalogKind> {
         let category = self.word()?;
         Ok(match (op, category.as_str()) {
@@ -240,6 +258,7 @@ impl Parser {
             },
         })
     }
+
     fn edge(&mut self) -> Result<Located<AstEdge>> {
         let start = self.span();
         self.expect("edge")?;
@@ -248,6 +267,7 @@ impl Parser {
         let edge = self.edge_fields()?;
         self.finish_edge(edge, id, start)
     }
+
     fn edge_fields(&mut self) -> Result<EdgeFields> {
         let mut edge = EdgeFields::default();
         let mut seen = BTreeSet::new();
@@ -261,6 +281,7 @@ impl Parser {
         }
         Ok(edge)
     }
+
     fn finish_edge(
         &self,
         edge: EdgeFields,
@@ -284,6 +305,7 @@ impl Parser {
             span: self.finish(start),
         })
     }
+
     fn edge_member(&mut self, edge: &mut EdgeFields, key: &str) -> Result<()> {
         match key {
             "from" => edge.from = Some(self.name()?.split('.').map(str::to_owned).collect()),
@@ -294,6 +316,7 @@ impl Parser {
         }
         Ok(())
     }
+
     fn retry_value(&mut self, key: &str) -> Result<Expr> {
         let start = self.span();
         let value = match key {
@@ -319,6 +342,7 @@ impl Parser {
         Ok(Located::new(value, self.finish(start)))
     }
 }
+
 #[derive(Default)]
 struct EdgeFields {
     from: Option<Vec<String>>,

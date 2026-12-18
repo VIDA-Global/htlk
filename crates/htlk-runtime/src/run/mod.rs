@@ -51,6 +51,7 @@ pub struct RunStartRequest<'a> {
     /// Requested execution ceilings, before applying host policy.
     pub limits: Option<&'a ExecutionLimits>,
 }
+
 impl Runtime {
     /// Validates complete typed host inputs and supported budgets, freezes the root
     /// manifest and atomically creates its input artifacts, root, timers, journal,
@@ -206,6 +207,7 @@ impl Runtime {
         let prepared = admission.prepare(requested).await?;
         self.initialize(prepared, request, now, not_after_ms).await
     }
+
     async fn initialize(
         &self,
         prepared: PreparedRun,
@@ -241,11 +243,13 @@ struct Admission<'a> {
     start: RunStartRequest<'a>,
     now: i64,
 }
+
 impl Admission<'_> {
     fn root(&self) -> &htlk_executable::Scope {
         let fields = self.executable.document().fields();
         &fields.scopes[&fields.root_scope]
     }
+
     async fn prepare(&self, requested: ExecutionLimits) -> Result<PreparedRun, RuntimeError> {
         let RunStartRequest {
             fingerprint,
@@ -279,6 +283,7 @@ impl Admission<'_> {
             limits: self.runtime.config.limits.clone(),
         })
     }
+
     fn effective_limits(
         &self,
         requested: &ExecutionLimits,
@@ -306,6 +311,7 @@ impl Admission<'_> {
         Ok((run_limits, scope_limits))
     }
 }
+
 fn check_scope_limits(executable: &VerifiedExecutable<'_>) -> Result<(), RuntimeError> {
     for scope in executable.document().fields().scopes.values() {
         reject_unsupported(&scope.fields().limits)?;
@@ -315,6 +321,7 @@ fn check_scope_limits(executable: &VerifiedExecutable<'_>) -> Result<(), Runtime
     }
     Ok(())
 }
+
 fn check_timeout(run_limits: &ExecutionLimits) -> Result<(), RuntimeError> {
     if std::time::Instant::now()
         .checked_add(std::time::Duration::from_millis(
@@ -328,6 +335,7 @@ fn check_timeout(run_limits: &ExecutionLimits) -> Result<(), RuntimeError> {
     }
     Ok(())
 }
+
 fn request_arguments(
     inputs: &BTreeMap<Identifier, InputValue>,
     limits: &ExecutionLimits,
@@ -363,12 +371,14 @@ fn request_arguments(
     }
     Ok(Value::Map(Map::try_from_entries(arguments)?))
 }
+
 pub(crate) fn reject_unsupported(limits: &ExecutionLimits) -> Result<(), RuntimeError> {
     if limits.max_tokens().is_some() || limits.max_cost_units().is_some() {
         return Err(RuntimeError::failure(FailureCode::BudgetUnsupported));
     }
     Ok(())
 }
+
 pub(crate) fn min_limits(layers: &[&ExecutionLimits]) -> Result<ExecutionLimits, RuntimeError> {
     let mut result = ExecutionLimits::new();
     macro_rules! field {

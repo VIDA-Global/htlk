@@ -1,4 +1,5 @@
 use super::*;
+
 pub(super) async fn public_contract(store: &Store) {
     let admitted = graph(store, "inspection.test").await;
     let first = run(store, &admitted, "active-self").await;
@@ -57,6 +58,7 @@ pub(super) async fn public_contract(store: &Store) {
         old.stored.header().sequence
     );
 }
+
 async fn finish(store: &Store, lease: &RunLease) {
     let mut finish = transition(
         "finish",
@@ -70,6 +72,7 @@ async fn finish(store: &Store, lease: &RunLease) {
     finish.next_status = Some(RunStatus::Succeeded);
     store.commit(lease, finish).await.unwrap();
 }
+
 async fn discovery(
     inspector: &Inspector,
     host: &InspectionContext,
@@ -113,6 +116,7 @@ async fn discovery(
         2
     );
 }
+
 async fn history(
     inspector: &Inspector,
     host: &InspectionContext,
@@ -147,6 +151,7 @@ async fn history(
     assert!(format!("{raw_event:?}").contains("response-secret"));
     (original, history.items[0].reference.clone())
 }
+
 async fn refresh(
     inspector: &Inspector,
     host: &InspectionContext,
@@ -201,6 +206,7 @@ async fn refresh(
         2
     );
 }
+
 async fn terminal_runs(
     inspector: &Inspector,
     host: &InspectionContext,
@@ -237,6 +243,7 @@ async fn terminal_runs(
             .is_ok()
     );
 }
+
 async fn permissions(
     inspector: &Inspector,
     host: &InspectionContext,
@@ -292,6 +299,7 @@ async fn permissions(
     );
     policy.structure.store(true, Ordering::SeqCst);
 }
+
 async fn hidden(
     inspector: &Inspector,
     host: &InspectionContext,

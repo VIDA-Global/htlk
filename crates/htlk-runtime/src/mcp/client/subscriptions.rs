@@ -31,6 +31,7 @@ pub struct McpSubscriptionConsumer {
     uri: String,
     subscriber: String,
 }
+
 impl McpSubscriptionConsumer {
     /// Validates nonempty bounded URI/subscriber text without reading its content.
     ///
@@ -54,10 +55,12 @@ impl McpSubscriptionConsumer {
         .map_err(|_| RuntimeFailure::new(FailureCode::Input))?;
         Ok(Self { uri, subscriber })
     }
+
     /// Protected exact resource URI.
     pub fn uri(&self) -> &str {
         &self.uri
     }
+
     /// Exact host-selected subscriber key; it is not a server request identity.
     pub fn subscriber(&self) -> &str {
         &self.subscriber
@@ -72,15 +75,18 @@ pub struct McpSubscriptionReport {
     attempted_rpcs: usize,
     failure: Option<McpServiceError>,
 }
+
 impl McpSubscriptionReport {
     /// Durable observation after the command; values remain owner-protected.
     pub fn record(&self) -> &McpStoredSubscription {
         &self.record
     }
+
     /// Number of RPC attempts made by this command, including known not-sent calls.
     pub fn attempted_rpcs(&self) -> usize {
         self.attempted_rpcs
     }
+
     /// Delivery-aware RPC failure, absent for successful ACKs and local-only desire
     /// changes. Absence does not prove convergence; always inspect the record.
     pub fn failure(&self) -> Option<&McpServiceError> {
@@ -128,12 +134,14 @@ pub struct McpSubscriptionHost {
     persistence: McpClientPersistence,
     limits: McpSubscriptionLimits,
 }
+
 impl McpSubscriptionHost {
     /// Links the same trusted store/clock used to open native durable sessions.
     /// Construction performs no reads, subscription restoration, or remote RPCs.
     pub fn new(persistence: McpClientPersistence, limits: McpSubscriptionLimits) -> Self {
         Self { persistence, limits }
     }
+
     /// Persists this consumer's desired presence before sending any remote RPC.
     /// The first consumer subscribes; duplicate/additional consumers share its
     /// acknowledged state or in-flight uncertainty without duplicate requests.
@@ -151,6 +159,7 @@ impl McpSubscriptionHost {
         self.desire(session, consumer, true, limits, cancellation)
             .await
     }
+
     /// Persists release of one exact consumer. Only releasing the last desired
     /// consumer sends unsubscribe. Updates already in flight remain ordinary host
     /// events even after the unsubscribe acknowledgement; no content is fetched.
@@ -167,6 +176,7 @@ impl McpSubscriptionHost {
         self.desire(session, consumer, false, limits, cancellation)
             .await
     }
+
     /// Explicit trusted restoration authorization, bound to an exact previous
     /// epoch and selected subscription identity. It exposes a durable gap and
     /// creates a new subscribe only when consumers still desire monitoring.
@@ -203,6 +213,7 @@ impl McpSubscriptionHost {
         self.drive(session, claim, limits, cancellation, started)
             .await
     }
+
     /// Explicitly continues a known active/inactive state toward current desire.
     /// This never retries an uncertain claim and never restores another epoch.
     /// It is useful after the bounded transition allowance was exhausted by churn.
@@ -227,6 +238,7 @@ impl McpSubscriptionHost {
         self.drive(session, claim, limits, cancellation, started)
             .await
     }
+
     /// Inspects a selected protected owner/server/URI observation. Closed epochs
     /// and ownership takeovers are explicitly reported as gaps. No RPC is sent.
     ///
@@ -244,6 +256,7 @@ impl McpSubscriptionHost {
             .await
             .map_err(store_failure)
     }
+
     /// Lists a bounded protected page, continuing after the final returned ID.
     /// Listing is passive: it never restores subscriptions or refreshes catalogs.
     ///
@@ -261,6 +274,7 @@ impl McpSubscriptionHost {
             .await
             .map_err(store_failure)
     }
+
     /// Durably closes this exact epoch before bounded local transport cleanup.
     /// Desired consumers remain persisted; later inspection exposes a delivery gap.
     /// Reopening a transport alone never restores monitoring.
@@ -309,9 +323,11 @@ impl McpSubscriptionHost {
         self.drive(session, claim, limits, cancellation, started)
             .await
     }
+
     fn now(&self) -> Result<i64, RuntimeFailure> {
         self.persistence.clock.now_ms()
     }
+
     fn session(&self, session: &McpClientSession) -> Result<Digest, RuntimeFailure> {
         if !matches!(session.owner().scope(), McpOwnerScope::Host(_)) {
             return Err(RuntimeFailure::new(FailureCode::Input));
@@ -320,6 +336,7 @@ impl McpSubscriptionHost {
             .durable_identity()
             .ok_or_else(|| RuntimeFailure::new(FailureCode::Profile))
     }
+
     async fn drive(
         &self,
         session: &McpClientSession,
@@ -381,6 +398,7 @@ impl McpSubscriptionHost {
         }
     }
 }
+
 fn disposition(failure: Option<&McpServiceError>) -> McpSubscriptionOutcome {
     match failure {
         None => McpSubscriptionOutcome::Acknowledged,
@@ -388,6 +406,7 @@ fn disposition(failure: Option<&McpServiceError>) -> McpSubscriptionOutcome {
         Some(_) => McpSubscriptionOutcome::Uncertain,
     }
 }
+
 struct Dispatch {
     started: Instant,
     timeout: Duration,
@@ -395,6 +414,7 @@ struct Dispatch {
     cancellation: Arc<McpCancellation>,
     attempted_rpcs: usize,
 }
+
 impl Dispatch {
     fn finished(
         &self,
@@ -407,6 +427,7 @@ impl Dispatch {
             || self.attempted_rpcs >= maximum
             || self.started.elapsed() >= self.timeout
     }
+
     async fn send(
         &mut self,
         session: &McpClientSession,
@@ -448,6 +469,7 @@ impl Dispatch {
         Ok(result.err())
     }
 }
+
 fn store_failure(error: crate::store::StoreError) -> RuntimeFailure {
     RuntimeFailure::new(error.code())
 }

@@ -14,30 +14,38 @@ use htlk_executable::{
     ScalarLiteral as L, TypeContext as TC, ValueReference as R, ValueType as T,
     ValueTypeKind as TK,
 };
+
 fn d() -> Digest {
     Digest::from_bytes([1; 32])
 }
+
 fn t(p: P) -> T {
     T::builtin(p)
 }
+
 fn port(p: P) -> Port {
     Port::new(t(p), true)
 }
+
 fn ty(k: TK) -> T {
     T::new(k, TC::Signature, &Limits::default()).unwrap()
 }
+
 fn var(name: &str) -> T {
     ty(TK::Var(name.parse().unwrap()))
 }
+
 fn expr(k: K) -> E {
     E::new(k, &Limits::default()).unwrap()
 }
+
 fn input(name: &str) -> E {
     expr(K::Ref {
         source: R::Input(name.parse().unwrap()),
         path: vec![],
     })
 }
+
 fn call(name: &str, args: Vec<E>) -> E {
     expr(K::Call {
         function: FunctionId::Library {
@@ -47,12 +55,14 @@ fn call(name: &str, args: Vec<E>) -> E {
         arguments: args,
     })
 }
+
 fn callback(name: &str) -> E {
     expr(K::FunctionRef {
         library: d(),
         name: name.parse().unwrap(),
     })
 }
+
 fn library(env: &mut Env, signatures: Vec<(&str, Sig)>) {
     env.libraries.insert(
         d(),
@@ -69,6 +79,7 @@ fn library(env: &mut Env, signatures: Vec<(&str, Sig)>) {
         .unwrap(),
     );
 }
+
 fn signature(vars: &[&str], params: Vec<Port>, returns: Port) -> Sig {
     Sig::new(
         vars.iter().map(|v| v.parse().unwrap()).collect(),
@@ -757,6 +768,7 @@ fn depth_exercise() {
         253
     );
 }
+
 #[test]
 fn type_analysis_on_controlled_stacks() {
     const CHILD: &str = "HTLK_TYPE_CHECK_STACK";

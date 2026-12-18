@@ -26,6 +26,7 @@ library!("htlk.stats","stats.rs",
     is_constant(list_t) -> boolean = |a,_,m| {m.inspect(value(a,0)?)?;boolean(array(a,0,m)?.windows(2).all(|x|x[0]==x[1]))};
     is_within_tolerance(list_t,float) -> boolean = |a,_,m| aggregate(a,m,"tolerance");
 );
+
 fn fold(a: &[Arg], m: &mut Meter<'_>, init: i64, op: fn(i64, i64) -> Option<i64>) -> Output {
     let mut n = init;
     for v in array(a, 0, m)? {
@@ -36,6 +37,7 @@ fn fold(a: &[Arg], m: &mut Meter<'_>, init: i64, op: fn(i64, i64) -> Option<i64>
     }
     number(n)
 }
+
 fn samples(a: &[Arg], i: usize, m: &mut Meter<'_>) -> Result<Vec<f64>, E> {
     array(a, i, m)?
         .iter()
@@ -46,6 +48,7 @@ fn samples(a: &[Arg], i: usize, m: &mut Meter<'_>) -> Result<Vec<f64>, E> {
         })
         .collect()
 }
+
 fn sequence(a: &[Arg], m: &mut Meter<'_>, order: std::cmp::Ordering) -> Output {
     m.inspect(value(a, 0)?)?;
     for xs in array(a, 0, m)?.windows(2) {
@@ -55,6 +58,7 @@ fn sequence(a: &[Arg], m: &mut Meter<'_>, order: std::cmp::Ordering) -> Output {
     }
     boolean(true)
 }
+
 fn extreme(a: &[Arg], m: &mut Meter<'_>, max: bool) -> Output {
     let xs = array(a, 0, m)?;
     m.inspect(value(a, 0)?)?;
@@ -68,6 +72,7 @@ fn extreme(a: &[Arg], m: &mut Meter<'_>, max: bool) -> Output {
     }
     optional(Some(best), m)
 }
+
 fn modes(a: &[Arg], _: &Context<'_>, m: &mut Meter<'_>) -> Output {
     let xs = array(a, 0, m)?;
     let mut counts = std::collections::BTreeMap::new();
@@ -85,6 +90,7 @@ fn modes(a: &[Arg], _: &Context<'_>, m: &mut Meter<'_>) -> Output {
     ids.sort_unstable();
     collect(ids.into_iter().map(|i| &xs[i]), m)
 }
+
 fn aggregate(a: &[Arg], m: &mut Meter<'_>, mode: &str) -> Output {
     let xs = samples(a, 0, m)?;
     if mode == "weighted" {
@@ -105,6 +111,7 @@ fn aggregate(a: &[Arg], m: &mut Meter<'_>, mode: &str) -> Output {
         _ => percentile(xs, a, m, mode),
     }
 }
+
 fn weighted(xs: &[f64], weights: Vec<f64>) -> Output {
     if xs.len() != weights.len() || weights.iter().any(|w| *w < 0.0) {
         return Err(E::OperandType);
@@ -118,6 +125,7 @@ fn weighted(xs: &[f64], weights: Vec<f64>) -> Output {
     }
     float(xs.iter().zip(weights).map(|(x, w)| x * w).sum::<f64>() / total)
 }
+
 fn dispersion(xs: &[f64], mode: &str) -> Output {
     let n = xs.len() as f64;
     let mean = xs.iter().sum::<f64>() / n;
@@ -128,6 +136,7 @@ fn dispersion(xs: &[f64], mode: &str) -> Output {
         variance.sqrt()
     })
 }
+
 fn spread(xs: &[f64], a: &[Arg], mode: &str) -> Output {
     let lo = xs.iter().copied().fold(xs[0], f64::min);
     let hi = xs.iter().copied().fold(xs[0], f64::max);
@@ -137,6 +146,7 @@ fn spread(xs: &[f64], a: &[Arg], mode: &str) -> Output {
         boolean(hi - lo <= real(a, 1)?)
     }
 }
+
 fn percentile(mut xs: Vec<f64>, a: &[Arg], m: &mut Meter<'_>, mode: &str) -> Output {
     let n = xs.len() as f64;
     let p = if mode == "median" {

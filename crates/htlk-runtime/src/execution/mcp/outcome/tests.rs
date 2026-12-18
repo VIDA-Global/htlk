@@ -68,6 +68,7 @@ async fn renewal_during_discovery_preserves_the_original_unsent_protocol_failure
     ));
     assert_eq!(read(RecordFamily::Response).await, response);
 }
+
 fn rpc() -> McpRpcError {
     McpRpcError::from_bytes(ERROR, &Limits::default()).unwrap()
 }

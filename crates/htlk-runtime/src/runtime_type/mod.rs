@@ -32,6 +32,7 @@ pub fn validate_typed_value(
     require(value, ty, schemas, &mut meter)?;
     Ok(meter.usage())
 }
+
 /// Projects a checked value according to its declared type. Union projection
 /// considers matching variants, so undeclared extra fields cannot leak through
 /// a variant that does not declare the requested member.
@@ -54,6 +55,7 @@ pub fn project_typed_value(
         usage: meter.usage(),
     })
 }
+
 pub(crate) fn require(
     value: &Value,
     ty: &T,
@@ -66,6 +68,7 @@ pub(crate) fn require(
         Err(Error::OperandType)
     }
 }
+
 fn matches_type(
     value: &Value,
     ty: &T,
@@ -80,6 +83,7 @@ fn matches_type(
     meter.inspect(value)?;
     validate_kind(value, ty, schemas, meter, depth)
 }
+
 fn validate_kind(
     value: &Value,
     ty: &T,
@@ -103,6 +107,7 @@ fn validate_kind(
         (K::Var(_) | K::Function { .. }, _) => Err(Error::UnresolvedType),
     }
 }
+
 fn collection<'a>(
     items: impl Iterator<Item = &'a Value>,
     item: &T,
@@ -118,6 +123,7 @@ fn collection<'a>(
     }
     Ok(true)
 }
+
 fn record(
     value: &Value,
     fields: &[(String, Port)],
@@ -143,6 +149,7 @@ fn record(
     }
     Ok(true)
 }
+
 fn variant(
     value: &Value,
     variants: &[String],
@@ -155,6 +162,7 @@ fn variant(
     meter.charge((text.len() as u64).saturating_mul(levels))?;
     Ok(variants.binary_search(text).is_ok())
 }
+
 fn union(
     value: &Value,
     types: &[T],
@@ -170,6 +178,7 @@ fn union(
     }
     Ok(false)
 }
+
 fn schema(
     value: &Value,
     id: &htlk_executable::digest::Digest,
@@ -182,6 +191,7 @@ fn schema(
     };
     Ok(native.validate_schema_document(id, &document, meter.program_limits())?)
 }
+
 pub(crate) fn json_value(
     value: &Value,
     meter: &mut EvaluationMeter<'_>,
@@ -198,6 +208,7 @@ pub(crate) fn json_value(
         Err(_) => Err(Error::OperandType),
     }
 }
+
 pub(crate) fn inspect_collections(
     value: &Value,
     meter: &mut EvaluationMeter<'_>,

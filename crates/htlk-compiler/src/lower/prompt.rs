@@ -1,4 +1,5 @@
 use super::*;
+
 impl Session<'_> {
     pub fn prompt(&mut self, module: usize, name: &str) -> Result<Digest> {
         let (m, d) = self.resolve(module, name)?;
@@ -25,6 +26,7 @@ impl Session<'_> {
         self.report_limit()?;
         Ok(id)
     }
+
     fn parameters(
         &mut self,
         m: usize,
@@ -47,6 +49,7 @@ impl Session<'_> {
         Ok(params)
     }
 }
+
 fn parts(text: &str) -> Result<(Vec<TemplatePart>, BTreeSet<String>)> {
     let mut parts = vec![];
     let mut literal = String::new();
@@ -78,6 +81,7 @@ fn parts(text: &str) -> Result<(Vec<TemplatePart>, BTreeSet<String>)> {
     parts.push(TemplatePart::Text(literal));
     Ok((parts, slots))
 }
+
 fn slot(chars: &mut impl Iterator<Item = char>) -> Result<String> {
     let mut name = String::new();
     loop {

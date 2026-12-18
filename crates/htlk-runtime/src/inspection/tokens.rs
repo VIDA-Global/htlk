@@ -3,23 +3,29 @@
 use super::*;
 
 const TOKEN_BYTES: usize = 16_384;
+
 fn limits(limits: &Limits) -> Limits {
     let mut limits = limits.clone();
     limits.max_document_bytes = limits.max_document_bytes.min(TOKEN_BYTES);
     limits
 }
+
 fn encode(value: &Value, l: &Limits) -> Result<Vec<u8>> {
     cbor::encode(value, l).map_err(|_| InspectionError::InvalidReference)
 }
+
 fn decode(bytes: &[u8], l: &Limits) -> Result<Value> {
     cbor::decode(bytes, l).map_err(|_| InspectionError::InvalidReference)
 }
+
 fn text(s: impl ToString) -> Value {
     Value::Text(s.to_string())
 }
+
 fn array(v: Vec<Value>) -> Value {
     Value::Array(v)
 }
+
 fn string(v: &Value) -> Result<&str> {
     if let Value::Text(s) = v {
         Ok(s)
@@ -27,6 +33,7 @@ fn string(v: &Value) -> Result<&str> {
         Err(InspectionError::InvalidReference)
     }
 }
+
 fn number(v: &Value) -> Result<i64> {
     if let Value::Integer(n) = v
         && *n >= 0
@@ -36,6 +43,7 @@ fn number(v: &Value) -> Result<i64> {
         Err(InspectionError::InvalidReference)
     }
 }
+
 fn fields(v: &Value, n: usize) -> Result<&[Value]> {
     if let Value::Array(a) = v
         && a.len() == n
@@ -45,11 +53,13 @@ fn fields(v: &Value, n: usize) -> Result<&[Value]> {
         Err(InspectionError::InvalidReference)
     }
 }
+
 fn digest(v: &Value) -> Result<Digest> {
     string(v)?
         .parse()
         .map_err(|_| InspectionError::InvalidReference)
 }
+
 fn family(v: &Value) -> Result<RecordFamily> {
     let name = string(v)?;
     navigation::FAMILIES
@@ -58,6 +68,7 @@ fn family(v: &Value) -> Result<RecordFamily> {
         .find(|f| f.as_str() == name)
         .ok_or(InspectionError::InvalidReference)
 }
+
 fn key(v: &Value) -> Result<RecordKey> {
     let a = fields(v, 2)?;
     Ok(RecordKey {
@@ -65,6 +76,7 @@ fn key(v: &Value) -> Result<RecordKey> {
         id: string(&a[1])?.into(),
     })
 }
+
 fn key_value(key: &RecordKey) -> Value {
     array(vec![text(key.family.as_str()), text(&key.id)])
 }
@@ -94,6 +106,7 @@ fn entity_value(entity: &EntityId) -> Value {
         EntityId::Event(n) => array(vec![text("event"), Value::Integer(*n)]),
     }
 }
+
 fn entity(v: &Value) -> Result<EntityId> {
     let Value::Array(a) = v else {
         return Err(InspectionError::InvalidReference);
@@ -115,6 +128,7 @@ fn entity(v: &Value) -> Result<EntityId> {
         _ => definition(tag, a),
     }
 }
+
 fn definition(tag: &str, a: &[Value]) -> Result<EntityId> {
     let invalid = || InspectionError::InvalidReference;
     Ok(match (tag, a.len()) {
@@ -127,6 +141,7 @@ fn definition(tag: &str, a: &[Value]) -> Result<EntityId> {
         _ => return Err(invalid()),
     })
 }
+
 fn member(tag: &str, a: &[Value]) -> Result<EntityId> {
     let executable = digest(&a[1])?;
     let scope = digest(&a[2])?;
@@ -146,6 +161,7 @@ fn member(tag: &str, a: &[Value]) -> Result<EntityId> {
         })
     }
 }
+
 pub(super) fn reference_value(r: &Reference) -> Value {
     array(vec![
         text("htlk.inspection.reference.1"),
@@ -156,6 +172,7 @@ pub(super) fn reference_value(r: &Reference) -> Value {
         r.witness.as_ref().map_or(Value::Null, key_value),
     ])
 }
+
 impl Reference {
     /// Encode a versioned canonical identity, capped at 16 KiB and caller limits.
     /// This is not a grant, signature, or encryption mechanism.
@@ -165,6 +182,7 @@ impl Reference {
     pub fn encode(&self, codec: &Limits) -> Result<Vec<u8>> {
         self.encode_with_limits(&limits(codec))
     }
+
     /// Encode using the supplied token budget instead of the default 16 KiB cap.
     ///
     /// # Errors
@@ -172,6 +190,7 @@ impl Reference {
     pub fn encode_with_limits(&self, limits: &Limits) -> Result<Vec<u8>> {
         encode(&reference_value(self), limits)
     }
+
     /// Decode bounded identity fields without granting access or trusting their
     /// assertions. Resolve through an Inspector before disclosure.
     ///
@@ -180,6 +199,7 @@ impl Reference {
     pub fn decode(bytes: &[u8], codec: &Limits) -> Result<Self> {
         Self::decode_with_limits(bytes, &limits(codec))
     }
+
     /// Decode using the supplied token budget instead of the default 16 KiB cap.
     ///
     /// # Errors
@@ -202,12 +222,14 @@ impl Reference {
         })
     }
 }
+
 fn reference_namespace(a: &[Value]) -> Result<String> {
     if string(&a[0])? != "htlk.inspection.reference.1" || string(&a[1])?.is_empty() {
         return Err(InspectionError::InvalidReference);
     }
     Ok(string(&a[1])?.into())
 }
+
 impl Cursor {
     /// Encode a bounded versioned continuation. Possession grants no authority.
     ///
@@ -216,6 +238,7 @@ impl Cursor {
     pub fn encode(&self, codec: &Limits) -> Result<Vec<u8>> {
         self.encode_with_limits(&limits(codec))
     }
+
     /// Encode using the supplied token budget instead of the default 16 KiB cap.
     ///
     /// # Errors
@@ -232,6 +255,7 @@ impl Cursor {
             limits,
         )
     }
+
     /// Decode bounded continuation assertions; each operation checks their scope.
     ///
     /// # Errors
@@ -239,6 +263,7 @@ impl Cursor {
     pub fn decode(bytes: &[u8], codec: &Limits) -> Result<Self> {
         Self::decode_with_limits(bytes, &limits(codec))
     }
+
     /// Decode using the supplied token budget instead of the default 16 KiB cap.
     ///
     /// # Errors
@@ -260,6 +285,7 @@ impl Cursor {
         parse().map_err(|_| InspectionError::InvalidCursor)
     }
 }
+
 impl ChangeCursor {
     /// Encode a bounded independent consumer offset.
     ///
@@ -268,6 +294,7 @@ impl ChangeCursor {
     pub fn encode(&self, codec: &Limits) -> Result<Vec<u8>> {
         self.encode_with_limits(&limits(codec))
     }
+
     /// Encode using the supplied token budget instead of the default 16 KiB cap.
     ///
     /// # Errors
@@ -282,6 +309,7 @@ impl ChangeCursor {
             limits,
         )
     }
+
     /// Decode bounded consumer assertions; the service checks the store namespace.
     ///
     /// # Errors
@@ -289,6 +317,7 @@ impl ChangeCursor {
     pub fn decode(bytes: &[u8], codec: &Limits) -> Result<Self> {
         Self::decode_with_limits(bytes, &limits(codec))
     }
+
     /// Decode using the supplied token budget instead of the default 16 KiB cap.
     ///
     /// # Errors
@@ -322,6 +351,7 @@ pub(super) fn run_query(filter: &InspectionRunFilter, limits: &Limits) -> Result
         &cbor::encode(&value, limits).map_err(|_| InspectionError::InvalidRequest)?,
     ))
 }
+
 pub(super) fn entity_query(
     reference: &Reference,
     kind: &EntityKind,
@@ -339,6 +369,7 @@ pub(super) fn entity_query(
         limits,
     )
 }
+
 pub(super) fn relation_query(
     reference: &Reference,
     kind: RelationKind,
@@ -353,6 +384,7 @@ pub(super) fn relation_query(
         limits,
     )
 }
+
 fn relation_name(kind: RelationKind) -> Result<&'static str> {
     // Explicit versioned spellings, independent of Rust discriminant assignment.
     const NAMES: &[(RelationKind, &str)] = &[
@@ -386,6 +418,7 @@ fn relation_name(kind: RelationKind) -> Result<&'static str> {
         .find_map(|(relation, name)| (*relation == kind).then_some(*name))
         .ok_or(InspectionError::InvalidRequest)
 }
+
 pub(super) fn history_query(
     reference: &Reference,
     entity: Option<&Reference>,
@@ -400,11 +433,13 @@ pub(super) fn history_query(
         limits,
     )
 }
+
 fn query(value: Value, limits: &Limits) -> Result<Digest> {
     Ok(hash_bytes(
         &cbor::encode(&value, limits).map_err(|_| InspectionError::InvalidRequest)?,
     ))
 }
+
 pub(super) fn record_value(r: &StoredRecord) -> Value {
     array(vec![
         key_value(&r.key),
@@ -413,6 +448,7 @@ pub(super) fn record_value(r: &StoredRecord) -> Value {
         r.payload.clone(),
     ])
 }
+
 pub(super) fn event_value(e: &JournalEntry) -> Value {
     array(vec![
         text(&e.run_id),
@@ -426,6 +462,7 @@ pub(super) fn event_value(e: &JournalEntry) -> Value {
         e.payload.clone(),
     ])
 }
+
 fn event_name(e: JournalEvent) -> &'static str {
     match e {
         JournalEvent::ArtifactExpired => "artifact_expired",
@@ -438,6 +475,7 @@ fn event_name(e: JournalEvent) -> &'static str {
         JournalEvent::RecordsCommitted => "records_committed",
     }
 }
+
 pub(super) fn header_value(h: &RunHeader) -> Value {
     array(vec![
         text(&h.run_id),
@@ -456,6 +494,7 @@ pub(super) fn header_value(h: &RunHeader) -> Value {
 pub(super) fn run_summary_value(reference: &Reference, status: RunStatus) -> Value {
     array(vec![reference_value(reference), text(status.as_str())])
 }
+
 fn protection_value(p: &Protection, limits: &Limits) -> Result<Value> {
     Ok(array(vec![
         p.labels
@@ -468,6 +507,7 @@ fn protection_value(p: &Protection, limits: &Limits) -> Result<Value> {
             .unwrap_or(Value::Null),
     ]))
 }
+
 pub(super) fn inspection_value(i: &EntityInspection, limits: &Limits) -> Result<Value> {
     let definition = i.definition.as_ref().map_or(Value::Null, |d| {
         array(vec![
@@ -508,6 +548,7 @@ pub(super) fn inspection_value(i: &EntityInspection, limits: &Limits) -> Result<
             .map_or(Value::Null, |n| Value::Integer(n as i64)),
     ]))
 }
+
 pub(super) fn relation_value(
     source: &Reference,
     target: &Reference,
@@ -519,6 +560,7 @@ pub(super) fn relation_value(
         text(relation_name(relation)?),
     ]))
 }
+
 pub(super) fn history_value(
     reference: &Reference,
     event: &JournalEntry,
@@ -533,6 +575,7 @@ pub(super) fn history_value(
         protection_value(protection, limits)?,
     ]))
 }
+
 pub(super) fn change_value(
     reference: &Reference,
     position: &StorePosition,

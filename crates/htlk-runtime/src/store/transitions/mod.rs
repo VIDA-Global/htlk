@@ -30,6 +30,7 @@ families! {
     Artifact => "artifact", Cancellation => "cancellation", Extension => "extension",
     Loop => "loop", Timer => "timer", Observation => "observation", Tombstone => "tombstone",
 }
+
 /// Exact record key within a run. IDs are private names, not source-language paths.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct RecordKey {
@@ -38,6 +39,7 @@ pub struct RecordKey {
     /// Exact opaque record name.
     pub id: String,
 }
+
 /// A trusted coordinator's compare-and-swap proposal. A finalized record cannot
 /// subsequently be revised. This supplies storage integrity, not host authorization.
 #[derive(Clone, Debug, PartialEq)]
@@ -51,6 +53,7 @@ pub struct RecordWrite {
     /// Bounded, consumer-validated canonical runtime record.
     pub payload: Value,
 }
+
 /// An authoritative bounded runtime record.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StoredRecord {
@@ -63,6 +66,7 @@ pub struct StoredRecord {
     /// Protected canonical runtime record data.
     pub payload: Value,
 }
+
 /// Trusted attribution and internal idempotent command identity.
 #[derive(Clone, Debug)]
 pub struct TransitionContext {
@@ -75,6 +79,7 @@ pub struct TransitionContext {
     /// Trusted observed time, clamped to committed coordinator time.
     pub timestamp_ms: i64,
 }
+
 /// An already validated additive installation's new active root pointer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RootReplacement {
@@ -83,6 +88,7 @@ pub struct RootReplacement {
     /// Fresh extended-root scope instance.
     pub root_scope: ScopeInstanceId,
 }
+
 /// One atomic decision, complete record changes and optional run terminal/root
 /// update. The service validates operation semantics before this trusted boundary.
 #[derive(Clone, Debug)]
@@ -98,12 +104,14 @@ pub struct Transition {
     /// Compare active graph before a root installation or other guarded decision.
     pub expected_fingerprint: Option<Digest>,
 }
+
 /// Stable result of an internal command, including repeated identical commands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CommitReceipt {
     /// The one authoritative journal sequence for this command.
     pub sequence: i64,
 }
+
 /// Closed version-0.1 journal transition schema selection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JournalEvent {
@@ -124,6 +132,7 @@ pub enum JournalEvent {
     /// Complete revisioned records and optional terminal/root update.
     RecordsCommitted,
 }
+
 impl JournalEvent {
     fn parse(value: &str) -> Result<Self, StoreError> {
         match value {
@@ -139,6 +148,7 @@ impl JournalEvent {
         }
     }
 }
+
 /// One complete committed journal entry. Payloads are protected runtime data.
 #[derive(Clone, Debug, PartialEq)]
 pub struct JournalEntry {
@@ -161,6 +171,7 @@ pub struct JournalEntry {
     /// Complete typed-event canonical payload.
     pub payload: Value,
 }
+
 /// Recoverable hint for journal consumers. Redelivery cannot create a new result.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OutboxNotice {
@@ -238,6 +249,7 @@ impl SqliteStore {
             .await
             .map_err(StoreError::from_worker)
     }
+
     /// Reads one authoritative record under the configured representation limits.
     ///
     /// # Errors
@@ -254,6 +266,7 @@ impl SqliteStore {
             Ok(StoredRecord{key,revision,final_record,payload: payload?})
         }).await.map_err(StoreError::from_worker)
     }
+
     pub(super) fn page_size(&self, page_size: usize) -> Result<i64, StoreError> {
         if page_size == 0 || page_size > self.config.max_page_size {
             return Err(StoreError::Invalid);
@@ -302,6 +315,7 @@ pub(super) struct PreparedTransition {
     writes: Vec<Vec<u8>>,
     blobs: Vec<PreparedArtifact>,
 }
+
 impl PreparedTransition {
     pub fn new(
         lease: &RunLease,
@@ -347,6 +361,7 @@ impl PreparedTransition {
             blobs: Vec::new(),
         })
     }
+
     // The same transactional trust boundary is used by ordinary graph commits and
     // callback accounting. The caller owns the transaction and commits all facts together.
     pub fn apply(
@@ -394,6 +409,7 @@ impl PreparedTransition {
         }
         Ok((header, now))
     }
+
     fn apply_at_sequence(
         self,
         tx: &rusqlite::Transaction<'_>,
@@ -411,6 +427,7 @@ impl PreparedTransition {
         self.apply_records(tx, lease, now, limits)?;
         self.publish(tx, lease, limits, header, now)
     }
+
     fn publish(
         &self,
         tx: &rusqlite::Transaction<'_>,
@@ -472,6 +489,7 @@ impl PreparedTransition {
         }
         self.pure_receipt(tx, lease, limits)
     }
+
     fn pure_receipt(
         &self,
         tx: &rusqlite::Transaction<'_>,
@@ -561,6 +579,7 @@ fn checked_revision(
     }
     next_revision(write.expected_revision)
 }
+
 pub(super) fn checkpoint_payload(
     db: &rusqlite::Connection,
     payload: &[u8],
@@ -604,6 +623,7 @@ pub(super) fn next_revision(previous: Option<i64>) -> Result<i64, StoreError> {
         _ => Err(StoreError::Invalid),
     }
 }
+
 pub(super) fn transition_body(
     transition: &mut Transition,
     limits: &Limits,
@@ -648,6 +668,7 @@ pub(super) fn transition_body(
         .map_err(StoreError::invalid)?;
     Ok(body)
 }
+
 pub(super) fn command_digest(
     run: &RunId,
     actor: &str,
@@ -667,6 +688,7 @@ pub(super) fn command_digest(
     )
     .map_err(StoreError::invalid)
 }
+
 pub(super) fn decode_stored(bytes: &[u8], limits: &Limits) -> Result<Value, StoreError> {
     cbor::decode(bytes, limits).map_err(|e| {
         if matches!(e.kind(), cbor::ErrorKind::LimitExceeded { .. }) {
@@ -676,6 +698,7 @@ pub(super) fn decode_stored(bytes: &[u8], limits: &Limits) -> Result<Value, Stor
         }
     })
 }
+
 pub(super) fn text(
     row: &rusqlite::Row<'_>,
     index: usize,

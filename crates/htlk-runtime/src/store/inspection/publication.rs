@@ -1,6 +1,7 @@
 //! Publish one ordered boundary at physical commit while holding the clock lock.
 use super::*;
 use crate::store::db::Connection;
+
 pub(crate) fn flush_projection(db: &Connection) -> rusqlite::Result<()> {
     let Some(queue) = db.projection() else {
         return Ok(());
@@ -16,6 +17,7 @@ pub(crate) fn flush_projection(db: &Connection) -> rusqlite::Result<()> {
     db.execute("INSERT INTO inspection_commits(position,run_upper,record_upper,change_upper) VALUES(?1,(SELECT coalesce(max(run_number),0) FROM inspection_runs),(SELECT coalesce(max(record_number),0) FROM inspection_record_keys),(SELECT coalesce(max(change_id),0) FROM inspection_changes))",[position])?;
     Ok(())
 }
+
 fn advance(db: &Connection, _queue: &std::cell::RefCell<ProjectionBatch>) -> rusqlite::Result<i64> {
     // Serialize publication until physical commit, after independent work
     // has already run under its own run lock.
@@ -40,11 +42,13 @@ fn advance(db: &Connection, _queue: &std::cell::RefCell<ProjectionBatch>) -> rus
     )?;
     Ok(position)
 }
+
 type RunWrites = (
     String,
     Vec<RecordKey>,
     std::collections::BTreeSet<RecordKey>,
 );
+
 fn ordered(events: Vec<(String, Vec<RecordKey>)>) -> Vec<RunWrites> {
     let mut runs = Vec::<RunWrites>::new();
     let mut indexes = std::collections::BTreeMap::new();
@@ -62,6 +66,7 @@ fn ordered(events: Vec<(String, Vec<RecordKey>)>) -> Vec<RunWrites> {
     }
     runs
 }
+
 fn ordinal(db: &Connection, position: i64, run: &str) -> rusqlite::Result<i64> {
     // The publication clock excludes another publisher until commit. Resolve
     // existing ordinals without speculative inserts or sequence allocation.
@@ -84,6 +89,7 @@ fn ordinal(db: &Connection, position: i64, run: &str) -> rusqlite::Result<i64> {
     };
     Ok(run_number)
 }
+
 fn publish(
     db: &Connection,
     position: i64,
@@ -109,6 +115,7 @@ fn publish(
     }
     Ok(())
 }
+
 fn publish_record(
     db: &Connection,
     position: i64,

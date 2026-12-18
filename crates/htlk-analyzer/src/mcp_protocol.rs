@@ -19,6 +19,7 @@ pub enum McpDescriptorKind {
     /// Prompt descriptor.
     Prompt,
 }
+
 impl McpDescriptorKind {
     fn root(self) -> &'static str {
         match self {
@@ -91,6 +92,7 @@ pub fn validate_mcp_message(
         Err(McpValidationError::Message)
     }
 }
+
 /// Borrows immutable offline validators for descriptors and runtime protocol data.
 ///
 /// # Errors
@@ -137,6 +139,7 @@ pub fn mcp_schema_validators() -> Result<&'static NativeSchemas, McpValidationEr
         .as_ref()
         .map_err(Clone::clone)
 }
+
 /// Validates a complete descriptor against the pinned MCP 2025-11-25 schema.
 ///
 /// # Errors
@@ -156,6 +159,7 @@ pub fn validate_mcp_descriptor(
         Err(McpValidationError::Descriptor)
     }
 }
+
 /// Redacted protocol validation diagnostics shared with runtime integrations.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -185,6 +189,7 @@ pub enum McpValidationError {
     /// Snapshot differs from its frozen binding/request.
     SnapshotIdentity,
 }
+
 macro_rules! convert {
     ($ty:ty,$variant:ident) => {
         impl From<$ty> for McpValidationError {
@@ -198,11 +203,13 @@ convert!(cbor::Error, Codec);
 convert!(JsonError, Json);
 convert!(NativeSchemaError, Native);
 convert!(MetadataError, Metadata);
+
 impl fmt::Display for McpValidationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "MCP validation: {self:?}")
     }
 }
+
 impl std::error::Error for McpValidationError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {

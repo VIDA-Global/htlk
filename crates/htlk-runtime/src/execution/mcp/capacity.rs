@@ -1,10 +1,12 @@
 //! Reserve calls and concurrency across a revision-checked scope ancestry.
 use super::*;
 use crate::store::RecordWrite;
+
 struct Ancestry {
     keys: Vec<(String, Option<Value>)>,
     authority_checks: Vec<RecordWrite>,
 }
+
 pub(super) async fn reserve(
     runtime: &Runtime,
     lease: &RunLease,
@@ -32,6 +34,7 @@ pub(super) async fn reserve(
     ));
     Ok(writes)
 }
+
 async fn ancestry(
     runtime: &Runtime,
     lease: &RunLease,
@@ -73,6 +76,7 @@ async fn ancestry(
     }
     Ok(Ancestry { keys, authority_checks })
 }
+
 async fn parent(
     runtime: &Runtime,
     lease: &RunLease,
@@ -104,6 +108,7 @@ async fn parent(
         Ok(None)
     }
 }
+
 async fn charge(
     runtime: &Runtime,
     lease: &RunLease,
@@ -136,6 +141,7 @@ async fn charge(
         insert(RecordFamily::Usage, id, value, false)
     })
 }
+
 fn increment(runtime: &Runtime, value: Value) -> Result<Value, RuntimeError> {
     let limits = ExecutionLimits::from_value(field(&value, "limits")?, &runtime.config.limits)
         .map_err(RuntimeError::invariant)?;
@@ -167,6 +173,7 @@ fn increment(runtime: &Runtime, value: Value) -> Result<Value, RuntimeError> {
         ],
     )
 }
+
 pub(super) async fn release(
     runtime: &Runtime,
     lease: &RunLease,
@@ -201,6 +208,7 @@ pub(super) async fn release(
     ));
     Ok(writes)
 }
+
 async fn decrement(
     runtime: &Runtime,
     lease: &RunLease,

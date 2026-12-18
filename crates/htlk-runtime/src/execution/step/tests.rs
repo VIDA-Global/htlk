@@ -36,11 +36,13 @@ pub(super) enum Stage {
     BeforeInvocationScan,
     AfterExternalScans,
 }
+
 pub(super) struct Probe {
     stage: Stage,
     reached: Notify,
     release: Notify,
 }
+
 impl Probe {
     pub(super) async fn pause(&self, stage: Stage) {
         if self.stage == stage {
@@ -49,11 +51,14 @@ impl Probe {
         }
     }
 }
+
 struct Policy;
+
 impl RuntimePolicy for Policy {
     fn authorize(&self, _: &HostContext, _: Authorization<'_>) -> Result<(), RuntimeFailure> {
         Ok(())
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -64,6 +69,7 @@ impl RuntimePolicy for Policy {
         Ok(SecurityLabels::default())
     }
 }
+
 struct Clock(i64);
 
 #[tokio::test]
@@ -102,11 +108,13 @@ async fn discovery_does_not_reacquire_a_run_reparked_after_the_scan() {
         .unwrap();
     assert!(acquired.fence() > lease.fence());
 }
+
 impl CoordinatorClock for Clock {
     fn now_ms(&self) -> Result<i64, RuntimeFailure> {
         Ok(self.0)
     }
 }
+
 fn ports(name: &str, ty: BuiltinType) -> PortTable {
     PortTable::new(
         vec![(
@@ -117,6 +125,7 @@ fn ports(name: &str, ty: BuiltinType) -> PortTable {
     )
     .unwrap()
 }
+
 fn review_nodes(limits: &Limits) -> (NodeFields, NodeFields) {
     let mut review = NodeFields::new(
         "review".parse().unwrap(),
@@ -145,6 +154,7 @@ fn review_nodes(limits: &Limits) -> (NodeFields, NodeFields) {
     consume.outputs = ports("value", BuiltinType::Boolean);
     (review, consume)
 }
+
 fn review_scope(limits: &Limits) -> Scope {
     let (review, consume) = review_nodes(limits);
     Scope::new(
@@ -190,6 +200,7 @@ fn review_scope(limits: &Limits) -> Scope {
     )
     .unwrap()
 }
+
 fn test_graph(
     limits: &Limits,
     scope: Scope,
@@ -240,13 +251,16 @@ fn test_graph(
         .unwrap();
     (registry, bytes)
 }
+
 pub(in crate::execution) async fn waiting_run() -> (Arc<Runtime>, HostContext, RunLease, WaitId) {
     let (runtime, context, lease) = start_scope(review_scope(&Limits::default()), 65536).await;
     wait_for_review(runtime, context, lease).await
 }
+
 async fn start_scope(scope: Scope, max_value_bytes: u64) -> (Arc<Runtime>, HostContext, RunLease) {
     start_graph(scope, vec![], Value::Null, max_value_bytes).await
 }
+
 async fn start_graph(
     scope: Scope,
     children: Vec<Scope>,
@@ -292,6 +306,7 @@ async fn start_graph(
         .unwrap();
     (runtime, context, lease)
 }
+
 async fn wait_for_review(
     runtime: Arc<Runtime>,
     context: HostContext,
@@ -313,6 +328,7 @@ async fn wait_for_review(
     }
     panic!("run did not become blocked")
 }
+
 pub(in crate::execution) async fn accept_reply(
     runtime: &Runtime,
     context: &HostContext,
@@ -355,6 +371,7 @@ pub(in crate::execution) async fn accept_reply(
     .await
     .unwrap();
 }
+
 pub(in crate::execution) async fn root_state(
     runtime: &Arc<Runtime>,
     lease: &RunLease,
@@ -486,6 +503,7 @@ async fn unselected_source_checkpoints_are_not_interpreted() {
     .unwrap();
     assert!(matches!(selected["answer"], BindingDecision::Absent { .. }));
 }
+
 async fn assert_replay(runtime: &Runtime, lease: &RunLease) {
     let mut sequence = 0;
     let mut replay = None;
@@ -524,6 +542,7 @@ async fn assert_replay(runtime: &Runtime, lease: &RunLease) {
         }
     }
 }
+
 #[test]
 fn host_reply_during_external_work_scans_invalidates_the_entire_progress_observation() {
     actix::System::new().block_on(async {
@@ -580,6 +599,7 @@ fn host_reply_during_external_work_scans_invalidates_the_entire_progress_observa
         }
     });
 }
+
 pub(in crate::execution) async fn assert_completed_reply(
     runtime: Arc<Runtime>,
     context: HostContext,
@@ -640,6 +660,7 @@ pub(in crate::execution) async fn assert_completed_reply(
     );
     assert_replay(&runtime, &lease).await;
 }
+
 async fn cancel_wait_only(runtime: &Arc<Runtime>, lease: &RunLease, wait: WaitId) {
     // Fault injection: an active wait invocation with a terminal cancelled wait
     // has neither runnable work nor an external event that can unblock it.
@@ -666,6 +687,7 @@ async fn cancel_wait_only(runtime: &Arc<Runtime>, lease: &RunLease, wait: WaitId
     .await
     .unwrap();
 }
+
 #[test]
 fn stable_open_wait_blocks_but_stable_impossible_wait_state_still_fails_invariant() {
     actix::System::new().block_on(async {
@@ -771,6 +793,7 @@ fn due_node_and_run_deadlines_are_progress_not_quiescence_or_invariant_failures(
         }
     });
 }
+
 async fn assert_run_timeout(runtime: &Arc<Runtime>, lease: &RunLease) {
     // Whole-run deadline enforcement must remain responsive even when
     // the last execution observation reported an open external wait.

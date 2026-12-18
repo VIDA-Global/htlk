@@ -17,6 +17,7 @@ pub enum JoinOperand {
     /// Right canonical input.
     Right,
 }
+
 /// An operand's public port; never an internal node endpoint.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct JoinEndpoint {
@@ -25,6 +26,7 @@ pub struct JoinEndpoint {
     /// Public port name.
     pub port: String,
 }
+
 /// An authored cross-operand output-to-input binding.
 #[derive(Clone, Debug)]
 pub struct JoinEdge {
@@ -35,6 +37,7 @@ pub struct JoinEdge {
     /// Other operand public input.
     pub to: JoinEndpoint,
 }
+
 /// A composed public input and its whole-value fan-out destinations.
 #[derive(Clone, Debug)]
 pub struct JoinInput {
@@ -43,6 +46,7 @@ pub struct JoinInput {
     /// Nonempty operand-input destinations.
     pub to: Vec<JoinEndpoint>,
 }
+
 /// A composed public output.
 #[derive(Clone, Debug)]
 pub struct JoinOutput {
@@ -51,6 +55,7 @@ pub struct JoinOutput {
     /// Selected operand public output.
     pub from: JoinEndpoint,
 }
+
 /// Closed binary graph composition request.
 #[derive(Clone, Debug)]
 pub struct JoinSpec {
@@ -67,6 +72,7 @@ pub struct JoinSpec {
     /// Exposed composed outputs.
     pub outputs: Vec<JoinOutput>,
 }
+
 impl JoinSpec {
     /// Parses bounded duplicate-aware JSON with closed request/endpoint shapes.
     ///
@@ -81,6 +87,7 @@ impl JoinSpec {
             e
         })
     }
+
     fn parse(v: &cbor::Value) -> Result<Self> {
         let m = closed(
             v,
@@ -108,12 +115,15 @@ impl JoinSpec {
         })
     }
 }
+
 fn string(m: &cbor::Map, key: &str) -> Result<String> {
     Ok(text(field(m, key)?)?.into())
 }
+
 fn items<T>(m: &cbor::Map, key: &str, parse: fn(&cbor::Value) -> Result<T>) -> Result<Vec<T>> {
     array(field(m, key)?)?.iter().map(parse).collect()
 }
+
 fn parse_edge(v: &cbor::Value) -> Result<JoinEdge> {
     let e = closed(v, &["id", "from", "to"], &[])?;
     Ok(JoinEdge {
@@ -122,6 +132,7 @@ fn parse_edge(v: &cbor::Value) -> Result<JoinEdge> {
         to: endpoint(field(e, "to")?)?,
     })
 }
+
 fn parse_input(v: &cbor::Value) -> Result<JoinInput> {
     let e = closed(v, &["name", "to"], &[])?;
     Ok(JoinInput {
@@ -132,6 +143,7 @@ fn parse_input(v: &cbor::Value) -> Result<JoinInput> {
             .collect::<Result<_>>()?,
     })
 }
+
 fn parse_output(v: &cbor::Value) -> Result<JoinOutput> {
     let e = closed(v, &["name", "from"], &[])?;
     Ok(JoinOutput {
@@ -139,6 +151,7 @@ fn parse_output(v: &cbor::Value) -> Result<JoinOutput> {
         from: endpoint(field(e, "from")?)?,
     })
 }
+
 fn endpoint(v: &cbor::Value) -> Result<JoinEndpoint> {
     let m = closed(v, &["graph", "port"], &[])?;
     let graph = match text(field(m, "graph")?)? {
@@ -151,9 +164,11 @@ fn endpoint(v: &cbor::Value) -> Result<JoinEndpoint> {
         port: text(field(m, "port")?)?.into(),
     })
 }
+
 fn id(s: &str) -> Result<Identifier> {
     s.parse().map_err(crate::diagnostic::join)
 }
+
 fn merge<K: Ord + Clone, V: PartialEq + Clone>(
     out: &mut BTreeMap<K, V>,
     other: &BTreeMap<K, V>,
@@ -166,6 +181,7 @@ fn merge<K: Ord + Clone, V: PartialEq + Clone>(
     }
     Ok(())
 }
+
 impl Compiler {
     /// Revalidates two self-contained operands and composes only their public ports.
     ///
@@ -193,6 +209,7 @@ impl Compiler {
             e
         })
     }
+
     fn check_operands(
         &self,
         left: &CanonicalDocument,
@@ -227,6 +244,7 @@ impl Compiler {
         }
         Ok(())
     }
+
     fn check_work(&self, join: &JoinSpec) -> Result<()> {
         let work = join
             .edges
@@ -247,6 +265,7 @@ impl Compiler {
         Ok(())
     }
 }
+
 fn combined(
     lf: &DocumentFields,
     rf: &DocumentFields,

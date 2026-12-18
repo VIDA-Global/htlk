@@ -18,6 +18,7 @@ library!("htlk.presence","presence.rs",
         optional(Some(x),m)
     };
 );
+
 fn maybe(a: &[Arg]) -> Result<Option<&Value>, E> {
     match value(a, 0) {
         Ok(v) => Ok(Some(v)),
@@ -25,6 +26,7 @@ fn maybe(a: &[Arg]) -> Result<Option<&Value>, E> {
         Err(e) => Err(e),
     }
 }
+
 pub(super) fn empty(x: &Value) -> bool {
     match x {
         Value::Array(v) => v.is_empty(),

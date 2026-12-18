@@ -1,5 +1,6 @@
 //! Charge each candidate before parsing and deduplicate only identical documents.
 use super::*;
+
 impl State<'_> {
     pub(super) fn parse(
         &mut self,
@@ -40,6 +41,7 @@ impl State<'_> {
             Err(error) => self.parse_error(error, block, start, end),
         }
     }
+
     fn reserve_parse(&mut self, length: usize) -> bool {
         self.reserve("parsed_bytes", length)
             && self.reserve("work", length.saturating_mul(4))
@@ -48,6 +50,7 @@ impl State<'_> {
                 length.saturating_mul(64).saturating_add(256),
             )
     }
+
     fn parse_error(
         &mut self,
         error: JsonError,
@@ -78,6 +81,7 @@ impl State<'_> {
             error => Err(ExtractionError::Json(error)),
         }
     }
+
     fn diagnostic(
         &mut self,
         error: JsonError,
@@ -104,6 +108,7 @@ impl State<'_> {
         }
         Ok(())
     }
+
     pub(super) fn retain(
         &mut self,
         document: JsonDocument,
@@ -127,6 +132,7 @@ impl State<'_> {
         }
         self.add_candidate(id, document, source)
     }
+
     fn add_source(
         &mut self,
         index: usize,
@@ -154,6 +160,7 @@ impl State<'_> {
         self.report.candidates[index].sources.push(source);
         Ok(true)
     }
+
     fn add_candidate(
         &mut self,
         id: Digest,
@@ -194,6 +201,7 @@ impl State<'_> {
         Ok(true)
     }
 }
+
 fn trim_span(text: &str, start: usize, end: usize) -> (usize, usize) {
     let whitespace = [' ', '\t', '\r', '\n'];
     let left = text[start..end].trim_start_matches(whitespace);

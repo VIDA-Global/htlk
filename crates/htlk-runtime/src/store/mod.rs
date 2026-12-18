@@ -87,6 +87,7 @@ pub struct StoreConfig {
     /// inspection run pages also bound the number of candidate headers examined.
     pub max_page_size: usize,
 }
+
 /// Store admission, queue and read budgets shared by both backends.
 #[derive(Clone, Debug)]
 pub struct StoreOptions {
@@ -109,6 +110,7 @@ pub struct StoreOptions {
     /// Maximum grouped invocation reads, also bounded by the page size.
     pub checkpoint_group_size: usize,
 }
+
 impl Default for StoreOptions {
     fn default() -> Self {
         Self {
@@ -124,6 +126,7 @@ impl Default for StoreOptions {
         }
     }
 }
+
 impl Default for StoreConfig {
     fn default() -> Self {
         Self {
@@ -143,6 +146,7 @@ pub struct Store {
     pub(crate) options: StoreOptions,
     pub(crate) run_ids: std::sync::Arc<tokio::sync::Mutex<Option<runs::RunIdBlock>>>,
 }
+
 /// Compatibility name for the store's SQLite constructors.
 ///
 /// Existing hosts can keep using `SqliteStore::open` and `SqliteStore::in_memory`.
@@ -189,6 +193,7 @@ impl Store {
     pub async fn open(path: impl AsRef<Path>, config: StoreConfig) -> Result<Self, StoreError> {
         Self::open_with_options(path, config, StoreOptions::default()).await
     }
+
     /// Opens the store with explicit queue and resource budgets.
     ///
     /// # Errors
@@ -202,6 +207,7 @@ impl Store {
         let connection = Connection::open(path, options.queue_capacity).await?;
         Self::initialize(connection, config, options, false).await
     }
+
     /// Opens an isolated ephemeral store with the same transactional semantics.
     /// Its contents disappear when all handles close; it is not durable recovery.
     ///
@@ -210,6 +216,7 @@ impl Store {
     pub async fn in_memory(config: StoreConfig) -> Result<Self, StoreError> {
         Self::in_memory_with_options(config, StoreOptions::default()).await
     }
+
     /// Opens the store with explicit queue and resource budgets.
     ///
     /// # Errors
@@ -227,6 +234,7 @@ impl Store {
         )
         .await
     }
+
     pub(crate) fn from_connection(
         connection: Connection,
         config: StoreConfig,
@@ -239,14 +247,17 @@ impl Store {
             run_ids: Default::default(),
         }
     }
+
     /// Returns the host-selected bounded database settings.
     pub fn config(&self) -> &StoreConfig {
         &self.config
     }
+
     /// Returns the deployment budgets selected when opening this store.
     pub fn options(&self) -> &StoreOptions {
         &self.options
     }
+
     /// Samples connection-local, cumulative write counters. Clones share the
     /// counters; independently opened connections report separately. Sample at
     /// quiescence for a consistent operation/row pair.
@@ -259,6 +270,7 @@ impl Store {
     pub fn publication_metrics(&self) -> StorePublicationMetrics {
         self.connection.publication_metrics()
     }
+
     /// Closes this connection and its clones after queued operations finish.
     /// Separately opened database connections remain usable.
     ///
@@ -297,6 +309,7 @@ impl Store {
             Ok(())
         }).await.map_err(StoreError::from_worker)
     }
+
     fn validate_seed(&self, seed: &RunSeed) -> Result<(), StoreError> {
         timestamp(seed.timestamp_ms)?;
         self.check_text(seed.run_id.as_str())?;
@@ -304,6 +317,7 @@ impl Store {
         self.check_text(&seed.causation)?;
         Ok(())
     }
+
     /// Reads the authoritative run authority header.
     ///
     /// # Errors
@@ -315,6 +329,7 @@ impl Store {
             .await
             .map_err(StoreError::from_worker)
     }
+
     fn check_text(&self, text: &str) -> Result<(), StoreError> {
         htlk_executable::record_accounting::RecordAccounting::new(&self.config.limits)?
             .text(text, 0)
@@ -350,6 +365,7 @@ pub struct RunSeed {
     /// Authoritative nonnegative coordinator timestamp.
     pub timestamp_ms: i64,
 }
+
 /// Fenced authority returned by a successful ownership acquisition.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunLease {
@@ -357,20 +373,24 @@ pub struct RunLease {
     owner: String,
     fence: i64,
 }
+
 impl RunLease {
     /// Owned run.
     pub fn run_id(&self) -> &RunId {
         &self.run_id
     }
+
     /// Exact coordinator instance name.
     pub fn owner(&self) -> &str {
         &self.owner
     }
+
     /// Monotonically increasing authority generation.
     pub const fn fence(&self) -> i64 {
         self.fence
     }
 }
+
 /// Authoritative run header; no derived scheduler state is stored here.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunHeader {
@@ -419,6 +439,7 @@ fn load_header(db: &rusqlite::Connection, run: &RunId) -> Result<RunHeader, Stor
         last_time_ms,
     })
 }
+
 struct HeaderColumns(
     String,
     String,
@@ -429,6 +450,7 @@ struct HeaderColumns(
     Option<i64>,
     i64,
 );
+
 fn header_columns(r: &rusqlite::Row<'_>) -> rusqlite::Result<HeaderColumns> {
     Ok(HeaderColumns(
         r.get(0)?,
@@ -441,6 +463,7 @@ fn header_columns(r: &rusqlite::Row<'_>) -> rusqlite::Result<HeaderColumns> {
         r.get(7)?,
     ))
 }
+
 fn check_authority(header: &RunHeader, lease: &RunLease, now: i64) -> Result<(), StoreError> {
     if header.fence != lease.fence
         || header.owner.as_deref() != Some(&lease.owner)
@@ -450,6 +473,7 @@ fn check_authority(header: &RunHeader, lease: &RunLease, now: i64) -> Result<(),
     }
     Ok(())
 }
+
 fn timestamp(time: i64) -> Result<(), StoreError> {
     if time < 0 {
         Err(StoreError::Invalid)
@@ -457,6 +481,7 @@ fn timestamp(time: i64) -> Result<(), StoreError> {
         Ok(())
     }
 }
+
 fn check_lease_times(now: i64, expiry: i64) -> Result<(), StoreError> {
     timestamp(now)?;
     if expiry <= now {
@@ -464,6 +489,7 @@ fn check_lease_times(now: i64, expiry: i64) -> Result<(), StoreError> {
     }
     Ok(())
 }
+
 impl StoreOptions {
     fn valid(&self) -> bool {
         (1..=isize::MAX as usize).contains(&self.task_row_bytes)
@@ -474,6 +500,7 @@ impl StoreOptions {
             && (1..=32765).contains(&self.checkpoint_group_size)
     }
 }
+
 pub(crate) fn validate_config(
     config: &StoreConfig,
     options: &StoreOptions,
@@ -488,6 +515,7 @@ pub(crate) fn validate_config(
     }
     Ok(())
 }
+
 fn lease_payload(
     owner: &str,
     fence: i64,
@@ -503,6 +531,7 @@ fn lease_payload(
         limits,
     )?)
 }
+
 struct EventMeta<'a> {
     kind: &'a str,
     actor: &'a str,
@@ -510,6 +539,7 @@ struct EventMeta<'a> {
     causation: &'a str,
     command: Option<&'a str>,
 }
+
 fn append_event(
     tx: &rusqlite::Transaction<'_>,
     run: &str,
@@ -525,6 +555,7 @@ fn append_event(
     )?;
     Ok(())
 }
+
 fn append_journal(
     tx: &rusqlite::Transaction<'_>,
     (run, sequence): (&str, i64),
@@ -543,6 +574,7 @@ fn append_journal(
     inspection::project(tx, run, event.kind, payload, limits)?;
     Ok(())
 }
+
 fn event_value(run: &str, sequence: i64, event: &EventMeta<'_>, payload: &[u8]) -> Value {
     Value::Array(vec![
         Value::Text(run.into()),
@@ -593,12 +625,14 @@ pub enum StoreError {
     /// Stored representation violates an integrity invariant.
     Corrupt,
 }
+
 impl StoreError {
     // Conversion failures in a proposed command are distinct from failures
     // reading an authoritative record, even when both use the same codec.
     pub(crate) fn invalid<E>(_: E) -> Self {
         Self::Invalid
     }
+
     pub(crate) fn corrupt<E>(_: E) -> Self {
         Self::Corrupt
     }
@@ -617,6 +651,7 @@ impl StoreError {
             _ => FailureCode::Invariant,
         }
     }
+
     fn from_worker(error: WorkerError<Self>) -> Self {
         match error {
             WorkerError::Error(error) => error,
@@ -625,6 +660,7 @@ impl StoreError {
         }
     }
 }
+
 impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
@@ -639,6 +675,7 @@ impl fmt::Display for StoreError {
         })
     }
 }
+
 impl StoreError {
     fn storage_message(&self) -> &'static str {
         match self {
@@ -654,7 +691,9 @@ impl StoreError {
         }
     }
 }
+
 impl std::error::Error for StoreError {}
+
 impl From<rusqlite::Error> for StoreError {
     fn from(error: rusqlite::Error) -> Self {
         match error {
@@ -670,6 +709,7 @@ impl From<rusqlite::Error> for StoreError {
         }
     }
 }
+
 impl From<WorkerError<rusqlite::Error>> for StoreError {
     fn from(error: WorkerError<rusqlite::Error>) -> Self {
         match error {
@@ -678,12 +718,14 @@ impl From<WorkerError<rusqlite::Error>> for StoreError {
         }
     }
 }
+
 #[cfg(feature = "sqlite")]
 impl From<::rusqlite::Error> for StoreError {
     fn from(_: ::rusqlite::Error) -> Self {
         Self::Database
     }
 }
+
 impl From<cbor::Error> for StoreError {
     fn from(_: cbor::Error) -> Self {
         Self::Invalid

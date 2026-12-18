@@ -1,6 +1,7 @@
 //! Verify protected task evidence and its digests independently on every read.
 use super::*;
 use crate::store::db::Row;
+
 pub(super) fn remote_record(
     db: &Db,
     owner: &McpOwner,
@@ -20,6 +21,7 @@ pub(super) fn remote_record(
     let row = rows.next()?.ok_or(StoreError::Missing)?;
     decode(row, key, limits)
 }
+
 fn decode(row: &Row<'_>, key: Digest, limits: &Limits) -> Result<McpRemoteTaskRecord, StoreError> {
     let origin = origin(row, limits)?;
     let evidence = Evidence { row, limits };
@@ -46,6 +48,7 @@ fn decode(row: &Row<'_>, key: Digest, limits: &Limits) -> Result<McpRemoteTaskRe
         create_error,
     })
 }
+
 struct Metadata {
     labels: SecurityLabels,
     result_status: Option<crate::mcp::client::McpTaskStatus>,
@@ -53,6 +56,7 @@ struct Metadata {
     deadline_ms: i64,
     expires_ms: Option<i64>,
 }
+
 fn origin(row: &Row<'_>, limits: &Limits) -> Result<Option<McpOperationOrigin>, StoreError> {
     let origin = match (
         row.get::<_, Option<String>>(1)?,
@@ -69,10 +73,12 @@ fn origin(row: &Row<'_>, limits: &Limits) -> Result<Option<McpOperationOrigin>, 
     };
     Ok(origin)
 }
+
 struct Evidence<'a, 'b> {
     row: &'a Row<'b>,
     limits: &'a Limits,
 }
+
 impl Evidence<'_, '_> {
     fn checked(&self, index: usize, digest_index: usize) -> Result<Option<Vec<u8>>, StoreError> {
         let Self { row, limits } = *self;
@@ -84,6 +90,7 @@ impl Evidence<'_, '_> {
         }
         Ok(bytes)
     }
+
     fn task(&self) -> Result<Option<McpTaskState>, StoreError> {
         let limits = self.limits;
         let task = self
@@ -103,6 +110,7 @@ impl Evidence<'_, '_> {
         }
         Ok(task)
     }
+
     fn acceptance(&self, task: Option<&McpTaskState>) -> Result<Option<Vec<u8>>, StoreError> {
         let acceptance = self.checked(7, 11)?;
         if let (Some(task), Some(acceptance)) = (task, &acceptance) {
@@ -112,6 +120,7 @@ impl Evidence<'_, '_> {
         }
         Ok(acceptance)
     }
+
     fn payload(&self, task: Option<&McpTaskState>) -> Result<Option<(bool, Vec<u8>)>, StoreError> {
         let Self { row, limits } = *self;
         let final_payload = match (row.get::<_, Option<String>>(8)?, self.checked(9, 12)?) {
@@ -124,6 +133,7 @@ impl Evidence<'_, '_> {
         };
         Ok(final_payload)
     }
+
     fn metadata(&self, accepted: bool) -> Result<Metadata, StoreError> {
         let Self { row, limits } = *self;
         let protection = bounded_blob(row, 4, limits)?.ok_or(StoreError::Corrupt)?;
@@ -139,6 +149,7 @@ impl Evidence<'_, '_> {
             expires_ms: row.get(6)?,
         })
     }
+
     fn creation_error(&self, accepted: bool) -> Result<Option<Vec<u8>>, StoreError> {
         let limits = self.limits;
         let create_error = self.checked(14, 15)?;
@@ -152,6 +163,7 @@ impl Evidence<'_, '_> {
         Ok(create_error)
     }
 }
+
 fn is_execution_error(
     kind: &str,
     bytes: &[u8],
@@ -168,6 +180,7 @@ fn is_execution_error(
         _ => Err(StoreError::Corrupt),
     }
 }
+
 fn check_initial(
     task: &McpTaskState,
     acceptance: &[u8],
@@ -188,6 +201,7 @@ fn check_initial(
         .map_err(StoreError::corrupt)?;
     Ok(())
 }
+
 fn status(row: &Row<'_>) -> Result<Option<crate::mcp::client::McpTaskStatus>, StoreError> {
     let result_status = match row.get::<_, Option<String>>(13)?.as_deref() {
         None => None,

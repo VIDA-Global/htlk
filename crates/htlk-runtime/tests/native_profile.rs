@@ -34,6 +34,7 @@ fn policy() -> PolicyDocument {
     )
     .unwrap()
 }
+
 #[test]
 fn native_profile_is_deterministic_and_matches_every_exact_component() {
     let limits = Limits::default();
@@ -88,6 +89,7 @@ fn native_profile_is_deterministic_and_matches_every_exact_component() {
         );
     }
 }
+
 #[test]
 fn profile_policy_identity_and_limits_are_rechecked() {
     let policy = policy();

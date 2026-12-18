@@ -44,10 +44,12 @@ impl PromptTemplate {
         result.to_value(limits)?;
         Ok(result)
     }
+
     /// Borrows parameters in decoded UTF-8 name order.
     pub fn parameters(&self) -> &[(Identifier, Port)] {
         &self.parameters
     }
+
     /// Borrows canonical text/slot parts in semantic order.
     pub fn parts(&self) -> &[TemplatePart] {
         &self.parts
@@ -70,6 +72,7 @@ impl PromptTemplate {
             (parts_key, parts),
         ])?))
     }
+
     fn parameter_value(&self, b: &mut wire::Builder<'_>) -> Result<Value, ExpressionError> {
         b.accounting.collection(self.parameters.len(), 1)?;
         let mut parameters = Vec::new();
@@ -79,6 +82,7 @@ impl PromptTemplate {
         }
         Ok(Value::Map(Map::try_from_entries(parameters)?))
     }
+
     fn parts_value(&self, b: &mut wire::Builder<'_>) -> Result<Value, ExpressionError> {
         b.accounting.collection(self.parts.len(), 1)?;
         let mut parts = Vec::new();
@@ -104,6 +108,7 @@ impl PromptTemplate {
         htlk_cbor::encode(value, limits)?;
         Self::parse(value, limits, false)
     }
+
     /// Encodes one canonical template record.
     ///
     /// # Errors
@@ -111,6 +116,7 @@ impl PromptTemplate {
     pub fn encode(&self, limits: &Limits) -> Result<Vec<u8>, ExpressionError> {
         Ok(htlk_cbor::encode(&self.to_value(limits)?, limits)?)
     }
+
     /// Decodes exactly one canonical template record.
     ///
     /// # Errors
@@ -118,6 +124,7 @@ impl PromptTemplate {
     pub fn decode(bytes: &[u8], limits: &Limits) -> Result<Self, ExpressionError> {
         Self::parse(&htlk_cbor::decode(bytes, limits)?, limits, false)
     }
+
     /// Computes record_digest("template", record) from the compiler specification:
     /// raw `htlk.template/0.1\n` prefix followed by canonical record bytes.
     ///
@@ -146,6 +153,7 @@ impl PromptTemplate {
         let parts = Self::parse_parts(map.get("parts").expect("field checked"), limits, normalize)?;
         Ok(Self { parameters, parts })
     }
+
     fn parse_parameters(
         params: &Map,
         limits: &Limits,
@@ -163,6 +171,7 @@ impl PromptTemplate {
         parameters.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         Ok(parameters)
     }
+
     fn parse_parts(
         value: &Value,
         limits: &Limits,
@@ -183,6 +192,7 @@ impl PromptTemplate {
         Ok(parts)
     }
 }
+
 fn append_text(
     parts: &mut Vec<TemplatePart>,
     s: &str,
@@ -211,6 +221,7 @@ fn append_text(
         wire::push(parts, TemplatePart::Text(wire::owned(s)?))
     }
 }
+
 #[test]
 fn malformed_template_diagnostics_identify_the_invalid_component() {
     let limits = Limits::default();

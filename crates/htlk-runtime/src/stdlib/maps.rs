@@ -46,6 +46,7 @@ library!("htlk.map","maps.rs",
     removed_keys(map_t,map_t) -> list_string = |a,_,m| difference(a,m,"removed");
 );
 type Entries<'a> = BTreeMap<&'a str, &'a Value>;
+
 fn entries<'a>(a: &'a [Arg], i: usize, m: &mut Meter<'_>) -> Result<Entries<'a>, E> {
     let Value::Map(map) = value(a, i)? else {
         return Err(E::OperandType);
@@ -55,6 +56,7 @@ fn entries<'a>(a: &'a [Arg], i: usize, m: &mut Meter<'_>) -> Result<Entries<'a>,
     m.charge((size as u64).saturating_mul(u64::from(map.len().max(1).ilog2())))?;
     Ok(map.iter().collect())
 }
+
 fn build(xs: Entries<'_>, m: &mut Meter<'_>) -> Output {
     let mut size = 0usize;
     for (k, x) in &xs {
@@ -65,13 +67,16 @@ fn build(xs: Entries<'_>, m: &mut Meter<'_>) -> Output {
         xs.into_iter().map(|(k, v)| (k.into(), v.clone())),
     )?)))
 }
+
 pub(super) fn lookup(a: &[Arg]) -> Result<Option<&Value>, E> {
     Ok(object(value(a, 0)?)?.get(as_text(value(a, 1)?)?))
 }
+
 fn key_set<'a>(a: &'a [Arg], m: &mut Meter<'_>) -> Result<BTreeSet<&'a str>, E> {
     m.inspect(value(a, 1)?)?;
     array(a, 1, m)?.iter().map(as_text).collect()
 }
+
 fn selection(a: &[Arg], m: &mut Meter<'_>, op: &str) -> Output {
     let mut map = entries(a, 0, m)?;
     let keys = key_set(a, m)?;
@@ -86,6 +91,7 @@ fn selection(a: &[Arg], m: &mut Meter<'_>, op: &str) -> Output {
         },
     }
 }
+
 fn difference(a: &[Arg], m: &mut Meter<'_>, op: &str) -> Output {
     let (mut x, mut y) = (entries(a, 0, m)?, entries(a, 1, m)?);
     if op == "added" {

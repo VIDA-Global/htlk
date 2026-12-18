@@ -30,6 +30,7 @@ use std::{
 pub struct HostContext {
     principal: String,
 }
+
 impl HostContext {
     /// Bounds and retains an authenticated host identity without normalization.
     ///
@@ -41,11 +42,13 @@ impl HostContext {
             .map_err(RuntimeError::invalid_input)?;
         Ok(Self { principal })
     }
+
     /// Exact authenticated user/service identity supplied by the host.
     pub fn principal(&self) -> &str {
         &self.principal
     }
 }
+
 /// Detached producer evidence, outside executable semantic identity. The trusted
 /// deployment policy interprets its format and verifies its contents and signer.
 #[derive(Clone, PartialEq, Eq)]
@@ -55,6 +58,7 @@ pub struct Attestation {
     /// Opaque detached evidence bytes, never an authorization claim by themselves.
     pub evidence: Vec<u8>,
 }
+
 impl fmt::Debug for Attestation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Attestation")
@@ -63,6 +67,7 @@ impl fmt::Debug for Attestation {
             .finish()
     }
 }
+
 /// An action requested of current deployment authorization.
 #[non_exhaustive]
 pub enum Authorization<'a> {
@@ -210,6 +215,7 @@ pub enum Authorization<'a> {
         request_digest: Digest,
     },
 }
+
 /// Trusted host policy. Implementations authenticate evidence and evaluate grants;
 /// ordinary graph data cannot implement or replace this policy. Registration trust
 /// never permits invalid bytes to bypass complete independent verification.
@@ -226,6 +232,7 @@ pub trait RuntimePolicy: Send + Sync {
     ) -> Result<SecurityLabels, RuntimeFailure> {
         Ok(SecurityLabels::default())
     }
+
     /// Selects trusted reply authority for an admitted request. A topic or an
     /// approval-like data field cannot select its own grants.
     ///
@@ -241,6 +248,7 @@ pub trait RuntimePolicy: Send + Sync {
     ) -> Result<crate::execution::WaitPolicy, RuntimeFailure> {
         Ok(crate::execution::WaitPolicy::default())
     }
+
     /// Classifies an authenticated external input reply. The runtime persists these
     /// labels and carries them through control influence and accepted outputs.
     ///
@@ -255,6 +263,7 @@ pub trait RuntimePolicy: Send + Sync {
     ) -> Result<SecurityLabels, RuntimeFailure> {
         Ok(SecurityLabels::default())
     }
+
     /// Classifies an authenticated exact-action disposition without turning its
     /// decision into graph data or granting authority through ordinary fields.
     ///
@@ -270,6 +279,7 @@ pub trait RuntimePolicy: Send + Sync {
     ) -> Result<SecurityLabels, RuntimeFailure> {
         Ok(SecurityLabels::default())
     }
+
     /// Authorizes an authenticated principal's exact action. Registration must also
     /// enforce any required detached-signature/producer policy here.
     ///
@@ -280,6 +290,7 @@ pub trait RuntimePolicy: Send + Sync {
         context: &HostContext,
         action: Authorization<'_>,
     ) -> Result<(), RuntimeFailure>;
+
     /// Authorizes a trusted host to submit its durably saved original graph MCP
     /// response. Inspection, attachment and dispatch authorization do not grant
     /// this permission. The default denies recovery.
@@ -293,6 +304,7 @@ pub trait RuntimePolicy: Send + Sync {
     ) -> Result<(), RuntimeFailure> {
         Err(RuntimeFailure::new(FailureCode::Policy))
     }
+
     /// Assigns trusted ingress/boundary labels when run inputs are admitted. None
     /// represents actual absence, not null. Values cannot assign their own
     /// protection through fields such as `security_labels`.
@@ -306,6 +318,7 @@ pub trait RuntimePolicy: Send + Sync {
         port: &Identifier,
         value: Option<&Value>,
     ) -> Result<SecurityLabels, RuntimeFailure>;
+
     /// Additional trusted principal ceilings. Omission inherits; it does not grant
     /// effects or replace authorize. Hard external limits still require enforcement.
     ///
@@ -317,6 +330,7 @@ pub trait RuntimePolicy: Send + Sync {
     ) -> Result<htlk_executable::ExecutionLimits, RuntimeFailure> {
         Ok(htlk_executable::ExecutionLimits::new())
     }
+
     /// Trusted operation replay, approval and external protection facts. Defaults
     /// permit no replay and request no approval; authorize still gates dispatch.
     ///
@@ -332,6 +346,7 @@ pub trait RuntimePolicy: Send + Sync {
             ..Default::default()
         })
     }
+
     /// Selects replay, approval and result protection for the exact frozen request.
     /// Implementations can require approval by amount/path or enforce an actual
     /// server-supported read/dry-run contract. Data never grants its own authority.
@@ -348,6 +363,7 @@ pub trait RuntimePolicy: Send + Sync {
         self.mcp_policy(context, binding)
     }
 }
+
 /// Trusted service admission/cache ceilings. Per-run execution limits are separate.
 #[derive(Clone, Debug)]
 pub struct RuntimeConfig {
@@ -366,6 +382,7 @@ pub struct RuntimeConfig {
     /// Finite cooperative MCP cancellation/connection cleanup grace.
     pub cancellation_grace_ms: u64,
 }
+
 /// Additional runtime cache and speculative execution budgets.
 #[derive(Clone, Debug)]
 pub struct RuntimeOptions {
@@ -376,6 +393,7 @@ pub struct RuntimeOptions {
     /// Speculative batch budget; overflow falls back to single steps.
     pub max_draft_bytes: usize,
 }
+
 impl Default for RuntimeOptions {
     fn default() -> Self {
         Self {
@@ -385,6 +403,7 @@ impl Default for RuntimeOptions {
         }
     }
 }
+
 impl Default for RuntimeConfig {
     fn default() -> Self {
         Self {
@@ -397,6 +416,7 @@ impl Default for RuntimeConfig {
         }
     }
 }
+
 /// Logical immutable graph-registration result; provenance is stored separately.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GraphRegistration {
@@ -405,6 +425,7 @@ pub struct GraphRegistration {
     /// Authored canonical graph ID.
     pub graph_id: String,
 }
+
 /// Runtime host service, retaining immutable native implementations and current
 /// trusted policy. Registration executes no graph work. Execution consumers build
 /// on the same admitted-cache/storage boundary.
@@ -423,6 +444,7 @@ pub struct Runtime {
     // and before the earliest timer. Never serialized or used to execute work.
     pub(crate) quiescent: Mutex<BTreeMap<crate::identity::RunId, (i64, i64)>>,
 }
+
 impl RuntimeConfig {
     fn validate(&self, options: &RuntimeOptions) -> Result<(), RuntimeError> {
         self.limits.validate()?;
@@ -438,12 +460,14 @@ impl RuntimeConfig {
         }
         Ok(())
     }
+
     fn valid_retention(&self) -> bool {
         self.idempotency_retention_ms > 0
             && self.idempotency_retention_ms <= i64::MAX as u64
             && self.audit_retention_ms >= self.idempotency_retention_ms
             && self.audit_retention_ms <= i64::MAX as u64
     }
+
     fn valid_grace(&self) -> bool {
         self.cancellation_grace_ms > 0
             && self.cancellation_grace_ms <= i64::MAX as u64
@@ -452,6 +476,7 @@ impl RuntimeConfig {
                 .is_some()
     }
 }
+
 impl Runtime {
     /// Constructs a service from trusted store, immutable registry and host policy.
     ///
@@ -465,6 +490,7 @@ impl Runtime {
     ) -> Result<Self, RuntimeError> {
         Self::with_options(store, registry, policy, config, RuntimeOptions::default())
     }
+
     /// Constructs a service with explicit runtime budgets.
     ///
     /// # Errors
@@ -491,23 +517,27 @@ impl Runtime {
             quiescent: Mutex::new(BTreeMap::new()),
         })
     }
+
     /// Selects an explicit trusted clock before sharing the service with actors.
     /// Durable timestamp normalization remains enforced by the store.
     pub fn with_clock(mut self, clock: Arc<dyn CoordinatorClock>) -> Self {
         self.clock = clock;
         self
     }
+
     /// Borrows trusted service settings, including the receipt retention bound
     /// that an embedding transport must advertise to its callers.
     pub fn config(&self) -> &RuntimeConfig {
         &self.config
     }
+
     /// Selects a trusted bounded MCP adapter without loading code from executable
     /// documents. Endpoints, credentials and replay policy remain host facts.
     pub fn with_mcp(mut self, adapter: Arc<dyn crate::mcp::McpAdapter>) -> Self {
         self.mcp = Some(adapter);
         self
     }
+
     /// Independently verifies authoritative envelope bytes, authorizes registration
     /// and producer evidence, and commits the exact immutable envelope plus detached
     /// provenance. Identical bytes are idempotent; equal fingerprint/different bytes
@@ -543,6 +573,7 @@ impl Runtime {
         self.cache(admitted)?;
         Ok(result)
     }
+
     /// Authorizes graph inspection and loads/re-admits its saved envelope against
     /// actual linked native implementations. A cache entry is immutable admitted
     /// data, never serialized compiler proof. Current authorization is checked even
@@ -560,6 +591,7 @@ impl Runtime {
             .authorize(context, Authorization::InspectGraph { fingerprint })?;
         self.admitted(fingerprint).await
     }
+
     pub(crate) async fn admitted(
         &self,
         fingerprint: Digest,
@@ -591,6 +623,7 @@ impl Runtime {
         self.cache(Arc::clone(&admitted))?;
         Ok(admitted)
     }
+
     /// Authorizes accepted artifact metadata before loading its immutable bytes,
     /// then checks raw content and original typed/provenance identities. A staged
     /// blob without committed metadata is not readable through this API.
@@ -604,6 +637,7 @@ impl Runtime {
     ) -> Result<AuthorizedValue, RuntimeError> {
         self.artifact_reader().read(context, id).await
     }
+
     pub(crate) fn artifact_reader(&self) -> crate::artifact::access::ArtifactReader {
         crate::artifact::access::ArtifactReader::new(
             self.store.clone(),
@@ -611,6 +645,7 @@ impl Runtime {
             self.config.limits.clone(),
         )
     }
+
     fn cache(&self, executable: Arc<VerifiedExecutable<'static>>) -> Result<(), RuntimeError> {
         if self.config.max_cached_executables == 0 {
             return Ok(());
@@ -624,10 +659,12 @@ impl Runtime {
         cache.insert(executable.fingerprint(), executable);
         Ok(())
     }
+
     fn missing_graph() -> RuntimeError {
         RuntimeError::failure(FailureCode::Executable)
     }
 }
+
 fn attestation_value(
     context: &HostContext,
     attestations: &[Attestation],
@@ -688,21 +725,26 @@ pub enum RuntimeError {
     /// Authorized passive inference failed without dispatching or producing a revision.
     Inference(Box<htlk_analyzer::InferenceError>),
 }
+
 impl RuntimeError {
     // A decoding error has different authority depending on where its bytes
     // came from. Classify at the call site without retaining the source data.
     pub(crate) fn invalid_input<E>(_: E) -> Self {
         Self::failure(FailureCode::Input)
     }
+
     pub(crate) fn corrupt<E>(_: E) -> Self {
         Self::failure(FailureCode::Digest)
     }
+
     pub(crate) fn invariant<E>(_: E) -> Self {
         Self::failure(FailureCode::Invariant)
     }
+
     pub(crate) fn failure(code: FailureCode) -> Self {
         Self::Failure(RuntimeFailure::new(code))
     }
+
     /// Stable error classification, independent of backend text.
     pub fn code(&self) -> FailureCode {
         match self {
@@ -717,6 +759,7 @@ impl RuntimeError {
         }
     }
 }
+
 fn inference_code(error: &htlk_analyzer::InferenceError) -> FailureCode {
     match error {
         htlk_analyzer::InferenceError::Limit { .. }
@@ -728,6 +771,7 @@ fn inference_code(error: &htlk_analyzer::InferenceError) -> FailureCode {
         _ => FailureCode::Input,
     }
 }
+
 fn verification_code(error: &ExecutableVerificationError) -> FailureCode {
     match error {
         ExecutableVerificationError::Envelope(
@@ -747,11 +791,13 @@ fn verification_code(error: &ExecutableVerificationError) -> FailureCode {
         _ => FailureCode::Executable,
     }
 }
+
 impl fmt::Display for RuntimeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}: {}", self.code(), self.code().message())
     }
 }
+
 impl std::error::Error for RuntimeError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
@@ -765,41 +811,49 @@ impl std::error::Error for RuntimeError {
         }
     }
 }
+
 impl From<ExecutableVerificationError> for RuntimeError {
     fn from(e: ExecutableVerificationError) -> Self {
         Self::Verification(Box::new(e))
     }
 }
+
 impl From<StoreError> for RuntimeError {
     fn from(e: StoreError) -> Self {
         Self::Storage(e)
     }
 }
+
 impl From<RuntimeFailure> for RuntimeError {
     fn from(e: RuntimeFailure) -> Self {
         Self::Failure(e)
     }
 }
+
 impl From<RuntimeRecordError> for RuntimeError {
     fn from(e: RuntimeRecordError) -> Self {
         Self::Record(e)
     }
 }
+
 impl From<cbor::Error> for RuntimeError {
     fn from(e: cbor::Error) -> Self {
         Self::Record(RuntimeRecordError::Codec(e))
     }
 }
+
 impl From<ArtifactError> for RuntimeError {
     fn from(error: ArtifactError) -> Self {
         Self::Artifact(Box::new(error))
     }
 }
+
 impl From<crate::ToolNormalizationError> for RuntimeError {
     fn from(error: crate::ToolNormalizationError) -> Self {
         Self::ToolNormalization(Box::new(error))
     }
 }
+
 impl From<htlk_analyzer::InferenceError> for RuntimeError {
     fn from(error: htlk_analyzer::InferenceError) -> Self {
         Self::Inference(Box::new(error))

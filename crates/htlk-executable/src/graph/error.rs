@@ -68,6 +68,7 @@ pub enum GraphRecordError {
     /// Fallible storage reservation failed.
     AllocationFailed,
 }
+
 macro_rules! wrap_error {
     ($ty:ty, $variant:ident) => {
         impl From<$ty> for GraphRecordError {
@@ -83,6 +84,7 @@ wrap_error!(ParseDigestError, Digest);
 wrap_error!(TypeError, Type);
 wrap_error!(ExpressionError, Expression);
 wrap_error!(ExecutionOptionsError, Options);
+
 impl From<EncodingLimitError> for GraphRecordError {
     fn from(e: EncodingLimitError) -> Self {
         Self::LimitExceeded {
@@ -91,6 +93,7 @@ impl From<EncodingLimitError> for GraphRecordError {
         }
     }
 }
+
 impl fmt::Display for GraphRecordError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -107,6 +110,7 @@ impl fmt::Display for GraphRecordError {
         }
     }
 }
+
 fn options_message(f: &mut fmt::Formatter<'_>, error: &ExecutionOptionsError) -> fmt::Result {
     match error {
         ExecutionOptionsError::Codec(e) => write!(f, "Could not process the graph's execution limits or retry policy: {e}"),
@@ -115,6 +119,7 @@ fn options_message(f: &mut fmt::Formatter<'_>, error: &ExecutionOptionsError) ->
         _ => f.write_str("Could not process the graph's execution limits or retry policy. Inspect the source error for details."),
     }
 }
+
 impl GraphRecordError {
     fn record_message(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -128,6 +133,7 @@ impl GraphRecordError {
             other => other.declaration_message(f),
         }
     }
+
     fn declaration_message(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::DuplicateId(kind) => f.write_str(duplicate(kind)),
@@ -155,6 +161,7 @@ impl GraphRecordError {
         }
     }
 }
+
 fn missing(f: &mut fmt::Formatter<'_>, field: &str) -> fmt::Result {
     match field {
         "destination" | "guard" | "id" | "source" | "inputs" | "limits" | "operation"
@@ -164,6 +171,7 @@ fn missing(f: &mut fmt::Formatter<'_>, field: &str) -> fmt::Result {
         _ => f.write_str("The graph record is missing a required field."),
     }
 }
+
 fn shape(site: &str) -> &'static str {
     const MESSAGES: &[(&str, &str)] = &[
         ("identifier", "A graph identifier must be text."),
@@ -212,6 +220,7 @@ fn shape(site: &str) -> &'static str {
             *message
         })
 }
+
 fn unknown(site: &str) -> &'static str {
     match site {
         "edge" => "The edge record contains a field that is not permitted.",
@@ -220,6 +229,7 @@ fn unknown(site: &str) -> &'static str {
         _ => "The graph record contains a field that is not permitted.",
     }
 }
+
 fn bound(site: &str) -> &'static str {
     match site {
         "timeout_ms" => {
@@ -231,6 +241,7 @@ fn bound(site: &str) -> &'static str {
         _ => "The graph bound must be an integer from 1 through 9223372036854775807.",
     }
 }
+
 fn duplicate(site: &str) -> &'static str {
     match site {
         "node" => "Node declarations must have unique local IDs.",
@@ -238,6 +249,7 @@ fn duplicate(site: &str) -> &'static str {
         _ => "Graph declarations must have unique local IDs within their category.",
     }
 }
+
 fn order(site: &str) -> &'static str {
     match site {
         "node" => "Node declarations must be sorted by their local IDs.",
@@ -245,6 +257,7 @@ fn order(site: &str) -> &'static str {
         _ => "Graph declarations must be sorted by their local IDs.",
     }
 }
+
 fn endpoint(site: &str) -> &'static str {
     const MESSAGES: &[(&str, &str)] = &[
         (
@@ -289,6 +302,7 @@ fn endpoint(site: &str) -> &'static str {
         |(_, message)| *message,
     )
 }
+
 fn ports(site: &str) -> &'static str {
     match site {
         "primitive value output" => {
@@ -303,6 +317,7 @@ fn ports(site: &str) -> &'static str {
         _ => "The node's ports do not match its operation's requirements.",
     }
 }
+
 impl std::error::Error for GraphRecordError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {

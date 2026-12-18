@@ -11,21 +11,27 @@ use htlk_executable::{
 fn make(kind: K) -> E {
     E::new(kind, &Limits::default()).unwrap()
 }
+
 fn literal(n: i64) -> E {
     E::literal(S::Integer(n))
 }
+
 fn text(s: &str) -> Value {
     Value::Text(s.into())
 }
+
 fn array(v: Vec<Value>) -> Value {
     Value::Array(v)
 }
+
 fn wire(e: &E) -> Value {
     e.to_value(&Limits::default()).unwrap()
 }
+
 fn read(v: &Value) -> Result<E, Error> {
     E::from_value(v, &Limits::default())
 }
+
 fn round_trip(e: &E) {
     let limits = Limits::default();
     let bytes = e.encode(&limits).unwrap();

@@ -61,6 +61,7 @@ pub(super) struct ScopeState {
     pub context: HostContext,
     pub nodes: BTreeMap<Identifier, StoredRecord>,
 }
+
 #[derive(Debug)]
 pub(super) enum Progress {
     Changed,
@@ -68,6 +69,7 @@ pub(super) enum Progress {
     Quiescent { sequence: i64, wake_at: i64 },
     Terminal,
 }
+
 pub(super) async fn commit(
     runtime: &Runtime,
     lease: &RunLease,
@@ -119,6 +121,7 @@ struct PureDraft {
     bytes: usize,
     oversize: bool,
 }
+
 tokio::task_local! { static PURE_DRAFT: std::cell::RefCell<PureDraft>; }
 
 impl PureDraft {
@@ -219,6 +222,7 @@ async fn scheduling_record(
 fn due(value: &Value, now: i64) -> Result<bool, RuntimeError> {
     Ok(matches!(map(value)?.get("deadline_ms"),Some(Value::Integer(deadline))if now>=*deadline))
 }
+
 pub(super) async fn finish_failure(
     runtime: &Runtime,
     lease: &RunLease,
@@ -236,6 +240,7 @@ pub(super) async fn finish_failure(
     )
     .await
 }
+
 pub(super) async fn finish_node(
     runtime: &Runtime,
     lease: &RunLease,
@@ -267,6 +272,7 @@ pub(super) async fn finish_node(
     )
     .await
 }
+
 pub(super) async fn scope_failure_with(
     runtime: &Runtime,
     lease: &RunLease,
@@ -306,6 +312,7 @@ pub(super) async fn scope_failure_with(
     )
     .await
 }
+
 async fn stop_scope(
     runtime: &Runtime,
     lease: &RunLease,

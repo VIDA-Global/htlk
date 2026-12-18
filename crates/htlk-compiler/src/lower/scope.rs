@@ -1,5 +1,6 @@
 use super::*;
 type Interfaces = (PortTable, PortTable, PortTable);
+
 impl Session<'_> {
     pub(super) fn scope(
         &mut self,
@@ -12,6 +13,7 @@ impl Session<'_> {
         self.budget.leave();
         result
     }
+
     fn scope_inner(
         &mut self,
         m: usize,
@@ -31,6 +33,7 @@ impl Session<'_> {
         self.report_limit()?;
         Ok(id)
     }
+
     fn interfaces(
         &mut self,
         m: usize,
@@ -46,6 +49,7 @@ impl Session<'_> {
             ),
         })
     }
+
     fn build_scope(
         &mut self,
         m: usize,
@@ -72,6 +76,7 @@ impl Session<'_> {
         )
         .map_err(graph_error)
     }
+
     fn edges(&mut self, m: usize, b: &Block) -> Result<Vec<Edge>> {
         let mut edges = vec![];
         for e in b.edges.iter().flatten() {
@@ -84,6 +89,7 @@ impl Session<'_> {
         }
         Ok(edges)
     }
+
     fn node_sources(&mut self, scope: &Scope, id: Digest, b: &Block) {
         for (i, n) in scope.fields().nodes.iter().enumerate() {
             let source = b
@@ -103,6 +109,7 @@ impl Session<'_> {
             self.expression_sources(&path, n.fields(), &source.value);
         }
     }
+
     fn edge_sources(&mut self, scope: &Scope, id: Digest, b: &Block) {
         for (i, e) in scope.fields().edges.iter().enumerate() {
             let source = b
@@ -129,6 +136,7 @@ impl Session<'_> {
             }
         }
     }
+
     fn contract_sources(&mut self, scope: &Scope, id: Digest, b: &Block) {
         for (name, e) in [
             ("preconditions", b.preconditions.as_ref()),
@@ -149,6 +157,7 @@ impl Session<'_> {
             }
         }
     }
+
     fn expression_sources(&mut self, path: &str, normalized: &NodeFields, n: &AstNode) {
         for (suffix, value, e) in [
             ("guard", &normalized.guard, n.options.guard.as_ref()),
@@ -189,6 +198,7 @@ impl Session<'_> {
         }
     }
 }
+
 fn edge_source(e: &Located<AstEdge>) -> Result<EdgeSource> {
     Ok(
         match e
@@ -209,6 +219,7 @@ fn edge_source(e: &Located<AstEdge>) -> Result<EdgeSource> {
         },
     )
 }
+
 fn edge_destination(e: &Located<AstEdge>) -> Result<EdgeDestination> {
     Ok(
         match e

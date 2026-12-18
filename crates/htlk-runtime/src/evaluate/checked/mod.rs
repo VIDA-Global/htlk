@@ -26,6 +26,7 @@ pub struct CheckedExpression<'a> {
     limits: Limits,
     pub(crate) schemas: Option<&'a NativeSchemas>,
 }
+
 impl<'a> CheckedExpression<'a> {
     /// Analyzes all branches and prepares node-local runtime enforcement.
     ///
@@ -40,6 +41,7 @@ impl<'a> CheckedExpression<'a> {
     ) -> Result<Self, Error> {
         Self::prepare(expression, context, environment, expected, None, limits)
     }
+
     /// Admits schema projections against immutable offline validators. The admitted
     /// validators remain pinned for evaluation, including native callback checks.
     ///
@@ -62,6 +64,7 @@ impl<'a> CheckedExpression<'a> {
             limits,
         )
     }
+
     fn prepare(
         expression: &'a Expression,
         context: ExpressionContext,
@@ -97,6 +100,7 @@ impl<'a> CheckedExpression<'a> {
             schemas,
         })
     }
+
     pub(crate) fn borrow_admitted(
         expression: &'a Expression,
         context: ExpressionContext,
@@ -114,10 +118,12 @@ impl<'a> CheckedExpression<'a> {
             limits: limits.clone(),
         }
     }
+
     /// The complete static analysis used by this adapter.
     pub fn analysis(&self) -> &ExpressionAnalysis {
         &self.analysis
     }
+
     /// Evaluates lazily, validating every evaluated result and reference root.
     /// Schema checks use the supplied offline native validators.
     ///
@@ -141,11 +147,13 @@ impl<'a> CheckedExpression<'a> {
             policy,
         )
     }
+
     /// Context admitted during construction; evaluation cannot change it.
     pub fn context(&self) -> ExpressionContext {
         self.context
     }
 }
+
 fn lookup_work(meter: &mut EvaluationMeter<'_>, count: usize, extra: usize) -> Result<(), Error> {
     let levels = u64::from((usize::BITS - count.leading_zeros()).max(1));
     meter.charge(
@@ -157,17 +165,20 @@ fn lookup_work(meter: &mut EvaluationMeter<'_>, count: usize, extra: usize) -> R
             .saturating_mul(levels),
     )
 }
+
 struct CheckedContext<'a, 'b, C> {
     plan: &'a CheckedExpression<'b>,
     inner: &'a C,
     schemas: Option<&'a NativeSchemas>,
     trace: RefCell<SchemaTrace>,
 }
+
 #[derive(Default)]
 struct SchemaTrace {
     values: BTreeMap<Vec<usize>, (crate::ValueType, Value)>,
     bytes: usize,
 }
+
 impl<C: EvaluationContext> CheckedContext<'_, '_, C> {
     fn retain_schema_root(
         &self,
@@ -211,6 +222,7 @@ impl<C: EvaluationContext> CheckedContext<'_, '_, C> {
         trace.bytes = bytes;
         Ok(())
     }
+
     fn schema_origin(
         &self,
         expression: &Expression,
@@ -238,6 +250,7 @@ impl<C: EvaluationContext> CheckedContext<'_, '_, C> {
 
         self.project_origin(expression, position, path, meter)
     }
+
     fn project_origin(
         &self,
         expression: &Expression,
@@ -277,6 +290,7 @@ impl<C: EvaluationContext> CheckedContext<'_, '_, C> {
             _ => Ok(None),
         }
     }
+
     fn record_origin(
         &self,
         fields: &[(String, Expression)],
@@ -298,6 +312,7 @@ impl<C: EvaluationContext> CheckedContext<'_, '_, C> {
         position.pop();
         result
     }
+
     fn check_port(
         &self,
         node: &crate::ExpressionNodeType,
@@ -314,6 +329,7 @@ impl<C: EvaluationContext> CheckedContext<'_, '_, C> {
         }
         Ok(())
     }
+
     fn check_runtime(&self, value: &V, meter: &mut EvaluationMeter<'_>) -> Result<(), Error> {
         lookup_work(meter, self.plan.analysis.runtime_checks().len(), 0)?;
         for check in self.plan.analysis.checks_at(meter.expression_path()) {
@@ -337,6 +353,7 @@ impl<C: EvaluationContext> CheckedContext<'_, '_, C> {
         }
         Ok(())
     }
+
     fn check_arguments(
         &self,
         boundary: &crate::ExpressionCallType,
@@ -356,6 +373,7 @@ impl<C: EvaluationContext> CheckedContext<'_, '_, C> {
         }
         Ok(())
     }
+
     fn boundary(
         &self,
         library: Digest,
@@ -380,6 +398,7 @@ impl<C: EvaluationContext> CheckedContext<'_, '_, C> {
         Ok(boundary)
     }
 }
+
 fn joined_path(
     first: &[PathStep],
     second: &[PathStep],
@@ -409,6 +428,7 @@ fn joined_path(
     path.extend_from_slice(second);
     Ok(path)
 }
+
 fn port(
     value: &V,
     port: &Port,
@@ -421,10 +441,12 @@ fn port(
         _ => Ok(()),
     }
 }
+
 impl<C: EvaluationContext> EvaluationContext for CheckedContext<'_, '_, C> {
     fn standard_category(&self, digest: Digest) -> Option<&str> {
         self.inner.standard_category(digest)
     }
+
     fn check_result(
         &self,
         expression: &Expression,
@@ -452,6 +474,7 @@ impl<C: EvaluationContext> EvaluationContext for CheckedContext<'_, '_, C> {
         }
         Ok(())
     }
+
     fn resolve(
         &self,
         reference: &ValueReference,
@@ -485,6 +508,7 @@ impl<C: EvaluationContext> EvaluationContext for CheckedContext<'_, '_, C> {
             V::Pending => Ok(V::Pending),
         }
     }
+
     fn project(
         &self,
         origin: &Expression,
@@ -512,12 +536,15 @@ impl<C: EvaluationContext> EvaluationContext for CheckedContext<'_, '_, C> {
             meter,
         )
     }
+
     fn outcome(&self, node: &Identifier) -> Option<&EvaluationOutcome> {
         self.inner.outcome(node)
     }
+
     fn template(&self, digest: &Digest) -> Option<&PromptTemplate> {
         self.plan.environment.templates.get(digest)
     }
+
     fn call_at(
         &self,
         expression: &Expression,

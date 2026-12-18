@@ -6,6 +6,7 @@ use crate::{
 };
 
 struct CancelOnGrant(Arc<McpCancellation>);
+
 impl McpClientAuthorizer for CancelOnGrant {
     fn authorize(
         &self,
@@ -18,6 +19,7 @@ impl McpClientAuthorizer for CancelOnGrant {
         Ok(())
     }
 }
+
 impl McpClientHandler for CancelOnGrant {
     fn handle<'a>(
         &'a self,

@@ -1,5 +1,6 @@
 //! Prepare root, mounted operand and pending sibling checkpoints together.
 use super::*;
+
 impl Mount<'_> {
     pub(super) fn records(&self, response: Value) -> Result<Vec<RecordWrite>, RuntimeError> {
         let Attempt {
@@ -39,6 +40,7 @@ impl Mount<'_> {
         }
         Ok(writes)
     }
+
     fn root_payload(&self) -> Result<Value, RuntimeError> {
         let Attempt { runtime, new, .. } = *self.attempt;
         let Previous {
@@ -93,6 +95,7 @@ impl Mount<'_> {
         ])?;
         Ok(root_payload)
     }
+
     fn mounted(&self, payload: &Value) -> Result<Value, RuntimeError> {
         let Previous {
             scope: old_scope,
@@ -131,6 +134,7 @@ impl Mount<'_> {
             ],
         )
     }
+
     fn sibling(&self, node: &Node, invocation: InvocationId) -> Result<RecordWrite, RuntimeError> {
         let Attempt { runtime, new, .. } = *self.attempt;
         let old_scope = &self.previous.scope;
@@ -186,6 +190,7 @@ impl Mount<'_> {
         ))
     }
 }
+
 fn node_payload(
     runtime: &Runtime,
     scope: ScopeInstanceId,

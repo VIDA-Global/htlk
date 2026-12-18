@@ -8,6 +8,7 @@ pub struct RegexOptions {
     /// Native compiled representation and DFA cache ceiling.
     pub max_compiled_bytes: usize,
 }
+
 impl Default for RegexOptions {
     fn default() -> Self {
         Self {
@@ -16,6 +17,7 @@ impl Default for RegexOptions {
         }
     }
 }
+
 impl RegexOptions {
     /// Uses the exact regex ceilings from a document's evaluator policy.
     pub fn from_policy(policy: &htlk_executable::EvaluatorLimits) -> Self {
@@ -39,6 +41,7 @@ pub enum RegexError {
     /// A compiler ceiling is zero.
     InvalidOptions,
 }
+
 impl std::fmt::Display for RegexError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
@@ -49,6 +52,7 @@ impl std::fmt::Display for RegexError {
         })
     }
 }
+
 impl std::error::Error for RegexError {}
 
 /// Validates a literal using the same native construction rules as runtime.
@@ -59,6 +63,7 @@ impl std::error::Error for RegexError {}
 pub fn validate_regex(pattern: &str, flags: &str, options: RegexOptions) -> Result<(), RegexError> {
     compile_regex(pattern, flags, options).map(|_| ())
 }
+
 /// Compiles the exact pinned literal-regex profile for an explicitly metered match.
 /// Compiled state is private host data and never enters executable records.
 ///

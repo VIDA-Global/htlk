@@ -15,6 +15,7 @@ use std::{cell::Cell, collections::BTreeMap};
 fn id() -> ArtifactId {
     Digest::from_bytes([1; 32]).to_string().parse().unwrap()
 }
+
 fn labels(values: &[&str]) -> SecurityLabels {
     SecurityLabels::new(
         values.iter().map(|s| (*s).into()).collect(),
@@ -22,6 +23,7 @@ fn labels(values: &[&str]) -> SecurityLabels {
     )
     .unwrap()
 }
+
 fn guard(state: GuardState) -> GuardEvaluation {
     GuardEvaluation {
         state,
@@ -29,6 +31,7 @@ fn guard(state: GuardState) -> GuardEvaluation {
         causes: vec![],
     }
 }
+
 fn source(state: SourceState) -> LabeledSource {
     LabeledSource {
         state,
@@ -36,6 +39,7 @@ fn source(state: SourceState) -> LabeledSource {
         cause: None,
     }
 }
+
 fn binding(state: GuardState, value: SourceState) -> BindingDecision {
     reduce_binding(
         &["edge".parse().unwrap()],
@@ -293,6 +297,7 @@ fn generated_candidate_states_match_an_independent_settled_state_oracle() {
         }
     }
 }
+
 fn ports() -> PortTable {
     PortTable::new(
         vec![

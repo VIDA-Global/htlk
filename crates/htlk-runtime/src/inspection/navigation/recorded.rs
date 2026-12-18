@@ -1,6 +1,7 @@
 //! Read execution links only from the selected record and its pinned scope.
 use super::*;
 use crate::artifact::ArtifactProducer;
+
 impl Inspector {
     pub(super) async fn recorded(
         &self,
@@ -22,6 +23,7 @@ impl Inspector {
         }
         Ok(())
     }
+
     async fn selected_edge(
         &self,
         snapshot: &Snapshot,
@@ -57,6 +59,7 @@ impl Inspector {
         Ok(())
     }
 }
+
 fn artifacts(
     stored: &StoredRecord,
     relation: RelationKind,
@@ -76,6 +79,7 @@ fn artifacts(
     }
     Ok(())
 }
+
 fn parent(stored: &StoredRecord) -> Option<EntityId> {
     match stored.key.family {
         RecordFamily::Scope => text(&stored.payload, "parent_invocation")
@@ -96,6 +100,7 @@ fn parent(stored: &StoredRecord) -> Option<EntityId> {
         _ => None,
     }
 }
+
 fn outputs(stored: &StoredRecord, targets: &mut Vec<EntityId>) -> Result<()> {
     if let Some(Value::Map(outputs)) = field(&stored.payload, "outputs") {
         for (_, entry) in outputs.iter() {
@@ -109,6 +114,7 @@ fn outputs(stored: &StoredRecord, targets: &mut Vec<EntityId>) -> Result<()> {
     }
     Ok(())
 }
+
 fn selected_artifact(stored: &StoredRecord, targets: &mut Vec<EntityId>) -> Result<()> {
     if text(&stored.payload, "state") == Some("value") {
         targets.push(record(
@@ -118,6 +124,7 @@ fn selected_artifact(stored: &StoredRecord, targets: &mut Vec<EntityId>) -> Resu
     }
     Ok(())
 }
+
 pub(super) fn provenance(selected: &Selected, targets: &mut Vec<EntityId>) {
     if let Some(metadata) = &selected.protection.artifact {
         if let ArtifactProducer::NodeOutput { invocation_id, .. } = metadata.producer() {
@@ -131,6 +138,7 @@ pub(super) fn provenance(selected: &Selected, targets: &mut Vec<EntityId>) {
         );
     }
 }
+
 fn reuse(
     stored: &StoredRecord,
     targets: &mut Vec<EntityId>,
@@ -151,6 +159,7 @@ fn reuse(
     *witness = Some(stored.key.clone());
     Ok(())
 }
+
 fn causes(payload: &Value, targets: &mut Vec<EntityId>) {
     // Only coordinator-owned cause arrays, not arbitrary nested application values.
     if let Some(Value::Array(entries)) = field(payload, "causes") {

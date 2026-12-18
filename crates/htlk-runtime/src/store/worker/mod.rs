@@ -25,6 +25,7 @@ pub(crate) enum Failure<E> {
     Error(E),
     Database(rusqlite::Error),
 }
+
 pub(crate) type Error<E> = Failure<E>;
 
 type Operation = Box<dyn FnOnce(&mut rusqlite::Connection) + Send>;
@@ -72,6 +73,7 @@ fn serve(mut db: rusqlite::Connection, mut receiver: mpsc::Receiver<Message>) {
         }
     }
 }
+
 impl Connection {
     pub(crate) async fn open(
         path: impl AsRef<Path>,

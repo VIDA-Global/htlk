@@ -2,12 +2,14 @@
 use super::*;
 #[cfg(test)]
 mod tests;
+
 fn truth(e: &Expression) -> bool {
     matches!(
         e.kind(),
         ExpressionKind::Literal(htlk_executable::ScalarLiteral::Boolean(true))
     )
 }
+
 pub(super) fn shape<'a>(
     old: &CanonicalDocument,
     new: &'a CanonicalDocument,
@@ -35,9 +37,11 @@ pub(super) fn shape<'a>(
     }
     Ok((root, preserved))
 }
+
 fn fed_by_sibling(root: &Scope, node: &Node) -> bool {
     root.fields().edges.iter().any(|edge|matches!((edge.source(),edge.destination()),(EdgeSource::Output{..},EdgeDestination::Input{node:target,..}) if target==node.id()))
 }
+
 fn tables(old: &CanonicalDocument, new: &CanonicalDocument) -> Result<(), RuntimeError> {
     let old = old.fields();
     let new = new.fields();
@@ -59,6 +63,7 @@ fn tables(old: &CanonicalDocument, new: &CanonicalDocument) -> Result<(), Runtim
     preserved!(schema_uris);
     Ok(())
 }
+
 fn wrapper(root: &Scope) -> Result<(), RuntimeError> {
     let f = root.fields();
     if f.nodes.len() != 2
@@ -71,6 +76,7 @@ fn wrapper(root: &Scope) -> Result<(), RuntimeError> {
     }
     Ok(())
 }
+
 fn operand(n: &Node, scopes: &BTreeMap<Digest, Scope>) -> Result<(), RuntimeError> {
     let n = n.fields();
     let Operation::Scope(target) = n.operation else {
@@ -87,6 +93,7 @@ fn operand(n: &Node, scopes: &BTreeMap<Digest, Scope>) -> Result<(), RuntimeErro
     }
     Ok(())
 }
+
 fn edges(root: &Scope) -> Result<(), RuntimeError> {
     let f = root.fields();
     let mut destinations = BTreeSet::new();

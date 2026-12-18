@@ -1,6 +1,7 @@
 use super::*;
 pub(super) type NodeInterface = (Operation, PortTable, PortTable);
 type Initializers = Vec<(Identifier, Identifier)>;
+
 impl Session<'_> {
     pub(super) fn node(&mut self, m: usize, n: &Located<AstNode>) -> Result<Node> {
         let n = &n.value;
@@ -10,6 +11,7 @@ impl Session<'_> {
         let interface = self.operation(m, n, b)?;
         self.build_node(m, n, b, interface)
     }
+
     fn build_node(
         &mut self,
         m: usize,
@@ -26,6 +28,7 @@ impl Session<'_> {
         f.limits = self.limits(b)?;
         Node::new(f, self.l()).map_err(graph_error)
     }
+
     fn operation(&mut self, m: usize, n: &AstNode, b: &Block) -> Result<NodeInterface> {
         match &n.operation {
             AstOperation::Eval(t, e) => self.eval(m, b, t, e),
@@ -35,6 +38,7 @@ impl Session<'_> {
             AstOperation::Mcp(kind, server, selection) => self.mcp(*kind, server, selection, b),
         }
     }
+
     fn eval(&mut self, m: usize, b: &Block, t: &PortTy, e: &Expr) -> Result<NodeInterface> {
         Ok((
             Operation::Eval(self.expr(m, e)?),
@@ -43,6 +47,7 @@ impl Session<'_> {
                 .map_err(|e| fail("C_TYPE", e))?,
         ))
     }
+
     fn wait(&mut self, m: usize, b: &Block, t: &Ty) -> Result<NodeInterface> {
         Ok((
             Operation::Wait {
@@ -60,6 +65,7 @@ impl Session<'_> {
             one_port("value", self.ty(m, t)?, self.l())?,
         ))
     }
+
     fn task(&mut self, m: usize, name: &str) -> Result<NodeInterface> {
         let (_, d) = self.resolve(m, name)?;
         if !matches!(d.kind, DeclKind::Task(_)) {
@@ -73,6 +79,7 @@ impl Session<'_> {
         let f = self.pool.scopes[&id].fields();
         Ok((Operation::Scope(id), f.inputs.clone(), f.outputs.clone()))
     }
+
     fn loop_node(&mut self, m: usize, b: &Block) -> Result<NodeInterface> {
         let inputs = self.ports(m, b.inputs.as_ref())?;
         let outputs = self.ports(m, b.outputs.as_ref())?;
@@ -90,6 +97,7 @@ impl Session<'_> {
             outputs,
         ))
     }
+
     fn carried(&self, b: &Block, inputs: &PortTable) -> Result<(PortTable, Initializers)> {
         let mut carried = vec![];
         let mut initializers = vec![];
@@ -103,6 +111,7 @@ impl Session<'_> {
         let carried = PortTable::new(carried, self.l()).map_err(|e| fail("C_LOOP", e))?;
         Ok((carried, initializers))
     }
+
     fn loop_operation(
         &mut self,
         m: usize,
@@ -127,6 +136,7 @@ impl Session<'_> {
         })
     }
 }
+
 fn validate_options(n: &AstNode, b: &Block) -> Result<()> {
     if b.inputs.is_some() && !matches!(n.operation, AstOperation::Eval(..) | AstOperation::Loop) {
         return Err(fail("C_SCOPE", "inputs option is legal only on eval"));

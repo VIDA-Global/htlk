@@ -16,7 +16,9 @@ use htlk_executable::{
 };
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use support::store::TestStore as SqliteStore;
+
 struct Policy;
+
 impl RuntimePolicy for Policy {
     fn authorize(&self, context: &HostContext, _: Authorization<'_>) -> Result<(), RuntimeFailure> {
         if context.principal() == "alice" {
@@ -25,6 +27,7 @@ impl RuntimePolicy for Policy {
             Err(RuntimeFailure::new(FailureCode::Policy))
         }
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -35,12 +38,15 @@ impl RuntimePolicy for Policy {
         Ok(SecurityLabels::default())
     }
 }
+
 struct Clock;
+
 impl CoordinatorClock for Clock {
     fn now_ms(&self) -> Result<i64, RuntimeFailure> {
         Ok(1000)
     }
 }
+
 #[test]
 fn inspection_retains_dependency_causes_selected_edges_boundaries_and_bounded_history() {
     actix::System::new().block_on(async {

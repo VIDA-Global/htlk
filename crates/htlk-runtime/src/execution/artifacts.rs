@@ -21,6 +21,7 @@ pub(super) struct WorkerArtifactResolver {
     context: HostContext,
     cache: RefCell<BTreeMap<ArtifactId, Arc<Value>>>,
 }
+
 impl WorkerArtifactResolver {
     pub fn new(reader: ArtifactReader, context: HostContext) -> Self {
         Self {
@@ -29,6 +30,7 @@ impl WorkerArtifactResolver {
             cache: RefCell::new(BTreeMap::new()),
         }
     }
+
     pub fn read_on_worker(&self, id: ArtifactId) -> Result<Arc<Value>, RuntimeFailure> {
         if let Some(value) = self.cache.borrow().get(&id).cloned() {
             return Ok(value);

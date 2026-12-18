@@ -2,6 +2,7 @@
 use super::*;
 use crate::execution::frame::Slot;
 use htlk_executable::Edge;
+
 pub(in crate::execution) async fn frame(
     runtime: &Arc<Runtime>,
     lease: &RunLease,
@@ -30,6 +31,7 @@ pub(in crate::execution) async fn frame(
     bind_carried(&mut frame, scope, &runtime.config.limits)?;
     Ok(frame)
 }
+
 fn bind_outputs(frame: &mut Frame, values: &Value, ports: &PortTable) -> Result<(), RuntimeError> {
     for (name, _) in ports.iter() {
         let value = map(values)?.get(name.as_str()).ok_or_else(err)?;
@@ -42,6 +44,7 @@ fn bind_outputs(frame: &mut Frame, values: &Value, ports: &PortTable) -> Result<
     }
     Ok(())
 }
+
 fn output_slot(value: &Value) -> Result<Slot, RuntimeError> {
     Ok(if text(field(value, "state")?)? == "absent" {
         Slot::Absent
@@ -51,6 +54,7 @@ fn output_slot(value: &Value) -> Result<Slot, RuntimeError> {
         Slot::Artifact(entry(value)?.ok_or_else(err)?)
     })
 }
+
 fn bind_carried(
     frame: &mut Frame,
     scope: &ScopeState,
@@ -67,6 +71,7 @@ fn bind_carried(
     }
     Ok(())
 }
+
 fn guard_result(result: crate::influence::InfluencedEvaluation) -> GuardEvaluation {
     GuardEvaluation {
         state: match result.result {
@@ -81,6 +86,7 @@ fn guard_result(result: crate::influence::InfluencedEvaluation) -> GuardEvaluati
         causes: result.causes,
     }
 }
+
 pub(super) async fn guard(
     runtime: &Arc<Runtime>,
     lease: &RunLease,
@@ -101,6 +107,7 @@ pub(super) async fn guard(
     let payload = encode_guard(&result, &runtime.config.limits)?;
     Ok((result, Some(insert(RecordFamily::Guard, id, payload, true))))
 }
+
 fn restore(record: &StoredRecord, limits: &cbor::Limits) -> Result<GuardEvaluation, RuntimeError> {
     let state = match field(&record.payload, "value")? {
         Value::Bool(v) => GuardState::Value(*v),
@@ -113,6 +120,7 @@ fn restore(record: &StoredRecord, limits: &cbor::Limits) -> Result<GuardEvaluati
         causes: decode_causes(map(&record.payload)?.get("causes"), limits)?,
     })
 }
+
 fn encode_guard(result: &GuardEvaluation, limits: &cbor::Limits) -> Result<Value, RuntimeError> {
     let (value, error) = match &result.state {
         GuardState::Value(v) => (Value::Bool(*v), Value::Null),
@@ -129,6 +137,7 @@ fn encode_guard(result: &GuardEvaluation, limits: &cbor::Limits) -> Result<Value
         ("influence_labels", result.influence.to_value(limits)?),
     ])
 }
+
 fn source(
     scope: &ScopeState,
     source: &EdgeSource,
@@ -140,6 +149,7 @@ fn source(
         EdgeSource::Output { node, port } => output_source(scope, node, port, limits),
     }
 }
+
 fn manifest_source(
     scope: &ScopeState,
     field_name: &str,
@@ -155,6 +165,7 @@ fn manifest_source(
         cause: None,
     })
 }
+
 fn output_source(
     scope: &ScopeState,
     node: &Identifier,
@@ -179,6 +190,7 @@ fn output_source(
         )?,
     })
 }
+
 pub(in crate::execution) async fn bindings(
     runtime: &Arc<Runtime>,
     lease: &RunLease,
@@ -224,6 +236,7 @@ pub(in crate::execution) async fn bindings(
     }
     Ok((result, writes))
 }
+
 fn resolve(
     selection: binding::BindingSelection<'_>,
     edges: &[&Edge],

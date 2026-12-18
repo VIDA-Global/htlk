@@ -58,13 +58,17 @@ for await(const line of createInterface({input:process.stdin})) {
  else process.exit(41);
 }
 "#;
+
 struct Clock(AtomicI64);
+
 impl CoordinatorClock for Clock {
     fn now_ms(&self) -> Result<i64, RuntimeFailure> {
         Ok(self.0.load(Ordering::SeqCst))
     }
 }
+
 static NEXT: AtomicU64 = AtomicU64::new(1);
+
 struct Fixture {
     path: PathBuf,
     store: SqliteStore,
@@ -72,6 +76,7 @@ struct Fixture {
     persistence: McpClientPersistence,
     owner: McpOwner,
 }
+
 impl Fixture {
     async fn new() -> Self {
         htlk_analyzer::mcp_schema_validators().unwrap();
@@ -99,9 +104,11 @@ impl Fixture {
             owner,
         }
     }
+
     fn host(&self) -> McpSubscriptionHost {
         McpSubscriptionHost::new(self.persistence.clone(), budget())
     }
+
     fn client(&self) -> NativeMcpClient {
         NativeMcpClient::new(
             McpClientConfig::new(McpClientLimits::default(), BTreeMap::new(), None)
@@ -110,6 +117,7 @@ impl Fixture {
         )
         .unwrap()
     }
+
     async fn open(&self, client: &NativeMcpClient, mode: &str) -> McpClientSession {
         client
             .open(
@@ -132,6 +140,7 @@ impl Fixture {
             .unwrap()
     }
 }
+
 impl Drop for Fixture {
     fn drop(&mut self) {
         for suffix in ["", "-wal", "-shm"] {
@@ -139,15 +148,19 @@ impl Drop for Fixture {
         }
     }
 }
+
 fn budget() -> McpSubscriptionLimits {
     McpSubscriptionLimits::new(100, 200, 1000, 1024 * 1024, 4).unwrap()
 }
+
 fn rpc_limits() -> McpServiceLimits {
     McpServiceLimits::new(4096, 2000).unwrap()
 }
+
 fn cancel() -> Arc<McpCancellation> {
     Arc::new(McpCancellation::new())
 }
+
 fn server() -> ServerIdentity {
     ServerIdentity::new(
         "subscriptions".into(),
@@ -158,12 +171,15 @@ fn server() -> ServerIdentity {
     )
     .unwrap()
 }
+
 fn consumer(key: &str) -> McpSubscriptionConsumer {
     McpSubscriptionConsumer::new("test://resource".into(), key.into(), &Limits::default()).unwrap()
 }
+
 fn document(raw: &str) -> JsonDocument {
     JsonDocument::new(raw.as_bytes(), &Limits::default()).unwrap()
 }
+
 async fn stats(session: &McpClientSession, release: bool) -> JsonDocument {
     session
         .request(
@@ -180,6 +196,7 @@ async fn stats(session: &McpClientSession, release: bool) -> JsonDocument {
         .unwrap()
         .unwrap()
 }
+
 fn count(doc: &JsonDocument, key: &str) -> i64 {
     let Value::Map(fields) = doc.value() else {
         panic!()
@@ -189,6 +206,7 @@ fn count(doc: &JsonDocument, key: &str) -> i64 {
     };
     *value
 }
+
 async fn wait_subscribe(session: &McpClientSession) {
     tokio::time::timeout(Duration::from_secs(2), async {
         loop {
@@ -201,12 +219,14 @@ async fn wait_subscribe(session: &McpClientSession) {
     .await
     .unwrap();
 }
+
 fn dispatched(claim: McpSubscriptionClaim) -> McpSubscriptionOperation {
     let McpSubscriptionClaim::Dispatch { operation, .. } = claim else {
         panic!("expected unique dispatch claim")
     };
     operation
 }
+
 fn intent(session: Digest, server: Digest, key: &str, desired: bool) -> McpSubscriptionIntent {
     McpSubscriptionIntent::new(
         session,

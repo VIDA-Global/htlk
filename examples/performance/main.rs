@@ -207,6 +207,7 @@ struct Database {
     path: PathBuf,
     settings: Option<PostgresConfig>,
 }
+
 impl Database {
     fn new(config: &Config) -> Result<Self> {
         let id = format!(
@@ -250,6 +251,7 @@ impl Database {
         ))
     }
 }
+
 impl Drop for Database {
     fn drop(&mut self) {
         if self.settings.is_none() {
@@ -272,6 +274,7 @@ struct Observer {
     header_reads: usize,
     roots: BTreeMap<RunId, String>,
 }
+
 impl Observer {
     async fn observe(
         &mut self,

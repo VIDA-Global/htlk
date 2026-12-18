@@ -1,6 +1,7 @@
 //! Edge boundary analysis and candidate selection.
 use super::*;
 pub(super) type Candidates = BTreeMap<WaitVertex, (Port, Vec<Identifier>, usize)>;
+
 impl WaitVertex {
     pub(crate) fn destination(edge: &crate::Edge) -> WaitVertex {
         match edge.destination() {
@@ -13,6 +14,7 @@ impl WaitVertex {
         }
     }
 }
+
 impl ScopeChecker<'_> {
     pub(super) fn check_edges(
         &mut self,
@@ -38,6 +40,7 @@ impl ScopeChecker<'_> {
         }
         Ok(boundaries)
     }
+
     fn candidate<'g>(
         &mut self,
         groups: &'g mut Candidates,
@@ -57,6 +60,7 @@ impl ScopeChecker<'_> {
         }
         Ok(&group.0)
     }
+
     fn edge_source(
         &mut self,
         edge: &crate::Edge,
@@ -75,6 +79,7 @@ impl ScopeChecker<'_> {
         };
         Ok(source)
     }
+
     fn boundary(
         &mut self,
         edge: &crate::Edge,
@@ -93,6 +98,7 @@ impl ScopeChecker<'_> {
             analysis,
         })
     }
+
     fn boundary_analysis(
         &mut self,
         edge: &crate::Edge,
@@ -130,6 +136,7 @@ impl ScopeChecker<'_> {
         })?;
         Ok(analysis)
     }
+
     pub(super) fn bindings(
         &mut self,
         groups: Candidates,
@@ -166,6 +173,7 @@ impl ScopeChecker<'_> {
         }
         Ok(bindings)
     }
+
     fn exclusive(
         &mut self,
         candidates: &[Identifier],

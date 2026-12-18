@@ -1,6 +1,7 @@
 //! Immutable exact-byte graph storage, separate detached provenance.
 use super::*;
 use crate::VerifiedExecutable;
+
 impl SqliteStore {
     pub(crate) async fn attach_provenance(
         &self,
@@ -32,6 +33,7 @@ impl SqliteStore {
             .await
             .map_err(StoreError::from_worker)
     }
+
     pub(crate) async fn provenance(
         &self,
         fingerprint: Digest,
@@ -52,6 +54,7 @@ impl SqliteStore {
             .await
             .map_err(StoreError::from_worker)
     }
+
     pub(crate) async fn store_graph(
         &self,
         admitted: &VerifiedExecutable<'_>,
@@ -84,6 +87,7 @@ impl SqliteStore {
             .await
             .map_err(StoreError::from_worker)
     }
+
     pub(crate) async fn graph_bytes(&self, fingerprint: Digest) -> Result<Vec<u8>, StoreError> {
         let limits = self.config.limits.clone();
         self.connection
@@ -114,6 +118,7 @@ fn require_graph(tx: &rusqlite::Transaction<'_>, fingerprint: Digest) -> Result<
     }
     Ok(())
 }
+
 fn insert_provenance(
     tx: &rusqlite::Transaction<'_>,
     fingerprint: Digest,
@@ -133,6 +138,7 @@ fn insert_provenance(
     tx.execute("INSERT OR IGNORE INTO graph_provenance(fingerprint,provenance_digest,payload) VALUES(?1,?2,?3)",params![fingerprint.to_string(),id.to_string(),payload])?;
     Ok(())
 }
+
 fn insert_graph(
     tx: &rusqlite::Transaction<'_>,
     fingerprint: Digest,
@@ -158,6 +164,7 @@ fn insert_graph(
     }
     Ok(())
 }
+
 fn page(
     tx: &rusqlite::Transaction<'_>,
     fingerprint: Digest,
@@ -186,6 +193,7 @@ fn page(
     }
     Ok(result)
 }
+
 fn decode_row(row: &rusqlite::Row<'_>, limits: &Limits) -> Result<(Digest, Value), StoreError> {
     let id: String = row.get(0)?;
     let raw = row.get_ref(1)?.as_blob().map_err(StoreError::corrupt)?;
@@ -196,6 +204,7 @@ fn decode_row(row: &rusqlite::Row<'_>, limits: &Limits) -> Result<(Digest, Value
     let value = cbor::decode(raw, limits).map_err(StoreError::corrupt)?;
     Ok((digest, value))
 }
+
 #[cfg(all(test, feature = "sqlite"))]
 pub(super) mod tests {
     use super::*;
@@ -238,6 +247,7 @@ pub(super) mod tests {
             bytes,
         )
     }
+
     #[test]
     fn provenance_failure_does_not_leave_a_registration_and_corrupt_bytes_are_never_overwritten() {
         actix::System::new().block_on(async{
@@ -255,6 +265,7 @@ pub(super) mod tests {
             assert_eq!(store.graph_bytes(admitted.fingerprint()).await.unwrap(),vec![0]);
         });
     }
+
     #[test]
     fn exact_duplicate_registration_keeps_one_graph_and_distinct_provenance() {
         actix::System::new().block_on(async {

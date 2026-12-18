@@ -44,6 +44,7 @@ fn nested_signature_variables_require_their_own_declaration_on_either_side() {
         }
     }
 }
+
 use crate::{
     DocumentAnalysisError, GraphVerificationError, ScopeVerificationError,
     ScopeVerificationErrorKind,

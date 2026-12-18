@@ -13,15 +13,19 @@ use htlk_executable::{
 fn builtin(p: P) -> T {
     T::builtin(p)
 }
+
 fn make(kind: K) -> T {
     T::new(kind, C::Value, &Limits::default()).unwrap()
 }
+
 fn text(value: &str) -> Value {
     Value::Text(value.into())
 }
+
 fn tagged(tag: &str, value: Value) -> Value {
     Value::Array(vec![text(tag), value])
 }
+
 fn port_value(ty: Value, required: bool) -> Value {
     Value::Map(
         Map::try_from_entries([
@@ -31,6 +35,7 @@ fn port_value(ty: Value, required: bool) -> Value {
         .unwrap(),
     )
 }
+
 fn check_type(ty: &T, context: C) {
     let limits = Limits::default();
     let value = ty.to_value(context, &limits).unwrap();

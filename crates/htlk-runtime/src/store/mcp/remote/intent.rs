@@ -1,5 +1,6 @@
 //! Admit the operation before comparing the durable no-retry creation identity.
 use super::*;
+
 /// Frozen tool request and original retention bounds for a remote task.
 pub struct McpRemoteTaskIntent {
     /// Validated tool descriptor.
@@ -13,6 +14,7 @@ pub struct McpRemoteTaskIntent {
     /// Maximum retained intents for this owner.
     pub maximum: usize,
 }
+
 impl SqliteStore {
     /// Commits a unique creation intent before send. False means the logical key
     /// already exists and MUST NOT be sent again. Different params/descriptor/origin
@@ -33,6 +35,7 @@ impl SqliteStore {
             .await
     }
 }
+
 impl McpRemoteTaskIntent {
     fn validate(&self, limits: &Limits, ceiling: usize) -> Result<(), StoreError> {
         let Self {
@@ -57,6 +60,7 @@ impl McpRemoteTaskIntent {
         check_params(descriptor, params_doc)
     }
 }
+
 fn check_params(descriptor: &JsonDocument, params_doc: &JsonDocument) -> Result<(), StoreError> {
     let descriptor_fields = map(descriptor.value())?;
     let params = map(params_doc.value())?;
@@ -69,6 +73,7 @@ fn check_params(descriptor: &JsonDocument, params_doc: &JsonDocument) -> Result<
     }
     check_support(descriptor_fields, params)
 }
+
 fn check_support(descriptor_fields: &cbor::Map, params: &cbor::Map) -> Result<(), StoreError> {
     let support = descriptor_fields
         .get("execution")
@@ -85,6 +90,7 @@ fn check_support(descriptor_fields: &cbor::Map, params: &cbor::Map) -> Result<()
     }
     Ok(())
 }
+
 impl Remote<'_> {
     fn claim(&self, intent: McpRemoteTaskIntent) -> Result<bool, StoreError> {
         let Self {
@@ -131,6 +137,7 @@ impl Remote<'_> {
         self.log("remote_task_intent")?;
         Ok(true)
     }
+
     fn existing(
         &self,
         descriptor: &JsonDocument,
@@ -155,6 +162,7 @@ impl Remote<'_> {
         }
         Ok(false)
     }
+
     fn protect(&self, labels: &SecurityLabels, maximum: usize) -> Result<Vec<u8>, StoreError> {
         let Self { tx, owner, limits, .. } = *self;
         let count: usize = tx.query_row(

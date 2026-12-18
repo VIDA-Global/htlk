@@ -218,6 +218,7 @@ fn assessments(value: &Value) -> Result<(), McpResultError> {
     }
     Ok(())
 }
+
 fn assessment_fields(assessment: &Map, allowed: &[&str]) -> Result<(), McpResultError> {
     text(get(assessment, "schema")?)?
         .parse::<crate::digest::Digest>()
@@ -252,6 +253,7 @@ impl<'a> Provenance<'a> {
             _ => shape("candidate source"),
         }
     }
+
     fn check_span(&mut self, source: &Map, candidate: &JsonDocument) -> Result<(), McpResultError> {
         let original = self.block_text(source)?;
         let start = get(source, "byte_start").and_then(index_value)?;
@@ -283,12 +285,14 @@ impl<'a> Provenance<'a> {
         text(get(block, "text")?)
     }
 }
+
 fn array(value: &Value) -> Result<&[Value], McpResultError> {
     match value {
         Value::Array(values) => Ok(values),
         _ => Err(McpResultError::Shape("array")),
     }
 }
+
 fn index_value(value: &Value) -> Result<usize, McpResultError> {
     match value {
         Value::Integer(value) => {
@@ -297,6 +301,7 @@ fn index_value(value: &Value) -> Result<usize, McpResultError> {
         _ => Err(McpResultError::Shape("nonnegative index")),
     }
 }
+
 fn shape<T>(site: &'static str) -> Result<T, McpResultError> {
     Err(McpResultError::Shape(site))
 }

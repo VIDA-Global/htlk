@@ -273,6 +273,7 @@ const CORE: &[&[u8]] = &[
     b"rusqlite=0.43.0;features=bundled,cache,fallible_uint",
     b"postgres=0.19.14;tokio-postgres=0.7.18;postgres-native-tls=0.5.3;native-tls=0.2.18",
 ];
+
 /// Constructs the shipped native profile for an exact bounded policy document.
 /// Engine implementation identities include adapter source; regex implementation
 /// and Unicode-data dependencies are pinned in the published package manifest.
@@ -329,6 +330,7 @@ pub fn native_profile(
 fn engine_identity(sources: &[&[u8]]) -> Digest {
     identity(sources.iter().copied())
 }
+
 fn identity<'a>(sources: impl Iterator<Item = &'a [u8]>) -> Digest {
     let mut hash = Sha256::new();
     hash.update(b"htlk.native-implementation/0.1\n");

@@ -8,6 +8,7 @@ mod acceptance;
 mod control;
 use crate::store::McpStoredInteraction;
 use callbacks::Callback;
+
 struct Accepted<'a> {
     persistence: &'a McpClientPersistence,
     record: McpStoredInteraction,
@@ -15,6 +16,7 @@ struct Accepted<'a> {
     session: Digest,
     server: Digest,
 }
+
 impl Wire {
     pub(super) fn start_task_callback(
         self: &Arc<Self>,
@@ -35,6 +37,7 @@ impl Wire {
             wire.clear_progress(&context.request_id);
         });
     }
+
     async fn execute_task(
         self: &Arc<Self>,
         callback: &mut Callback,
@@ -104,6 +107,7 @@ impl Wire {
             }
         }
     }
+
     async fn reject_overflow(
         &self,
         host: &McpInteractionHost,
@@ -118,6 +122,7 @@ impl Wire {
         host.finish(&self.owner, record, outcome).await?;
         Ok(())
     }
+
     async fn admit_task(
         &self,
         callback: &mut Callback,
@@ -168,6 +173,7 @@ impl Wire {
             server,
         })
     }
+
     async fn accept_task_callback(
         &self,
         receiver: McpTaskReceiver,

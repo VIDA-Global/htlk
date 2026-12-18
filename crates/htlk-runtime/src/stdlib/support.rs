@@ -13,6 +13,7 @@ use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) type Output = Result<V, E>;
+
 pub(super) fn percent_encode(s: &str, m: &mut Meter<'_>) -> Output {
     let mut out = String::new();
     for b in s.bytes() {
@@ -25,6 +26,7 @@ pub(super) fn percent_encode(s: &str, m: &mut Meter<'_>) -> Output {
     bounded(out.len(), m)?;
     string(out)
 }
+
 pub(super) fn percent_decode(s: &str) -> Result<String, E> {
     let mut bytes = s.bytes();
     let mut out = Vec::new();
@@ -43,15 +45,18 @@ pub(super) fn percent_decode(s: &str) -> Result<String, E> {
     }
     String::from_utf8(out).map_err(|_| E::OperandType)
 }
+
 pub(super) fn object(x: &Value) -> Result<&htlk_executable::cbor::Map, E> {
     match x {
         Value::Map(map) => Ok(map),
         _ => Err(E::OperandType),
     }
 }
+
 pub(super) fn field<'a>(x: &'a Value, k: &str) -> Result<&'a Value, E> {
     object(x)?.get(k).ok_or(E::InvalidProjection)
 }
+
 pub(super) fn pointer<'a>(
     x: &'a Value,
     p: &str,
@@ -66,9 +71,11 @@ pub(super) fn pointer<'a>(
         Err(e) => Err(e.into()),
     }
 }
+
 pub(super) fn optional_text(x: Option<&str>) -> Output {
     x.map_or(Ok(V::Absent), string)
 }
+
 pub(super) fn strings<'a>(xs: impl IntoIterator<Item = &'a str>, m: &mut Meter<'_>) -> Output {
     let mut out = Items::default();
     for x in xs {
@@ -77,6 +84,7 @@ pub(super) fn strings<'a>(xs: impl IntoIterator<Item = &'a str>, m: &mut Meter<'
     }
     out.finish()
 }
+
 pub(super) fn as_text(x: &Value) -> Result<&str, E> {
     if let Value::Text(s) = x {
         Ok(s)
@@ -84,6 +92,7 @@ pub(super) fn as_text(x: &Value) -> Result<&str, E> {
         Err(E::OperandType)
     }
 }
+
 pub(super) fn push(out: &mut String, s: &str, m: &mut Meter<'_>) -> Result<(), E> {
     if out.len().saturating_add(s.len()) >= m.codec_limits().max_document_bytes {
         return Err(E::Limit("text bytes"));
@@ -93,11 +102,13 @@ pub(super) fn push(out: &mut String, s: &str, m: &mut Meter<'_>) -> Result<(), E
     out.push_str(s);
     Ok(())
 }
+
 pub(super) fn float(x: f64) -> Output {
     Ok(V::Present(Value::Float(
         htlk_executable::cbor::FiniteFloat::new(x).map_err(|_| E::OperandType)?,
     )))
 }
+
 pub(super) fn bytes<'a>(a: &'a [Arg], i: usize, m: &mut Meter<'_>) -> Result<&'a [u8], E> {
     match value(a, i)? {
         Value::Bytes(x) => {
@@ -107,24 +118,28 @@ pub(super) fn bytes<'a>(a: &'a [Arg], i: usize, m: &mut Meter<'_>) -> Result<&'a
         _ => Err(E::OperandType),
     }
 }
+
 pub(super) fn bounded(n: usize, m: &mut Meter<'_>) -> Result<(), E> {
     if n >= m.codec_limits().max_document_bytes {
         return Err(E::Limit("result bytes"));
     }
     m.charge(n as u64)
 }
+
 pub(super) fn truth(a: &[Arg], i: usize) -> Result<bool, E> {
     match value(a, i)? {
         Value::Bool(x) => Ok(*x),
         _ => Err(E::OperandType),
     }
 }
+
 pub(super) fn real(a: &[Arg], i: usize) -> Result<f64, E> {
     match value(a, i)? {
         Value::Float(x) => Ok(x.get()),
         _ => Err(E::OperandType),
     }
 }
+
 pub(super) fn text<'a>(a: &'a [Arg], i: usize, m: &mut Meter<'_>) -> Result<&'a str, E> {
     match value(a, i)? {
         Value::Text(x) => {
@@ -134,9 +149,11 @@ pub(super) fn text<'a>(a: &'a [Arg], i: usize, m: &mut Meter<'_>) -> Result<&'a 
         _ => Err(E::OperandType),
     }
 }
+
 pub(super) fn string(s: impl Into<String>) -> Output {
     Ok(V::Present(Value::Text(s.into())))
 }
+
 pub(super) fn kind(x: &Value) -> &'static str {
     match x {
         Value::Bool(_) => "boolean",
@@ -149,6 +166,7 @@ pub(super) fn kind(x: &Value) -> &'static str {
         Value::Null => "null",
     }
 }
+
 pub(super) struct Definition {
     pub name: &'static str,
     pub inputs: &'static [&'static str],
@@ -168,6 +186,7 @@ fn port(name: &str, vars: &mut BTreeSet<Identifier>, limits: &Limits) -> Result<
         required,
     ))
 }
+
 fn signature_kind(
     name: &str,
     vars: &mut BTreeSet<Identifier>,
@@ -200,6 +219,7 @@ fn signature_kind(
         _ => composite(name, vars, limits)?,
     })
 }
+
 fn composite(name: &str, vars: &mut BTreeSet<Identifier>, limits: &Limits) -> Result<K, Error> {
     let fields = match name {
         "pair" => [("first", "t"), ("second", "u")],
@@ -214,6 +234,7 @@ fn composite(name: &str, vars: &mut BTreeSet<Identifier>, limits: &Limits) -> Re
             .collect::<Result<_, Error>>()?,
     ))
 }
+
 fn container_type(
     other: &str,
     vars: &mut BTreeSet<Identifier>,
@@ -229,6 +250,7 @@ fn container_type(
         _ => Err(Error::FunctionCoverage),
     }
 }
+
 fn builtin(name: &str) -> Result<K, Error> {
     Ok(K::Builtin(match name {
         "integer" => P::Integer,
@@ -242,6 +264,7 @@ fn builtin(name: &str) -> Result<K, Error> {
         _ => return Err(Error::FunctionCoverage),
     }))
 }
+
 fn signature(def: &Definition, limits: &Limits) -> Result<FunctionSignature, Error> {
     let mut vars = BTreeSet::new();
     let parameters = def
@@ -275,6 +298,7 @@ fn implementation_hash(id: &str, source: &[u8]) -> Sha256 {
     }
     hash
 }
+
 pub(super) fn install(
     registry: &mut NativeRegistry,
     limits: &Limits,
@@ -330,15 +354,18 @@ pub(super) fn value(args: &[Arg], i: usize) -> Result<&Value, E> {
         _ => Err(E::OperandType),
     }
 }
+
 pub(super) fn integer(args: &[Arg], i: usize) -> Result<i64, E> {
     match value(args, i)? {
         Value::Integer(x) => Ok(*x),
         _ => Err(E::OperandType),
     }
 }
+
 pub(super) fn index(args: &[Arg], i: usize) -> Result<usize, E> {
     usize::try_from(integer(args, i)?).map_err(|_| E::InvalidProjection)
 }
+
 pub(super) fn array<'a>(
     args: &'a [Arg],
     i: usize,
@@ -352,15 +379,19 @@ pub(super) fn array<'a>(
         _ => Err(E::OperandType),
     }
 }
+
 pub(super) fn optional(item: Option<&Value>, meter: &mut Meter<'_>) -> Output {
     item.map_or(Ok(V::Absent), |v| Ok(V::Present(meter.copy_value(v)?)))
 }
+
 pub(super) fn boolean(value: bool) -> Output {
     Ok(V::Present(Value::Bool(value)))
 }
+
 pub(super) fn number(n: i64) -> Output {
     Ok(V::Present(Value::Integer(n)))
 }
+
 pub(super) fn compare(a: &Value, b: &Value) -> Result<std::cmp::Ordering, E> {
     match (a, b) {
         (Value::Integer(a), Value::Integer(b)) => Ok(a.cmp(b)),
@@ -375,6 +406,7 @@ pub(super) struct Items {
     values: Vec<Value>,
     bytes: usize,
 }
+
 impl Items {
     pub fn push(&mut self, value: &Value, meter: &mut Meter<'_>) -> Result<(), E> {
         let size = meter.inspect(value)?;
@@ -389,10 +421,12 @@ impl Items {
         self.values.push(value.clone());
         Ok(())
     }
+
     pub fn finish(self) -> Output {
         Ok(V::Present(Value::Array(self.values)))
     }
 }
+
 pub(super) fn collect<'a>(
     values: impl IntoIterator<Item = &'a Value>,
     meter: &mut Meter<'_>,

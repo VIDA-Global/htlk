@@ -1,5 +1,6 @@
 //! Reserve full result capacity before issuing a receiver-selected identity.
 use super::*;
+
 impl SqliteStore {
     /// Atomically assigns a random receiver ID to an already-admitted interaction.
     /// This must precede begin_mcp_work and sending CreateTaskResult. Redelivery of
@@ -31,6 +32,7 @@ impl SqliteStore {
         .await
     }
 }
+
 impl Receiver<'_> {
     fn create(
         &self,
@@ -48,6 +50,7 @@ impl Receiver<'_> {
         self.capacity(budget)?;
         self.insert(id, budget, &method, requested)
     }
+
     fn work(&self, id: Digest) -> Result<McpStoredInteraction, StoreError> {
         let work =
             interaction(self.tx, &self.owner, id, self.limits)?.ok_or(StoreError::Missing)?;
@@ -56,6 +59,7 @@ impl Receiver<'_> {
         }
         Ok(work)
     }
+
     fn existing(&self, id: Digest) -> Result<Option<McpReceivedTask>, StoreError> {
         let Self { tx, ref owner, now, .. } = *self;
         let existing: Option<String> = tx
@@ -74,6 +78,7 @@ impl Receiver<'_> {
         }
         Ok(None)
     }
+
     fn capacity(&self, budget: McpReceivedTaskLimits) -> Result<(), StoreError> {
         let Self { tx, ref owner, now, .. } = *self;
         checked_usage(tx, owner)?;
@@ -96,6 +101,7 @@ impl Receiver<'_> {
         }
         Ok(())
     }
+
     fn insert(
         &self,
         id: Digest,
@@ -131,6 +137,7 @@ impl Receiver<'_> {
         self.load(&task_id)
     }
 }
+
 fn augmentation(
     work: &McpStoredInteraction,
     budget: McpReceivedTaskLimits,
@@ -150,6 +157,7 @@ fn augmentation(
     let requested = ttl(fields, budget)?;
     Ok((method.clone(), requested))
 }
+
 fn ttl(fields: &Map, budget: McpReceivedTaskLimits) -> Result<u64, StoreError> {
     let params = map(field(fields, "params")?)?;
     let metadata = map(field(params, "task")?)?;

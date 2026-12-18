@@ -52,6 +52,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
     }
 });
 "#;
+
 fn doc(raw: &str) -> JsonDocument {
     JsonDocument::new(raw.as_bytes(), &Limits::default()).unwrap()
 }

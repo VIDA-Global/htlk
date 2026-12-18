@@ -30,10 +30,12 @@ use std::{
 use support::store::TestStore as SqliteStore;
 
 struct Policy;
+
 impl RuntimePolicy for Policy {
     fn authorize(&self, _: &HostContext, _: Authorization<'_>) -> Result<(), RuntimeFailure> {
         Ok(())
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -43,6 +45,7 @@ impl RuntimePolicy for Policy {
     ) -> Result<SecurityLabels, RuntimeFailure> {
         Ok(SecurityLabels::default())
     }
+
     fn mcp_policy(&self, _: &HostContext, _: &McpBinding) -> Result<McpPolicy, RuntimeFailure> {
         Ok(McpPolicy {
             result_labels: SecurityLabels::new(vec!["private-parent".into()], &Limits::default())
@@ -51,6 +54,7 @@ impl RuntimePolicy for Policy {
         })
     }
 }
+
 impl McpClientAuthorizer for Policy {
     fn authorize(
         &self,
@@ -67,18 +71,22 @@ impl McpClientAuthorizer for Policy {
         Ok(())
     }
 }
+
 struct Model {
     calls: AtomicUsize,
     origins: Mutex<Vec<McpOperationOrigin>>,
     related: AtomicUsize,
 }
+
 struct HttpTaskPeer(std::process::Child);
+
 impl Drop for HttpTaskPeer {
     fn drop(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
 }
+
 impl McpClientHandler for Model {
     fn handle<'a>(
         &'a self,
@@ -146,6 +154,7 @@ impl McpClientHandler for Model {
         })
     }
 }
+
 fn field<'a>(value: &'a Value, key: &str) -> &'a Value {
     let Value::Map(fields) = value else {
         panic!()

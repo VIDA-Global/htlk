@@ -130,6 +130,7 @@ codes! {
     Fenced => ("E_FENCED", "The result belongs to stale execution authority."),
     Invariant => ("E_INVARIANT", "Execution cannot satisfy a verified runtime invariant."),
 }
+
 impl fmt::Display for FailureCode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
@@ -146,6 +147,7 @@ pub enum FailureBoundary {
     /// A proposed output boundary.
     Output,
 }
+
 impl FailureCode {
     /// Discard protected details at the boundary, allocating the fixed message
     /// only on the failure path.
@@ -182,6 +184,7 @@ pub struct RuntimeFailure {
     code: FailureCode,
     message: String,
 }
+
 impl RuntimeFailure {
     pub(crate) fn from_store(error: crate::store::StoreError) -> Self {
         Self::new(error.code())
@@ -194,14 +197,17 @@ impl RuntimeFailure {
             message: code.message().into(),
         }
     }
+
     /// Stable machine-readable classification.
     pub const fn code(&self) -> FailureCode {
         self.code
     }
+
     /// Message frozen when the outcome is committed.
     pub fn message(&self) -> &str {
         &self.message
     }
+
     /// Produces exactly the graph-visible `code` and `message` fields.
     ///
     /// # Errors
@@ -217,6 +223,7 @@ impl RuntimeFailure {
             ("message".into(), Value::Text(self.message.clone())),
         ])?))
     }
+
     /// Reads a previously recorded redacted message without substituting a new
     /// deployment's message. Input must be trusted stored error metadata; ordinary
     /// application data does not acquire terminal-outcome authority by parsing it.
@@ -242,11 +249,13 @@ impl RuntimeFailure {
         })
     }
 }
+
 impl fmt::Display for RuntimeFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}: {}", self.code, self.message)
     }
 }
+
 impl std::error::Error for RuntimeFailure {}
 
 /// Runtime error-record conversion failure, without submitted contents.
@@ -260,6 +269,7 @@ pub enum FailureRecordError {
     /// Codec configuration or allocation failed.
     Codec(cbor::Error),
 }
+
 impl fmt::Display for FailureRecordError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -269,6 +279,7 @@ impl fmt::Display for FailureRecordError {
         }
     }
 }
+
 impl std::error::Error for FailureRecordError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
@@ -278,11 +289,13 @@ impl std::error::Error for FailureRecordError {
         }
     }
 }
+
 impl From<EncodingLimitError> for FailureRecordError {
     fn from(error: EncodingLimitError) -> Self {
         Self::Encoding(error)
     }
 }
+
 impl From<cbor::Error> for FailureRecordError {
     fn from(error: cbor::Error) -> Self {
         Self::Codec(error)

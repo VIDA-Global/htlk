@@ -1,6 +1,7 @@
 //! Exact-action approvals, checked again by the fenced owner.
 use super::*;
 use crate::records::SecurityLabels;
+
 impl Runtime {
     /// Resolves exact-action policy approval. Ordinary replies cannot call this
     /// disposition path or produce a graph-visible authority Boolean.
@@ -56,6 +57,7 @@ impl Runtime {
         };
         self.resolve_approval(wait_id, &wait, allow, command).await
     }
+
     async fn resolve_approval(
         &self,
         wait_id: WaitId,
@@ -81,6 +83,7 @@ impl Runtime {
         command.route_wait(self, wait_id).await
     }
 }
+
 fn decision(allow: bool) -> &'static str {
     if allow {
         "allow"
@@ -88,12 +91,14 @@ fn decision(allow: bool) -> &'static str {
         "deny"
     }
 }
+
 fn check_decision(wait: &StoredRecord, decision: &str) -> Result<(), RuntimeError> {
     if string(&wait.payload, "decision")? != decision {
         return Err(RuntimeError::failure(FailureCode::IdempotencyConflict));
     }
     Ok(())
 }
+
 pub(super) async fn apply(
     runtime: &Runtime,
     lease: &RunLease,
@@ -127,12 +132,14 @@ pub(super) async fn apply(
     .await?;
     Ok(response)
 }
+
 struct Approval {
     wait: StoredRecord,
     invocation: StoredRecord,
     id: WaitId,
     allow: bool,
 }
+
 impl Approval {
     fn writes(
         self,
@@ -198,6 +205,7 @@ async fn approved_wait(
     }
     Ok(wait)
 }
+
 async fn current(
     runtime: &Runtime,
     lease: &RunLease,
@@ -217,6 +225,7 @@ async fn current(
     }
     Ok(invocation)
 }
+
 fn disposition(
     runtime: &Runtime,
     command: &Command,
@@ -247,6 +256,7 @@ fn disposition(
     )?;
     Ok((payload, influence))
 }
+
 fn resolve(
     runtime: &Runtime,
     invocation: &StoredRecord,
@@ -290,6 +300,7 @@ fn resolve(
     )?;
     Ok(invocation_payload)
 }
+
 fn authorize_approval(
     runtime: &Runtime,
     context: &HostContext,

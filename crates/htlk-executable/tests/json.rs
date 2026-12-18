@@ -241,6 +241,7 @@ fn depth_exercise() {
         assert!(J::new(malformed.as_bytes(), &l).is_err());
     }
 }
+
 #[test]
 fn json_on_controlled_stacks() {
     const CHILD: &str = "HTLK_JSON_DEPTH_STACK";

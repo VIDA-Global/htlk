@@ -1,5 +1,6 @@
 //! Freeze the provider request and verify retry-stable deduplication.
 use super::*;
+
 struct Prepared {
     method: String,
     params: Value,
@@ -8,6 +9,7 @@ struct Prepared {
     dedup: Value,
     protocol_key: Value,
 }
+
 impl Call<'_> {
     pub(super) async fn prepare(
         &self,
@@ -41,6 +43,7 @@ impl Call<'_> {
         let payload = self.payload(number, &settings.effective, prepared)?;
         self.commit_prepared(attempt, number, payload).await
     }
+
     async fn commit_prepared(
         &self,
         attempt: AttemptId,
@@ -75,6 +78,7 @@ impl Call<'_> {
         .await?;
         Ok(true)
     }
+
     async fn freeze(&self) -> Result<Prepared, RuntimeError> {
         let Call {
             runtime,
@@ -104,6 +108,7 @@ impl Call<'_> {
             protocol_key,
         })
     }
+
     fn payload(
         &self,
         number: u64,
@@ -161,6 +166,7 @@ impl Call<'_> {
         Ok(payload)
     }
 }
+
 fn next_number(record: &StoredRecord) -> Result<u64, RuntimeError> {
     let number = match map(&record.payload)?.get("attempt_number") {
         None | Some(Value::Null) => 1,

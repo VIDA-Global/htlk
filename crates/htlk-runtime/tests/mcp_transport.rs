@@ -23,6 +23,7 @@ const DESCRIPTOR: &str =
 const RESULT: &str = r#"{"content":[],"structuredContent":{"answer":42}}"#;
 const UTF8_RESULT: &str =
     r#"{"content":[{"type":"text","text":"café"}],"structuredContent":{"answer":42}}"#;
+
 fn run_context() -> htlk_runtime::mcp::McpRunContext {
     let limits = Limits::default();
     htlk_runtime::mcp::McpRunContext {
@@ -32,6 +33,7 @@ fn run_context() -> htlk_runtime::mcp::McpRunContext {
         cancellation: Arc::new(htlk_runtime::mcp::McpCancellation::new()),
     }
 }
+
 fn binding(transport: McpTransport) -> McpBinding {
     let l = Limits::default();
     McpBinding::new(
@@ -55,6 +57,7 @@ fn binding(transport: McpTransport) -> McpBinding {
     )
     .unwrap()
 }
+
 fn request(max: usize) -> McpRequest {
     McpRequest {
         response_limits: Limits::default(),
@@ -177,6 +180,7 @@ fn stdio_reverse_requests_and_live_preflight_preserve_authority_and_not_sent_evi
         }
     });
 }
+
 fn initialize() -> &'static str {
     r#"{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"fixture","version":"1"}}"#
 }
@@ -188,6 +192,7 @@ struct HttpStep {
     result: String,
     new_session: Option<&'static str>,
 }
+
 fn lifecycle_peer(steps: Vec<HttpStep>) -> (String, std::thread::JoinHandle<()>) {
     // Process-wide offline preparation precedes the independent peer's I/O window.
     htlk_analyzer::mcp_schema_validators().unwrap();
@@ -588,6 +593,7 @@ fn http_peer(result: String, sse: bool) -> (String, std::thread::JoinHandle<()>,
     });
     (url, thread, sent)
 }
+
 #[test]
 fn sse_reverse_ping_is_answered_and_unadvertised_sampling_cannot_execute() {
     actix::System::new().block_on(async {
@@ -620,6 +626,7 @@ fn sse_reverse_ping_is_answered_and_unadvertised_sampling_cannot_execute() {
         }
     })
 }
+
 #[test]
 fn native_protocol_dedup_requires_explicit_compound_binding_support_and_sends_the_exact_key() {
     actix::System::new().block_on(async {
@@ -685,9 +692,11 @@ fn native_protocol_dedup_requires_explicit_compound_binding_support_and_sends_th
         peer.join().unwrap();
     })
 }
+
 fn http_response(socket: &mut TcpStream, status: &str, mime: &str, body: &str) {
     write!(socket,"HTTP/1.1 {status}\r\nContent-Type: {mime}\r\nMcp-Session-Id: test-session\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
 }
+
 #[test]
 fn http_json_and_sse_preserve_frozen_requests_and_validate_raw_ingress() {
     actix::System::new().block_on(async {
@@ -788,6 +797,7 @@ fn hostile_http_framing_and_rpc_envelopes_never_claim_received_completion() {
         }
     });
 }
+
 #[test]
 fn live_http_connection_reports_correlated_errors_and_cancels_the_actual_request() {
     actix::System::new().block_on(async {
@@ -834,6 +844,7 @@ fn live_http_connection_reports_correlated_errors_and_cancels_the_actual_request
         }
     })
 }
+
 #[test]
 fn full_response_depth_limit_is_enforced_on_the_live_connection() {
     actix::System::new().block_on(async {
@@ -865,6 +876,7 @@ fn full_response_depth_limit_is_enforced_on_the_live_connection() {
         peer.join().unwrap();
     })
 }
+
 #[cfg(unix)]
 #[test]
 fn stdio_negotiates_pages_checks_identity_and_bounds_raw_lines() {
@@ -893,6 +905,7 @@ fn stdio_negotiates_pages_checks_identity_and_bounds_raw_lines() {
         }
     })
 }
+
 #[cfg(unix)]
 #[test]
 fn stdio_cancellation_keeps_the_reader_live_for_the_correlated_completion() {

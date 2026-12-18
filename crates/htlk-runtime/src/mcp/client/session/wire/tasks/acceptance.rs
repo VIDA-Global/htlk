@@ -2,12 +2,14 @@
 use super::*;
 use crate::mcp::client::interactions::Target;
 use crate::store::McpReceiverSession;
+
 struct Delivery<'a> {
     persistence: &'a McpClientPersistence,
     server: Digest,
     session: Digest,
     task: &'a str,
 }
+
 impl Wire {
     pub(in crate::mcp::client::session::wire) fn replay_task_acceptance(
         self: &Arc<Self>,
@@ -94,6 +96,7 @@ impl Wire {
         };
         self.deliver_acceptance(&raw, delivery).await
     }
+
     async fn deliver_acceptance(
         &self,
         raw: &[u8],
@@ -118,6 +121,7 @@ impl Wire {
         }
         Err(fail(FailureCode::McpTransport))
     }
+
     async fn mark_acceptance(
         &self,
         delivery: &Delivery<'_>,

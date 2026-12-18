@@ -3,6 +3,7 @@ use super::*;
 #[cfg(all(test, feature = "sqlite"))]
 mod tests;
 use crate::store::McpStoredSession;
+
 impl Supervisor {
     pub(super) async fn open(&self, request: Opening) -> Result<Arc<Wire>, RuntimeFailure> {
         let Opening {
@@ -37,6 +38,7 @@ impl Supervisor {
         }
         result
     }
+
     fn entry(
         &self,
         key: SessionKey,
@@ -76,6 +78,7 @@ impl Supervisor {
             .clone();
         Ok((entry, created))
     }
+
     fn watch(&self, key: SessionKey, entry: SessionEntry) {
         let registry = self.registry.clone();
         let shutdown = self.stop.clone();
@@ -95,6 +98,7 @@ impl Supervisor {
             }
         });
     }
+
     async fn initialize(
         &self,
         request: Opening,
@@ -128,6 +132,7 @@ impl Supervisor {
             },
         }
     }
+
     async fn epoch(
         &self,
         owner: &McpOwner,
@@ -143,6 +148,7 @@ impl Supervisor {
             .map(Some)
             .map_err(RuntimeFailure::from_store)
     }
+
     fn start(
         &self,
         request: Opening,
@@ -170,6 +176,7 @@ impl Supervisor {
         registry.wires.push(wire.clone());
         Ok(wire)
     }
+
     fn track(&self, wire: &Arc<Wire>) {
         let cleanup_registry = self.registry.clone();
         let tracked = wire.clone();
@@ -183,6 +190,7 @@ impl Supervisor {
         });
     }
 }
+
 impl RegistryState {
     fn fence(&mut self, owner: &McpOwner, maximum: usize) -> Result<(), RuntimeFailure> {
         if self

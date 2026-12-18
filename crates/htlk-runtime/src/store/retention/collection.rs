@@ -1,6 +1,7 @@
 //! Reclaim only unprotected blobs from a bounded digest page.
 use super::*;
 use std::collections::BTreeSet;
+
 impl SqliteStore {
     pub(crate) async fn collect_garbage(
         &self,
@@ -36,7 +37,9 @@ impl SqliteStore {
             .map_err(StoreError::from_worker)
     }
 }
+
 type Blobs = BTreeSet<Digest>;
+
 fn page(
     tx: &rusqlite::Transaction<'_>,
     after: Option<String>,
@@ -52,6 +55,7 @@ fn page(
     }
     Ok(candidates)
 }
+
 fn references(
     tx: &rusqlite::Transaction<'_>,
     candidates: &Blobs,
@@ -75,6 +79,7 @@ fn references(
     }
     Ok((found, retained))
 }
+
 fn remove(
     tx: &rusqlite::Transaction<'_>,
     candidates: Blobs,

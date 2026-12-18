@@ -1,5 +1,6 @@
 //! Fence installation against sequence changes and adopt outstanding reservations.
 use super::*;
+
 impl Mount<'_> {
     pub(super) async fn install(self) -> Result<Value, RuntimeError> {
         let Attempt {
@@ -33,6 +34,7 @@ impl Mount<'_> {
         self.commit(writes).await?;
         Ok(response)
     }
+
     fn artifacts(&self, writes: &mut Vec<RecordWrite>) -> Result<(), RuntimeError> {
         let runtime = self.attempt.runtime;
         for artifact in &self.selection.artifacts {
@@ -46,6 +48,7 @@ impl Mount<'_> {
         }
         Ok(())
     }
+
     async fn reply(&self, close: &CloseWait) -> Result<Vec<RecordWrite>, RuntimeError> {
         let Attempt {
             runtime, lease, command, ..
@@ -77,6 +80,7 @@ impl Mount<'_> {
             host::reply_writes(runtime, lease, &reply, close.wait_id, &close.value).await?;
         Ok(reply_writes)
     }
+
     fn history(&self) -> Result<RecordWrite, RuntimeError> {
         let Attempt { header, new, .. } = *self.attempt;
         let Previous { id, generation, .. } = self.previous;
@@ -103,6 +107,7 @@ impl Mount<'_> {
             true,
         ))
     }
+
     async fn commit(self, writes: Vec<RecordWrite>) -> Result<(), RuntimeError> {
         let Attempt {
             runtime,
@@ -151,6 +156,7 @@ impl Mount<'_> {
         Ok(())
     }
 }
+
 async fn ancestry_usage(
     runtime: &Runtime,
     lease: &RunLease,
@@ -195,6 +201,7 @@ async fn ancestry_usage(
     }
     Ok(writes)
 }
+
 async fn prior_usage(
     runtime: &Runtime,
     lease: &RunLease,

@@ -26,7 +26,9 @@ mod registration;
 mod state;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
+
 struct Database(PathBuf);
+
 impl Database {
     fn new() -> Self {
         Self(std::env::temp_dir().join(format!(
@@ -35,10 +37,12 @@ impl Database {
             NEXT.fetch_add(1, Ordering::Relaxed),
         )))
     }
+
     fn connect(&self) -> Db {
         connect(&self.0)
     }
 }
+
 impl Drop for Database {
     fn drop(&mut self) {
         for suffix in ["", "-wal", "-shm"] {
@@ -46,21 +50,26 @@ impl Drop for Database {
         }
     }
 }
+
 fn connect(path: &PathBuf) -> Db {
     let db = Db::open(path).unwrap();
     db.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
     db.pragma_update(None, "foreign_keys", true).unwrap();
     db
 }
+
 fn doc(raw: &str) -> JsonDocument {
     JsonDocument::new(raw.as_bytes(), &Limits::default()).unwrap()
 }
+
 fn labels(value: &str) -> SecurityLabels {
     SecurityLabels::new(vec![value.into()], &Limits::default()).unwrap()
 }
+
 fn request(id: &str) -> McpUrlRequest {
     McpUrlRequest::from_params(doc(&format!(r#"{{"mode":"url","elicitationId":"{id}","url":"https://mcp.example.test/flow?opaque=protected","message":"private explanation","_meta":{{"private":"original-metadata"}}}}"#)).value(), &Limits::default()).unwrap()
 }
+
 fn required(raw: &str) -> McpUrlRequiredError {
     McpUrlRequiredError::parse(
         &McpRpcError::from_bytes(raw.as_bytes(), &Limits::default()).unwrap(),
@@ -70,17 +79,20 @@ fn required(raw: &str) -> McpUrlRequiredError {
     .unwrap()
     .unwrap()
 }
+
 fn required_one() -> McpUrlRequiredError {
     required(
         r#"{ "code" : -32042, "message":"private original outcome", "data":{"elicitations":[{"mode":"url","elicitationId":"needed","url":"https://mcp.example.test/flow?opaque=protected","message":"private explanation","_meta":{"private":"original-metadata"}}],"private":"opaque original error metadata"} }"#,
     )
 }
+
 struct Fixture {
     path: Database,
     owner: McpOwner,
     server: Digest,
     session: Digest,
 }
+
 impl Fixture {
     fn new() -> Self {
         let path = Database::new();
@@ -105,6 +117,7 @@ impl Fixture {
             session,
         }
     }
+
     fn scope(&self) -> state::Scope<'_> {
         state::Scope {
             owner: &self.owner,
@@ -112,6 +125,7 @@ impl Fixture {
             session: self.session,
         }
     }
+
     fn register(&self, request: &McpUrlRequest) -> Digest {
         let mut db = self.path.connect();
         let tx = db
@@ -134,6 +148,7 @@ impl Fixture {
         tx.commit().unwrap();
         id
     }
+
     fn record_error(&self, required: &McpUrlRequiredError, rpc: &McpRequestId) -> Vec<Digest> {
         let mut db = self.path.connect();
         let tx = db

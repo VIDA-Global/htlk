@@ -56,6 +56,7 @@ pub(crate) fn parse(
         declarations,
     })
 }
+
 struct Parser {
     tokens: Vec<Located<Token>>,
     pos: usize,
@@ -64,6 +65,7 @@ struct Parser {
     depth: usize,
     max_depth: usize,
 }
+
 impl Parser {
     fn import(&mut self) -> Result<Located<(String, String)>> {
         let start = self.span();
@@ -75,6 +77,7 @@ impl Parser {
             span: self.finish(start),
         })
     }
+
     fn span(&self) -> SourceSpan {
         self.tokens
             .get(self.pos)
@@ -85,6 +88,7 @@ impl Parser {
                 end_byte: self.len,
             })
     }
+
     fn finish(&self, mut s: SourceSpan) -> SourceSpan {
         s.end_byte = self
             .tokens
@@ -92,18 +96,22 @@ impl Parser {
             .map_or(s.end_byte, |t| t.span.end_byte);
         s
     }
+
     fn error(&self, m: &str) -> crate::CompilationFailure {
         let s = self.span();
         at(m, s.source, s.start_byte, s.end_byte)
     }
+
     fn duplicate(&self, m: &str) -> crate::CompilationFailure {
         let mut e = self.error(m);
         e.diagnostics[0].code = "C_DUPLICATE".into();
         e
     }
+
     fn is(&self, s: &str) -> bool {
         matches!(self.tokens.get(self.pos).map(|t|&t.value),Some(Token::Word(w)|Token::Symbol(w)) if w==s)
     }
+
     fn eat(&mut self, s: &str) -> bool {
         if self.is(s) {
             self.pos += 1;
@@ -112,6 +120,7 @@ impl Parser {
             false
         }
     }
+
     fn expect(&mut self, s: &str) -> Result<()> {
         if self.eat(s) {
             Ok(())
@@ -119,6 +128,7 @@ impl Parser {
             Err(self.error(&format!("expected {s}")))
         }
     }
+
     fn word(&mut self) -> Result<String> {
         if let Some(Located {
             value: Token::Word(s), ..
@@ -131,6 +141,7 @@ impl Parser {
             Err(self.error("expected name"))
         }
     }
+
     fn identifier(&mut self) -> Result<String> {
         let span = self.span();
         let s = self.word()?;
@@ -144,6 +155,7 @@ impl Parser {
         })?;
         Ok(s)
     }
+
     fn name(&mut self) -> Result<String> {
         let mut s = self.word()?;
         self.dotted_parts(Self::word, |part| {
@@ -152,6 +164,7 @@ impl Parser {
         })?;
         Ok(s)
     }
+
     fn dotted_parts(
         &mut self,
         read: fn(&mut Self) -> Result<String>,
@@ -169,6 +182,7 @@ impl Parser {
         }
         Ok(())
     }
+
     fn string(&mut self) -> Result<String> {
         if let Some(Located {
             value: Token::String(s), ..
@@ -181,6 +195,7 @@ impl Parser {
             Err(self.error("expected string literal"))
         }
     }
+
     fn integer(&mut self) -> Result<i64> {
         if let Some(Located {
             value: Token::Number(s), ..
@@ -195,6 +210,7 @@ impl Parser {
             Err(self.error("expected integer"))
         }
     }
+
     fn template(&mut self) -> Result<String> {
         if let Some(Located {
             value: Token::TripleString(s),
@@ -208,6 +224,7 @@ impl Parser {
             self.string()
         }
     }
+
     fn key(&mut self) -> Result<String> {
         if matches!(
             self.tokens.get(self.pos).map(|t| &t.value),
@@ -218,6 +235,7 @@ impl Parser {
             self.identifier()
         }
     }
+
     fn enter(&mut self) -> Result<()> {
         self.depth += 1;
         if self.depth > self.max_depth {
@@ -243,6 +261,7 @@ impl Parser {
         }
         Ok(items)
     }
+
     fn declaration(&mut self) -> Result<Decl> {
         let start = self.span();
         let exported = self.eat("export");
@@ -264,6 +283,7 @@ impl Parser {
             span: self.finish(start),
         })
     }
+
     fn declaration_kind(&mut self, kind: &str) -> Result<DeclKind> {
         match kind {
             "type" => {
@@ -278,6 +298,7 @@ impl Parser {
             _ => Err(self.error("expected declaration")),
         }
     }
+
     fn prompt(&mut self) -> Result<DeclKind> {
         let params = if self.eat("(") {
             Some(self.sequence(")", |p| {
@@ -291,6 +312,7 @@ impl Parser {
         self.expect("=")?;
         Ok(DeclKind::Prompt(params, self.template()?))
     }
+
     fn library(&mut self, namespace: &str) -> Result<DeclKind> {
         let id = self.library_target(namespace)?;
         let mut m = self.library_members()?;
@@ -305,6 +327,7 @@ impl Parser {
             None => DeclKind::Standard(version, digest),
         })
     }
+
     fn library_target(&mut self, namespace: &str) -> Result<Option<String>> {
         for token in ["=", namespace, "."] {
             self.expect(token)?;
@@ -319,6 +342,7 @@ impl Parser {
         self.expect("{")?;
         Ok(id)
     }
+
     fn library_members(&mut self) -> Result<BTreeMap<String, String>> {
         let mut m = BTreeMap::new();
         while !self.eat("}") {

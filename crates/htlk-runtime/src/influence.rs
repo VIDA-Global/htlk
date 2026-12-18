@@ -28,6 +28,7 @@ pub struct ReferenceInfluence {
     /// Protected causal invocation/location, when available.
     pub cause: Option<FailureCause>,
 }
+
 /// Frozen coordinator metadata accompanying a data context. Base labels cover
 /// enclosing admission/control influence even when an expression reads no value.
 #[derive(Clone, Debug, Default)]
@@ -39,6 +40,7 @@ pub struct InfluenceEnvironment {
     /// Every potentially evaluated direct-child outcome.
     pub outcomes: BTreeMap<Identifier, ReferenceInfluence>,
 }
+
 /// Checked value/error together with immutable actual-read influence and causes.
 #[derive(Debug)]
 pub struct InfluencedEvaluation {
@@ -50,6 +52,7 @@ pub struct InfluencedEvaluation {
     /// Protected causal links read by this evaluation.
     pub causes: Vec<FailureCause>,
 }
+
 /// Native evaluation error or the exact stored authorization/invariant failure.
 #[derive(Debug)]
 pub enum InfluencedError {
@@ -58,6 +61,7 @@ pub enum InfluencedError {
     /// Trusted policy denied an actual read, or required metadata was missing.
     Failure(RuntimeFailure),
 }
+
 impl InfluencedError {
     /// Stable public classification, preserving operational errors as errors.
     pub fn code(&self) -> FailureCode {
@@ -69,6 +73,7 @@ impl InfluencedError {
         }
     }
 }
+
 impl fmt::Display for InfluencedError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -77,6 +82,7 @@ impl fmt::Display for InfluencedError {
         }
     }
 }
+
 impl std::error::Error for InfluencedError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
@@ -85,6 +91,7 @@ impl std::error::Error for InfluencedError {
         }
     }
 }
+
 #[derive(Default)]
 struct Trace {
     references: BTreeSet<ValueReference>,
@@ -93,6 +100,7 @@ struct Trace {
     causes: Vec<FailureCause>,
     failure: Option<RuntimeFailure>,
 }
+
 /// An actual-read adapter. Use `evaluate` to retain policy failures and protection
 /// on both successful and failed results. It forwards schema/callback mechanisms
 /// and does not alter lazy expression ordering or expose new capabilities.
@@ -103,6 +111,7 @@ pub struct InfluenceContext<'a, C> {
     limits: &'a Limits,
     trace: RefCell<Trace>,
 }
+
 impl InfluenceEnvironment {
     fn account_references(
         &self,
@@ -124,6 +133,7 @@ impl InfluenceEnvironment {
         Ok(())
     }
 }
+
 impl<'a, C: EvaluationContext> InfluenceContext<'a, C> {
     /// Binds trusted frozen protection and read authorization to an existing data
     /// context. Per-reference metadata is touched only when that reference is read.
@@ -151,6 +161,7 @@ impl<'a, C: EvaluationContext> InfluenceContext<'a, C> {
             trace: RefCell::new(Trace::default()),
         })
     }
+
     /// Evaluates an admitted authored site, retaining actual-read protection even
     /// on failure/pending/absence. Each call starts a fresh influence trace.
     ///
@@ -180,6 +191,7 @@ impl<'a, C: EvaluationContext> InfluenceContext<'a, C> {
             causes: trace.causes.clone(),
         })
     }
+
     fn read(&self, influence: Option<&ReferenceInfluence>) -> bool {
         let Some(influence) = influence else {
             self.fail(RuntimeFailure::new(FailureCode::Invariant));
@@ -205,6 +217,7 @@ impl<'a, C: EvaluationContext> InfluenceContext<'a, C> {
         }
         true
     }
+
     fn fail(&self, failure: RuntimeFailure) {
         let mut trace = self.trace.borrow_mut();
         if trace.failure.is_none() {
@@ -212,10 +225,12 @@ impl<'a, C: EvaluationContext> InfluenceContext<'a, C> {
         }
     }
 }
+
 impl<C: EvaluationContext> EvaluationContext for InfluenceContext<'_, C> {
     fn standard_category(&self, digest: Digest) -> Option<&str> {
         self.inner.standard_category(digest)
     }
+
     fn resolve(
         &self,
         reference: &ValueReference,
@@ -231,6 +246,7 @@ impl<C: EvaluationContext> EvaluationContext for InfluenceContext<'_, C> {
         }
         self.inner.resolve(reference, path, meter)
     }
+
     fn outcome(&self, node: &Identifier) -> Option<&EvaluationOutcome> {
         let first = self.trace.borrow_mut().outcomes.insert(node.clone());
         if first && !self.read(self.environment.outcomes.get(node)) {
@@ -241,9 +257,11 @@ impl<C: EvaluationContext> EvaluationContext for InfluenceContext<'_, C> {
         }
         self.inner.outcome(node)
     }
+
     fn template(&self, digest: &Digest) -> Option<&PromptTemplate> {
         self.inner.template(digest)
     }
+
     fn check_result(
         &self,
         expression: &Expression,
@@ -252,6 +270,7 @@ impl<C: EvaluationContext> EvaluationContext for InfluenceContext<'_, C> {
     ) -> Result<(), EvaluationError> {
         self.inner.check_result(expression, value, meter)
     }
+
     fn project(
         &self,
         origin: &Expression,
@@ -261,6 +280,7 @@ impl<C: EvaluationContext> EvaluationContext for InfluenceContext<'_, C> {
     ) -> Result<EvaluationValue, EvaluationError> {
         self.inner.project(origin, value, path, meter)
     }
+
     fn call(
         &self,
         library: Digest,
@@ -270,6 +290,7 @@ impl<C: EvaluationContext> EvaluationContext for InfluenceContext<'_, C> {
     ) -> Result<EvaluationValue, EvaluationError> {
         self.inner.call(library, name, args, meter)
     }
+
     fn call_at(
         &self,
         expression: &Expression,
@@ -280,6 +301,7 @@ impl<C: EvaluationContext> EvaluationContext for InfluenceContext<'_, C> {
     ) -> Result<EvaluationValue, EvaluationError> {
         self.inner.call_at(expression, library, name, args, meter)
     }
+
     fn call_typed(
         &self,
         expression: &Expression,
@@ -289,6 +311,7 @@ impl<C: EvaluationContext> EvaluationContext for InfluenceContext<'_, C> {
     ) -> Result<EvaluationValue, EvaluationError> {
         self.inner.call_typed(expression, boundary, args, meter)
     }
+
     fn call_callback(
         &self,
         callback: &ExpressionCallbackType,
@@ -297,6 +320,7 @@ impl<C: EvaluationContext> EvaluationContext for InfluenceContext<'_, C> {
     ) -> Result<EvaluationValue, EvaluationError> {
         self.inner.call_callback(callback, args, meter)
     }
+
     fn call_callback_typed(
         &self,
         callback: &ExpressionCallbackType,

@@ -19,6 +19,7 @@ fn field<'a>(value: &'a Value, key: &str) -> &'a Value {
     };
     map.get(key).unwrap()
 }
+
 fn json(text: &str) -> Value {
     JsonDocument::new(text.as_bytes(), &Limits::default())
         .unwrap()

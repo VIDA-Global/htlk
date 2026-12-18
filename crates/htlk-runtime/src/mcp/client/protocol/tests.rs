@@ -4,6 +4,7 @@ use McpClientValidationError::*;
 mod history;
 
 struct NoDispatch;
+
 impl McpClientHandler for NoDispatch {
     fn handle<'a>(
         &'a self,
@@ -13,6 +14,7 @@ impl McpClientHandler for NoDispatch {
         panic!("protocol admission must not invoke the handler")
     }
 }
+
 fn config(services: &[McpClientService]) -> Result<McpClientConfig, RuntimeFailure> {
     let handler: Arc<dyn McpClientHandler> = Arc::new(NoDispatch);
     McpClientConfig::new(
@@ -21,9 +23,11 @@ fn config(services: &[McpClientService]) -> Result<McpClientConfig, RuntimeFailu
         None,
     )
 }
+
 fn doc(json: &str) -> JsonDocument {
     JsonDocument::new(json.as_bytes(), &Limits::default()).unwrap()
 }
+
 fn request(method: &str, params: &str) -> JsonDocument {
     doc(&format!(
         r#"{{"jsonrpc":"2.0","id":1,"method":"{method}","params":{params}}}"#

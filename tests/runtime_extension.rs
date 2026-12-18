@@ -53,11 +53,14 @@ const ADDED: &str = r#"
         }
     }
 "#;
+
 struct Policy;
+
 impl RuntimePolicy for Policy {
     fn authorize(&self, _: &HostContext, _: Authorization<'_>) -> Result<(), RuntimeFailure> {
         Ok(())
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -68,15 +71,19 @@ impl RuntimePolicy for Policy {
         Ok(SecurityLabels::default())
     }
 }
+
 struct Clock;
+
 impl CoordinatorClock for Clock {
     fn now_ms(&self) -> Result<i64, RuntimeFailure> {
         Ok(1000)
     }
 }
+
 fn endpoint(graph: JoinOperand, port: &str) -> JoinEndpoint {
     JoinEndpoint { graph, port: port.into() }
 }
+
 async fn open_wait(
     runtime: &Runtime,
     caller: &HostContext,
@@ -92,6 +99,7 @@ async fn open_wait(
     }
     panic!("wait did not open")
 }
+
 async fn terminal(
     runtime: &Runtime,
     caller: &HostContext,
@@ -107,6 +115,7 @@ async fn terminal(
     }
     panic!("run did not settle")
 }
+
 #[test]
 fn repeated_joins_preserve_prior_history_and_stale_requests_cannot_close_a_window() {
     actix::System::new().block_on(async {
@@ -265,11 +274,13 @@ fn repeated_joins_preserve_prior_history_and_stale_requests_cannot_close_a_windo
         engine.shutdown().await.unwrap();
     })
 }
+
 struct HeldAdapter {
     descriptors: BTreeMap<Digest, JsonDocument>,
     sent: AtomicUsize,
     release: AtomicBool,
 }
+
 impl McpAdapter for HeldAdapter {
     fn descriptor<'a>(
         &'a self,
@@ -279,6 +290,7 @@ impl McpAdapter for HeldAdapter {
     ) -> McpFuture<'a, JsonDocument> {
         Box::pin(async move { Ok(self.descriptors[&b.descriptor()].clone()) })
     }
+
     fn invoke<'a>(
         &'a self,
         _: &'a McpBinding,
@@ -294,6 +306,7 @@ impl McpAdapter for HeldAdapter {
         })
     }
 }
+
 #[test]
 fn inflight_dispatch_keeps_identity_and_new_ancestry_adopts_and_releases_its_reservations() {
     actix::System::new().block_on(async {
@@ -318,6 +331,7 @@ fn inflight_dispatch_keeps_identity_and_new_ancestry_adopts_and_releases_its_res
         engine.shutdown().await.unwrap();
     })
 }
+
 #[test]
 fn compiler_join_mounts_either_operand_and_closes_planning_wait_atomically() {
     actix::System::new().block_on(async {

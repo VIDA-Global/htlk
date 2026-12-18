@@ -30,11 +30,13 @@ use std::{
 use support::store::TestStore as SqliteStore;
 
 struct Clock(AtomicI64);
+
 impl CoordinatorClock for Clock {
     fn now_ms(&self) -> Result<i64, RuntimeFailure> {
         Ok(self.0.load(Ordering::SeqCst))
     }
 }
+
 type PolicyHook = Mutex<Option<Box<dyn FnOnce() + Send>>>;
 
 fn run_hook(hook: &PolicyHook) {
@@ -54,6 +56,7 @@ struct Policy {
     on_mcp_policy: PolicyHook,
     read_at: AtomicI64,
 }
+
 impl RuntimePolicy for Policy {
     fn authorize(&self, _: &HostContext, action: Authorization<'_>) -> Result<(), RuntimeFailure> {
         if matches!(action, Authorization::ReadArtifact { .. }) {
@@ -64,6 +67,7 @@ impl RuntimePolicy for Policy {
         }
         Ok(())
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -73,6 +77,7 @@ impl RuntimePolicy for Policy {
     ) -> Result<SecurityLabels, RuntimeFailure> {
         Ok(SecurityLabels::default())
     }
+
     fn reply_labels(
         &self,
         _: &HostContext,
@@ -87,6 +92,7 @@ impl RuntimePolicy for Policy {
         }
         Ok(SecurityLabels::default())
     }
+
     fn approval_labels(
         &self,
         _: &HostContext,
@@ -105,6 +111,7 @@ impl RuntimePolicy for Policy {
         }
         Ok(SecurityLabels::default())
     }
+
     fn mcp_policy(&self, _: &HostContext, _: &McpBinding) -> Result<McpPolicy, RuntimeFailure> {
         run_hook(&self.on_mcp_policy);
         let mode = self.mode.load(Ordering::SeqCst);
@@ -116,6 +123,7 @@ impl RuntimePolicy for Policy {
         })
     }
 }
+
 struct Adapter {
     descriptors: BTreeMap<Digest, JsonDocument>,
     raw: Vec<u8>,
@@ -123,6 +131,7 @@ struct Adapter {
     hold: AtomicBool,
     release: AtomicBool,
 }
+
 impl McpAdapter for Adapter {
     fn descriptor<'a>(
         &'a self,
@@ -132,6 +141,7 @@ impl McpAdapter for Adapter {
     ) -> McpFuture<'a, JsonDocument> {
         Box::pin(async move { Ok(self.descriptors[&binding.descriptor()].clone()) })
     }
+
     fn invoke<'a>(
         &'a self,
         _: &'a McpBinding,
@@ -147,6 +157,7 @@ impl McpAdapter for Adapter {
         })
     }
 }
+
 struct Harness {
     compiler: Compiler,
     runtime: Arc<Runtime>,
@@ -156,6 +167,7 @@ struct Harness {
     caller: HostContext,
     fingerprint: Digest,
 }
+
 impl Harness {
     async fn new(source: &str, steps: u64, raw: Vec<u8>) -> Self {
         let (base, mut registry) = support::native_compiler_with_timeouts(10000, 10000);
@@ -226,6 +238,7 @@ impl Harness {
             fingerprint: graph.fingerprint,
         }
     }
+
     fn launch(&self) -> ExecutionEngine {
         ExecutionEngine::launch(
             self.runtime.clone(),
@@ -236,6 +249,7 @@ impl Harness {
         )
         .unwrap()
     }
+
     async fn start(&self, inputs: BTreeMap<Identifier, InputValue>) -> RunId {
         self.runtime
             .start_run(&self.caller, self.fingerprint, &inputs, "start", None)
@@ -243,6 +257,7 @@ impl Harness {
             .unwrap()
             .run_id
     }
+
     async fn observe(&self, run: &RunId, predicate: impl Fn(&RunView) -> bool) -> RunView {
         for _ in 0..2000 {
             if let Ok(view) = self.runtime.inspect_run(&self.caller, run).await
@@ -255,6 +270,7 @@ impl Harness {
         panic!("run did not reach expected observation")
     }
 }
+
 const TOOL: &str = r#"ir_version="0.1" graph test.tool { inputs={} outputs={value=json} nodes{args=eval(json,{query="q"}) work=call(mcp.tool("research","lookup")){retry{max_attempts=2 on=["MCP_DECLARED_CONTRACT"] backoff_ms=[0]}}} edges{edge args{from=args.outputs.value to=work.inputs.arguments}edge value{from=work.outputs.value to=outputs.value}}}"#;
 
 #[test]

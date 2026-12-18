@@ -1,5 +1,6 @@
 //! Attribute a callback without resetting an ambiguous ancestor or extending its deadline.
 use super::*;
+
 pub(super) struct Scope {
     pub(super) token: Arc<McpCancellation>,
     pub(super) deadline: Instant,
@@ -8,6 +9,7 @@ pub(super) struct Scope {
     parent_work: Option<Arc<McpHostWorkReceipt>>,
     attribution: McpAttribution,
 }
+
 impl Wire {
     pub(super) fn scope(
         &self,
@@ -71,6 +73,7 @@ impl Wire {
             attribution,
         })
     }
+
     pub(super) fn context(
         &self,
         scope: Scope,
@@ -127,6 +130,7 @@ impl Wire {
         }
         Ok(context)
     }
+
     fn check_operation(&self, operation: Option<&McpAttemptContext>) -> Result<(), RuntimeFailure> {
         if let Some(operation) = operation
             && (operation.server
@@ -141,6 +145,7 @@ impl Wire {
         Ok(())
     }
 }
+
 fn serialized(pending: &Pending) -> Result<Option<McpRequestId>, RuntimeFailure> {
     if pending.len() == 1 {
         return Ok(pending.keys().next().cloned());

@@ -1,6 +1,7 @@
 //! Expose changed keys only after checking the run's current protection.
 use super::*;
 use crate::store::JournalEntry;
+
 impl Runtime {
     /// Inspects committed audit summaries without exposing raw parameters/results.
     /// Stable sequence checks and complete current protection prevent torn history.
@@ -37,6 +38,7 @@ impl Runtime {
         Err(RuntimeError::failure(FailureCode::Fenced))
     }
 }
+
 fn summary(entry: JournalEntry) -> Result<HistoryEntry, RuntimeError> {
     let changed_records = changes(&entry)?;
     Ok(HistoryEntry {
@@ -48,6 +50,7 @@ fn summary(entry: JournalEntry) -> Result<HistoryEntry, RuntimeError> {
         changed_records,
     })
 }
+
 fn changes(entry: &JournalEntry) -> Result<Vec<RecordKey>, RuntimeError> {
     let body = event_body(entry);
     if let Some(Value::Array(body)) = body
@@ -57,6 +60,7 @@ fn changes(entry: &JournalEntry) -> Result<Vec<RecordKey>, RuntimeError> {
     }
     Ok(Vec::new())
 }
+
 fn event_body(entry: &JournalEntry) -> Option<&Value> {
     match entry.event {
         JournalEvent::RecordsCommitted => match &entry.payload {
@@ -71,6 +75,7 @@ fn event_body(entry: &JournalEntry) -> Option<&Value> {
         _ => None,
     }
 }
+
 fn changed_key(write: &Value) -> Result<RecordKey, RuntimeError> {
     let Value::Array(write) = write else {
         return Err(err());

@@ -1,5 +1,6 @@
 //! Commit the final tombstone, header sequence and expiry event together.
 use super::*;
+
 impl SqliteStore {
     pub(crate) async fn expire_artifact(
         &self,
@@ -31,6 +32,7 @@ impl SqliteStore {
             .map_err(StoreError::from_worker)
     }
 }
+
 fn eligible(
     tx: &rusqlite::Transaction<'_>,
     id: ArtifactId,
@@ -46,6 +48,7 @@ fn eligible(
     }
     Ok(Some((header, now)))
 }
+
 fn origin(
     tx: &rusqlite::Transaction<'_>,
     id: ArtifactId,
@@ -59,6 +62,7 @@ fn origin(
     let run = RunId::new(source, limits).map_err(StoreError::corrupt)?;
     load_header(tx, &run)
 }
+
 fn tombstone_write(
     metadata: &ArtifactMetadata,
     now: i64,
@@ -88,6 +92,7 @@ fn tombstone_write(
     };
     Ok(write)
 }
+
 fn publish(
     tx: &rusqlite::Transaction<'_>,
     header: &RunHeader,

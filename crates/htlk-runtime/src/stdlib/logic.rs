@@ -16,6 +16,7 @@ library!("htlk.logic","logic.rs",
     count_true(list_boolean) -> integer = |a,_,m| number(count(a,m,true)? as i64);
     count_false(list_boolean) -> integer = |a,_,m| number(count(a,m,false)? as i64);
 );
+
 fn count(a: &[Arg], m: &mut Meter<'_>, target: bool) -> Result<usize, E> {
     Ok(array(a, 0, m)?
         .iter()

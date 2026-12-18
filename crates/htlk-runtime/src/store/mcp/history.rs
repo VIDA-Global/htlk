@@ -1,5 +1,6 @@
 //! Validate run-linked interactions in bounded pages under one snapshot.
 use super::*;
+
 impl SqliteStore {
     pub(crate) async fn run_client_metadata(
         &self,
@@ -13,6 +14,7 @@ impl SqliteStore {
             .await
             .map_err(StoreError::from_worker)
     }
+
     pub(crate) async fn validate_run_mcp_interactions(
         &self,
         run_id: &RunId,
@@ -42,6 +44,7 @@ impl SqliteStore {
         }).await.map_err(StoreError::from_worker)
     }
 }
+
 fn run_owner(tx: &Db, run_id: &RunId, limits: &Limits) -> Result<McpOwner, StoreError> {
     let header = load_header(tx, run_id)?;
     let scope: Vec<u8> = tx.query_row(
@@ -62,6 +65,7 @@ fn run_owner(tx: &Db, run_id: &RunId, limits: &Limits) -> Result<McpOwner, Store
     .map_err(StoreError::corrupt)?;
     Ok(owner)
 }
+
 fn validate_page(
     tx: &Db,
     owner: &McpOwner,
@@ -85,6 +89,7 @@ fn validate_page(
     }
     Ok(last)
 }
+
 fn page_query(after: Option<&str>) -> &'static str {
     // Keep the continuation an indexed range. The first page must also see
     // malformed empty keys, which cannot serve as an exclusive lower bound.
@@ -97,6 +102,7 @@ fn page_query(after: Option<&str>) -> &'static str {
         },
     }
 }
+
 pub(in crate::store) fn run_metadata(
     db: &Db,
     run: &RunId,
@@ -124,6 +130,7 @@ pub(in crate::store) fn run_metadata(
     }
     Ok((ids, labels))
 }
+
 fn merge_labels(
     labels: SecurityLabels,
     bytes: &[u8],

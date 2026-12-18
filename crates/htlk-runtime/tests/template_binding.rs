@@ -3,6 +3,7 @@ use htlk_executable::{cbor::Limits, digest::Digest, *};
 use htlk_runtime::*;
 
 struct Custom(PromptTemplate);
+
 impl EvaluationContext for Custom {
     fn resolve(
         &self,
@@ -12,13 +13,16 @@ impl EvaluationContext for Custom {
     ) -> Result<EvaluationValue, EvaluationError> {
         Err(EvaluationError::UnknownReference)
     }
+
     fn outcome(&self, _: &Identifier) -> Option<&EvaluationOutcome> {
         None
     }
+
     fn template(&self, _: &Digest) -> Option<&PromptTemplate> {
         Some(&self.0)
     }
 }
+
 #[test]
 fn malformed_templates_fail_before_registration_or_rendering() {
     let limits = Limits::default();

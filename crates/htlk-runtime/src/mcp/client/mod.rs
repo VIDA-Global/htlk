@@ -122,6 +122,7 @@ pub struct McpOwner {
     generation: i64,
     key: Digest,
 }
+
 impl McpOwner {
     /// Creates an owner with a positive generation and bounded nonempty name.
     /// The stable key excludes generation so takeover cannot reset work identity.
@@ -157,23 +158,28 @@ impl McpOwner {
             key,
         })
     }
+
     /// Authenticated principal supplied by the embedding host.
     pub fn host(&self) -> &HostContext {
         &self.host
     }
+
     /// Run or host namespace and exact name.
     pub fn scope(&self) -> &McpOwnerScope {
         &self.scope
     }
+
     /// Current ownership generation, independently checked at commit.
     pub fn generation(&self) -> i64 {
         self.generation
     }
+
     /// Stable principal/namespace/name identity, excluding ownership generation.
     pub fn key(&self) -> Digest {
         self.key
     }
 }
+
 impl fmt::Debug for McpOwner {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("McpOwner")
@@ -255,6 +261,7 @@ pub enum McpRequestId {
     /// Exact string identity (including the valid empty string).
     String(String),
 }
+
 impl McpRequestId {
     /// Validates a parsed ID without coercing its type.
     ///
@@ -267,6 +274,7 @@ impl McpRequestId {
             _ => Err(fail(FailureCode::McpProtocol)),
         }
     }
+
     /// Original protocol representation.
     pub fn to_value(&self) -> Value {
         match self {
@@ -283,6 +291,7 @@ pub struct McpRpcError {
     document: JsonDocument,
     original: Vec<u8>,
 }
+
 impl McpRpcError {
     /// Validates an exact error object while preserving its structured data.
     ///
@@ -292,6 +301,7 @@ impl McpRpcError {
         let original = document.as_bytes().to_vec();
         Self::checked(document, original)
     }
+
     /// Validates and preserves exact original error-object bytes before JSON
     /// normalization. Remote text and data remain protected evidence.
     ///
@@ -302,6 +312,7 @@ impl McpRpcError {
             JsonDocument::new(bytes, limits).map_err(FailureCode::McpProtocol.redact())?;
         Self::checked(document, bytes.to_vec())
     }
+
     fn checked(document: JsonDocument, original: Vec<u8>) -> Result<Self, RuntimeFailure> {
         let map = super::as_map(document.value())?;
         let Some(Value::Integer(code)) = map.get("code") else {
@@ -316,19 +327,23 @@ impl McpRpcError {
             original,
         })
     }
+
     /// Numeric JSON-RPC error code.
     pub fn code(&self) -> i64 {
         self.code
     }
+
     /// Exact protected error document, including optional data.
     pub fn document(&self) -> &JsonDocument {
         &self.document
     }
+
     /// Exact protected error-object bytes, distinct from canonical JSON identity.
     pub fn as_bytes(&self) -> &[u8] {
         &self.original
     }
 }
+
 impl fmt::Debug for McpRpcError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("McpRpcError")
@@ -360,6 +375,7 @@ pub struct McpTiming {
     /// Task cancellation poll.
     pub task_poll: Duration,
 }
+
 impl Default for McpTiming {
     fn default() -> Self {
         Self {
@@ -375,6 +391,7 @@ impl Default for McpTiming {
         }
     }
 }
+
 impl McpTiming {
     fn valid(&self) -> bool {
         let now = std::time::Instant::now();
@@ -395,6 +412,7 @@ impl McpTiming {
             && self.drain <= self.shutdown
     }
 }
+
 /// Finite cumulative and instantaneous limits for one client session. Configuration
 /// validates these before allocating channels or starting processes.
 #[derive(Clone, Debug)]
@@ -433,6 +451,7 @@ pub struct McpClientLimits {
     /// Maximum local cooperative cancellation grace.
     pub cancellation_grace_ms: u64,
 }
+
 /// Transport, graph task and cleanup budgets for one client.
 #[derive(Clone, Debug)]
 pub struct McpClientOptions {
@@ -463,6 +482,7 @@ pub struct McpClientOptions {
     /// Bearer challenge parsing limits.
     pub oauth: auth::OAuthLimits,
 }
+
 impl Default for McpClientOptions {
     fn default() -> Self {
         Self {
@@ -482,6 +502,7 @@ impl Default for McpClientOptions {
         }
     }
 }
+
 impl Default for McpClientLimits {
     fn default() -> Self {
         Self {
@@ -501,6 +522,7 @@ impl Default for McpClientLimits {
         }
     }
 }
+
 impl McpClientOptions {
     fn validate(&self) -> Result<(), RuntimeFailure> {
         let counts = [
@@ -531,6 +553,7 @@ impl McpClientOptions {
         Ok(())
     }
 }
+
 impl McpClientLimits {
     /// Checks positive, representable bounds and consistent reservations.
     ///
@@ -539,6 +562,7 @@ impl McpClientLimits {
     pub fn validate(&self) -> Result<(), RuntimeFailure> {
         self.validate_with(&McpClientOptions::default())
     }
+
     fn validate_with(&self, options: &McpClientOptions) -> Result<(), RuntimeFailure> {
         options.validate()?;
         let channels = [
@@ -577,6 +601,7 @@ impl McpClientLimits {
         }
         self.check_durations(options.graph_task_poll_ms)
     }
+
     fn check_durations(&self, graph_task_poll_ms: u64) -> Result<(), RuntimeFailure> {
         for ms in [
             self.timeout_ms,
@@ -629,6 +654,7 @@ pub enum McpWorkDelivery {
     /// The underlying operation completed, successfully or with a known error.
     Completed,
 }
+
 impl McpWorkDelivery {
     /// Stable private journal spelling.
     pub const fn as_str(self) -> &'static str {
@@ -638,6 +664,7 @@ impl McpWorkDelivery {
             Self::Completed => "completed",
         }
     }
+
     /// Reads a known spelling without granting meaning to unknown states.
     pub fn parse(value: &str) -> Option<Self> {
         match value {
@@ -672,6 +699,7 @@ pub struct McpUsage {
     /// Protected provider operation identifier, if known.
     pub provider_operation_id: Option<String>,
 }
+
 impl McpUsage {
     /// Checks and encodes a bounded private usage receipt. This does not advertise
     /// hard token/cost enforcement or turn provider hints into trusted metering.
@@ -730,6 +758,7 @@ pub struct McpServiceOutcome {
     /// unions this with the original context; a handler cannot remove protection.
     pub labels: crate::records::SecurityLabels,
 }
+
 impl McpServiceOutcome {
     /// Reports known completed work with a protocol-success result.
     pub fn completed(result: JsonDocument) -> Self {
@@ -740,6 +769,7 @@ impl McpServiceOutcome {
             labels: Default::default(),
         }
     }
+
     /// Reports an error and explicit underlying work delivery evidence.
     pub fn failure(delivery: McpWorkDelivery, error: McpRpcError) -> Self {
         Self {
@@ -750,6 +780,7 @@ impl McpServiceOutcome {
         }
     }
 }
+
 impl fmt::Debug for McpServiceOutcome {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("McpServiceOutcome")
@@ -815,6 +846,7 @@ pub struct McpClientPersistence {
     store: crate::store::Store,
     clock: Arc<dyn crate::clock::CoordinatorClock>,
 }
+
 impl McpClientPersistence {
     /// Links the existing trusted store and clock without opening any connection.
     pub fn new(
@@ -826,6 +858,7 @@ impl McpClientPersistence {
             clock,
         }
     }
+
     /// Acquires an explicit host-session namespace under the authenticated host.
     /// Existing live ownership cannot be overwritten, including by the same caller.
     ///
@@ -843,6 +876,7 @@ impl McpClientPersistence {
             .await
             .map_err(RuntimeFailure::from_store)
     }
+
     /// Renews a live host owner; the generation and outstanding accounting persist.
     ///
     /// # Errors
@@ -854,6 +888,7 @@ impl McpClientPersistence {
             .await
             .map_err(RuntimeFailure::from_store)
     }
+
     /// Releases host ownership after its transports have stopped. Work evidence
     /// persists; a later acquisition gets a higher generation.
     ///
@@ -865,6 +900,7 @@ impl McpClientPersistence {
             .await
             .map_err(RuntimeFailure::from_store)
     }
+
     fn lease_times(&self, lease_ms: u64) -> Result<(i64, i64), RuntimeFailure> {
         super::valid_timeout(lease_ms)?;
         let now = self.clock.now_ms()?;
@@ -873,6 +909,7 @@ impl McpClientPersistence {
             .ok_or_else(FailureCode::Profile.on_missing())?;
         Ok((now, expires))
     }
+
     async fn validate(&self, owner: &McpOwner) -> Result<(), RuntimeFailure> {
         self.store
             .validate_mcp_owner(owner, self.clock.now_ms()?)
@@ -899,7 +936,9 @@ pub struct McpClientConfig {
     task_receiver: Option<McpTaskReceiverSettings>,
     graph_tasks: McpGraphTaskPolicy,
 }
+
 type Handlers = BTreeMap<McpClientService, Arc<dyn McpClientHandler>>;
+
 fn check_handlers(handlers: &Handlers) -> Result<(), RuntimeFailure> {
     use McpClientService::*;
     let has = |s| handlers.contains_key(&s);
@@ -911,6 +950,7 @@ fn check_handlers(handlers: &Handlers) -> Result<(), RuntimeFailure> {
     }
     Ok(())
 }
+
 fn extensions(
     handlers: &Handlers,
     services: [(McpClientService, &str); 2],
@@ -925,6 +965,7 @@ fn extensions(
         Map::try_from_entries(entries).map_err(FailureCode::Profile.redact())?,
     ))
 }
+
 fn capabilities(handlers: &Handlers) -> Result<JsonDocument, RuntimeFailure> {
     use McpClientService::*;
     let has = |s| handlers.contains_key(&s);
@@ -960,6 +1001,7 @@ fn capabilities(handlers: &Handlers) -> Result<JsonDocument, RuntimeFailure> {
     .map_err(FailureCode::Profile.redact())?;
     Ok(capabilities)
 }
+
 impl McpClientConfig {
     /// Freezes a checked service registry and derives its protocol capabilities.
     ///
@@ -972,6 +1014,7 @@ impl McpClientConfig {
     ) -> Result<Self, RuntimeFailure> {
         Self::with_options(limits, handlers, events, McpClientOptions::default())
     }
+
     /// Freezes a registry with explicit transport and graph task budgets.
     ///
     /// # Errors
@@ -1000,26 +1043,32 @@ impl McpClientConfig {
             graph_tasks: McpGraphTaskPolicy::Reject,
         })
     }
+
     /// Checked transport and graph task budgets.
     pub fn options(&self) -> &McpClientOptions {
         &self.options
     }
+
     /// Checked immutable resource bounds.
     pub fn limits(&self) -> &McpClientLimits {
         &self.limits
     }
+
     /// Exact client capability object derived from installed services.
     pub fn capabilities(&self) -> &JsonDocument {
         &self.capabilities
     }
+
     /// Borrows an explicitly installed service implementation.
     pub fn handler(&self, service: McpClientService) -> Option<&Arc<dyn McpClientHandler>> {
         self.handlers.get(&service)
     }
+
     /// Borrows the host event consumer, when installed.
     pub fn event_handler(&self) -> Option<&Arc<dyn McpEventHandler>> {
         self.events.as_ref()
     }
+
     /// Selects whether to open the optional idle HTTP GET stream. This does not
     /// disable reception on request-associated streams or on stdio. Hosts that
     /// subscribe to idle events must leave this enabled.
@@ -1027,6 +1076,7 @@ impl McpClientConfig {
         self.listen_for_events = enabled;
         self
     }
+
     /// Uses durable owner leases and store-scoped epoch identities. Host owners
     /// must first be acquired through this persistence service. Run owners are
     /// checked against the runtime's actual persisted ownership and principal.
@@ -1034,12 +1084,14 @@ impl McpClientConfig {
         self.persistence = Some(persistence);
         self
     }
+
     /// Installs current host authorization/classification for client interactions.
     /// Effectful services require both this policy and durable persistence.
     pub fn with_authorizer(mut self, authorizer: Arc<dyn McpClientAuthorizer>) -> Self {
         self.authorizer = Some(authorizer);
         self
     }
+
     /// Installs the durable experimental receiving task service and derives its
     /// capabilities from installed handlers. Persistence and authorization must
     /// already be configured. Configuration is rechecked when the client starts.
@@ -1068,6 +1120,7 @@ impl McpClientConfig {
         self.task_receiver = Some(settings);
         Ok(self)
     }
+
     /// Freezes deployment task selection for graph tools. Install persistence
     /// first, sharing the runtime's real store and clock; no syntax or authored
     /// argument is changed by this policy.
@@ -1084,10 +1137,12 @@ impl McpClientConfig {
         self.graph_tasks = policy;
         Ok(self)
     }
+
     /// Immutable native graph task selection used before operation admission.
     pub fn graph_task_policy(&self) -> McpGraphTaskPolicy {
         self.graph_tasks
     }
+
     /// Installs host-managed exact-server/resource/principal credentials for every
     /// HTTP request, including control POSTs, SSE GET/resumption and DELETE.
     /// Static Authorization headers cannot be combined with this provider. Stdio
@@ -1099,6 +1154,7 @@ impl McpClientConfig {
         self.credentials = Some(provider);
         self
     }
+
     /// Watches the latest protected authentication concern across clients using
     /// this configuration. Sequence gaps expose overwritten concerns; this bounded
     /// monitor is not an audit archive. Subscribe before open to observe failures

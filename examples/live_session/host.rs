@@ -18,6 +18,7 @@ use std::{
 };
 
 pub(super) type Grant = Arc<Mutex<Option<(String, Digest)>>>;
+
 pub(super) struct Policy {
     pub deployment: String,
     pub grant: Grant,

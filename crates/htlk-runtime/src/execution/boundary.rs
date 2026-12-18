@@ -15,6 +15,7 @@ pub(super) enum Boundary {
     Input,
     Output,
 }
+
 impl Boundary {
     fn failure_boundary(self) -> FailureBoundary {
         match self {
@@ -23,11 +24,14 @@ impl Boundary {
         }
     }
 }
+
 pub(super) struct ValidationFailure {
     pub primary: RuntimeFailure,
     pub diagnostics: Vec<(Identifier, RuntimeFailure)>,
 }
+
 pub(super) type SelectionValidation = Result<InputManifest, ValidationFailure>;
+
 struct ValidatedArtifact {
     metadata: ArtifactMetadata,
     validation: Result<(), RuntimeFailure>,
@@ -144,6 +148,7 @@ struct Selection<'a> {
     first: Option<RuntimeFailure>,
     diagnostics: Vec<(Identifier, RuntimeFailure)>,
 }
+
 impl<'a> Selection<'a> {
     fn record(
         &mut self,
@@ -166,6 +171,7 @@ impl<'a> Selection<'a> {
         }
         Ok(())
     }
+
     fn value(
         &mut self,
         name: &Identifier,
@@ -191,6 +197,7 @@ impl<'a> Selection<'a> {
         ));
         self.extra.push(edge_labels);
     }
+
     fn diagnose(&mut self, name: &Identifier, failure: &RuntimeFailure) {
         self.first.get_or_insert_with(|| failure.clone());
         self.diagnostics.push((name.clone(), failure.clone()));

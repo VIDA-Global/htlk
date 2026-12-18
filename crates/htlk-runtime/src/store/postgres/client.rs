@@ -24,6 +24,7 @@ pub(crate) enum Error {
     CommitWarning,
     Protocol(postgres::Error),
 }
+
 impl Error {
     pub(crate) fn known_commit_rollback(&self) -> bool {
         match self {
@@ -36,6 +37,7 @@ impl Error {
         }
     }
 }
+
 impl From<postgres::Error> for Error {
     fn from(error: postgres::Error) -> Self {
         Self::Protocol(error)
@@ -50,6 +52,7 @@ pub(crate) struct Client {
     deadline: Cell<Option<Instant>>,
     closed: Cell<bool>,
 }
+
 impl Client {
     pub(crate) fn connect(
         options: tokio_postgres::Config,
@@ -76,15 +79,18 @@ impl Client {
             closed: Cell::new(false),
         })
     }
+
     pub(crate) fn set_deadline(&self, deadline: Option<Instant>) {
         self.deadline.set(deadline);
     }
+
     fn drive<T>(
         &self,
         future: impl Future<Output = Result<T, postgres::Error>>,
     ) -> Result<T, Error> {
         self.drive_ordered(future, false)
     }
+
     fn drive_ordered<T>(
         &self,
         future: impl Future<Output = Result<T, postgres::Error>>,
@@ -125,12 +131,14 @@ impl Client {
             },
         }
     }
+
     pub(crate) fn abort(&self) {
         self.closed.set(true);
         // Drop the socket, including buffered responses. Nothing can subsequently
         // drain an uncertain completion and turn this connection reusable.
         self.protocol.borrow_mut().take();
     }
+
     pub(crate) fn commit(&self) -> Result<(), Error> {
         // Some driver methods (notably prepare) finish before ReadyForQuery. An
         // empty simple query fences all preceding responses/notices before opening
@@ -145,15 +153,19 @@ impl Client {
         }
         result
     }
+
     pub(crate) fn batch_execute(&self, sql: &str) -> Result<(), Error> {
         self.drive(self.inner.batch_execute(sql))
     }
+
     pub(crate) fn prepare(&self, sql: &str) -> Result<Statement, Error> {
         self.drive(self.inner.prepare(sql))
     }
+
     pub(crate) fn prepare_typed(&self, sql: &str, types: &[Type]) -> Result<Statement, Error> {
         self.drive(self.inner.prepare_typed(sql, types))
     }
+
     pub(crate) fn query_one<T: ToStatement + ?Sized>(
         &self,
         sql: &T,
@@ -161,6 +173,7 @@ impl Client {
     ) -> Result<Row, Error> {
         self.drive(self.inner.query_one(sql, params))
     }
+
     pub(crate) fn query_opt<T: ToStatement + ?Sized>(
         &self,
         sql: &T,
@@ -168,6 +181,7 @@ impl Client {
     ) -> Result<Option<Row>, Error> {
         self.drive(self.inner.query_opt(sql, params))
     }
+
     pub(crate) fn query<T: ToStatement + ?Sized>(
         &self,
         sql: &T,
@@ -175,6 +189,7 @@ impl Client {
     ) -> Result<Vec<Row>, Error> {
         self.drive(self.inner.query(sql, params))
     }
+
     pub(crate) fn execute<T: ToStatement + ?Sized>(
         &self,
         sql: &T,
@@ -191,6 +206,7 @@ fn commit_result<T>(result: Result<T, postgres::Error>, warning: bool) -> Result
         result.map_err(Error::Protocol)
     }
 }
+
 async fn ordered<T>(
     protocol: &mut Protocol,
     future: impl Future<Output = Result<T, postgres::Error>>,
@@ -238,6 +254,7 @@ async fn ordered<T>(
     })
     .await
 }
+
 fn commit_warning(message: AsyncMessage) -> bool {
     let AsyncMessage::Notice(notice) = message else {
         return false;

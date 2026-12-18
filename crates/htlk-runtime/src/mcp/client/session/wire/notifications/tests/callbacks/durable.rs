@@ -2,6 +2,7 @@ use super::*;
 use crate::{clock::CoordinatorClock, store::SqliteStore};
 
 struct Clock;
+
 impl CoordinatorClock for Clock {
     fn now_ms(&self) -> Result<i64, RuntimeFailure> {
         Ok(1000)

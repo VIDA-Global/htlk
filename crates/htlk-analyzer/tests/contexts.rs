@@ -4,12 +4,15 @@ use ExpressionKind as K;
 use ValueReference as R;
 use htlk_analyzer::*;
 use htlk_executable::{cbor::Limits, digest::Digest, *};
+
 fn make(kind: K) -> Expression {
     Expression::new(kind, &Limits::default()).unwrap()
 }
+
 fn truth() -> Expression {
     Expression::literal(ScalarLiteral::Boolean(true))
 }
+
 fn ports(name: &str) -> PortTable {
     PortTable::new(
         vec![(
@@ -20,6 +23,7 @@ fn ports(name: &str) -> PortTable {
     )
     .unwrap()
 }
+
 fn verify(
     fields: ScopeFields,
     role: ScopeContext,
@@ -28,6 +32,7 @@ fn verify(
     let scope = Scope::new(fields, &l).unwrap();
     verify_definition(&scope, role)
 }
+
 fn verify_definition(
     scope: &Scope,
     role: ScopeContext,
@@ -50,6 +55,7 @@ fn verify_definition(
         limits: &l,
     })
 }
+
 #[test]
 fn context_matrix_is_enforced_through_nested_expressions() {
     let l = Limits::default();
@@ -122,6 +128,7 @@ fn context_matrix_is_enforced_through_nested_expressions() {
         }
     }
 }
+
 #[test]
 fn semantic_diagnostics_explain_permissions_and_slot_coverage_without_names() {
     use std::error::Error as _;
@@ -176,6 +183,7 @@ fn semantic_diagnostics_explain_permissions_and_slot_coverage_without_names() {
         assert!(!format!("{error} {error:?}").contains("secret"));
     }
 }
+
 #[test]
 fn local_endpoint_membership_is_checked_even_for_false_guards() {
     let good = ScopeFields {
@@ -237,6 +245,7 @@ fn local_endpoint_membership_is_checked_even_for_false_guards() {
         ScopeVerificationErrorKind::Graph(GraphRecordError::UnknownEndpoint("destination input"))
     ));
 }
+
 #[test]
 fn loop_role_contracts_and_initializer_membership_are_semantic() {
     let body = ScopeFields {
@@ -299,6 +308,7 @@ fn loop_role_contracts_and_initializer_membership_are_semantic() {
         ))
     ));
 }
+
 #[test]
 fn one_definition_has_stable_bytes_and_identity_across_role_analysis() {
     let limits = Limits::default();
@@ -374,6 +384,7 @@ fn carried_and_next_endpoints_check_role_before_declared_membership() {
         );
     }
 }
+
 #[test]
 fn node_contract_contexts_are_analyzed_at_their_actual_site() {
     let l = Limits::default();
@@ -417,6 +428,7 @@ fn node_contract_contexts_are_analyzed_at_their_actual_site() {
         );
     }
 }
+
 #[test]
 fn undeclared_generic_variables_are_rejected_in_parameters_and_results() {
     let l = Limits::default();

@@ -11,6 +11,7 @@ mod tests;
 /// Exact protocol progress identity. Integer and string tokens never alias.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct McpProgressToken(McpRequestId);
+
 impl fmt::Debug for McpProgressToken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.0 {
@@ -22,20 +23,24 @@ impl fmt::Debug for McpProgressToken {
         }
     }
 }
+
 impl McpProgressToken {
     /// Constructs an integer token; bounded protocol encoding independently checks
     /// the JSON safe-integer range before dispatch.
     pub fn integer(value: i64) -> Self {
         Self(McpRequestId::Integer(value))
     }
+
     /// Constructs an exact string token, including the valid empty string.
     pub fn string(value: String) -> Self {
         Self(McpRequestId::String(value))
     }
+
     /// Preserves the original wire type without coercion.
     pub fn to_value(&self) -> Value {
         self.0.to_value()
     }
+
     pub(crate) fn from_value(value: &Value) -> Result<Self, RuntimeFailure> {
         Ok(Self(McpRequestId::from_value(value)?))
     }
@@ -50,6 +55,7 @@ pub struct McpProgress {
     total: Option<f64>,
     message: Option<String>,
 }
+
 impl fmt::Debug for McpProgress {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("McpProgress")
@@ -60,6 +66,7 @@ impl fmt::Debug for McpProgress {
             .finish()
     }
 }
+
 impl McpProgress {
     /// Checks numeric and bounded pinned notification shape before construction.
     ///
@@ -89,22 +96,27 @@ impl McpProgress {
             .map_err(FailureCode::Input.redact())?;
         Ok(result)
     }
+
     /// Exact integer/string token.
     pub fn token(&self) -> &McpProgressToken {
         &self.token
     }
+
     /// Last reported completed work; it never proves operation completion.
     pub fn progress(&self) -> f64 {
         self.progress
     }
+
     /// Last known total, absent when unknown.
     pub fn total(&self) -> Option<f64> {
         self.total
     }
+
     /// Optional protected server/host message.
     pub fn message(&self) -> Option<&str> {
         self.message.as_deref()
     }
+
     pub(crate) fn params(&self) -> Result<Value, RuntimeFailure> {
         let mut fields = vec![
             ("progressToken".into(), self.token.to_value()),
@@ -126,15 +138,18 @@ impl McpProgress {
             Map::try_from_entries(fields).map_err(FailureCode::Input.redact())?,
         ))
     }
+
     pub(crate) fn envelope(&self, limits: &Limits) -> Result<JsonDocument, RuntimeFailure> {
         envelope("notifications/progress", self.params()?, limits)
     }
+
     pub(crate) fn parse(document: &JsonDocument, limits: &Limits) -> Result<Self, RuntimeFailure> {
         validate_mcp_message(McpMessageKind::ProgressNotification, document, limits)
             .map_err(FailureCode::McpProtocol.redact())?;
         let params = as_map(get(as_map(document.value())?, "params")?)?;
         Self::from_params(params)
     }
+
     fn from_params(params: &Map) -> Result<Self, RuntimeFailure> {
         let token = McpProgressToken::from_value(get(params, "progressToken")?)?;
         let (progress, total) = progress_bounds(params)?;
@@ -151,6 +166,7 @@ impl McpProgress {
         })
     }
 }
+
 fn progress_bounds(params: &Map) -> Result<(f64, Option<f64>), RuntimeFailure> {
     let number = |v: &Value| match v {
         Value::Integer(n) => Ok(*n as f64),
@@ -181,6 +197,7 @@ pub enum McpResourceUpdateState {
     /// Failed or overlapping operations leave remote state uncertain.
     Uncertain,
 }
+
 /// Catalog category invalidated by the protocol notification.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum McpCatalogChanged {
@@ -191,6 +208,7 @@ pub enum McpCatalogChanged {
     /// Resource and resource-template inventories share this invalidation.
     ResourcesAndTemplates,
 }
+
 /// Explicit non-authoritative disposition for a recognized but inadmissible event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum McpNotificationIgnored {
@@ -207,6 +225,7 @@ pub enum McpNotificationIgnored {
     /// The owning request was cancelled or its absolute deadline elapsed.
     ExpiredProgress,
 }
+
 /// Dedicated notification observation, accompanying the protected original params.
 #[derive(Clone)]
 pub enum McpNotification {
@@ -240,6 +259,7 @@ pub enum McpNotification {
     /// Recognized notification explicitly ignored without dispatch or acquisition.
     Ignored(McpNotificationIgnored),
 }
+
 impl fmt::Debug for McpNotification {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -274,6 +294,7 @@ pub struct McpNotificationReply {
 }
 
 type ProgressSend = dyn Fn(McpProgress) -> McpFuture<'static, McpNotificationReply> + Send + Sync;
+
 /// Opaque live callback progress capability. The dispatcher binds it to the exact
 /// admitted incoming request, token, epoch, cancellation, and absolute deadline.
 #[derive(Clone)]
@@ -281,11 +302,13 @@ pub struct McpProgressReporter {
     pub(crate) token: McpProgressToken,
     pub(crate) send: Arc<ProgressSend>,
 }
+
 impl McpProgressReporter {
     /// Original requesting peer's exact progress token.
     pub fn token(&self) -> &McpProgressToken {
         &self.token
     }
+
     /// Sends monotonic bounded progress on the I/O owner. Clones share the same
     /// admission cursor. Progress never extends callback or parent deadlines.
     ///
@@ -321,6 +344,7 @@ pub(crate) struct ProgressCursor {
     last: Option<f64>,
     total: Option<f64>,
 }
+
 impl ProgressCursor {
     pub(crate) fn admit(&mut self, update: &mut McpProgress) -> bool {
         if self.last.is_some_and(|last| update.progress <= last)
@@ -337,6 +361,7 @@ impl ProgressCursor {
         true
     }
 }
+
 pub(crate) fn request_token(params: &Value) -> Result<Option<McpProgressToken>, RuntimeFailure> {
     let params = as_map(params)?;
     let Some(meta) = params.get("_meta") else {
@@ -347,6 +372,7 @@ pub(crate) fn request_token(params: &Value) -> Result<Option<McpProgressToken>, 
         .map(McpProgressToken::from_value)
         .transpose()
 }
+
 pub(crate) fn envelope(
     method: &str,
     params: Value,
@@ -362,6 +388,7 @@ pub(crate) fn envelope(
     )
     .map_err(FailureCode::Input.redact())
 }
+
 pub(crate) fn logging_level(value: &Value) -> Result<McpLoggingLevel, RuntimeFailure> {
     use McpLoggingLevel::*;
     let Value::Text(level) = value else {

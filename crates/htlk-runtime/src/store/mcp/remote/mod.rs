@@ -9,6 +9,7 @@ mod outcomes;
 mod records;
 pub use intent::McpRemoteTaskIntent;
 use records::remote_record;
+
 /// The durable epoch, compound server and caller's logical creation key.
 #[derive(Clone, Copy, Debug)]
 pub struct McpRemoteTaskAddress {
@@ -19,6 +20,7 @@ pub struct McpRemoteTaskAddress {
     /// Logical key before owner and server namespacing.
     pub key: Digest,
 }
+
 impl McpRemoteTaskAddress {
     fn scoped(self, owner: &McpOwner, now_ms: i64, limits: &Limits) -> Result<Self, StoreError> {
         timestamp(now_ms)?;
@@ -28,6 +30,7 @@ impl McpRemoteTaskAddress {
         })
     }
 }
+
 struct Remote<'a> {
     row_bytes: usize,
     tx: &'a Db,
@@ -36,11 +39,13 @@ struct Remote<'a> {
     now: i64,
     limits: &'a Limits,
 }
+
 impl Remote<'_> {
     fn record(&self) -> Result<McpRemoteTaskRecord, StoreError> {
         let McpRemoteTaskAddress { session, server, key } = self.address;
         remote_record(self.tx, self.owner, session, server, key, self.limits)
     }
+
     fn log(&self, kind: &str) -> Result<(), StoreError> {
         remote_bytes(self.tx, self.owner, self.limits, self.row_bytes)?;
         Event {
@@ -52,6 +57,7 @@ impl Remote<'_> {
         .append(self.tx, self.owner, self.limits)
     }
 }
+
 /// Retained remote task attribution, independently bound to actual session authority.
 #[derive(Clone)]
 pub struct McpRemoteTaskRecord {
@@ -77,6 +83,7 @@ pub struct McpRemoteTaskRecord {
     /// Exact error rejecting the original creating RPC, never a deferred result.
     pub create_error: Option<Vec<u8>>,
 }
+
 impl fmt::Debug for McpRemoteTaskRecord {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("McpRemoteTaskRecord")
@@ -86,6 +93,7 @@ impl fmt::Debug for McpRemoteTaskRecord {
             .finish_non_exhaustive()
     }
 }
+
 impl SqliteStore {
     async fn remote_write<T: Send + 'static>(
         &self,
@@ -115,6 +123,7 @@ impl SqliteStore {
             .await
             .map_err(StoreError::from_worker)
     }
+
     /// Reads protected creation evidence without dispatch or restoration. Historical
     /// evidence remains readable after transport closure; callers must authorize
     /// it just like interaction history. This grants no new epoch attribution.
@@ -134,6 +143,7 @@ impl SqliteStore {
             remote_record(db,&owner,session.parse().map_err(|_|StoreError::Corrupt)?,server,key,&limits)
         }).await.map_err(StoreError::from_worker)
     }
+
     /// Resolves explicit task metadata in this exact epoch. No last-active-operation
     /// guess is used. Session/owner generation, server, TTL and deadline are checked.
     ///
@@ -168,6 +178,7 @@ impl SqliteStore {
             .map_err(StoreError::from_worker)
     }
 }
+
 fn resolve(
     tx: &Db,
     owner: &McpOwner,
@@ -187,6 +198,7 @@ fn resolve(
     )?;
     Ok(record)
 }
+
 fn check_active(record: &McpRemoteTaskRecord, now: i64) -> Result<(), StoreError> {
     if now >= record.deadline_ms || record.expires_ms.is_some_and(|e| now >= e) {
         return Err(StoreError::Expired);
@@ -201,6 +213,7 @@ fn check_active(record: &McpRemoteTaskRecord, now: i64) -> Result<(), StoreError
     }
     Ok(())
 }
+
 fn remote_session(
     db: &Db,
     owner: &McpOwner,
@@ -218,6 +231,7 @@ fn remote_session(
     }
     Ok(())
 }
+
 fn remote_key(
     owner: &McpOwner,
     server: Digest,
@@ -234,6 +248,7 @@ fn remote_key(
         limits,
     )
 }
+
 fn remote_bytes(
     db: &Db,
     owner: &McpOwner,

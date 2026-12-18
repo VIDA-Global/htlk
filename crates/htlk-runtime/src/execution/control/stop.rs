@@ -3,18 +3,22 @@ use super::*;
 use crate::store::{RecordWrite, RunHeader};
 #[cfg(test)]
 mod tests;
+
 pub(in crate::execution) enum Target {
     Run,
     Scope(String),
     Invocation(String),
 }
+
 impl Target {
     fn whole(&self) -> bool {
         matches!(self, Self::Run)
     }
+
     fn invocation(&self, id: &str) -> bool {
         matches!(self,Self::Invocation(node) if node==id)
     }
+
     fn primary(&self, id: &str, header: &RunHeader) -> bool {
         match self {
             Self::Scope(scope) => scope == id,
@@ -22,6 +26,7 @@ impl Target {
             Self::Invocation(_) => false,
         }
     }
+
     fn command(&self, sequence: i64) -> String {
         let (scope, node) = match self {
             Self::Run => ("run", "none"),
@@ -30,6 +35,7 @@ impl Target {
         };
         format!("stop:{scope}:{node}:{sequence}")
     }
+
     fn includes(&self, id: &str, nodes: &[StoredRecord], affected: &BTreeSet<String>) -> bool {
         self.invocation(id)
             || nodes.iter().any(|node| {
@@ -38,6 +44,7 @@ impl Target {
                         .is_ok_and(|id| affected.contains(&id))
             })
     }
+
     fn affected(
         &self,
         scopes: &[StoredRecord],
@@ -69,6 +76,7 @@ impl Target {
         Ok(affected)
     }
 }
+
 pub(in crate::execution) async fn stop(
     runtime: &Runtime,
     lease: &RunLease,
@@ -97,6 +105,7 @@ pub(in crate::execution) async fn stop(
     stop.waits(lease, &nodes).await?;
     stop.commit(lease, &header).await
 }
+
 struct Stop<'a> {
     runtime: &'a Runtime,
     target: Target,
@@ -105,6 +114,7 @@ struct Stop<'a> {
     cancel: bool,
     writes: Vec<RecordWrite>,
 }
+
 impl Stop<'_> {
     fn outcome(&self, direct: bool) -> (&'static str, RuntimeFailure) {
         let status = if direct && !self.cancel {
@@ -119,6 +129,7 @@ impl Stop<'_> {
         };
         (status, RuntimeFailure::new(code))
     }
+
     fn nodes(&mut self, nodes: &[StoredRecord]) -> Result<Vec<SecurityLabels>, RuntimeError> {
         let runtime = self.runtime;
         let mut protection = Vec::new();
@@ -139,6 +150,7 @@ impl Stop<'_> {
         }
         Ok(protection)
     }
+
     fn node(&mut self, node: &StoredRecord, direct: bool) -> Result<(), RuntimeError> {
         let (status, error) = self.outcome(direct);
         self.writes.push(update(
@@ -160,6 +172,7 @@ impl Stop<'_> {
         ));
         Ok(())
     }
+
     fn scopes(
         &mut self,
         scopes: &[StoredRecord],
@@ -183,6 +196,7 @@ impl Stop<'_> {
         }
         Ok(())
     }
+
     fn scope(
         &mut self,
         scope: &StoredRecord,
@@ -212,6 +226,7 @@ impl Stop<'_> {
         ));
         Ok(())
     }
+
     async fn waits(
         &mut self,
         lease: &RunLease,
@@ -228,6 +243,7 @@ impl Stop<'_> {
         }
         Ok(())
     }
+
     fn wait(&mut self, wait: &StoredRecord) -> Result<(), RuntimeError> {
         let state = if self.code == FailureCode::ApprovalDenied
             && string(&wait.payload, "purpose")? == "approval"
@@ -243,6 +259,7 @@ impl Stop<'_> {
         ));
         Ok(())
     }
+
     async fn commit(self, lease: &RunLease, header: &RunHeader) -> Result<(), RuntimeError> {
         let whole = self.target.whole();
         let Self {

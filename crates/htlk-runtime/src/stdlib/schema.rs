@@ -15,6 +15,7 @@ library!("htlk.schema","schema.rs",
     has_extra_fields(json,string) -> boolean = |a,c,m| fields(a,c,m,"extra");
     matches_enum(json,list_json) -> boolean = |a,_,m| {m.inspect(value(a,1)?)?;boolean(array(a,1,m)?.contains(value(a,0)?))};
 );
+
 fn admitted<'a>(uri: &str, c: &'a Context<'_>, m: &mut Meter<'_>) -> Result<&'a Value, E> {
     let document = c
         .admitted_schemas()?
@@ -23,12 +24,14 @@ fn admitted<'a>(uri: &str, c: &'a Context<'_>, m: &mut Meter<'_>) -> Result<&'a 
     m.charge(document.as_bytes().len() as u64)?;
     Ok(document.value())
 }
+
 pub(super) fn valid(x: &Value, uri: &str, c: &Context<'_>, m: &mut Meter<'_>) -> Result<bool, E> {
     admitted(uri, c, m)?;
     m.inspect(x)?;
     Ok(c.admitted_schemas()?
         .validate_value(uri, x, m.codec_limits())?)
 }
+
 fn matches(a: &[Arg], c: &Context<'_>, m: &mut Meter<'_>, mode: &str) -> Output {
     let mut hits = 0;
     for uri in array(a, 1, m)? {
@@ -46,9 +49,11 @@ fn matches(a: &[Arg], c: &Context<'_>, m: &mut Meter<'_>, mode: &str) -> Output 
     }
     boolean(mode == "all" || hits == 1)
 }
+
 fn matches_uri(a: &[Arg], uri: &Value, c: &Context<'_>, m: &mut Meter<'_>) -> Result<bool, E> {
     valid(value(a, 0)?, as_text(uri)?, c, m)
 }
+
 fn diagnostics(a: &[Arg], c: &Context<'_>, m: &mut Meter<'_>, mode: &str) -> Output {
     let uri = text(a, 1, m)?;
     admitted(uri, c, m)?;
@@ -60,6 +65,7 @@ fn diagnostics(a: &[Arg], c: &Context<'_>, m: &mut Meter<'_>, mode: &str) -> Out
     m.visit(paths.len() as u64)?;
     report(paths, m, mode)
 }
+
 fn report(paths: Vec<(String, String)>, m: &mut Meter<'_>, mode: &str) -> Output {
     if mode == "count" {
         return number(paths.len() as i64);
@@ -89,6 +95,7 @@ fn report(paths: Vec<(String, String)>, m: &mut Meter<'_>, mode: &str) -> Output
         ("errors".into(), list),
     ])?)))
 }
+
 fn fields(a: &[Arg], c: &Context<'_>, m: &mut Meter<'_>, mode: &str) -> Output {
     let schema = object(admitted(text(a, 1, m)?, c, m)?)?;
     let data = object(value(a, 0)?)?;
@@ -102,6 +109,7 @@ fn fields(a: &[Arg], c: &Context<'_>, m: &mut Meter<'_>, mode: &str) -> Output {
     }
     required_fields(schema, data, m, mode)
 }
+
 fn required_fields(schema: &Map, data: &Map, m: &mut Meter<'_>, mode: &str) -> Output {
     let mut missing = Vec::new();
     if let Some(Value::Array(keys)) = schema.get("required") {

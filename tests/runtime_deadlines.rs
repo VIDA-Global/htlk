@@ -23,15 +23,18 @@ use std::{
     time::{Duration, Instant},
 };
 use support::store::TestStore as SqliteStore;
+
 struct Policy {
     calls: AtomicUsize,
     validating: tokio::sync::Notify,
     release: AtomicBool,
 }
+
 impl RuntimePolicy for Policy {
     fn authorize(&self, _: &HostContext, _: Authorization<'_>) -> Result<(), RuntimeFailure> {
         Ok(())
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -41,6 +44,7 @@ impl RuntimePolicy for Policy {
     ) -> Result<SecurityLabels, RuntimeFailure> {
         Ok(SecurityLabels::default())
     }
+
     fn mcp_policy(&self, _: &HostContext, _: &McpBinding) -> Result<McpPolicy, RuntimeFailure> {
         if self.calls.fetch_add(1, Ordering::SeqCst) == 3 {
             self.validating.notify_one();
@@ -55,16 +59,20 @@ impl RuntimePolicy for Policy {
         })
     }
 }
+
 struct Clock(AtomicI64);
+
 impl CoordinatorClock for Clock {
     fn now_ms(&self) -> Result<i64, RuntimeFailure> {
         Ok(self.0.load(Ordering::SeqCst))
     }
 }
+
 struct Adapter {
     descriptors: BTreeMap<Digest, JsonDocument>,
     calls: AtomicUsize,
 }
+
 impl McpAdapter for Adapter {
     fn descriptor<'a>(
         &'a self,
@@ -74,6 +82,7 @@ impl McpAdapter for Adapter {
     ) -> McpFuture<'a, JsonDocument> {
         Box::pin(async move { Ok(self.descriptors[&b.descriptor()].clone()) })
     }
+
     fn invoke<'a>(
         &'a self,
         _: &'a McpBinding,
@@ -89,6 +98,7 @@ impl McpAdapter for Adapter {
         })
     }
 }
+
 #[test]
 fn timed_out_task_stops_descendants_and_a_late_writer_does_not_abandon_the_live_owner() {
     actix::System::new().block_on(async {

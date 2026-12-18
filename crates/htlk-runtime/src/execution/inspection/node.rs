@@ -1,6 +1,7 @@
 //! Bind the checkpoint to its original definition and authorize every influence.
 use super::*;
 use std::collections::BTreeSet;
+
 struct Definition {
     scope_instance_id: ScopeInstanceId,
     local_id: String,
@@ -8,6 +9,7 @@ struct Definition {
     manifest: Option<InputManifest>,
     guard_ids: BTreeSet<String>,
 }
+
 struct Evidence {
     guards: Vec<StoredRecord>,
     bindings: Vec<StoredRecord>,
@@ -18,6 +20,7 @@ struct Evidence {
     child_scope: Option<ScopeInstanceId>,
     child: Option<StoredRecord>,
 }
+
 struct AuthorizedNode {
     id: InvocationId,
     record: StoredRecord,
@@ -26,6 +29,7 @@ struct AuthorizedNode {
     protection: SecurityLabels,
     client_interactions: Vec<Digest>,
 }
+
 impl Runtime {
     /// Inspects a node under its immutable outcome and influence boundary.
     ///
@@ -46,6 +50,7 @@ impl Runtime {
         }
         Err(RuntimeError::failure(FailureCode::Fenced))
     }
+
     async fn inspect_node_snapshot(
         &self,
         context: &HostContext,
@@ -82,6 +87,7 @@ impl Runtime {
         }
         .view(&self.config.limits)
     }
+
     async fn node_definition(
         &self,
         run: &RunId,
@@ -104,6 +110,7 @@ impl Runtime {
             &self.config.limits,
         )
     }
+
     async fn node_evidence(
         &self,
         run: &RunId,
@@ -161,6 +168,7 @@ impl Runtime {
             child,
         })
     }
+
     async fn attempt_evidence(
         &self,
         run: &RunId,
@@ -199,6 +207,7 @@ impl Runtime {
             .collect::<Vec<_>>();
         Ok((attempts, responses))
     }
+
     async fn node_observations(
         &self,
         run: &RunId,
@@ -225,9 +234,11 @@ impl Runtime {
         Ok(observations)
     }
 }
+
 fn belongs(r: &StoredRecord, id: InvocationId) -> bool {
     map(&r.payload).ok().and_then(|m| m.get("invocation_id")) == Some(&Value::Text(id.to_string()))
 }
+
 fn definition(
     payload: &Value,
     scope_instance_id: ScopeInstanceId,
@@ -264,6 +275,7 @@ fn definition(
         guard_ids,
     })
 }
+
 fn incoming_guards(
     parent: &htlk_executable::Scope,
     scope_instance_id: ScopeInstanceId,
@@ -278,6 +290,7 @@ fn incoming_guards(
     }
     guard_ids
 }
+
 impl Evidence {
     fn protect(
         &self,
@@ -309,6 +322,7 @@ impl Evidence {
         }
         Ok(protection)
     }
+
     fn causes(&self, limits: &cbor::Limits) -> Result<Vec<FailureCause>, RuntimeError> {
         let mut causes = Vec::new();
         for guard in &self.guards {
@@ -324,6 +338,7 @@ impl Evidence {
         Ok(causes)
     }
 }
+
 fn add_causes(
     causes: &mut Vec<FailureCause>,
     payload: &Value,
@@ -336,6 +351,7 @@ fn add_causes(
     }
     Ok(())
 }
+
 struct Outcome {
     input_hash: Option<Digest>,
     failure: Option<RuntimeFailure>,
@@ -346,6 +362,7 @@ struct Outcome {
     origin_executable: Digest,
     status: String,
 }
+
 fn nullable(record: &StoredRecord, name: &str) -> Result<Option<Value>, RuntimeError> {
     let value = field(&record.payload, name)?;
     Ok(if matches!(value, Value::Null) {
@@ -354,6 +371,7 @@ fn nullable(record: &StoredRecord, name: &str) -> Result<Option<Value>, RuntimeE
         Some(value.clone())
     })
 }
+
 fn checkpoint(
     record: &StoredRecord,
     limits: &cbor::Limits,
@@ -366,6 +384,7 @@ fn checkpoint(
         .transpose()?;
     Ok((hash, failure))
 }
+
 fn outcome(record: &StoredRecord, limits: &cbor::Limits) -> Result<Outcome, RuntimeError> {
     let (input_hash, failure) = checkpoint(record, limits)?;
     Ok(Outcome {
@@ -381,6 +400,7 @@ fn outcome(record: &StoredRecord, limits: &cbor::Limits) -> Result<Outcome, Runt
         outputs: nullable(record, "outputs")?,
     })
 }
+
 impl AuthorizedNode {
     fn view(self, limits: &cbor::Limits) -> Result<NodeView, RuntimeError> {
         let record = self.record;

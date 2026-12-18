@@ -6,6 +6,7 @@ use htlk_executable::{
 };
 use htlk_runtime::{NativeRegistry, verify_executable};
 use std::fmt::Write as _;
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let limits = Limits::default();
     let policy = PolicyDocument::new(

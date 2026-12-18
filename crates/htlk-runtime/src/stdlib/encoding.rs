@@ -43,9 +43,11 @@ library!("htlk.encoding","encoding.rs",
         string(as_text(doc.value())?)
     };
 );
+
 fn binary(bs: Vec<u8>) -> Output {
     Ok(V::Present(Value::Bytes(bs)))
 }
+
 fn encode(a: &[Arg], m: &mut Meter<'_>, url: bool) -> Output {
     let bs = bytes(a, 0, m)?;
     bounded(

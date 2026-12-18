@@ -13,11 +13,13 @@ mod disclosure;
 mod integrity;
 
 struct Host;
+
 impl crate::clock::CoordinatorClock for Host {
     fn now_ms(&self) -> Result<i64, RuntimeFailure> {
         Ok(6)
     }
 }
+
 impl McpClientAuthorizer for Host {
     fn authorize(
         &self,
@@ -73,11 +75,13 @@ async fn consent(f: &Fixture, id: Digest, params: Digest, callback: Digest) {
 
 const SERVER: Digest = Digest::from_bytes([3; 32]);
 const PARAMS: &str = r#"{"mode":"url","url":"https://example.invalid/visit","message":"Confirm","elicitationId":"visit"}"#;
+
 struct Fixture {
     store: SqliteStore,
     owner: McpOwner,
     session: Digest,
 }
+
 impl Fixture {
     async fn new() -> Self {
         let store = SqliteStore::in_memory(Default::default()).await.unwrap();
@@ -89,9 +93,11 @@ impl Fixture {
         let session = store.open_mcp_epoch(&owner, SERVER, 2).await.unwrap().id;
         Self { store, owner, session }
     }
+
     async fn require(&self, deadline_ms: i64) -> Result<Digest, StoreError> {
         self.require_for(1, PARAMS, deadline_ms).await
     }
+
     async fn require_for(
         &self,
         rpc: i64,
@@ -117,6 +123,7 @@ impl Fixture {
         assert_eq!(ids.len(), 1);
         Ok(ids[0])
     }
+
     async fn submit(
         &self,
         id: Digest,
@@ -146,6 +153,7 @@ impl Fixture {
             .submit_mcp_url_consent(&self.owner, address, submission, now)
             .await
     }
+
     async fn inspect(&self, id: Digest) -> McpStoredUrlInteraction {
         self.store
             .mcp_url_interaction(&self.owner, SERVER, self.session, id)

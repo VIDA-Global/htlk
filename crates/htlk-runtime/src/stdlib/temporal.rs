@@ -37,22 +37,27 @@ library!("htlk.time","temporal.rs",
     subtract_ms(string,integer) -> string = |a,_,m| stamp(at(a,0,m)?.checked_sub(Duration::milliseconds(integer(a,1)?)).ok_or(E::OperandType)?);
     difference_ms(string,string) -> integer = |a,_,m| number((at(a,0,m)?-at(a,1,m)?).whole_milliseconds() as i64);
 );
+
 fn date(s: &str) -> Result<Date, E> {
     Date::parse(s, format_description!("[year]-[month]-[day]")).map_err(|_| E::OperandType)
 }
+
 fn parse(s: &str) -> Result<OffsetDateTime, E> {
     OffsetDateTime::parse(s, &Rfc3339)
         .map_err(|_| E::OperandType)?
         .checked_to_offset(time::UtcOffset::UTC)
         .ok_or(E::OperandType)
 }
+
 fn day(a: &[Arg], i: usize, m: &mut Meter<'_>) -> Result<Date, E> {
     let s = text(a, i, m)?;
     date(s).or_else(|_| parse(s).map(|v| v.date()))
 }
+
 fn at(a: &[Arg], i: usize, m: &mut Meter<'_>) -> Result<OffsetDateTime, E> {
     parse(text(a, i, m)?)
 }
+
 fn stamp(x: OffsetDateTime) -> Output {
     string(x.format(&Rfc3339).map_err(|_| E::OperandType)?)
 }

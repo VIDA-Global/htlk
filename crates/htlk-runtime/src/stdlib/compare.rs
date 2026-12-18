@@ -18,18 +18,22 @@ library!("htlk.compare","compare.rs",
         boolean(if y==0.0 {x==y && p>=0.0} else {(x/y-1.0).abs()<=p/100.0})
     };
 );
+
 fn equal(a: &[Arg], m: &mut Meter<'_>) -> Result<bool, E> {
     m.inspect(value(a, 0)?)?;
     Ok(value(a, 0)? == value(a, 1)?)
 }
+
 fn member(a: &[Arg], m: &mut Meter<'_>) -> Result<bool, E> {
     m.inspect(value(a, 1)?)?;
     Ok(array(a, 1, m)?.contains(value(a, 0)?))
 }
+
 fn order(a: &[Arg], m: &mut Meter<'_>) -> Result<std::cmp::Ordering, E> {
     m.inspect(value(a, 0)?)?;
     compare(value(a, 0)?, value(a, 1)?)
 }
+
 fn between(a: &[Arg], m: &mut Meter<'_>, exclusive: bool) -> Result<bool, E> {
     let left = order(a, m)?;
     let right = compare(value(a, 0)?, value(a, 2)?)?;

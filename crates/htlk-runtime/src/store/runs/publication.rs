@@ -1,11 +1,13 @@
 //! Receipt lookup, absolute admission and checkpoint publication share one transaction.
 use super::*;
+
 pub(super) struct Publication {
     pub prepared: PreparedRun,
     pub request: HostRequest,
     pub limits: Limits,
     pub retention: i64,
 }
+
 impl AdmissionTime {
     fn sample(self, tx: &rusqlite::Transaction<'_>) -> Result<(i64, Option<i64>), StoreError> {
         let (observed, not_after_ms) = match self {
@@ -24,6 +26,7 @@ impl AdmissionTime {
         Ok((now, not_after_ms))
     }
 }
+
 impl Publication {
     pub(super) fn apply(
         self,
@@ -46,6 +49,7 @@ impl Publication {
         tx.commit()?;
         Ok(self.prepared.run_id)
     }
+
     fn admit(
         &self,
         tx: &rusqlite::Transaction<'_>,
@@ -60,6 +64,7 @@ impl Publication {
         let body = self.initialize(tx, now, not_after_ms)?;
         self.publish(tx, now, expires, body)
     }
+
     fn expiry(&self, now: i64) -> Result<i64, StoreError> {
         let retention = self.retention;
         let expires = now.checked_add(retention).ok_or(StoreError::Invalid)?;
@@ -68,6 +73,7 @@ impl Publication {
         }
         Ok(expires)
     }
+
     fn create(&self, tx: &rusqlite::Transaction<'_>, now: i64) -> Result<(), StoreError> {
         let Self {
             prepared,
@@ -111,6 +117,7 @@ impl Publication {
         )?;
         Ok(())
     }
+
     fn initialize(
         &self,
         tx: &rusqlite::Transaction<'_>,
@@ -147,6 +154,7 @@ impl Publication {
         self.references(tx)?;
         Ok(body)
     }
+
     fn checkpoints(
         &self,
         tx: &rusqlite::Transaction<'_>,
@@ -163,6 +171,7 @@ impl Publication {
         }
         Ok(())
     }
+
     fn references(&self, tx: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
         let Self { prepared, limits, .. } = self;
         // Existing artifact aliases must still be accepted and present when
@@ -179,6 +188,7 @@ impl Publication {
         }
         Ok(())
     }
+
     fn publish(
         &self,
         tx: &rusqlite::Transaction<'_>,
@@ -232,6 +242,7 @@ impl Publication {
         Ok(())
     }
 }
+
 fn check_input_reference(
     tx: &rusqlite::Transaction<'_>,
     id: ArtifactId,
@@ -259,6 +270,7 @@ fn check_input_reference(
     }
     Ok(())
 }
+
 fn metadata(
     tx: &rusqlite::Transaction<'_>,
     id: ArtifactId,
@@ -270,6 +282,7 @@ fn metadata(
     let row = rows.next()?.ok_or(StoreError::Missing)?;
     decode(row, limits)
 }
+
 fn decode(
     row: &rusqlite::Row<'_>,
     limits: &Limits,

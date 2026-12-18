@@ -50,6 +50,7 @@ library!("htlk.list", "list.rs",
 fn position(i: Option<usize>) -> Output {
     i.map_or(Ok(V::Absent), |i| number(i as i64))
 }
+
 fn positions<'a>(
     a: &'a [Arg],
     m: &mut Meter<'_>,
@@ -62,6 +63,7 @@ fn positions<'a>(
         .enumerate()
         .filter_map(move |(i, x)| (x == needle).then_some(i)))
 }
+
 fn membership(a: &[Arg], m: &mut Meter<'_>, op: &str) -> Output {
     let xs = array(a, 0, m)?;
     let ys = array(a, 1, m)?;
@@ -74,6 +76,7 @@ fn membership(a: &[Arg], m: &mut Meter<'_>, op: &str) -> Output {
     }
     boolean(op != "any")
 }
+
 fn unique(a: &[Arg], m: &mut Meter<'_>, op: &str) -> Output {
     let xs = array(a, 0, m)?;
     let mut seen = std::collections::BTreeMap::new();
@@ -91,11 +94,13 @@ fn unique(a: &[Arg], m: &mut Meter<'_>, op: &str) -> Output {
     }
     finish_unique(op, out)
 }
+
 fn member_key(x: &Value, n: usize, m: &mut Meter<'_>) -> Result<Vec<u8>, E> {
     let key = htlk_executable::cbor::encode(x, m.codec_limits())?;
     m.charge((key.len() as u64).saturating_mul(u64::from(n.ilog2()) + 1))?;
     Ok(key)
 }
+
 fn finish_unique(op: &str, out: Items) -> Output {
     match op {
         "unique" => boolean(true),
@@ -103,6 +108,7 @@ fn finish_unique(op: &str, out: Items) -> Output {
         _ => out.finish(),
     }
 }
+
 fn ordered(a: &[Arg], m: &mut Meter<'_>, desc: bool, check: bool) -> Output {
     let xs = array(a, 0, m)?;
     let bytes = m.inspect(value(a, 0)?)?;
@@ -127,6 +133,7 @@ fn ordered(a: &[Arg], m: &mut Meter<'_>, desc: bool, check: bool) -> Output {
     sorted.sort_by(|x, y| cmp(x, y));
     collect(sorted, m)
 }
+
 fn higher(a: &[Arg], c: &Context<'_>, m: &mut Meter<'_>, op: &str) -> Output {
     let mut out = Items::default();
     let mut other = Items::default();
@@ -150,6 +157,7 @@ fn higher(a: &[Arg], c: &Context<'_>, m: &mut Meter<'_>, op: &str) -> Output {
     }
     finish_higher(op, count, out, other)
 }
+
 fn short_circuit(
     op: &str,
     matched: bool,
@@ -167,6 +175,7 @@ fn short_circuit(
         _ => return None,
     })
 }
+
 fn accumulate(
     op: &str,
     matched: bool,
@@ -181,6 +190,7 @@ fn accumulate(
         _ => Ok(()),
     }
 }
+
 fn finish_higher(op: &str, count: i64, out: Items, other: Items) -> Output {
     match op {
         "all" | "none" => boolean(true),
@@ -192,6 +202,7 @@ fn finish_higher(op: &str, count: i64, out: Items, other: Items) -> Output {
         _ => out.finish(),
     }
 }
+
 fn partition(out: Items, other: Items) -> Output {
     let (V::Present(left), V::Present(right)) = (out.finish()?, other.finish()?) else {
         return Err(E::OperandType);
@@ -201,6 +212,7 @@ fn partition(out: Items, other: Items) -> Output {
         ("other".into(), right),
     ])?)))
 }
+
 fn range(a: &[Arg], _: &Context<'_>, m: &mut Meter<'_>) -> Output {
     let (mut x, end, step) = (integer(a, 0)?, integer(a, 1)?, integer(a, 2)?);
     if step == 0 {
@@ -217,6 +229,7 @@ fn range(a: &[Arg], _: &Context<'_>, m: &mut Meter<'_>) -> Output {
     }
     out.finish()
 }
+
 fn flatten(a: &[Arg], _: &Context<'_>, m: &mut Meter<'_>) -> Output {
     let mut out = Items::default();
     for x in array(a, 0, m)? {
@@ -230,6 +243,7 @@ fn flatten(a: &[Arg], _: &Context<'_>, m: &mut Meter<'_>) -> Output {
     }
     out.finish()
 }
+
 fn chunk(a: &[Arg], _: &Context<'_>, m: &mut Meter<'_>) -> Output {
     let n = index(a, 1)?;
     if n == 0 {
@@ -242,6 +256,7 @@ fn chunk(a: &[Arg], _: &Context<'_>, m: &mut Meter<'_>) -> Output {
     }
     out.finish()
 }
+
 fn zip(a: &[Arg], _: &Context<'_>, m: &mut Meter<'_>) -> Output {
     let mut out = Items::default();
     for (x, y) in array(a, 0, m)?.iter().zip(array(a, 1, m)?) {

@@ -36,6 +36,7 @@ impl std::fmt::Display for EncodingLimitError {
         }
     }
 }
+
 impl std::error::Error for EncodingLimitError {}
 
 /// Incremental logical canonical encoded-byte cost and depth checks.

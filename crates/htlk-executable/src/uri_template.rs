@@ -37,6 +37,7 @@ pub fn variables<'a>(
     }
     Ok(names)
 }
+
 fn expression<'a>(
     template: &'a str,
     open: usize,
@@ -53,6 +54,7 @@ fn expression<'a>(
     }
     Ok(end + 1)
 }
+
 fn variable_name(spec: &str) -> Option<&str> {
     let name = if let Some((name, prefix)) = spec.split_once(':') {
         if !matches!(prefix.as_bytes(), [b'1'..=b'9', rest @ ..]
@@ -66,14 +68,17 @@ fn variable_name(spec: &str) -> Option<&str> {
     };
     valid_name(name).then_some(name)
 }
+
 fn invalid(offset: usize) -> DocumentError {
     DocumentError::InvalidUriTemplate { offset }
 }
+
 fn percent(bytes: &[u8], pos: usize) -> bool {
     bytes
         .get(pos + 1..pos + 3)
         .is_some_and(|v| v.iter().all(u8::is_ascii_hexdigit))
 }
+
 fn valid_name(name: &str) -> bool {
     name.split('.').all(|part| {
         if part.is_empty() {
@@ -87,6 +92,7 @@ fn valid_name(name: &str) -> bool {
         })
     })
 }
+
 fn literal(c: char) -> bool {
     let n = c as u32;
     matches!(n, 0x21 | 0x23..=0x24 | 0x26 | 0x28..=0x3b | 0x3d | 0x3f..=0x5b |
@@ -99,6 +105,7 @@ fn literal(c: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn adjacent_expressions_keep_encoded_names_and_exact_utf8_fault_offsets() {
         let limits = Limits::default();
@@ -119,6 +126,7 @@ mod tests {
             );
         }
     }
+
     #[test]
     fn rfc_operators_modifiers_and_exact_names() {
         for op in ["", "+", "#", ".", "/", ";", "?", "&"] {
@@ -142,6 +150,7 @@ mod tests {
             assert!(variables(t, &Limits::default()).unwrap().is_empty());
         }
     }
+
     #[test]
     fn malformed_syntax_and_reserved_extensions_fail() {
         for t in [
@@ -190,6 +199,7 @@ mod tests {
             );
         }
     }
+
     #[test]
     fn variable_discovery_is_bounded_by_template_bytes() {
         let l = Limits {

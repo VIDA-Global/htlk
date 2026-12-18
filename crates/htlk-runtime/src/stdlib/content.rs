@@ -28,12 +28,15 @@ library!("htlk.mcp-content","content.rs",
     resource_uris(mcp) -> list_string = |a,_,m| fields(a,m,"uri");
     media_types(mcp) -> list_string = |a,_,m| fields(a,m,"mimeType");
 );
+
 fn structured(a: &[Arg]) -> Result<Option<&Value>, E> {
     Ok(object(field(value(a, 0)?, "protocol_result")?)?.get("structuredContent"))
 }
+
 fn data(a: &[Arg]) -> Result<Option<&Value>, E> {
     Ok(object(value(a, 0)?)?.get("data"))
 }
+
 fn at(x: Option<&Value>, p: &str, m: &mut Meter<'_>) -> Output {
     if let Some(x) = x {
         optional(pointer(x, p, m)?, m)
@@ -41,12 +44,14 @@ fn at(x: Option<&Value>, p: &str, m: &mut Meter<'_>) -> Output {
         Ok(V::Absent)
     }
 }
+
 fn candidate_count(a: &[Arg]) -> Result<i64, E> {
     let Value::Array(xs) = field(field(value(a, 0)?, "extraction")?, "candidates")? else {
         return Err(E::OperandType);
     };
     Ok(xs.len() as i64)
 }
+
 fn blocks<'a>(a: &'a [Arg], m: &mut Meter<'_>) -> Result<&'a [Value], E> {
     let x = field(field(value(a, 0)?, "protocol_result")?, "content")?;
     let Value::Array(xs) = x else {
@@ -55,6 +60,7 @@ fn blocks<'a>(a: &'a [Arg], m: &mut Meter<'_>) -> Result<&'a [Value], E> {
     m.visit(xs.len() as u64)?;
     Ok(xs)
 }
+
 fn has(a: &[Arg], m: &mut Meter<'_>, key: &str) -> Output {
     for x in blocks(a, m)? {
         if as_text(field(x, "type")?)? == key {
@@ -63,6 +69,7 @@ fn has(a: &[Arg], m: &mut Meter<'_>, key: &str) -> Output {
     }
     boolean(false)
 }
+
 fn texts<'a>(a: &'a [Arg], m: &mut Meter<'_>) -> Result<Vec<&'a str>, E> {
     let mut texts = Vec::new();
     for x in blocks(a, m)? {
@@ -72,6 +79,7 @@ fn texts<'a>(a: &'a [Arg], m: &mut Meter<'_>) -> Result<Vec<&'a str>, E> {
     }
     Ok(texts)
 }
+
 fn fields(a: &[Arg], m: &mut Meter<'_>, key: &str) -> Output {
     let mut values = Vec::new();
     for x in blocks(a, m)? {

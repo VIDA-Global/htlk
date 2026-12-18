@@ -54,21 +54,25 @@ fn outcome_metadata_accepts_its_exact_encoded_byte_budget() {
     ));
     assert_eq!(frame.outcome(&node), Some(&outcome));
 }
+
 fn expression(kind: K) -> E {
     E::new(kind, &Limits::default()).unwrap()
 }
+
 fn input(name: &str) -> E {
     expression(K::Ref {
         source: R::Input(name.parse().unwrap()),
         path: vec![],
     })
 }
+
 fn core(f: C, x: E) -> E {
     expression(K::Call {
         function: F::Core(f),
         arguments: vec![x],
     })
 }
+
 fn binary(op: B, a: E, b: E) -> E {
     expression(K::Binary {
         operator: op,
@@ -76,9 +80,11 @@ fn binary(op: B, a: E, b: E) -> E {
         right: Box::new(b),
     })
 }
+
 fn run(e: &E, frame: &impl EvaluationContext) -> Result<V, Err> {
     Ok(evaluate(e, Context::LoopUntil, frame, &Limits::default(), &policy())?.value)
 }
+
 fn bind(frame: &mut Frame, name: &str, state: Result<V, Err>) {
     frame
         .bind(
@@ -837,12 +843,15 @@ impl EvaluationContext for Functions {
     fn resolve(&self, r: &R, p: &[PathStep], m: &mut EvaluationMeter<'_>) -> Result<V, Err> {
         self.0.resolve(r, p, m)
     }
+
     fn outcome(&self, n: &Identifier) -> Option<&Outcome> {
         self.0.outcome(n)
     }
+
     fn template(&self, d: &Digest) -> Option<&PromptTemplate> {
         self.0.template(d)
     }
+
     fn call(
         &self,
         _: Digest,
@@ -861,6 +870,7 @@ impl EvaluationContext for Functions {
         }
     }
 }
+
 #[test]
 fn native_function_arguments_keep_optional_and_callable_metadata_separate() {
     let d = Digest::from_bytes([1; 32]);
@@ -992,6 +1002,7 @@ fn exercise_depth() {
         "E_EXPRESSION_LIMIT"
     );
 }
+
 #[test]
 fn evaluator_depth_on_controlled_stacks() {
     const CHILD: &str = "HTLK_EVALUATOR_STACK";

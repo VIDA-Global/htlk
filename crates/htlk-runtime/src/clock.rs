@@ -11,9 +11,11 @@ pub trait CoordinatorClock: Send + Sync {
     /// Returns a redacted operational failure when the clock is unavailable.
     fn now_ms(&self) -> Result<i64, RuntimeFailure>;
 }
+
 /// Default host wall-clock source. Backwards observations are clamped by storage.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SystemClock;
+
 impl CoordinatorClock for SystemClock {
     fn now_ms(&self) -> Result<i64, RuntimeFailure> {
         let milliseconds = SystemTime::now()

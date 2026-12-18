@@ -2,6 +2,7 @@
 use super::*;
 #[cfg(test)]
 mod tests;
+
 impl OAuthClient {
     pub(super) fn callback(
         &self,
@@ -34,6 +35,7 @@ impl OAuthClient {
         }
         code(params)
     }
+
     pub(super) async fn token_request(
         &self,
         discovery: &OAuthDiscovery,
@@ -53,6 +55,7 @@ impl OAuthClient {
         check_status(status, map, prior.is_some())?;
         self.issue(discovery, prior, dispatched, map)
     }
+
     fn issue(
         &self,
         discovery: &OAuthDiscovery,
@@ -80,6 +83,7 @@ impl OAuthClient {
             expires_in,
         })
     }
+
     fn request(
         &self,
         discovery: &OAuthDiscovery,
@@ -117,6 +121,7 @@ impl OAuthClient {
             .body(body))
     }
 }
+
 fn form(fields: Vec<(&str, String)>, maximum: usize) -> Result<String, OAuthError> {
     // No reqwest form/json feature or serde dependency is needed.
     let mut body_url =
@@ -133,6 +138,7 @@ fn form(fields: Vec<(&str, String)>, maximum: usize) -> Result<String, OAuthErro
     }
     Ok(body)
 }
+
 fn callback_params(callback: &Url) -> Result<BTreeMap<String, String>, OAuthError> {
     let mut params = BTreeMap::new();
     for (key, value) in callback.query_pairs() {
@@ -145,6 +151,7 @@ fn callback_params(callback: &Url) -> Result<BTreeMap<String, String>, OAuthErro
     }
     Ok(params)
 }
+
 fn code(mut params: BTreeMap<String, String>) -> Result<String, OAuthError> {
     if params.contains_key("error") {
         if params.contains_key("code") {
@@ -157,6 +164,7 @@ fn code(mut params: BTreeMap<String, String>) -> Result<String, OAuthError> {
         .filter(|s| !s.is_empty() && !s.chars().any(char::is_control))
         .ok_or(OAuthError::Callback)
 }
+
 fn check_status(status: StatusCode, map: &Map, refresh: bool) -> Result<(), OAuthError> {
     if status != StatusCode::OK {
         return Err(
@@ -174,6 +182,7 @@ fn check_status(status: StatusCode, map: &Map, refresh: bool) -> Result<(), OAut
     }
     Ok(())
 }
+
 fn credentials(map: &Map) -> Result<(String, Option<String>), OAuthError> {
     let access = text(map, "access_token", OAuthError::Token)?.to_owned();
     if !valid_access(&access) {
@@ -188,6 +197,7 @@ fn credentials(map: &Map) -> Result<(String, Option<String>), OAuthError> {
     }
     Ok((access, refresh))
 }
+
 fn granted_scopes(
     map: &Map,
     inherited: &Option<Vec<String>>,
@@ -203,6 +213,7 @@ fn granted_scopes(
     }
     Ok(scopes)
 }
+
 fn lifetime(map: &Map) -> Result<Option<Duration>, OAuthError> {
     let expires_in = match map.get("expires_in") {
         None => None,

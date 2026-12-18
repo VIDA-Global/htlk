@@ -1,5 +1,6 @@
 //! Parse bounded authentication fields without splitting quoted commas.
 use super::*;
+
 impl OAuthChallenge {
     /// Parses all WWW-Authenticate fields, including quoted commas/escapes and
     /// other schemes. Ambiguous bearer challenges and duplicate parameters fail.
@@ -41,6 +42,7 @@ impl OAuthChallenge {
         }))
     }
 }
+
 fn parameters(
     headers: &HeaderMap,
     limits: &OAuthLimits,
@@ -65,9 +67,11 @@ fn parameters(
     }
     Ok(bearer.unwrap_or_default())
 }
+
 fn token(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte)
 }
+
 fn segments(header: &str) -> Result<Vec<&str>, OAuthError> {
     if header.bytes().any(|b| !matches!(b, 0x20..=0x7e | b'\t')) {
         return Err(OAuthError::Challenge);
@@ -97,10 +101,12 @@ fn segments(header: &str) -> Result<Vec<&str>, OAuthError> {
     segments.push(&header[start..]);
     Ok(segments)
 }
+
 enum Scheme {
     Bearer,
     Other,
 }
+
 fn parse_challenges(
     header: &str,
     bearer: &mut Option<BTreeMap<String, String>>,
@@ -131,6 +137,7 @@ fn parse_challenges(
     }
     Ok(())
 }
+
 fn begin(bearer: &mut Option<BTreeMap<String, String>>, tail: &str) -> Result<(), OAuthError> {
     if bearer.is_some() {
         return Err(OAuthError::Challenge);
@@ -144,6 +151,7 @@ fn begin(bearer: &mut Option<BTreeMap<String, String>>, tail: &str) -> Result<()
     }
     insert(bearer, tail.trim_start())
 }
+
 fn insert(
     bearer: &mut Option<BTreeMap<String, String>>,
     parameter: &str,
@@ -172,6 +180,7 @@ fn insert(
     }
     Ok(())
 }
+
 fn quoted(value: &str) -> Result<String, OAuthError> {
     if value.len() < 2 || !value.ends_with('"') {
         return Err(OAuthError::Challenge);

@@ -19,8 +19,10 @@ pub(super) fn merge(
     observations.insert(path.into(), observation(types, values.len(), total)?);
     combine(groups, path, observations, budget, depth)
 }
+
 type Groups<'a> = [Vec<&'a Value>; 6];
 type Counts = BTreeMap<&'static str, usize>;
+
 fn classify<'a>(
     values: &[&'a Value],
     budget: &mut Budget<'_>,
@@ -39,6 +41,7 @@ fn classify<'a>(
     }
     Ok((groups, types))
 }
+
 fn family(value: &Value) -> Result<(usize, &'static str), InferenceError> {
     Ok(match value {
         Value::Null => (0, "null"),
@@ -51,6 +54,7 @@ fn family(value: &Value) -> Result<(usize, &'static str), InferenceError> {
         Value::Bytes(_) => return Err(InferenceError::Shape("JSON sample")),
     })
 }
+
 fn observation(types: Counts, present: usize, total: usize) -> Result<Value, InferenceError> {
     let types = Value::Map(Map::try_from_entries(
         types
@@ -64,6 +68,7 @@ fn observation(types: Counts, present: usize, total: usize) -> Result<Value, Inf
         ("types", types),
     ])
 }
+
 fn combine(
     groups: Groups<'_>,
     path: &str,
@@ -116,6 +121,7 @@ fn alternative(
         _ => unreachable!("fixed type family"),
     }
 }
+
 fn array(
     group: Vec<&Value>,
     path: &str,
@@ -167,6 +173,7 @@ fn properties<'a>(
     }
     Ok(properties)
 }
+
 fn object(
     group: Vec<&Value>,
     path: &str,
@@ -203,6 +210,7 @@ fn object(
 fn type_schema(name: &str) -> Result<Value, InferenceError> {
     wire::object(vec![("type", Value::Text(name.into()))])
 }
+
 fn child_path(
     path: &str,
     kind: &str,
@@ -278,6 +286,7 @@ fn compare_maps(
     }
     Ok(())
 }
+
 fn member_path(path: &str, key: &str, budget: &mut Budget<'_>) -> Result<String, InferenceError> {
     let child = child_path(path, key, None, budget)?;
     // Escape the actual schema member rather than the structural-merge token.
@@ -293,6 +302,7 @@ fn member_path(path: &str, key: &str, budget: &mut Budget<'_>) -> Result<String,
     };
     Ok(child)
 }
+
 fn charge_value(
     value: &Value,
     budget: &mut Budget<'_>,

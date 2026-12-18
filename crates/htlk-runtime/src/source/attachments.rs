@@ -1,5 +1,6 @@
 //! Apply current source grants before decoding a report or copying annotations.
 use super::*;
+
 impl Runtime {
     /// Attaches source diagnostics to an already registered graph without changing
     /// its envelope/fingerprint, producer trust, execution records or error values.
@@ -15,6 +16,7 @@ impl Runtime {
         self.attach_source_with_labels(context, fingerprint, source, &SecurityLabels::default())
             .await
     }
+
     async fn attach_source_with_labels(
         &self,
         context: &HostContext,
@@ -50,6 +52,7 @@ impl Runtime {
             .await?;
         Ok(id)
     }
+
     async fn check_targets(
         &self,
         fingerprint: Digest,
@@ -67,6 +70,7 @@ impl Runtime {
         }
         Ok(())
     }
+
     /// Inspects a bounded source page under current graph/source grants. Historical
     /// source reports do not require loading their original native implementations.
     ///
@@ -91,6 +95,7 @@ impl Runtime {
         }
         Ok(SourcePage { sources, next })
     }
+
     fn visible_source(
         &self,
         context: &HostContext,
@@ -123,6 +128,7 @@ impl Runtime {
             sidecar: SourceSidecar::from_value(field(fields, "source")?, &self.config.limits)?,
         }))
     }
+
     /// Carries authorized source annotations for byte-identical canonical targets
     /// into another registered graph, preserving their original protection. Changed
     /// roots/ports are excluded; hosts explicitly attach generated wrapper markers.
@@ -153,6 +159,7 @@ impl Runtime {
             .map_err(RuntimeError::corrupt)?;
         self.copy_sources(context, from, to, &old, &new).await
     }
+
     async fn copy_sources(
         &self,
         context: &HostContext,
@@ -189,6 +196,7 @@ impl Runtime {
         Ok(ids)
     }
 }
+
 fn unchanged(entry: &SourceEntry, old: &Value, new: &Value) -> bool {
     match (
         entry.canonical_path.resolve_value(old),
@@ -198,6 +206,7 @@ fn unchanged(entry: &SourceEntry, old: &Value, new: &Value) -> bool {
         _ => false,
     }
 }
+
 fn source_fields(value: &Value, fingerprint: Digest) -> Result<Option<&Map>, RuntimeError> {
     let Value::Map(fields) = value else {
         return Ok(None);

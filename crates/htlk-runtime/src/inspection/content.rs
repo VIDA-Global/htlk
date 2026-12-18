@@ -1,5 +1,6 @@
 //! Only read artifact bytes after current content authorization.
 use super::*;
+
 impl Inspector {
     /// Read exactly one full selected payload or accepted artifact value. Discovery
     /// and content are checked before blob access; structure permission is independent.
@@ -37,6 +38,7 @@ impl Inspector {
         }
         self.inline_content(snapshot, selected, max_bytes)
     }
+
     async fn artifact_content(
         &self,
         protection: Protection,
@@ -75,6 +77,7 @@ impl Inspector {
             protection,
         })))
     }
+
     fn inline_content(
         &self,
         snapshot: &Snapshot,

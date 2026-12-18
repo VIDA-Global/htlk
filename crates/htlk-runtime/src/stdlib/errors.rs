@@ -32,6 +32,7 @@ library!("htlk.error","errors.rs",
     is_mcp_error(error) -> boolean = |a,_,m| boolean(part(a,"code",m)?.is_some_and(|s|s.starts_with("MCP_")));
     category(error) -> string = |a,_,m| string(category(a,m)?);
 );
+
 fn part<'a>(a: &'a [Arg], key: &str, m: &mut Meter<'_>) -> Result<Option<&'a str>, E> {
     let x = value(a, 0)?;
     if *x == Value::Null {
@@ -41,10 +42,12 @@ fn part<'a>(a: &'a [Arg], key: &str, m: &mut Meter<'_>) -> Result<Option<&'a str
     m.charge(s.len() as u64)?;
     Ok(Some(s))
 }
+
 fn category(a: &[Arg], m: &mut Meter<'_>) -> Result<&'static str, E> {
     let code = part(a, "code", m)?;
     Ok(classify(code))
 }
+
 fn classify(code: Option<&str>) -> &'static str {
     match code {
         None => "none",

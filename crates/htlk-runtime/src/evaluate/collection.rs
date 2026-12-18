@@ -1,4 +1,5 @@
 use super::*;
+
 #[inline(never)]
 pub(super) fn sequence(
     values: &[Expression],
@@ -21,6 +22,7 @@ pub(super) fn sequence(
     }
     Ok(EvaluationValue::Present(Value::Array(output)))
 }
+
 #[inline(never)]
 pub(super) fn record(
     fields: &[(String, Expression)],
@@ -59,6 +61,7 @@ fn append(
     output.push(value);
     Ok(size)
 }
+
 fn insert(
     output: &mut Vec<(String, Value)>,
     key: &str,

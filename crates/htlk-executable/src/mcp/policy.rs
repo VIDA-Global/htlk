@@ -24,16 +24,19 @@ pub enum McpResultError {
     /// A derived-work allowance was exhausted, not an invalid application value.
     Limit(&'static str),
 }
+
 impl From<cbor::Error> for McpResultError {
     fn from(error: cbor::Error) -> Self {
         Self::Codec(error)
     }
 }
+
 impl From<JsonError> for McpResultError {
     fn from(error: JsonError) -> Self {
         Self::Json(error)
     }
 }
+
 impl fmt::Display for McpResultError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -44,6 +47,7 @@ impl fmt::Display for McpResultError {
         }
     }
 }
+
 impl std::error::Error for McpResultError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
@@ -74,6 +78,7 @@ pub struct ExtractionLimits {
     /// Detailed diagnostic storage.
     pub diagnostic_bytes: usize,
 }
+
 impl Default for ExtractionLimits {
     fn default() -> Self {
         Self {
@@ -419,6 +424,7 @@ pub(crate) fn object<const N: usize>(fields: [(&str, Value); N]) -> Result<Value
             .map(|(key, value)| (key.to_owned(), value)),
     )?))
 }
+
 pub(crate) fn closed<'a>(
     value: &'a Value,
     required: &[&str],
@@ -436,17 +442,20 @@ pub(crate) fn closed<'a>(
     }
     Ok(record)
 }
+
 pub(crate) fn get<'a>(record: &'a Map, name: &str) -> Result<&'a Value, McpResultError> {
     record
         .get(name)
         .ok_or(McpResultError::Shape("missing field"))
 }
+
 pub(crate) fn text(value: &Value) -> Result<&str, McpResultError> {
     match value {
         Value::Text(value) => Ok(value),
         _ => Err(McpResultError::Shape("text")),
     }
 }
+
 fn positive(value: &Value) -> Result<usize, McpResultError> {
     match value {
         Value::Integer(value) if *value > 0 => {
@@ -455,14 +464,17 @@ fn positive(value: &Value) -> Result<usize, McpResultError> {
         _ => Err(McpResultError::Shape("positive limit")),
     }
 }
+
 fn digest_value(value: Digest) -> Value {
     Value::Text(value.to_string())
 }
+
 fn parse_digest(value: &Value) -> Result<Digest, McpResultError> {
     text(value)?
         .parse()
         .map_err(|_| McpResultError::Shape("digest"))
 }
+
 fn validate_candidate_id(value: &str) -> Result<(), McpResultError> {
     let digits = value
         .strip_prefix("candidate_")

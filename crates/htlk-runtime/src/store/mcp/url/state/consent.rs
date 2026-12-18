@@ -1,5 +1,6 @@
 //! Replay receipts before applying a new consent decision.
 use super::*;
+
 #[derive(Clone, Copy)]
 pub(in super::super) struct Decision<'a> {
     pub id: Digest,
@@ -8,6 +9,7 @@ pub(in super::super) struct Decision<'a> {
     pub key: &'a str,
     pub result: &'a JsonDocument,
 }
+
 pub(in super::super) fn receipt(
     db: &Db,
     scope: Scope<'_>,
@@ -80,6 +82,7 @@ pub(in super::super) fn respond(
     )?;
     Ok(result_digest)
 }
+
 fn local_request(
     db: &Db,
     scope: Scope<'_>,
@@ -96,6 +99,7 @@ fn local_request(
     }
     Ok(old)
 }
+
 fn approved_labels(
     old: &McpStoredUrlInteraction,
     result_labels: &SecurityLabels,

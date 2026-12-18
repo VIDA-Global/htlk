@@ -1,6 +1,7 @@
 //! Replay only the saved reply. A transport failure cannot recall the handler.
 use super::*;
 use crate::mcp::client::interactions::Target;
+
 impl Wire {
     pub(super) async fn await_callback(
         &self,
@@ -26,6 +27,7 @@ impl Wire {
         }
         self.respond(host, context, request, deadline, record).await
     }
+
     async fn wait_for_work(
         &self,
         context: &McpInteractionContext,
@@ -47,6 +49,7 @@ impl Wire {
             }
         }
     }
+
     async fn respond(
         &self,
         host: &McpInteractionHost,
@@ -75,6 +78,7 @@ impl Wire {
                 .await
         }
     }
+
     async fn recover_reply(
         &self,
         host: &McpInteractionHost,
@@ -105,6 +109,7 @@ impl Wire {
         }
         Ok(record)
     }
+
     fn authorized_reply<'a>(
         &self,
         host: &McpInteractionHost,
@@ -131,6 +136,7 @@ impl Wire {
         )?;
         Ok(raw)
     }
+
     async fn deliver_saved(
         &self,
         id: Digest,
@@ -157,12 +163,14 @@ impl Wire {
         }
         Ok(())
     }
+
     fn retry_delivery(&self, error: &RuntimeFailure, deadline: Instant) -> bool {
         matches!(self.transport, Transport::Http(_))
             && error.code() == FailureCode::McpTransport
             && !self.stop.is_cancelled()
             && Instant::now() < deadline
     }
+
     async fn record_delivery(
         &self,
         persistence: &McpClientPersistence,

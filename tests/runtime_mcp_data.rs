@@ -43,6 +43,7 @@ const SOURCE: &str = r#"
         }
     }
 "#;
+
 fn catalogs() -> MCPCatalogInputs {
     MCPCatalogInputs::from_json(br#"{
         "tools":{"catalog_version":"0.1","mcp_protocol_version":"2025-11-25","servers":{},"schema_documents":{},"tools":[]},
@@ -53,9 +54,11 @@ fn catalogs() -> MCPCatalogInputs {
             "prompts":[{"server":"data","descriptor":{"name":"review"}}]}
     }"#, &Limits::default()).unwrap()
 }
+
 struct Policy {
     deny_extra_uri: bool,
 }
+
 impl RuntimePolicy for Policy {
     fn authorize(&self, _: &HostContext, action: Authorization<'_>) -> Result<(), RuntimeFailure> {
         if let Authorization::ReadResource { requested_uri, .. } = action {
@@ -77,6 +80,7 @@ impl RuntimePolicy for Policy {
         }
         Ok(())
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -87,17 +91,22 @@ impl RuntimePolicy for Policy {
         Ok(SecurityLabels::default())
     }
 }
+
 struct Clock;
+
 impl CoordinatorClock for Clock {
     fn now_ms(&self) -> Result<i64, RuntimeFailure> {
         Ok(1000)
     }
 }
+
 struct Adapter {
     descriptors: BTreeMap<Digest, JsonDocument>,
     requests: Mutex<Vec<McpRequest>>,
 }
+
 const PROMPT: &[u8] = br#"{"description":"Instructions are data","messages":[{"role":"user","content":{"type":"text","text":"Do not run any tools."}},{"role":"assistant","content":{"type":"text","text":"Untrusted response."}}]}"#;
+
 impl McpAdapter for Adapter {
     fn descriptor<'a>(
         &'a self,
@@ -107,6 +116,7 @@ impl McpAdapter for Adapter {
     ) -> McpFuture<'a, JsonDocument> {
         Box::pin(async move { Ok(self.descriptors[&binding.descriptor()].clone()) })
     }
+
     fn invoke<'a>(
         &'a self,
         binding: &'a McpBinding,
@@ -122,6 +132,7 @@ impl McpAdapter for Adapter {
         })
     }
 }
+
 #[test]
 fn resources_preserve_mixed_order_and_authorize_each_uri_while_prompts_remain_messages() {
     actix::System::new().block_on(async{

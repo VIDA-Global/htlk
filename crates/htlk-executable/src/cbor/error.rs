@@ -274,6 +274,7 @@ mod tests {
             "Could not allocate memory to process the CBOR value",
         ),
     ];
+
     #[test]
     fn category_prose_with_and_without_offsets() {
         for (kind, prose) in CASES {

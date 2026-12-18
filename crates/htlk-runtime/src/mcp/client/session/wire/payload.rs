@@ -45,6 +45,7 @@ pub(super) fn member<'a>(
         at += 1;
     }
 }
+
 fn whitespace(bytes: &[u8], mut at: usize) -> usize {
     while bytes
         .get(at)
@@ -54,6 +55,7 @@ fn whitespace(bytes: &[u8], mut at: usize) -> usize {
     }
     at
 }
+
 fn string_end(bytes: &[u8], start: usize) -> Result<usize, RuntimeFailure> {
     if bytes.get(start) != Some(&b'"') {
         return Err(fail(FailureCode::McpProtocol));
@@ -68,6 +70,7 @@ fn string_end(bytes: &[u8], start: usize) -> Result<usize, RuntimeFailure> {
     }
     Err(fail(FailureCode::McpProtocol))
 }
+
 fn value_end(bytes: &[u8], start: usize) -> Result<usize, RuntimeFailure> {
     match bytes.get(start) {
         Some(b'"') => string_end(bytes, start),
@@ -89,6 +92,7 @@ fn value_end(bytes: &[u8], start: usize) -> Result<usize, RuntimeFailure> {
         None => Err(fail(FailureCode::McpProtocol)),
     }
 }
+
 fn container_end(bytes: &[u8], start: usize) -> Result<usize, RuntimeFailure> {
     let mut depth = 0usize;
     let scan = |offset| bytes.iter().enumerate().skip(offset);

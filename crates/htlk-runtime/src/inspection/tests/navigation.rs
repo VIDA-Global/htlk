@@ -2,6 +2,7 @@ use super::*;
 mod identity;
 mod links;
 mod summaries;
+
 #[test]
 fn authored_edges_recorded_selection_loops_and_extension_origins_stay_distinct() {
     actix::System::new().block_on(async {
@@ -44,6 +45,7 @@ fn authored_edges_recorded_selection_loops_and_extension_origins_stay_distinct()
         origins(&inspector, &host, &old, &run, &admitted, &graph_ref).await;
     });
 }
+
 async fn record(
     store: &Store,
     run: &Run,
@@ -90,6 +92,7 @@ async fn record(
         .unwrap();
     (repeat, iterations)
 }
+
 fn initial_writes(
     run: &Run,
     admitted: &VerifiedExecutable<'_>,
@@ -139,6 +142,7 @@ fn initial_writes(
     writes.extend(activity(run));
     writes
 }
+
 fn activity(run: &Run) -> [RecordWrite; 2] {
     [
         write(
@@ -164,6 +168,7 @@ fn activity(run: &Run) -> [RecordWrite; 2] {
         ),
     ]
 }
+
 async fn authored(
     inspector: &Inspector,
     host: &InspectionContext,
@@ -213,6 +218,7 @@ async fn authored(
             .is_empty()
     );
 }
+
 async fn selection(
     inspector: &Inspector,
     host: &InspectionContext,
@@ -279,6 +285,7 @@ async fn selection(
         .unwrap();
     assert_eq!(chosen_source.items[0].target.entity(), definition.entity());
 }
+
 async fn binding_visibility(
     inspector: &Inspector,
     host: &InspectionContext,
@@ -318,6 +325,7 @@ async fn binding_visibility(
             .is_empty()
     );
 }
+
 async fn loops(
     inspector: &Inspector,
     host: &InspectionContext,
@@ -351,6 +359,7 @@ async fn loops(
     }
     assert_eq!(identities[0], identities[1]);
 }
+
 async fn extend(store: &Store, run: &Run, admitted: &VerifiedExecutable<'_>) {
     let l = Limits::default();
     let composed = graph(store, "origin.composed").await;
@@ -393,6 +402,7 @@ async fn extend(store: &Store, run: &Run, admitted: &VerifiedExecutable<'_>) {
     });
     store.commit(&run.lease, extension).await.unwrap();
 }
+
 async fn origins(
     inspector: &Inspector,
     host: &InspectionContext,
@@ -442,6 +452,7 @@ async fn origins(
         admitted.fingerprint()
     );
 }
+
 async fn reused_graph(
     inspector: &Inspector,
     host: &InspectionContext,

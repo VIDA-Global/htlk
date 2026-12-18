@@ -107,6 +107,7 @@ fn malformed_projections_are_rejected() {
         ),
     ]);
 }
+
 #[test]
 fn invalid_numeric_and_text_domains_are_rejected() {
     reject(&[
@@ -136,6 +137,7 @@ fn invalid_numeric_and_text_domains_are_rejected() {
         ("duration.parse_ms", r#"["3w"]"#),
     ]);
 }
+
 fn reject(rows: &[(&str, &str)]) {
     let cases = Cases::new();
     for &(name, args) in rows {

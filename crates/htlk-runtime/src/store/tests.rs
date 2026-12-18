@@ -16,6 +16,7 @@ use std::{
 };
 
 struct TempDb(PathBuf);
+
 impl TempDb {
     fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -31,15 +32,18 @@ impl TempDb {
         std::fs::create_dir(&directory).unwrap();
         Self(directory)
     }
+
     fn path(&self) -> PathBuf {
         self.0.join("runtime.sqlite")
     }
 }
+
 impl Drop for TempDb {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
+
 fn seed(name: &str) -> RunSeed {
     let run_id = RunId::new(name.into(), &Limits::default()).unwrap();
     RunSeed {
@@ -51,6 +55,7 @@ fn seed(name: &str) -> RunSeed {
         timestamp_ms: 0,
     }
 }
+
 async fn counts(store: &SqliteStore) -> (i64, i64, i64) {
     store
         .connection
@@ -76,6 +81,7 @@ fn write(id: &str, revision: Option<i64>, final_record: bool, value: i64) -> Rec
         payload: Value::Integer(value),
     }
 }
+
 fn transition(command: &str, writes: Vec<RecordWrite>, time: i64) -> Transition {
     Transition {
         context: TransitionContext {
@@ -331,6 +337,7 @@ fn bounded_journal_pages_replay_rows_and_receipts_without_storage_or_dispatch() 
         reopened.close().await.unwrap();
     });
 }
+
 async fn replay_pages(store: &SqliteStore, run: &RunSeed) -> ReplayState {
     let first = store.journal(&run.run_id, 0, 2).await.unwrap();
     let mut replay = ReplayState::begin(&first[0], &Limits::default()).unwrap();
@@ -348,6 +355,7 @@ async fn replay_pages(store: &SqliteStore, run: &RunSeed) -> ReplayState {
     }
     replay
 }
+
 async fn assert_replay(
     store: &SqliteStore,
     run: &RunSeed,
@@ -549,6 +557,7 @@ assert_page_limits(&store,&run).await;
             );
         });
 }
+
 async fn assert_page_limits(store: &SqliteStore, run: &RunSeed) {
     assert_eq!(
         store.journal(&run.run_id, 0, 0).await,
@@ -774,6 +783,7 @@ fn incompatible_development_versions_are_rejected_without_migrating_run_authorit
         }
     });
 }
+
 fn legacy_database(
     db: &mut rusqlite::Connection,
     version: i64,
@@ -788,6 +798,7 @@ fn legacy_database(
     tx.commit()?;
     Ok(())
 }
+
 fn legacy_rows(tx: &rusqlite::Transaction<'_>, legacy: RunSeed) -> Result<(), StoreError> {
     tx.execute("INSERT INTO runs(run_id,fingerprint,root_scope,status,sequence,fence,last_time_ms) VALUES(?1,?2,?3,'running',1,0,0)",params![legacy.run_id.as_str(),legacy.fingerprint.to_string(),legacy.root_scope.to_string()])?;
     let payload = cbor::encode(
@@ -806,7 +817,9 @@ fn legacy_rows(tx: &rusqlite::Transaction<'_>, legacy: RunSeed) -> Result<(), St
     )?;
     Ok(())
 }
+
 type LegacyState = (i64, (String, String, i64, i64), i64, i64);
+
 fn legacy_state(db: &rusqlite::Connection) -> Result<LegacyState, StoreError> {
     let version = db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?;
     let header = db.query_row(

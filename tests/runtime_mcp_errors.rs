@@ -22,6 +22,7 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use support::store::TestStore as SqliteStore;
 
 struct Policy;
+
 impl RuntimePolicy for Policy {
     fn authorize(
         &self,
@@ -35,6 +36,7 @@ impl RuntimePolicy for Policy {
         }
         Ok(())
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -44,6 +46,7 @@ impl RuntimePolicy for Policy {
     ) -> Result<SecurityLabels, RuntimeFailure> {
         Ok(SecurityLabels::default())
     }
+
     fn mcp_policy(&self, _: &HostContext, _: &McpBinding) -> Result<McpPolicy, RuntimeFailure> {
         Ok(McpPolicy {
             result_labels: SecurityLabels::new(vec!["private".into()], &Limits::default()).unwrap(),

@@ -31,6 +31,7 @@ pub struct FrontendLimits {
     /// Cumulative normalized intermediate bytes, including expanded aliases.
     pub max_intermediate_bytes: usize,
 }
+
 impl Default for FrontendLimits {
     fn default() -> Self {
         Self {
@@ -114,12 +115,15 @@ pub struct CompilationArtifact {
     /// Envelope identity.
     pub fingerprint: Digest,
 }
+
 impl std::ops::Deref for CompilationSuccess {
     type Target = CompilationArtifact;
+
     fn deref(&self) -> &Self::Target {
         &self.artifact
     }
 }
+
 impl std::fmt::Debug for CompilationSuccess {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CompilationSuccess")
@@ -131,24 +135,29 @@ impl std::fmt::Debug for CompilationSuccess {
             .finish_non_exhaustive()
     }
 }
+
 impl CompilationSuccess {
     /// Borrows the authoritative normalized document.
     pub fn canonical_document(&self) -> &CanonicalDocument {
         &self.artifact.canonical_document
     }
+
     /// Borrows the exact deterministic executable envelope bytes.
     pub fn executable_bytes(&self) -> &[u8] {
         &self.artifact.executable_bytes
     }
+
     /// Exact envelope identity shared with the retained analysis.
     pub fn fingerprint(&self) -> Digest {
         self.artifact.fingerprint
     }
+
     /// Consumes the result and detaches its authoritative data from analysis and
     /// reports. Further changes to that data make no semantic-admission claim.
     pub fn into_artifact(self) -> CompilationArtifact {
         self.artifact
     }
+
     /// Immutable semantic report for the exact document analyzed at compilation.
     /// Includes inferred expressions, checked value boundaries, runtime obligations,
     /// binding uniqueness plans and structural bounds. It is never serialized proof.
@@ -173,26 +182,31 @@ pub enum CompilationInput<'a> {
     /// An untrusted normalized document to revalidate.
     CanonicalDocument(CanonicalDocument),
 }
+
 impl<'a> From<&'a str> for CompilationInput<'a> {
     fn from(v: &'a str) -> Self {
         Self::SourceText(v)
     }
 }
+
 impl<'a> From<&'a crate::SourceBundle> for CompilationInput<'a> {
     fn from(v: &'a crate::SourceBundle) -> Self {
         Self::SourceBundle(v)
     }
 }
+
 impl From<CanonicalDocument> for CompilationInput<'_> {
     fn from(v: CanonicalDocument) -> Self {
         Self::CanonicalDocument(v)
     }
 }
+
 impl Compiler {
     /// Immutable fixed selections used by every request.
     pub fn config(&self) -> &CompilerConfig {
         &self.config
     }
+
     /// Compiles source, a finite source bundle, or a canonical document.
     ///
     /// # Errors
@@ -208,6 +222,7 @@ impl Compiler {
             CompilationInput::CanonicalDocument(d) => self.compile_document(d, catalogs),
         }
     }
+
     /// Validates fixed compiler selections and resource ceilings.
     ///
     /// # Errors
@@ -215,6 +230,7 @@ impl Compiler {
     pub fn new(config: CompilerConfig) -> Result<Self> {
         Self::with_default_mcp_retry(config, RetryPolicy::default())
     }
+
     /// Selects the policy emitted when an MCP operation omits its retry clause.
     ///
     /// # Errors
@@ -234,6 +250,7 @@ impl Compiler {
             default_mcp_retry,
         })
     }
+
     pub(crate) fn tool_result_policy(
         &self,
         server: &ServerIdentity,
@@ -252,6 +269,7 @@ impl Compiler {
             .cloned()
             .unwrap_or_default())
     }
+
     /// Revalidates canonical input against this compiler and current catalogs.
     ///
     /// # Errors
@@ -270,6 +288,7 @@ impl Compiler {
         self.admit(f, catalogs)?;
         self.compile_admitted(document)
     }
+
     fn compile_admitted(&self, document: CanonicalDocument) -> Result<CompilationSuccess> {
         let l = &self.config.limits;
         // Analysis consumes its input. Retain the bounded representation for

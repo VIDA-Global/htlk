@@ -23,6 +23,7 @@ use std::{
 use store::{RecordFamily, ReplayState, Store, StoreConfig};
 
 pub struct TempDir(PathBuf);
+
 impl TempDir {
     pub fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -34,10 +35,12 @@ impl TempDir {
         std::fs::create_dir(&path).unwrap();
         Self(path)
     }
+
     pub fn path(&self) -> &Path {
         &self.0
     }
 }
+
 impl Drop for TempDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
@@ -51,6 +54,7 @@ pub struct Peer {
     pub log: PathBuf,
     _directory: TempDir,
 }
+
 impl Peer {
     pub fn new(transport: &'static str, mode: &str) -> Self {
         let directory = TempDir::new();
@@ -118,6 +122,7 @@ impl Peer {
             _directory: directory,
         }
     }
+
     pub fn requests(&self) -> Vec<Value> {
         std::fs::read_to_string(&self.log)
             .unwrap()
@@ -130,9 +135,11 @@ impl Peer {
             })
             .collect()
     }
+
     pub fn calls(&self) -> Vec<Value> {
         self.requests().into_iter().filter(|value| matches!(value, Value::Map(fields) if matches!(fields.get("method"), Some(Value::Text(method)) if ["tools/call", "resources/read", "prompts/get"].contains(&method.as_str())))).collect()
     }
+
     pub fn adapter(&self) -> Arc<NativeMcpAdapter> {
         Arc::new(
             NativeMcpAdapter::new(
@@ -143,6 +150,7 @@ impl Peer {
         )
     }
 }
+
 impl Drop for Peer {
     fn drop(&mut self) {
         if let Some(child) = &mut self.child {
@@ -178,6 +186,7 @@ fn fixture_catalogs(transport: &str, declared: bool) -> MCPCatalogInputs {
 }
 
 pub struct Policy;
+
 impl RuntimePolicy for Policy {
     fn authorize(
         &self,
@@ -194,6 +203,7 @@ impl RuntimePolicy for Policy {
         }
         Ok(())
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -204,6 +214,7 @@ impl RuntimePolicy for Policy {
         Ok(SecurityLabels::new(vec!["confidential".into()], &Limits::default()).unwrap())
     }
 }
+
 pub fn caller() -> HostContext {
     HostContext::new("alice".into(), &Limits::default()).unwrap()
 }
@@ -310,6 +321,7 @@ pub struct Harness {
     pub engine: ExecutionEngine,
     _directory: TempDir,
 }
+
 impl Harness {
     /// For scenarios that count peer calls across one uninterrupted ownership epoch.
     pub async fn continuous(adapter: Arc<NativeMcpAdapter>, workers: usize) -> Self {
@@ -321,12 +333,15 @@ impl Harness {
         )
         .await
     }
+
     pub async fn new(peer: Option<&Peer>, workers: usize) -> Self {
         Self::with_adapter(peer.map(Peer::adapter), workers).await
     }
+
     pub async fn with_adapter(adapter: Option<Arc<NativeMcpAdapter>>, workers: usize) -> Self {
         Self::with_policy(adapter, workers, Arc::new(Policy)).await
     }
+
     pub async fn with_policy(
         adapter: Option<Arc<NativeMcpAdapter>>,
         workers: usize,
@@ -340,6 +355,7 @@ impl Harness {
         )
         .await
     }
+
     pub async fn launch(
         adapter: Option<Arc<NativeMcpAdapter>>,
         workers: usize,
@@ -388,6 +404,7 @@ impl Harness {
             _directory: directory,
         }
     }
+
     pub async fn execute(
         &self,
         graph: &CompilationSuccess,
@@ -425,6 +442,7 @@ impl Harness {
         .unwrap_or_else(|_| panic!("execution stalled: {} ({key})", run.run_id));
         inspect(&self.runtime, &run.run_id).await
     }
+
     pub async fn close(self) {
         self.engine.shutdown().await.unwrap();
         self.store.close().await.unwrap();

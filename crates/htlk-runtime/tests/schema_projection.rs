@@ -8,6 +8,7 @@ use htlk_executable::cbor as htlk_cbor;
 use htlk_executable::{EvaluatorLimits, JsonDocument, PathStep, digest::Digest};
 use htlk_runtime::{CheckedExpression, EvaluationFrame, project_typed_value};
 use htlk_runtime::{EvaluationError as Error, EvaluationValue as V, SchemaProjection};
+
 fn policy() -> EvaluatorLimits {
     EvaluatorLimits {
         max_expression_depth: 128,
@@ -19,6 +20,7 @@ fn policy() -> EvaluatorLimits {
         max_steps: 1000000,
     }
 }
+
 fn compile(schema: &str) -> (NativeSchemas, Digest) {
     let limits = Limits::default();
     let document = JsonDocument::new(schema.as_bytes(), &limits).unwrap();
@@ -30,9 +32,11 @@ fn compile(schema: &str) -> (NativeSchemas, Digest) {
         digest,
     )
 }
+
 fn object(entries: Vec<(&str, Value)>) -> Value {
     Value::Map(Map::try_from_entries(entries.into_iter().map(|(k, v)| (k.into(), v))).unwrap())
 }
+
 fn run(schemas: &NativeSchemas, id: Digest, value: &Value, fields: &[&str]) -> Result<V, Error> {
     SchemaProjection::new(
         schemas,
@@ -46,6 +50,7 @@ fn run(schemas: &NativeSchemas, id: Digest, value: &Value, fields: &[&str]) -> R
     .evaluate(value, &policy())
     .map(|r| r.value)
 }
+
 #[test]
 fn permitted_dynamic_fields_and_declared_optional_absence_are_distinct() {
     let (schemas, id) = compile(
@@ -77,6 +82,7 @@ fn permitted_dynamic_fields_and_declared_optional_absence_are_distinct() {
         Err(Error::AbsentOperand)
     );
 }
+
 #[test]
 fn root_validation_precedes_projection_and_cannot_be_bypassed() {
     let (schemas, id) = compile(
@@ -92,6 +98,7 @@ fn root_validation_precedes_projection_and_cannot_be_bypassed() {
     ]);
     assert_eq!(run(&schemas, id, &value, &["id"]), Err(Error::OperandType));
 }
+
 #[test]
 fn nested_references_and_escaped_instance_paths_retain_presence_context() {
     let (schemas, id) = compile(
@@ -107,6 +114,7 @@ fn nested_references_and_escaped_instance_paths_retain_presence_context() {
         Err(Error::InvalidProjection)
     );
 }
+
 #[test]
 fn authored_annotations_cannot_forge_declared_optional_properties() {
     let (schemas, id) = compile(r#"{"type":"object","x-htlk-private-declared-fields":["forged"]}"#);

@@ -2,6 +2,7 @@
 use super::rusqlite::Row;
 use super::*;
 use htlk_executable::cbor::Map;
+
 pub(in super::super) fn inspect(
     db: &Db,
     scope: Scope<'_>,
@@ -26,6 +27,7 @@ pub(in super::super) fn inspect(
     }
     Ok(stored)
 }
+
 fn decode(
     row: &Row<'_>,
     scope: Scope<'_>,
@@ -51,6 +53,7 @@ fn decode(
         session_closed: row.get(9)?,
     })
 }
+
 fn callback_id(row: &Row<'_>) -> Result<Option<Digest>, StoreError> {
     let callback_id: Option<Digest> = row
         .get::<_, Option<String>>(0)?
@@ -58,6 +61,7 @@ fn callback_id(row: &Row<'_>) -> Result<Option<Digest>, StoreError> {
         .transpose()?;
     Ok(callback_id)
 }
+
 fn request(
     row: &Row<'_>,
     scope: Scope<'_>,
@@ -75,6 +79,7 @@ fn request(
     }
     Ok(request)
 }
+
 fn consent(row: &Row<'_>, limits: &Limits) -> Result<McpUrlConsent, StoreError> {
     let consent = McpUrlConsent::parse(&row.get::<_, String>(5)?).ok_or(StoreError::Corrupt)?;
     let result = blob(row, 6, limits)?;
@@ -86,6 +91,7 @@ fn consent(row: &Row<'_>, limits: &Limits) -> Result<McpUrlConsent, StoreError> 
     }
     Ok(consent)
 }
+
 fn check_result(
     result: Vec<u8>,
     result_digest: Option<String>,
@@ -104,6 +110,7 @@ fn check_result(
     }
     Ok(())
 }
+
 fn apply_callback(
     db: &Db,
     scope: Scope<'_>,
@@ -123,6 +130,7 @@ fn apply_callback(
     }
     apply_evidence(callback, stored, limits)
 }
+
 fn callback_origin(
     callback: &Row<'_>,
     limits: &Limits,
@@ -142,6 +150,7 @@ fn callback_origin(
     };
     Ok(callback_origin)
 }
+
 fn apply_evidence(
     callback: &Row<'_>,
     stored: &mut McpStoredUrlInteraction,
@@ -159,6 +168,7 @@ fn apply_evidence(
     }
     Ok(())
 }
+
 fn merge_labels(
     current: &SecurityLabels,
     protection: &[u8],
@@ -168,6 +178,7 @@ fn merge_labels(
         .union(&labels(protection, limits)?, limits)
         .map_err(|_| StoreError::Corrupt)
 }
+
 fn original(callback: &Row<'_>, limits: &Limits) -> Result<JsonDocument, StoreError> {
     let original = blob(callback, 3, limits)?.ok_or(StoreError::Corrupt)?;
     if hash_bytes(&original).to_string() != callback.get::<_, String>(5)? {
@@ -179,6 +190,7 @@ fn original(callback: &Row<'_>, limits: &Limits) -> Result<JsonDocument, StoreEr
     }
     Ok(original)
 }
+
 fn check_params<'a>(
     original: &'a JsonDocument,
     request: &McpUrlRequest,
@@ -198,6 +210,7 @@ fn check_params<'a>(
     }
     Ok(original)
 }
+
 fn resolve(
     callback: &Row<'_>,
     reply: Vec<u8>,
@@ -218,6 +231,7 @@ fn resolve(
     let result = JsonDocument::from_value(result, limits).map_err(|_| StoreError::Corrupt)?;
     McpUrlConsent::from_result(&result).map_err(|_| StoreError::Corrupt)
 }
+
 fn check_envelope(fields: &Map, original: &Map) -> Result<(), StoreError> {
     if fields.get("jsonrpc") != Some(&Value::Text("2.0".into()))
         || fields.get("id") != original.get("id")

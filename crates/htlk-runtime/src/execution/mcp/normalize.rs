@@ -1,5 +1,6 @@
 //! Validate prompt and resource replies, authorizing each returned URI.
 use super::*;
+
 pub(super) async fn normalize(
     runtime: &Runtime,
     scope: &ScopeState,
@@ -19,6 +20,7 @@ pub(super) async fn normalize(
         _ => resources(runtime, scope, binding, &document, attempt),
     }
 }
+
 fn resources(
     runtime: &Runtime,
     scope: &ScopeState,
@@ -46,6 +48,7 @@ fn resources(
     }
     snapshot(runtime, binding, attempt, result)
 }
+
 fn validate(runtime: &Runtime, document: &JsonDocument) -> Result<(), RuntimeError> {
     if !htlk_analyzer::mcp_schema_validators()
         .map_err(RuntimeError::invariant)?
@@ -60,6 +63,7 @@ fn validate(runtime: &Runtime, document: &JsonDocument) -> Result<(), RuntimeErr
     }
     Ok(())
 }
+
 fn item(runtime: &Runtime, uri: String, content: &Value) -> Result<Value, RuntimeError> {
     let mut fields = vec![("uri".into(), Value::Text(uri))];
     if let Some(mime) = map(content)?.get("mimeType") {
@@ -75,6 +79,7 @@ fn item(runtime: &Runtime, uri: String, content: &Value) -> Result<Value, Runtim
     }
     Ok(Value::Map(Map::try_from_entries(fields)?))
 }
+
 fn decode(runtime: &Runtime, content: &Value) -> Result<Vec<u8>, RuntimeError> {
     use base64::Engine as _;
     let blob = string(content, "blob")?;
@@ -86,6 +91,7 @@ fn decode(runtime: &Runtime, content: &Value) -> Result<Vec<u8>, RuntimeError> {
     }
     Ok(bytes)
 }
+
 fn snapshot(
     runtime: &Runtime,
     binding: &McpBinding,

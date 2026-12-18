@@ -3,6 +3,7 @@ use super::*;
 mod claims;
 mod delivery;
 mod settlement;
+
 struct Work<'a, 'db> {
     tx: &'a rusqlite::Transaction<'db>,
     owner: &'a McpOwner,
@@ -10,6 +11,7 @@ struct Work<'a, 'db> {
     limits: &'a Limits,
     old: McpStoredInteraction,
 }
+
 impl SqliteStore {
     async fn with_work<T: Send + 'static>(
         &self,
@@ -37,6 +39,7 @@ impl SqliteStore {
             .await
             .map_err(StoreError::from_worker)
     }
+
     /// Atomically reserves a host call and concurrency before first dispatch.
     /// Existing intents/results never grant another dispatch, even after restart.
     ///
@@ -57,10 +60,12 @@ impl SqliteStore {
         .await
     }
 }
+
 impl Work<'_, '_> {
     fn reload(&self) -> Result<McpStoredInteraction, StoreError> {
         interaction(self.tx, self.owner, self.old.id, self.limits)?.ok_or(StoreError::Missing)
     }
+
     fn begin(
         self,
         maximum_calls: u64,
@@ -79,12 +84,14 @@ impl Work<'_, '_> {
         self.charge(totals)?;
         self.reload().map(McpWorkClaim::Started)
     }
+
     fn check_deadline(&self) -> Result<(), StoreError> {
         if self.now >= self.old.deadline_ms {
             return Err(StoreError::Deadline(FailureCode::Timeout));
         }
         Ok(())
     }
+
     fn charge(&self, totals: McpOwnerUsage) -> Result<(), StoreError> {
         let Self {
             tx,

@@ -19,6 +19,7 @@ pub struct WorkingLimits {
     /// Charged bytes, also bounded by the document limit.
     pub bytes: usize,
 }
+
 impl Default for WorkingLimits {
     fn default() -> Self {
         Self {
@@ -28,6 +29,7 @@ impl Default for WorkingLimits {
         }
     }
 }
+
 #[derive(Default)]
 pub(super) struct WorkingSet {
     budget: WorkingLimits,
@@ -47,6 +49,7 @@ impl WorkingSet {
             ..Self::default()
         }
     }
+
     pub fn note_deadline(&mut self, deadline: Option<i64>) {
         self.deadline_hint = self.deadline_hint.into_iter().chain(deadline).min();
     }

@@ -1,5 +1,6 @@
 //! Read a complete authorized run and retry on a concurrent journal advance.
 use super::*;
+
 impl Runtime {
     /// Inspects durable run state under value/control protection. No partial root
     /// output or unauthenticated wait request is exposed.
@@ -19,6 +20,7 @@ impl Runtime {
         }
         Err(RuntimeError::failure(FailureCode::Fenced))
     }
+
     async fn inspect_run_snapshot(
         &self,
         context: &HostContext,
@@ -46,6 +48,7 @@ impl Runtime {
             scopes: details.scopes,
         })
     }
+
     async fn run_summary(
         &self,
         context: &HostContext,
@@ -81,6 +84,7 @@ impl Runtime {
             .collect::<Vec<_>>();
         Ok((header, root, reasons, protection))
     }
+
     async fn blocked_at(&self, run: &RunId, header: &RunHeader) -> Result<bool, RuntimeError> {
         let now = self.clock.now_ms()?.max(header.last_time_ms);
         let observed_blocked = self
@@ -95,6 +99,7 @@ impl Runtime {
                     && self.store.parked_at(run, header.sequence, now).await?));
         Ok(blocked)
     }
+
     async fn run_details(&self, run: &RunId) -> Result<Details, RuntimeError> {
         let usage = self
             .store
@@ -142,6 +147,7 @@ impl Runtime {
                 .collect::<Result<Vec<_>, _>>()?,
         })
     }
+
     pub(super) async fn guard_records(
         &self,
         run: &RunId,
@@ -151,6 +157,7 @@ impl Runtime {
             .inspection_records(run, RecordFamily::Guard, &["value", "failure", "causes"])
             .await?)
     }
+
     pub(super) async fn binding_records(
         &self,
         run: &RunId,
@@ -165,6 +172,7 @@ impl Runtime {
             .await?)
     }
 }
+
 struct Details {
     usage: Value,
     extensions: Vec<Value>,
@@ -173,6 +181,7 @@ struct Details {
     bindings: Vec<DecisionView>,
     scopes: Vec<ScopeView>,
 }
+
 fn root_outputs(header: &RunHeader, root: &StoredRecord) -> Result<Option<Value>, RuntimeError> {
     let outputs = if header.status == RunStatus::Succeeded
         && string(&root.payload, "status")? == "succeeded"
@@ -183,6 +192,7 @@ fn root_outputs(header: &RunHeader, root: &StoredRecord) -> Result<Option<Value>
     };
     Ok(outputs)
 }
+
 fn scope_view(record: &StoredRecord, limits: &cbor::Limits) -> Result<ScopeView, RuntimeError> {
     Ok(ScopeView {
         scope_instance_id: record.key.id.parse().map_err(RuntimeError::invariant)?,

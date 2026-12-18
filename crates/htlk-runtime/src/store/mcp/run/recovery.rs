@@ -1,5 +1,6 @@
 //! Validate persisted ancestry, attempt identity and charged reservations on recovery.
 use super::*;
+
 pub(in crate::store::mcp) fn validate(
     db: &Db,
     owner: &McpOwner,
@@ -25,6 +26,7 @@ pub(in crate::store::mcp) fn validate(
     }
     Ok(())
 }
+
 fn check_parent(
     db: &Db,
     owner: &McpOwner,
@@ -46,6 +48,7 @@ fn check_parent(
     }
     Ok(())
 }
+
 fn check_attempt(
     db: &Db,
     run: &RunId,
@@ -66,6 +69,7 @@ fn check_attempt(
     }
     server_matches(db, interaction.session, &attempt)
 }
+
 fn check_identity(
     attempt: &StoredRecord,
     origin: &McpOperationOrigin,
@@ -84,6 +88,7 @@ fn check_identity(
     }
     Ok(())
 }
+
 fn check_reservation(
     db: &Db,
     run: &RunId,

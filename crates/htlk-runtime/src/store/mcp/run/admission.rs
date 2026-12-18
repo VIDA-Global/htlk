@@ -1,5 +1,6 @@
 //! Recheck the live operation and every ancestor before authorizing client work.
 use super::*;
+
 pub(in crate::store::mcp) struct Admission<'a> {
     pub session: Digest,
     pub origin: Option<&'a McpOperationOrigin>,
@@ -7,7 +8,9 @@ pub(in crate::store::mcp) struct Admission<'a> {
     pub labels: SecurityLabels,
     pub deadline: i64,
 }
+
 type Bounds = Result<(SecurityLabels, i64), StoreError>;
+
 pub(in crate::store::mcp) fn admit(
     db: &Db,
     owner: &McpOwner,
@@ -46,6 +49,7 @@ pub(in crate::store::mcp) fn admit(
     }
     Ok((labels, deadline))
 }
+
 fn roots(
     db: &Db,
     run: &RunId,
@@ -71,12 +75,14 @@ fn roots(
     }
     Ok((labels, deadline))
 }
+
 struct Ancestry<'a> {
     db: &'a Db,
     owner: &'a McpOwner,
     run: &'a RunId,
     limits: &'a Limits,
 }
+
 impl Ancestry<'_> {
     fn operation(
         &self,
@@ -103,6 +109,7 @@ impl Ancestry<'_> {
         server_matches(db, session, &attempt)?;
         Ok((node, attempt))
     }
+
     fn walk(&self, node: StoredRecord, mut labels: SecurityLabels, mut deadline: i64) -> Bounds {
         let Self { db, run, limits, .. } = *self;
         let mut node = node;
@@ -120,6 +127,7 @@ impl Ancestry<'_> {
         }
         Err(StoreError::Corrupt)
     }
+
     fn scope(&self, node: &StoredRecord) -> Result<StoredRecord, StoreError> {
         let Self { db, run, owner, limits } = *self;
         let scope = record(
@@ -138,6 +146,7 @@ impl Ancestry<'_> {
         Ok(scope)
     }
 }
+
 fn visit(node: &StoredRecord, seen: &mut BTreeSet<String>) -> Result<(), StoreError> {
     if !seen.insert(node.key.id.clone()) || node.final_record {
         return Err(StoreError::Corrupt);
@@ -147,6 +156,7 @@ fn visit(node: &StoredRecord, seen: &mut BTreeSet<String>) -> Result<(), StoreEr
     }
     Ok(())
 }
+
 fn inherit(
     record: &StoredRecord,
     labels: &mut SecurityLabels,
@@ -159,6 +169,7 @@ fn inherit(
         .map_err(StoreError::invalid)?;
     Ok(())
 }
+
 fn check_identity(
     attempt: &StoredRecord,
     node: &StoredRecord,
@@ -179,6 +190,7 @@ fn check_identity(
     }
     Ok(())
 }
+
 fn check_live(
     attempt: &StoredRecord,
     node: &StoredRecord,
@@ -192,6 +204,7 @@ fn check_live(
     }
     Ok(())
 }
+
 fn initial(
     node: &StoredRecord,
     attempt: &StoredRecord,

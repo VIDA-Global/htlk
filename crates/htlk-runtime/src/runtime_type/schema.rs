@@ -17,6 +17,7 @@ pub struct SchemaProjection<'a> {
     path: Vec<PathStep>,
     limits: Limits,
 }
+
 impl<'a> SchemaProjection<'a> {
     /// Admits a literal projection path at a compiled prescribed schema root.
     ///
@@ -40,14 +41,17 @@ impl<'a> SchemaProjection<'a> {
             limits: limits.clone(),
         })
     }
+
     /// The original root's raw JCS identity.
     pub fn schema(&self) -> Digest {
         self.schema
     }
+
     /// Literal path relative to the original instance root.
     pub fn path(&self) -> &[PathStep] {
         &self.path
     }
+
     /// Validates the complete root before projecting its original native values.
     /// Permitted present dynamic fields remain accessible. Missing declared
     /// optional fields yield absence; other missing keys and invalid indices fail.
@@ -100,6 +104,7 @@ fn check_path(path: &[PathStep], limits: &Limits) -> Result<(), Error> {
     }
     Ok(())
 }
+
 pub(crate) fn project(
     schemas: &NativeSchemas,
     schema: Digest,
@@ -119,11 +124,13 @@ pub(crate) fn project(
     };
     origin.walk(root, path, meter)
 }
+
 struct Origin<'a> {
     schemas: &'a NativeSchemas,
     schema: Digest,
     instance: JsonDocument,
 }
+
 impl Origin<'_> {
     fn walk(
         &self,
@@ -143,6 +150,7 @@ impl Origin<'_> {
         }
         meter.copy_value(value).map(V::Present)
     }
+
     fn missing(
         &self,
         pointer: &str,
@@ -170,6 +178,7 @@ impl Origin<'_> {
         }
     }
 }
+
 fn advance<'a>(
     value: &'a Value,
     step: &PathStep,
@@ -199,6 +208,7 @@ fn advance<'a>(
         _ => Err(Error::InvalidProjection),
     }
 }
+
 fn append_pointer(
     pointer: &mut String,
     token: &str,
@@ -227,6 +237,7 @@ fn append_pointer(
     }
     Ok(())
 }
+
 fn declared(
     schemas: &NativeSchemas,
     schema: Digest,
@@ -252,7 +263,9 @@ fn declared(
 
     find_field(tree.value(), pointer, field, meter)
 }
+
 type Pending<'a> = Vec<(&'a Value, bool, &'a str)>;
+
 fn find_field(
     tree: &Value,
     pointer: &str,
@@ -279,6 +292,7 @@ fn find_field(
     }
     Ok(false)
 }
+
 fn evaluation<'a>(
     value: &'a Value,
     meter: &mut EvaluationMeter<'_>,
@@ -293,6 +307,7 @@ fn evaluation<'a>(
     meter.charge(evaluation_path.len() as u64)?;
     Ok((node, evaluation_path))
 }
+
 fn predicate(parent_schema: bool, parent_path: &str, evaluation_path: &str) -> bool {
     // Predicate schemas constrain selection, not projected declarations.
     // Failed record alternatives can still declare optional union members.
@@ -301,6 +316,7 @@ fn predicate(parent_schema: bool, parent_path: &str, evaluation_path: &str) -> b
             .strip_prefix(parent_path)
             .is_some_and(|suffix| matches!(suffix, "/not" | "/if"))
 }
+
 fn annotations(node: &htlk_cbor::Map) -> Option<&Value> {
     let annotations = match node
         .get("annotations")
@@ -311,6 +327,7 @@ fn annotations(node: &htlk_cbor::Map) -> Option<&Value> {
     };
     annotations.and_then(|a| a.get(DECLARED_FIELDS))
 }
+
 fn matches_field(
     node: &htlk_cbor::Map,
     fields: Option<&Value>,
@@ -328,6 +345,7 @@ fn matches_field(
     }
     Ok(false)
 }
+
 fn contains(fields: &[Value], field: &str, meter: &mut EvaluationMeter<'_>) -> Result<bool, Error> {
     for name in fields {
         meter.visit(1)?;
@@ -340,6 +358,7 @@ fn contains(fields: &[Value], field: &str, meter: &mut EvaluationMeter<'_>) -> R
     }
     Ok(false)
 }
+
 fn enqueue<'a>(
     pending: &mut Pending<'a>,
     node: &'a htlk_cbor::Map,
@@ -362,12 +381,14 @@ fn enqueue<'a>(
     }
     Ok(())
 }
+
 struct ProjectionOutput<'a, 'b> {
     bytes: Vec<u8>,
     maximum: usize,
     meter: &'a mut EvaluationMeter<'b>,
     failure: Option<Error>,
 }
+
 impl Write for ProjectionOutput<'_, '_> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         let result = (|| {
@@ -386,6 +407,7 @@ impl Write for ProjectionOutput<'_, '_> {
             io::Error::other("schema projection output limit")
         })
     }
+
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
     }

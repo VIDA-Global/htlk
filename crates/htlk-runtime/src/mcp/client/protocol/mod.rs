@@ -36,6 +36,7 @@ pub enum McpClientValidationError {
     /// The host returned an invalid response or violated request-specific rules.
     InvalidResponse,
 }
+
 impl McpClientValidationError {
     /// Standard JSON-RPC error code; messages never contain raw request/result data.
     pub fn rpc_code(self) -> i64 {
@@ -46,6 +47,7 @@ impl McpClientValidationError {
         }
     }
 }
+
 impl fmt::Display for McpClientValidationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
@@ -55,6 +57,7 @@ impl fmt::Display for McpClientValidationError {
         })
     }
 }
+
 impl std::error::Error for McpClientValidationError {}
 
 /// Independently checks a complete incoming request and installed capabilities.
@@ -89,6 +92,7 @@ pub fn validate_client_request(
     admit(kind, params, config, limits)?;
     Ok(kind)
 }
+
 fn classify(
     fields: &Map,
     config: &McpClientConfig,
@@ -113,6 +117,7 @@ fn classify(
     };
     Ok(kind)
 }
+
 fn elicitation(fields: &Map) -> Result<McpIncomingKind, McpClientValidationError> {
     let invalid = McpClientValidationError::InvalidRequest;
     Ok(
@@ -128,6 +133,7 @@ fn elicitation(fields: &Map) -> Result<McpIncomingKind, McpClientValidationError
         },
     )
 }
+
 fn admit(
     kind: McpIncomingKind,
     params: Option<&Map>,
@@ -144,6 +150,7 @@ fn admit(
     }
     Ok(())
 }
+
 fn admit_elicitation(
     kind: McpIncomingKind,
     params: Option<&Map>,
@@ -179,6 +186,7 @@ fn admit_elicitation(
     }
     Ok(())
 }
+
 /// Checks an outgoing host result against the admitted request and negotiated
 /// service. Protocol success does not imply runtime acceptance or delivery.
 ///
@@ -194,6 +202,7 @@ pub fn validate_client_result(
     check_result(kind, request, result, config, limits)
         .map_err(|_| McpClientValidationError::InvalidResponse)
 }
+
 fn check_result(
     kind: McpIncomingKind,
     request: &JsonDocument,
@@ -213,6 +222,7 @@ fn check_result(
         McpIncomingKind::Roots => roots(result, limits),
     }
 }
+
 fn check_sampling(
     request: &Map,
     result: &JsonDocument,
@@ -228,6 +238,7 @@ fn check_sampling(
         limits,
     )
 }
+
 fn roots(result: &JsonDocument, limits: &Limits) -> Result<(), RuntimeFailure> {
     validate_mcp_message(McpMessageKind::RootsResult, result, limits)
         .map_err(FailureCode::McpProtocol.redact())?;
@@ -239,6 +250,7 @@ fn roots(result: &JsonDocument, limits: &Limits) -> Result<(), RuntimeFailure> {
     }
     Ok(())
 }
+
 fn check_root(root: &Value) -> Result<(), RuntimeFailure> {
     let uri = as_text(get(as_map(root)?, "uri")?)?;
     if !uri.starts_with("file://") || reqwest::Url::parse(uri).is_err() {
@@ -246,6 +258,7 @@ fn check_root(root: &Value) -> Result<(), RuntimeFailure> {
     }
     Ok(())
 }
+
 fn elicitation_result(
     params: &Map,
     result: &Map,
@@ -271,6 +284,7 @@ fn elicitation_result(
         _ => Err(fail(FailureCode::McpProtocol)),
     }
 }
+
 fn form_content(content: &Value) -> Result<(), RuntimeFailure> {
     for (_, value) in as_map(content)?.iter() {
         if !matches!(
@@ -283,6 +297,7 @@ fn form_content(content: &Value) -> Result<(), RuntimeFailure> {
     }
     Ok(())
 }
+
 fn schema(schema: &Value, value: &Value, limits: &Limits) -> Result<(), RuntimeFailure> {
     let uri = "urn:htlk:mcp:client-value";
     let value =
@@ -297,6 +312,7 @@ fn schema(schema: &Value, value: &Value, limits: &Limits) -> Result<(), RuntimeF
         Err(fail(FailureCode::McpProtocol))
     }
 }
+
 fn prepare_schema(schema: &Value, limits: &Limits) -> Result<NativeSchemas, RuntimeFailure> {
     let schema =
         JsonDocument::from_value(schema, limits).map_err(FailureCode::McpProtocol.redact())?;

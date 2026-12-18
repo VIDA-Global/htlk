@@ -1,5 +1,6 @@
 //! Check the exact RPC failure and its ordered, complete URL link set.
 use super::*;
+
 pub(in super::super) fn original_error(
     db: &Db,
     scope: Scope<'_>,
@@ -27,6 +28,7 @@ pub(in super::super) fn original_error(
         interactions,
     })
 }
+
 struct Evidence {
     request_id: Vec<u8>,
     error: Vec<u8>,
@@ -34,6 +36,7 @@ struct Evidence {
     protection: Vec<u8>,
     origin: Option<McpOperationOrigin>,
 }
+
 fn read(row: &rusqlite::Row<'_>, limits: &Limits) -> Result<Evidence, StoreError> {
     let request_id = required_blob(row, 0, limits)?;
     let error = required_blob(row, 1, limits)?;
@@ -48,6 +51,7 @@ fn read(row: &rusqlite::Row<'_>, limits: &Limits) -> Result<Evidence, StoreError
         origin,
     })
 }
+
 fn validate(
     rpc: &McpRequestId,
     request_id: &[u8],
@@ -65,6 +69,7 @@ fn validate(
     let error = McpRpcError::from_bytes(error, limits).map_err(|_| StoreError::Corrupt)?;
     Ok(error)
 }
+
 fn links(
     db: &Db,
     scope: Scope<'_>,
@@ -88,6 +93,7 @@ fn links(
     }
     Ok(interactions)
 }
+
 fn link(
     row: &rusqlite::Row<'_>,
     scope: Scope<'_>,

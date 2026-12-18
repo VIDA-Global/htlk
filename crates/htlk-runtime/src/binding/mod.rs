@@ -25,6 +25,7 @@ pub enum GuardState {
     /// Immutable expression/contract failure, never logical false.
     Error(RuntimeFailure),
 }
+
 /// A guard's evaluated influence and protected causal links.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GuardEvaluation {
@@ -35,6 +36,7 @@ pub struct GuardEvaluation {
     /// Protected references retained if this guard fails.
     pub causes: Vec<FailureCause>,
 }
+
 /// Selected source availability and boundary/outcome protection. No source is
 /// resolved at all unless candidate guards settle with exactly one true writer.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,6 +48,7 @@ pub struct LabeledSource {
     /// Optional selected producer cause.
     pub cause: Option<FailureCause>,
 }
+
 /// One deterministic destination failure and its protected causal evidence.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BindingFailure {
@@ -58,6 +61,7 @@ pub struct BindingFailure {
     /// Protected invocation/location links.
     pub causes: Vec<FailureCause>,
 }
+
 /// Uniform selection proposal for node inputs, public outputs and loop next.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BindingDecision {
@@ -98,11 +102,13 @@ pub enum BindingDecision {
         influence: SecurityLabels,
     },
 }
+
 impl BindingDecision {
     /// Whether selection is unfinished.
     pub fn is_pending(&self) -> bool {
         matches!(self, Self::Pending { .. })
     }
+
     /// Protection retained even for pending, absence and failure decisions.
     pub fn influence(&self) -> &SecurityLabels {
         match self {
@@ -142,12 +148,14 @@ pub(crate) enum BindingSelection<'a> {
     Settled(BindingDecision),
     Source(SelectedBinding<'a>),
 }
+
 pub(crate) struct SelectedBinding<'a> {
     edge: Identifier,
     influence: SecurityLabels,
     budget: RecordAccounting<'a>,
     limits: &'a Limits,
 }
+
 pub(crate) fn select_binding<'a>(
     candidates: &[Identifier],
     mut guard: impl FnMut(&Identifier) -> GuardEvaluation,
@@ -163,6 +171,7 @@ pub(crate) fn select_binding<'a>(
     }
     guards.select(budget, limits)
 }
+
 fn ordered_edges<'a>(
     candidates: &'a [Identifier],
     budget: &mut RecordAccounting<'_>,
@@ -177,6 +186,7 @@ fn ordered_edges<'a>(
     }
     Ok(edges)
 }
+
 #[derive(Default)]
 struct Guards {
     evaluated: Vec<GuardEvaluation>,
@@ -184,6 +194,7 @@ struct Guards {
     selected: Vec<Identifier>,
     failures: Vec<BindingFailure>,
 }
+
 impl Guards {
     fn evaluate(
         &mut self,
@@ -211,6 +222,7 @@ impl Guards {
         self.evaluated.push(result);
         Ok(())
     }
+
     fn select<'a>(
         self,
         budget: RecordAccounting<'a>,
@@ -266,6 +278,7 @@ impl Guards {
         }))
     }
 }
+
 fn charge_error(
     error: &RuntimeFailure,
     budget: &mut RecordAccounting<'_>,
@@ -280,10 +293,12 @@ fn charge_error(
     )?;
     Ok(())
 }
+
 impl SelectedBinding<'_> {
     pub(crate) fn edge(&self) -> &Identifier {
         &self.edge
     }
+
     pub(crate) fn resolve(self, selected: LabeledSource) -> Result<BindingDecision, ReducerError> {
         let Self {
             edge,
@@ -323,6 +338,7 @@ impl SelectedBinding<'_> {
         })
     }
 }
+
 fn source_influence(
     influence: SecurityLabels,
     selected: &LabeledSource,
@@ -335,6 +351,7 @@ fn source_influence(
     }
     Ok(influence.union(&selected.influence, limits)?)
 }
+
 fn check_causes(
     causes: &[FailureCause],
     budget: &mut RecordAccounting<'_>,
@@ -349,6 +366,7 @@ fn check_causes(
     }
     Ok(())
 }
+
 /// Structured reducer invariant/resource failure, never a logical false result.
 #[derive(Debug)]
 #[non_exhaustive]
@@ -362,6 +380,7 @@ pub enum ReducerError {
     /// Trusted influence metadata conversion failed.
     Metadata(RuntimeRecordError),
 }
+
 impl fmt::Display for ReducerError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
@@ -371,6 +390,7 @@ impl fmt::Display for ReducerError {
         })
     }
 }
+
 impl std::error::Error for ReducerError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
@@ -381,16 +401,19 @@ impl std::error::Error for ReducerError {
         }
     }
 }
+
 impl From<cbor::Error> for ReducerError {
     fn from(e: cbor::Error) -> Self {
         Self::Codec(e)
     }
 }
+
 impl From<EncodingLimitError> for ReducerError {
     fn from(e: EncodingLimitError) -> Self {
         Self::Encoding(e)
     }
 }
+
 impl From<RuntimeRecordError> for ReducerError {
     fn from(e: RuntimeRecordError) -> Self {
         Self::Metadata(e)

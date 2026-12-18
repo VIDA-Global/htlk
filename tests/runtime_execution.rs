@@ -17,7 +17,9 @@ use htlk_executable::{
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use support::store::TestStore as SqliteStore;
 use support::{catalogs, native_compiler};
+
 struct Policy;
+
 #[test]
 fn late_conditional_writer_conflicts_before_consumer_admission() {
     actix::System::new().block_on(async{
@@ -30,6 +32,7 @@ fn late_conditional_writer_conflicts_before_consumer_admission() {
     let Value::Map(fields)=&consumer.payload else{panic!()};assert_eq!(fields.get("input_hash"),Some(&Value::Null));assert_eq!(RuntimeFailure::from_value(fields.get("failure").unwrap(),&Limits::default()).unwrap().code(),FailureCode::BindingConflict);
 })
 }
+
 #[test]
 fn terminal_failure_fallback_can_succeed_without_propagating_every_failed_child() {
     actix::System::new().block_on(async{
@@ -39,6 +42,7 @@ fn terminal_failure_fallback_can_succeed_without_propagating_every_failed_child(
     assert_eq!(header.status,RunStatus::Succeeded);assert_eq!(result(&runtime,&store,&header,"value").await,Value::Integer(2));
 })
 }
+
 impl RuntimePolicy for Policy {
     fn authorize(&self, context: &HostContext, _: Authorization<'_>) -> Result<(), RuntimeFailure> {
         if context.principal() == "alice" {
@@ -47,6 +51,7 @@ impl RuntimePolicy for Policy {
             Err(RuntimeFailure::new(FailureCode::Policy))
         }
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -57,12 +62,15 @@ impl RuntimePolicy for Policy {
         Ok(SecurityLabels::new(vec!["protected".into()], &Limits::default()).unwrap())
     }
 }
+
 struct Clock;
+
 impl CoordinatorClock for Clock {
     fn now_ms(&self) -> Result<i64, RuntimeFailure> {
         Ok(1000)
     }
 }
+
 async fn execute(
     source: &str,
     inputs: BTreeMap<Identifier, InputValue>,
@@ -103,6 +111,7 @@ async fn execute(
     engine.shutdown().await.unwrap();
     (runtime, store, header)
 }
+
 async fn wait(store: &SqliteStore, run: &RunId) -> RunHeader {
     for _ in 0..2000 {
         let header = store.run_header(run).await.unwrap();
@@ -114,6 +123,7 @@ async fn wait(store: &SqliteStore, run: &RunId) -> RunHeader {
     let journal = store.journal(run, 0, 100).await.unwrap();
     panic!("execution stalled: {journal:?}")
 }
+
 async fn result(runtime: &Runtime, store: &SqliteStore, header: &RunHeader, port: &str) -> Value {
     let record = store
         .record(
@@ -146,6 +156,7 @@ async fn result(runtime: &Runtime, store: &SqliteStore, header: &RunHeader, port
         .unwrap()
         .value
 }
+
 #[test]
 fn actors_execute_pure_dependency_chains_and_commit_root_passthrough() {
     actix::System::new().block_on(async{
@@ -158,6 +169,7 @@ fn actors_execute_pure_dependency_chains_and_commit_root_passthrough() {
     assert_eq!(header.status,RunStatus::Succeeded);assert_eq!(result(&runtime,&store,&header,"value").await,Value::Text("Hello world".into()));
 })
 }
+
 #[test]
 fn task_instances_and_loop_body_boundaries_execute_without_retrying_scopes() {
     actix::System::new().block_on(async{
@@ -174,6 +186,7 @@ fn task_instances_and_loop_body_boundaries_execute_without_retrying_scopes() {
     assert_eq!(header.status,RunStatus::Succeeded);assert_eq!(result(&runtime,&store,&header,"value").await,Value::Integer(7));
 })
 }
+
 #[test]
 fn pure_loop_exact_bound_fails_and_final_iteration_still_requires_next() {
     actix::System::new().block_on(async{

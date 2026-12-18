@@ -33,6 +33,7 @@ struct Peer {
     child: Child,
     base: Url,
 }
+
 impl Peer {
     fn start(mode: &str, method: &str) -> Self {
         let mut child = Command::new("node")
@@ -54,9 +55,11 @@ impl Peer {
             base: Url::parse(&format!("http://127.0.0.1:{}/", port.trim())).unwrap(),
         }
     }
+
     fn url(&self, path: &str) -> Url {
         self.base.join(path).unwrap()
     }
+
     fn binding(&self, principal: &str) -> CredentialBinding {
         CredentialBinding::new(
             "trusted-compound-server".into(),
@@ -65,6 +68,7 @@ impl Peer {
         )
         .unwrap()
     }
+
     fn policy(&self) -> Arc<Policy> {
         Arc::new(Policy {
             origin: self.base.clone(),
@@ -72,9 +76,11 @@ impl Peer {
             calls: Mutex::new(vec![]),
         })
     }
+
     fn oauth(&self, method: &str) -> OAuthClient {
         self.with_limits(method, self.policy(), local_limits())
     }
+
     fn with_limits(&self, method: &str, policy: Arc<Policy>, limits: OAuthLimits) -> OAuthClient {
         let authentication = match method {
             "none" => OAuthClientAuthentication::None,
@@ -100,6 +106,7 @@ impl Peer {
         )
         .unwrap()
     }
+
     async fn challenge(&self) -> OAuthChallenge {
         let response = http().get(self.url("public/mcp")).send().await.unwrap();
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
@@ -107,6 +114,7 @@ impl Peer {
             .unwrap()
             .unwrap()
     }
+
     async fn stats(&self) -> JsonDocument {
         let response = http()
             .get(self.url("stats"))
@@ -118,6 +126,7 @@ impl Peer {
             .unwrap();
         JsonDocument::new(&response, &Limits::default()).unwrap()
     }
+
     async fn paths(&self) -> Vec<String> {
         let stats = self.stats().await;
         let Value::Map(map) = stats.value() else {
@@ -140,6 +149,7 @@ impl Peer {
             .collect()
     }
 }
+
 impl Drop for Peer {
     fn drop(&mut self) {
         let _ = self.child.kill();
@@ -152,18 +162,21 @@ struct Policy {
     deny: Option<OAuthEndpointKind>,
     calls: Mutex<Vec<(OAuthEndpointKind, Url)>>,
 }
+
 impl OAuthEndpointPolicy for Policy {
     fn allows(&self, _: &CredentialBinding, kind: OAuthEndpointKind, url: &Url) -> bool {
         self.calls.lock().unwrap().push((kind, url.clone()));
         self.deny != Some(kind) && url.origin() == self.origin.origin()
     }
 }
+
 fn local_limits() -> OAuthLimits {
     OAuthLimits {
         allow_http_loopback: true,
         ..OAuthLimits::default()
     }
 }
+
 fn http() -> Client {
     Client::builder()
         .no_proxy()
@@ -171,9 +184,11 @@ fn http() -> Client {
         .build()
         .unwrap()
 }
+
 fn entropy(seed: u8) -> OAuthEntropy {
     OAuthEntropy::new([seed; 32], [seed.wrapping_add(1); 32]).unwrap()
 }
+
 async fn navigate(pending: &OAuthPendingAuthorization) -> Url {
     let response = http()
         .get(pending.authorization_url().clone())
@@ -195,6 +210,7 @@ async fn navigate(pending: &OAuthPendingAuthorization) -> Url {
     )
     .unwrap()
 }
+
 async fn grant(client: &OAuthClient, challenge: &OAuthChallenge, seed: u8) -> OAuthTokens {
     let discovery = client.discover(challenge).await.unwrap();
     let pending = client
@@ -206,6 +222,7 @@ async fn grant(client: &OAuthClient, challenge: &OAuthChallenge, seed: u8) -> OA
         .await
         .unwrap()
 }
+
 fn challenge(raw: &str, status: StatusCode) -> Result<Option<OAuthChallenge>, OAuthError> {
     let mut headers = HeaderMap::new();
     headers.insert("www-authenticate", HeaderValue::from_str(raw).unwrap());
@@ -657,6 +674,7 @@ async fn endpoint_roles_are_independently_trusted_and_no_credentials_cross_bindi
         OAuthError::UntrustedEndpoint
     );
 }
+
 fn challenge_from_url(url: &str) -> OAuthChallenge {
     challenge(
         &format!("Bearer resource_metadata=\"{url}\""),
@@ -960,6 +978,7 @@ fn native_server() -> ServerIdentity {
     )
     .unwrap()
 }
+
 fn native_owner() -> McpOwner {
     McpOwner::new(
         HostContext::new("alice".into(), &Limits::default()).unwrap(),
@@ -969,6 +988,7 @@ fn native_owner() -> McpOwner {
     )
     .unwrap()
 }
+
 struct RefreshingProvider {
     oauth: OAuthClient,
     binding: CredentialBinding,
@@ -977,6 +997,7 @@ struct RefreshingProvider {
     fail: AtomicBool,
     stall: AtomicBool,
 }
+
 impl RefreshingProvider {
     fn new(peer: &Peer) -> Self {
         let binding = CredentialBinding::for_server(
@@ -1008,12 +1029,14 @@ impl RefreshingProvider {
             stall: AtomicBool::new(false),
         }
     }
+
     async fn authorize(&self, challenge: &OAuthChallenge, seed: u8) {
         let tokens = grant(&self.oauth, challenge, seed).await;
         let discovery = self.oauth.discover(challenge).await.unwrap();
         *self.state.lock().await = Some((discovery, tokens));
     }
 }
+
 impl McpCredentialProvider for RefreshingProvider {
     fn authorization<'a>(
         &'a self,
@@ -1044,6 +1067,7 @@ impl McpCredentialProvider for RefreshingProvider {
         })
     }
 }
+
 fn native_client(provider: Arc<RefreshingProvider>, idle: bool) -> NativeMcpClient {
     NativeMcpClient::new(
         McpClientConfig::new(McpClientLimits::default(), Default::default(), None)
@@ -1053,6 +1077,7 @@ fn native_client(provider: Arc<RefreshingProvider>, idle: bool) -> NativeMcpClie
     )
     .unwrap()
 }
+
 async fn native_open(
     client: &NativeMcpClient,
     peer: &Peer,
@@ -1071,9 +1096,11 @@ async fn native_open(
         )
         .await
 }
+
 fn doc(raw: &str) -> JsonDocument {
     JsonDocument::new(raw.as_bytes(), &Limits::default()).unwrap()
 }
+
 async fn native_call(
     session: &McpClientSession,
     name: &str,
@@ -1086,6 +1113,7 @@ async fn native_call(
         )
         .await
 }
+
 fn native_observations(stats: &JsonDocument) -> &[Value] {
     let Value::Map(map) = stats.value() else {
         panic!()
@@ -1095,6 +1123,7 @@ fn native_observations(stats: &JsonDocument) -> &[Value] {
     };
     requests
 }
+
 fn field<'a>(value: &'a Value, name: &str) -> &'a Value {
     let Value::Map(map) = value else {
         panic!()

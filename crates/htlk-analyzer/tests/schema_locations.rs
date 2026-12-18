@@ -184,6 +184,7 @@ fn exercise() {
     assert_eq!(index.clone(), index);
     assert!(last.resolve(&doc).is_ok());
 }
+
 #[test]
 fn schema_locations_on_controlled_stacks() {
     const CHILD: &str = "HTLK_SCHEMA_LOCATION_STACK";

@@ -1,5 +1,6 @@
 //! Charge matches in source order, giving structured content priority in unique mode.
 use super::*;
+
 impl State<'_> {
     pub(super) fn select(
         &mut self,
@@ -28,6 +29,7 @@ impl State<'_> {
         self.finish_selection(selected, count);
         Ok(())
     }
+
     fn finish_selection(&mut self, selected: Option<usize>, count: usize) {
         self.report.status = match count {
             0 => ExtractionStatus::None,
@@ -40,6 +42,7 @@ impl State<'_> {
             None
         };
     }
+
     fn charge_match(&mut self, index: usize) -> bool {
         if !self.reserve(
             "work",
@@ -64,6 +67,7 @@ impl State<'_> {
         }
         true
     }
+
     fn matches(
         &self,
         index: usize,

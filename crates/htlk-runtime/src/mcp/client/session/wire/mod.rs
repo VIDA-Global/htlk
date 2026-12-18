@@ -47,6 +47,7 @@ struct PendingRequest {
     deadline: tokio::time::Instant,
     context: Option<McpAttemptContext>,
 }
+
 type Pending = BTreeMap<McpRequestId, PendingRequest>;
 type QueuedEvent = (
     String,
@@ -63,6 +64,7 @@ struct ObservedReply {
     registering_urls: bool,
     registering_tasks: bool,
 }
+
 impl Drop for ObservedReply {
     fn drop(&mut self) {
         if let (Some(sender), Some(mut reply)) = (self.sender.take(), self.reply.take()) {
@@ -171,12 +173,14 @@ impl Wire {
             self.retain_abandoned_outcome(context, &outcome).await;
         }
     }
+
     pub fn session(self: &Arc<Self>) -> McpClientSession {
         McpClientSession {
             sender: self.dispatcher.clone(),
             wire: self.clone(),
         }
     }
+
     pub async fn retain_abandoned_outcome(
         &self,
         context: Option<&McpAttemptContext>,
@@ -223,9 +227,11 @@ impl Wire {
             }
         }
     }
+
     pub fn persistence(&self) -> Option<&McpClientPersistence> {
         self.config.persistence.as_ref()
     }
+
     pub fn fresh_task_key(&self) -> Digest {
         htlk_executable::digest::hash_bytes(
             format!(
@@ -240,12 +246,15 @@ impl Wire {
             .as_bytes(),
         )
     }
+
     pub fn representation_limits(&self) -> &Limits {
         &self.limits
     }
+
     pub fn client_options(&self) -> &McpClientOptions {
         self.config.options()
     }
+
     pub fn client_limits(&self) -> &McpClientLimits {
         &self.config.limits
     }
@@ -275,6 +284,7 @@ impl Wire {
         self.listen();
         Ok(())
     }
+
     fn accept_identity(&self, result: JsonDocument) -> Result<(), RuntimeFailure> {
         let fields = as_map(result.value())?;
         if as_text(get(fields, "protocolVersion")?)? != MCP_VERSION {
@@ -286,6 +296,7 @@ impl Wire {
             .set(result)
             .map_err(FailureCode::Invariant.redact())
     }
+
     fn check_implementation(&self, info: &Map) -> Result<(), RuntimeFailure> {
         if as_text(get(info, "name")?)? != self.server.implementation_name()
             || as_text(get(info, "version")?)? != self.server.implementation_version()
@@ -294,6 +305,7 @@ impl Wire {
         }
         Ok(())
     }
+
     fn listen(self: &Arc<Self>) {
         if matches!(self.transport, Transport::Http(_)) && self.config.listen_for_events {
             let wire = self.clone();
@@ -340,6 +352,7 @@ impl Wire {
     pub async fn invoke(self: &Arc<Self>, request: McpRequest) -> McpClientReply {
         self.invoke_context(request, None).await
     }
+
     pub async fn invoke_context(
         self: &Arc<Self>,
         request: McpRequest,
@@ -347,6 +360,7 @@ impl Wire {
     ) -> McpClientReply {
         self.invoke_scoped(request, context, None).await
     }
+
     pub async fn invoke_scoped(
         self: &Arc<Self>,
         request: McpRequest,
@@ -355,6 +369,7 @@ impl Wire {
     ) -> McpClientReply {
         self.invoke_parent(request, context, task_key, None).await
     }
+
     pub fn reserve_request(
         &self,
         request: &McpRequest,
@@ -402,6 +417,7 @@ impl Wire {
         });
         self.stop.cancel();
     }
+
     async fn check_owner(&self) -> Result<(), RuntimeFailure> {
         match &self.config.persistence {
             Some(persistence) => persistence.validate(&self.owner).await,
@@ -414,6 +430,7 @@ impl Wire {
             .map_err(FailureCode::McpProtocol.redact())?;
         self.send_bytes(message.as_bytes(), None).await
     }
+
     async fn send_bytes(
         &self,
         bytes: &[u8],
@@ -487,6 +504,7 @@ impl Wire {
             obj([("interaction_id", Value::Text(id.to_string()))])?,
         )
     }
+
     fn local_event(&self, method: &str, params: Value) -> Result<(), RuntimeFailure> {
         if self.config.events.is_none() {
             return Ok(());
@@ -565,6 +583,7 @@ impl Wire {
             }
         }
     }
+
     fn fail_pending(&self, code: FailureCode) {
         if let Ok(mut pending) = self.pending.lock() {
             for (_, request) in std::mem::take(&mut *pending) {
@@ -582,6 +601,7 @@ impl Wire {
             }
         }
     }
+
     pub async fn close(&self) {
         let _cleanup = self.cleanup.lock().await;
         if *self.closed.borrow() {

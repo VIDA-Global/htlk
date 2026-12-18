@@ -3,6 +3,7 @@ use super::*;
 #[cfg(test)]
 mod tests;
 use tokio::sync::OwnedSemaphorePermit;
+
 impl Wire {
     pub(in crate::mcp::client::session::wire) fn start_task_control(
         self: &Arc<Self>,
@@ -19,6 +20,7 @@ impl Wire {
         self.spawn_control(request, request_id, token, resources);
         Ok(())
     }
+
     fn control_capacity(
         &self,
         request: &JsonDocument,
@@ -56,6 +58,7 @@ impl Wire {
             waiting: method == "tasks/result",
         })
     }
+
     fn register_wait(
         &self,
         request_id: &McpRequestId,
@@ -76,6 +79,7 @@ impl Wire {
         waits.insert(request_id.clone(), (request.digest(), token.clone()));
         Ok(true)
     }
+
     fn spawn_control(
         self: &Arc<Self>,
         request: JsonDocument,
@@ -97,6 +101,7 @@ impl Wire {
             drop(resources);
         });
     }
+
     async fn control(
         &self,
         request: &JsonDocument,
@@ -125,6 +130,7 @@ impl Wire {
         }
         Ok(())
     }
+
     fn task_receiver(&self) -> Result<McpTaskReceiver, RuntimeFailure> {
         McpTaskReceiver::new(
             (*self.config).clone(),
@@ -133,6 +139,7 @@ impl Wire {
                 .ok_or_else(FailureCode::Profile.on_missing())?,
         )
     }
+
     async fn send_control_reply(
         &self,
         reply: JsonDocument,
@@ -146,6 +153,7 @@ impl Wire {
         Ok(())
     }
 }
+
 struct Resources {
     _permit: OwnedSemaphorePermit,
     _memory: Option<OwnedSemaphorePermit>,

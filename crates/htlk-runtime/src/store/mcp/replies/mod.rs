@@ -17,6 +17,7 @@ pub struct McpReplySubmission<'a> {
     /// Observed time for authority and deadline checks.
     pub now_ms: i64,
 }
+
 enum Completion {
     Human,
     Service {
@@ -24,6 +25,7 @@ enum Completion {
         delivery: McpWorkDelivery,
     },
 }
+
 struct Reply {
     id: Digest,
     responder: HostContext,
@@ -35,6 +37,7 @@ struct Reply {
     live_reply: bool,
     digest: Digest,
 }
+
 impl SqliteStore {
     /// Records an immutable complete wire reply before sending, with a durable
     /// responder receipt. An equal receipt/result returns the saved facts. This
@@ -61,6 +64,7 @@ impl SqliteStore {
         )
         .await
     }
+
     /// Accepts a human reply only while the original session remains live. Exact
     /// historical receipts remain retrievable without authorizing a new delivery.
     ///
@@ -75,6 +79,7 @@ impl SqliteStore {
         self.commit_reply(owner, id, submission, Completion::Human)
             .await
     }
+
     async fn commit_reply(
         &self,
         owner: &McpOwner,
@@ -96,6 +101,7 @@ impl SqliteStore {
             .await
             .map_err(StoreError::from_worker)
     }
+
     fn prepare_mcp_reply(
         &self,
         id: Digest,
@@ -133,6 +139,7 @@ impl SqliteStore {
         })
     }
 }
+
 fn encode_usage(usage: Option<Value>, limits: &Limits) -> Result<Option<Vec<u8>>, StoreError> {
     let usage = usage
         .map(|value| cbor::encode(&value, limits))
@@ -145,6 +152,7 @@ fn encode_usage(usage: Option<Value>, limits: &Limits) -> Result<Option<Vec<u8>>
     }
     Ok(usage)
 }
+
 impl Reply {
     fn commit(
         &self,
@@ -165,6 +173,7 @@ impl Reply {
         self.record(tx, owner, &old, now, limits)?;
         interaction(tx, owner, self.id, limits)?.ok_or(StoreError::Missing)
     }
+
     fn checked_interaction(
         &self,
         tx: &Db,
@@ -177,6 +186,7 @@ impl Reply {
         checked_usage(tx, owner)?;
         Ok(old)
     }
+
     fn replayed(
         &self,
         tx: &Db,
@@ -210,6 +220,7 @@ impl Reply {
         }
         Ok(false)
     }
+
     fn confirm(
         &self,
         tx: &Db,
@@ -237,6 +248,7 @@ impl Reply {
         }
         .append(tx, owner, limits)
     }
+
     fn receipt(&self, tx: &Db, owner: &McpOwner) -> Result<(), StoreError> {
         let Self {
             id,
@@ -259,6 +271,7 @@ impl Reply {
         )?;
         Ok(())
     }
+
     fn check_live(
         &self,
         tx: &Db,
@@ -287,6 +300,7 @@ impl Reply {
         }
         Ok(())
     }
+
     fn record(
         &self,
         tx: &rusqlite::Transaction<'_>,
@@ -329,6 +343,7 @@ impl Reply {
         .append(tx, owner, limits)
     }
 }
+
 pub(in crate::store::mcp) fn validate_reply(
     request: &[u8],
     reply: &[u8],
@@ -345,6 +360,7 @@ pub(in crate::store::mcp) fn validate_reply(
     }
     validate_payload(fields)
 }
+
 fn validate_payload(fields: &cbor::Map) -> Result<(), StoreError> {
     match (fields.get("result"), fields.get("error")) {
         (Some(Value::Map(_)), None) => Ok(()),
@@ -357,6 +373,7 @@ fn validate_payload(fields: &cbor::Map) -> Result<(), StoreError> {
         _ => Err(StoreError::Invalid),
     }
 }
+
 pub(in crate::store::mcp) fn validate_work_reply(
     reply: &[u8],
     delivery: McpWorkDelivery,

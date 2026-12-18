@@ -1,5 +1,6 @@
 //! Distinct host and native claims consume a single charged work reservation.
 use super::*;
+
 impl SqliteStore {
     /// Claims the single actual host operation covered by an interaction's already
     /// committed reservation. The protected descriptor records host routing/input
@@ -25,6 +26,7 @@ impl SqliteStore {
         })
         .await
     }
+
     pub(crate) async fn claim_mcp_native_operation(
         &self,
         owner: &McpOwner,
@@ -36,6 +38,7 @@ impl SqliteStore {
         self.with_work(owner, id, now_ms, move |work| work.claim_native(claim))
             .await
     }
+
     pub(crate) async fn retain_mcp_native_outcome(
         &self,
         owner: &McpOwner,
@@ -87,6 +90,7 @@ impl SqliteStore {
         }).await.map_err(StoreError::from_worker)
     }
 }
+
 fn receipt(record: &McpStoredInteraction, limits: &Limits) -> Result<Digest, StoreError> {
     let fields = Value::Array(vec![
         Value::Text("htlk.mcp-host-work/1".into()),
@@ -150,6 +154,7 @@ impl Work<'_, '_> {
         .append(tx, owner, limits)?;
         Ok(receipt)
     }
+
     fn check_host(&self) -> Result<(), StoreError> {
         let Self { tx, owner, ref old, .. } = *self;
         session_authority(tx, owner, old.session, true)?;
@@ -163,6 +168,7 @@ impl Work<'_, '_> {
         checked_usage(tx, owner)?;
         Ok(())
     }
+
     fn check_origin(&self) -> Result<(), StoreError> {
         let Self {
             tx,
@@ -190,6 +196,7 @@ impl Work<'_, '_> {
         )?;
         Ok(())
     }
+
     fn claim_native(&self, claim: Digest) -> Result<(), StoreError> {
         let Self {
             tx,
@@ -218,6 +225,7 @@ impl Work<'_, '_> {
         .append(tx, owner, limits)?;
         Ok(())
     }
+
     fn check_claim(&self, claim: Digest) -> Result<(), StoreError> {
         let Self { tx, owner, limits, .. } = *self;
         let id = self.old.id;
@@ -233,6 +241,7 @@ impl Work<'_, '_> {
         Ok(())
     }
 }
+
 fn protect(
     tx: &Db,
     record: &McpStoredInteraction,
@@ -251,6 +260,7 @@ fn protect(
     )?;
     Ok(())
 }
+
 fn native_intent(
     tx: &Db,
     owner: &McpOwner,
@@ -264,6 +274,7 @@ fn native_intent(
     }
     Ok(record)
 }
+
 fn retain(
     tx: &Db,
     owner: &McpOwner,

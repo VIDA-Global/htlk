@@ -117,6 +117,7 @@ fn candidate_type(limits: &Limits) -> Result<ValueType, TypeError> {
         ),
     ]))
 }
+
 fn tool_result_type(limits: &Limits) -> Result<ValueType, TypeError> {
     use ValueTypeKind as K;
     let make = |kind| ValueType::new(kind, TypeContext::Value, limits);

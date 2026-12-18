@@ -21,14 +21,17 @@ pub(super) fn object(fields: Vec<(&str, Value)>) -> Result<Value, E> {
             .map(|(key, value)| (key.to_owned(), value)),
     )?))
 }
+
 pub(super) fn digest(value: Digest) -> Value {
     Value::Text(value.to_string())
 }
+
 pub(super) fn number(value: usize) -> Result<Value, E> {
     Ok(Value::Integer(
         i64::try_from(value).map_err(|_| E::Shape("integer count"))?,
     ))
 }
+
 pub(super) fn policy_document(
     policy: &InferencePolicy,
     limits: &Limits,
@@ -69,10 +72,12 @@ pub(super) fn policy_document(
         limits,
     )?)
 }
+
 pub(super) fn parse_policy(document: &JsonDocument, limits: &Limits) -> Result<InferencePolicy, E> {
     bounded(document, limits)?;
     parse_policy_value(document.value(), limits)
 }
+
 fn parse_policy_value(value: &Value, limits: &Limits) -> Result<InferencePolicy, E> {
     let root = closed(value, &["profile", "sample_kind", "limits"])?;
     if text(get(root, "profile")?)? != SCHEMA_INFERENCE_PROFILE {
@@ -95,6 +100,7 @@ fn parse_kind(value: &Value) -> Result<InferenceSampleKind, E> {
         _ => return Err(E::Shape("sample kind")),
     })
 }
+
 fn parse_limits(value: &Value) -> Result<InferenceLimits, E> {
     let l = closed(
         value,
@@ -118,6 +124,7 @@ fn parse_limits(value: &Value) -> Result<InferenceLimits, E> {
         output_bytes: positive("output_bytes")?,
     })
 }
+
 fn positive_limit(value: &Value) -> Result<usize, E> {
     let value = count(value)?;
     if value == 0 {
@@ -148,6 +155,7 @@ pub(super) fn sample_value(sample: &InferenceSample, reason: Option<&str>) -> Re
         ),
     ])
 }
+
 fn observation_value(value: SampleObservation) -> Result<Value, E> {
     object(vec![
         ("successful", Value::Bool(value.successful)),
@@ -156,6 +164,7 @@ fn observation_value(value: SampleObservation) -> Result<Value, E> {
         ("uncertain", Value::Bool(value.uncertain)),
     ])
 }
+
 pub(super) fn evidence_value(
     context: InferenceContext,
     policy: &JsonDocument,
@@ -215,6 +224,7 @@ pub(super) fn validate_revision(
     check_observations(root, limits, &mut budget)?;
     parse_context(root)
 }
+
 fn revision_record(evidence: &JsonDocument) -> Result<&Map, E> {
     closed(
         evidence.value(),
@@ -236,6 +246,7 @@ fn revision_record(evidence: &JsonDocument) -> Result<&Map, E> {
         ],
     )
 }
+
 fn check_identity(root: &Map, schema: &JsonDocument) -> Result<(), E> {
     if text(get(root, "algorithm")?)? != SCHEMA_INFERENCE_PROFILE
         || !completed(root)?
@@ -245,9 +256,11 @@ fn check_identity(root: &Map, schema: &JsonDocument) -> Result<(), E> {
     }
     Ok(())
 }
+
 fn completed(root: &Map) -> Result<bool, E> {
     Ok(boolean(get(root, "complete")?)? && get(root, "limit_exhausted")? == &Value::Null)
 }
+
 fn verified_policy(root: &Map, limits: &Limits) -> Result<InferencePolicy, E> {
     let policy = parse_policy_value(get(root, "policy")?, limits)?;
     let policy_document = policy.document(limits)?;
@@ -256,6 +269,7 @@ fn verified_policy(root: &Map, limits: &Limits) -> Result<InferencePolicy, E> {
     }
     Ok(policy)
 }
+
 fn check_output(
     schema: &JsonDocument,
     evidence: &JsonDocument,
@@ -271,6 +285,7 @@ fn check_output(
     }
     Ok(())
 }
+
 fn check_samples(root: &Map, limits: &Limits, budget: &mut Budget<'_>) -> Result<(), E> {
     let included = array(get(root, "samples")?)?;
     let excluded = array(get(root, "excluded_samples")?)?;
@@ -290,6 +305,7 @@ fn check_samples(root: &Map, limits: &Limits, budget: &mut Budget<'_>) -> Result
     }
     check_flags(root, flags)
 }
+
 fn check_count(
     root: &Map,
     included: usize,
@@ -305,6 +321,7 @@ fn check_count(
     budget.selected_samples = included;
     Ok(())
 }
+
 fn check_group<'a>(
     samples: &'a [Value],
     should_exclude: bool,
@@ -339,6 +356,7 @@ fn check_group<'a>(
     }
     Ok(())
 }
+
 fn unique_reference<'a>(
     sample: &'a Map,
     previous: Option<&str>,
@@ -353,6 +371,7 @@ fn unique_reference<'a>(
     }
     Ok(reference)
 }
+
 fn check_bytes(sample: &Map, reference: &str, budget: &mut Budget<'_>) -> Result<(), E> {
     parse_digest(get(sample, "value_digest")?)?;
     let bytes = count(get(sample, "value_bytes")?)?;
@@ -362,6 +381,7 @@ fn check_bytes(sample: &Map, reference: &str, budget: &mut Budget<'_>) -> Result
     budget.sample_bytes(bytes.saturating_add(reference.len()))?;
     Ok(())
 }
+
 fn parse_status(value: &Value) -> Result<SampleObservation, E> {
     let status = closed(value, &["successful", "complete", "truncated", "uncertain"])?;
     Ok(SampleObservation {
@@ -371,6 +391,7 @@ fn parse_status(value: &Value) -> Result<SampleObservation, E> {
         uncertain: boolean(get(status, "uncertain")?)?,
     })
 }
+
 fn check_exclusion(
     sample: &Map,
     status: SampleObservation,
@@ -389,6 +410,7 @@ fn check_exclusion(
     }
     Ok(())
 }
+
 fn check_sanitization(sample: &Map, limits: &Limits, budget: &mut Budget<'_>) -> Result<(), E> {
     let sanitized = boolean(get(sample, "sanitized")?)?;
     let fields = array(get(sample, "excluded_fields")?)?;
@@ -400,6 +422,7 @@ fn check_sanitization(sample: &Map, limits: &Limits, budget: &mut Budget<'_>) ->
     }
     Ok(())
 }
+
 fn check_field(field: &Value, limits: &Limits, budget: &mut Budget<'_>) -> Result<(), E> {
     let field = text(field)?;
     budget.sample_bytes(field.len())?;
@@ -408,6 +431,7 @@ fn check_field(field: &Value, limits: &Limits, budget: &mut Budget<'_>) -> Resul
     JsonPointer::new(field, limits).map_err(|_| E::Shape("excluded field pointer"))?;
     Ok(())
 }
+
 fn check_flags(root: &Map, flags: [bool; 4]) -> Result<(), E> {
     let stored_flags = closed(
         get(root, "source_flags")?,
@@ -423,6 +447,7 @@ fn check_flags(root: &Map, flags: [bool; 4]) -> Result<(), E> {
     }
     Ok(())
 }
+
 fn check_observations(root: &Map, limits: &Limits, budget: &mut Budget<'_>) -> Result<(), E> {
     let Value::Map(observations) = get(root, "observations")? else {
         return Err(E::Shape("observations"));
@@ -435,6 +460,7 @@ fn check_observations(root: &Map, limits: &Limits, budget: &mut Budget<'_>) -> R
     }
     Ok(())
 }
+
 fn check_observation(
     path: &str,
     observation: &Value,
@@ -449,6 +475,7 @@ fn check_observation(
     let present = check_presence(observation, path, budget)?;
     check_types(get(observation, "types")?, present, budget)
 }
+
 fn check_presence(observation: &Map, path: &str, budget: &Budget<'_>) -> Result<usize, E> {
     let present = count(get(observation, "present")?)?;
     let total = count(get(observation, "total")?)?;
@@ -461,6 +488,7 @@ fn check_presence(observation: &Map, path: &str, budget: &Budget<'_>) -> Result<
     }
     Ok(present)
 }
+
 fn check_types(value: &Value, present: usize, budget: &mut Budget<'_>) -> Result<(), E> {
     let Value::Map(types) = value else {
         return Err(E::Shape("observed types"));
@@ -488,6 +516,7 @@ fn check_types(value: &Value, present: usize, budget: &mut Budget<'_>) -> Result
     }
     Ok(())
 }
+
 fn parse_context(root: &Map) -> Result<InferenceContext, E> {
     Ok(InferenceContext {
         server: parse_digest(get(root, "server")?)?,
@@ -516,6 +545,7 @@ fn bounded(document: &JsonDocument, limits: &Limits) -> Result<(), E> {
         })?;
     Ok(())
 }
+
 fn closed<'a>(value: &'a Value, fields: &[&str]) -> Result<&'a Map, E> {
     let Value::Map(record) = value else {
         return Err(E::Shape("object"));
@@ -525,9 +555,11 @@ fn closed<'a>(value: &'a Value, fields: &[&str]) -> Result<&'a Map, E> {
     }
     Ok(record)
 }
+
 fn get<'a>(value: &'a Map, key: &str) -> Result<&'a Value, E> {
     value.get(key).ok_or(E::Shape("missing field"))
 }
+
 fn text(value: &Value) -> Result<&str, E> {
     if let Value::Text(value) = value {
         Ok(value)
@@ -535,6 +567,7 @@ fn text(value: &Value) -> Result<&str, E> {
         Err(E::Shape("text"))
     }
 }
+
 fn boolean(value: &Value) -> Result<bool, E> {
     if let Value::Bool(value) = value {
         Ok(*value)
@@ -542,6 +575,7 @@ fn boolean(value: &Value) -> Result<bool, E> {
         Err(E::Shape("boolean"))
     }
 }
+
 fn count(value: &Value) -> Result<usize, E> {
     if let Value::Integer(value) = value {
         usize::try_from(*value).map_err(|_| E::Shape("nonnegative count"))
@@ -549,9 +583,11 @@ fn count(value: &Value) -> Result<usize, E> {
         Err(E::Shape("nonnegative count"))
     }
 }
+
 fn parse_digest(value: &Value) -> Result<Digest, E> {
     text(value)?.parse().map_err(|_| E::Shape("digest"))
 }
+
 fn array(value: &Value) -> Result<&[Value], E> {
     if let Value::Array(value) = value {
         Ok(value)

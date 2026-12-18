@@ -4,20 +4,24 @@ use crate::cbor::{Limits, Map, Value};
 use crate::digest::Digest;
 use crate::record_accounting::RecordAccounting;
 use std::fmt::Write as _;
+
 fn allocation(_: std::collections::TryReserveError) -> TypeError {
     TypeError::AllocationFailed
 }
+
 fn push<T>(values: &mut Vec<T>, value: T) -> Result<(), TypeError> {
     values.try_reserve(1).map_err(allocation)?;
     values.push(value);
     Ok(())
 }
+
 fn owned(text: &str) -> Result<String, TypeError> {
     let mut result = String::new();
     result.try_reserve_exact(text.len()).map_err(allocation)?;
     result.push_str(text);
     Ok(result)
 }
+
 fn signature(context: TypeContext, tag: &'static str) -> Result<(), TypeError> {
     if context == TypeContext::Value {
         Err(TypeError::SignatureOnly(tag))
@@ -41,22 +45,27 @@ impl<'a> Builder<'a> {
             context,
         })
     }
+
     fn collection(&mut self, len: usize, depth: usize) -> Result<(), TypeError> {
         Ok(self.accounting.collection(len, depth)?)
     }
+
     fn string(&mut self, text: &str, depth: usize) -> Result<String, TypeError> {
         self.accounting.text(text, depth)?;
         owned(text)
     }
+
     fn text(&mut self, text: &str, depth: usize) -> Result<Value, TypeError> {
         Ok(Value::Text(self.string(text, depth)?))
     }
+
     fn tagged(&mut self, tag: &str, len: usize, depth: usize) -> Result<Vec<Value>, TypeError> {
         self.collection(len, depth)?;
         let mut values = Vec::new();
         push(&mut values, self.text(tag, depth + 1)?)?;
         Ok(values)
     }
+
     fn port(&mut self, port: &Port, depth: usize) -> Result<Value, TypeError> {
         self.collection(2, depth)?;
         let ty_key = self.string("type", depth + 1)?;
@@ -68,6 +77,7 @@ impl<'a> Builder<'a> {
             (required_key, Value::Bool(port.required)),
         ])?))
     }
+
     fn ty(&mut self, kind: &ValueTypeKind, depth: usize) -> Result<Value, TypeError> {
         use ValueTypeKind as K;
         match kind {
@@ -178,6 +188,7 @@ pub(super) fn type_value(
 ) -> Result<Value, TypeError> {
     Builder::new(context, limits)?.ty(kind, 0)
 }
+
 pub(super) fn port_value(
     port: &Port,
     context: TypeContext,
@@ -192,6 +203,7 @@ fn array<'a>(value: &'a Value, site: &'static str) -> Result<&'a [Value], TypeEr
         _ => Err(TypeError::InvalidShape(site)),
     }
 }
+
 fn text<'a>(value: &'a Value, site: &'static str) -> Result<&'a str, TypeError> {
     match value {
         Value::Text(text) => Ok(text),
@@ -247,6 +259,7 @@ pub(super) fn parse_type(
     let kind = parse_constructor(tag, values, context, limits, normalize)?;
     Ok(ValueType { kind })
 }
+
 fn constructor(values: &[Value]) -> Result<&str, TypeError> {
     let Some(first) = values.first() else {
         return Err(TypeError::InvalidShape("type constructor"));
@@ -263,6 +276,7 @@ fn constructor(values: &[Value]) -> Result<&str, TypeError> {
 
     Ok(tag)
 }
+
 fn parse_constructor(
     tag: &str,
     values: &[Value],
@@ -284,6 +298,7 @@ fn parse_constructor(
         _ => Err(TypeError::UnknownConstructor),
     }
 }
+
 fn parse_container(
     tag: &str,
     value: &Value,
@@ -298,12 +313,14 @@ fn parse_container(
         ValueTypeKind::Map(child)
     })
 }
+
 fn parse_variable(value: &Value, context: TypeContext) -> Result<ValueTypeKind, TypeError> {
     signature(context, "var")?;
     Identifier::try_from(text(value, "type variable")?)
         .map(ValueTypeKind::Var)
         .map_err(TypeError::Identifier)
 }
+
 // Keep branch-local collection/sort temporaries out of the recursive dispatch
 // frame, including in optimized builds.
 #[inline(never)]
@@ -340,6 +357,7 @@ fn parse_enum(value: &Value, normalize: bool) -> Result<ValueTypeKind, TypeError
     check_enum_order(&mut members, normalize)?;
     Ok(ValueTypeKind::Enum(members))
 }
+
 fn check_enum_order(members: &mut [String], normalize: bool) -> Result<(), TypeError> {
     if normalize {
         members.sort_unstable();
@@ -378,6 +396,7 @@ fn parse_union(
 
     canonical_union(members, context, limits, normalize)
 }
+
 fn canonical_union(
     members: Vec<ValueType>,
     context: TypeContext,

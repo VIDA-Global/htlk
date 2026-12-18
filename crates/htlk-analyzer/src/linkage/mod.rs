@@ -19,6 +19,7 @@ pub trait DocumentAnalysis {
     /// # Errors
     /// Returns missing/mismatched schema roots, closure or resource failures.
     fn schema_catalog(&self, limits: &Limits) -> Result<SchemaCatalog, Error>;
+
     /// Prepares native offline schemas and checks callable object roots.
     ///
     /// # Errors
@@ -28,12 +29,14 @@ pub trait DocumentAnalysis {
         options: NativeSchemaOptions,
         limits: &Limits,
     ) -> Result<NativeSchemas, Error>;
+
     /// Checks pinned MCP descriptor schemas and compound-selection consistency.
     ///
     /// # Errors
     /// Returns missing descriptors, protocol failures, conflicts or limits.
     fn validate_mcp_descriptors(&self, limits: &Limits) -> Result<(), Error>;
 }
+
 impl DocumentAnalysis for CanonicalDocument {
     fn schema_catalog(&self, limits: &Limits) -> Result<SchemaCatalog, Error> {
         self.to_value(limits)?;
@@ -54,6 +57,7 @@ impl DocumentAnalysis for CanonicalDocument {
         check_document_use(f)?;
         Ok(catalog)
     }
+
     fn native_schemas(
         &self,
         options: NativeSchemaOptions,
@@ -91,6 +95,7 @@ impl DocumentAnalysis for CanonicalDocument {
         }
         Ok(schemas)
     }
+
     fn validate_mcp_descriptors(&self, limits: &Limits) -> Result<(), Error> {
         validate_mcp(self, limits, &mut None, &mut Vec::new())
     }
@@ -115,6 +120,7 @@ fn embedded_roots(f: &DocumentFields, limits: &Limits) -> Result<BTreeMap<Digest
     }
     Ok(roots)
 }
+
 fn bound_catalog(f: &DocumentFields, limits: &Limits) -> Result<(), Error> {
     let mut bytes = 0usize;
     for (uri, id) in &f.schema_uris {
@@ -132,6 +138,7 @@ fn bound_catalog(f: &DocumentFields, limits: &Limits) -> Result<(), Error> {
     }
     Ok(())
 }
+
 fn build_catalog(f: &DocumentFields, limits: &Limits) -> Result<SchemaCatalog, Error> {
     let mut documents = Vec::new();
     for (uri, id) in &f.schema_uris {
@@ -141,6 +148,7 @@ fn build_catalog(f: &DocumentFields, limits: &Limits) -> Result<SchemaCatalog, E
     }
     SchemaCatalog::new(documents, limits).map_err(Into::into)
 }
+
 fn check_document_use(f: &DocumentFields) -> Result<(), Error> {
     let mut used_documents: BTreeSet<_> = f.schema_uris.values().copied().collect();
     used_documents.insert(f.profile.policy_document());
@@ -155,6 +163,7 @@ fn check_document_use(f: &DocumentFields) -> Result<(), Error> {
     }
     Ok(())
 }
+
 fn selection(binding: &McpBinding) -> (crate::McpDescriptorKind, &'static str, &str) {
     use crate::McpDescriptorKind as K;
     match binding.kind() {
@@ -166,6 +175,7 @@ fn selection(binding: &McpBinding) -> (crate::McpDescriptorKind, &'static str, &
         McpBindingKind::Prompt { name } => (K::Prompt, "prompt", name),
     }
 }
+
 fn validate_descriptor(
     document: &CanonicalDocument,
     binding: &McpBinding,
@@ -180,6 +190,7 @@ fn validate_descriptor(
     crate::validate_mcp_descriptor(kind, descriptor, limits)?;
     Ok(())
 }
+
 fn validate_mcp(
     document: &CanonicalDocument,
     limits: &Limits,
@@ -225,6 +236,7 @@ pub(crate) fn mcp_located(
     validate_mcp(document, limits, &mut path, &mut related)
         .map_err(|error| located(error, path, related, limits))
 }
+
 fn located(
     error: Error,
     path: Option<String>,
@@ -245,6 +257,7 @@ fn located(
     }
     error.into()
 }
+
 pub(crate) fn verify(
     document: &CanonicalDocument,
     l: &Limits,
@@ -264,6 +277,7 @@ pub(crate) fn verify_located(
     verify_inner(document, l, &mut path, &mut related)
         .map_err(|error| located(error, path, related, l))
 }
+
 fn verify_inner(
     document: &CanonicalDocument,
     l: &Limits,
@@ -310,6 +324,7 @@ fn validate_roles(f: &DocumentFields, path: &mut Option<String>) -> Result<(), E
     }
     Ok(())
 }
+
 fn validate_metadata(
     f: &DocumentFields,
     l: &Limits,
@@ -333,6 +348,7 @@ fn validate_metadata(
     }
     Ok(policy)
 }
+
 struct Links<'a, 'p> {
     fields: &'a DocumentFields,
     path: &'p mut Option<String>,
@@ -341,6 +357,7 @@ struct Links<'a, 'p> {
     template_variables: BTreeMap<Digest, BTreeSet<&'a str>>,
     used: Used,
 }
+
 impl<'a, 'p> Links<'a, 'p> {
     fn new(
         f: &'a DocumentFields,
@@ -366,6 +383,7 @@ impl<'a, 'p> Links<'a, 'p> {
             used: Used::default(),
         })
     }
+
     fn scopes(&mut self) -> Result<(), Error> {
         let f = self.fields;
         for (scope_id, scope) in &f.scopes {
@@ -381,6 +399,7 @@ impl<'a, 'p> Links<'a, 'p> {
         }
         Ok(())
     }
+
     fn scope_interface(&mut self, s: &ScopeFields, base: &str) -> Result<(), Error> {
         let f = self.fields;
         let path = &mut *self.path;
@@ -422,6 +441,7 @@ impl<'a, 'p> Links<'a, 'p> {
         }
         Ok(())
     }
+
     fn node(&mut self, n: &NodeFields, node_path: &str) -> Result<(), Error> {
         let f = self.fields;
         let path = &mut *self.path;
@@ -464,6 +484,7 @@ impl<'a, 'p> Links<'a, 'p> {
             Operation::Wait { .. } => Ok(()),
         }
     }
+
     fn mcp(&mut self, n: &NodeFields, binding: &Digest) -> Result<(), Error> {
         let f = self.fields;
         let b = f
@@ -478,6 +499,7 @@ impl<'a, 'p> Links<'a, 'p> {
         }
         Ok(())
     }
+
     fn nested(&mut self, n: &NodeFields, d: &Digest, node_path: &str) -> Result<(), Error> {
         let f = self.fields;
         let target = f
@@ -501,6 +523,7 @@ impl<'a, 'p> Links<'a, 'p> {
         }
         Ok(())
     }
+
     fn exact(&mut self) -> Result<(), Error> {
         let f = self.fields;
         let used = &self.used;
@@ -511,6 +534,7 @@ impl<'a, 'p> Links<'a, 'p> {
         exact(&used.libraries, f.libraries.keys(), "library")?;
         Ok(())
     }
+
     fn descriptors(&mut self, l: &Limits) -> Result<(), Error> {
         let f = self.fields;
         for (id, binding) in &f.bindings {
@@ -524,6 +548,7 @@ impl<'a, 'p> Links<'a, 'p> {
         }
         Ok(())
     }
+
     fn signatures(&mut self) -> Result<(), Error> {
         let f = self.fields;
         for (id, lib) in &f.libraries {
@@ -543,6 +568,7 @@ impl<'a, 'p> Links<'a, 'p> {
         Ok(())
     }
 }
+
 fn check_initializers(
     initializers: &[(Identifier, Identifier)],
     n: &NodeFields,
@@ -562,6 +588,7 @@ fn check_initializers(
     }
     Ok(())
 }
+
 fn scope_roles(
     f: &DocumentFields,
     path: &mut Option<String>,
@@ -595,6 +622,7 @@ fn scope_roles(
     check_cycles(f, &adjacency)?;
     Ok(roles)
 }
+
 fn scope_children(scope: &Scope, id: Digest) -> Vec<(Digest, u8, String)> {
     scope
         .fields()
@@ -610,6 +638,7 @@ fn scope_children(scope: &Scope, id: Digest) -> Vec<(Digest, u8, String)> {
         })
         .collect()
 }
+
 fn check_cycles(
     f: &DocumentFields,
     adjacency: &BTreeMap<Digest, Vec<(Digest, u8)>>,
@@ -640,12 +669,14 @@ fn check_cycles(
     }
     Ok(())
 }
+
 #[derive(Default)]
 struct Used {
     bindings: BTreeSet<Digest>,
     templates: BTreeSet<Digest>,
     libraries: BTreeSet<Digest>,
 }
+
 fn exact<'a>(
     used: &BTreeSet<Digest>,
     mut keys: impl Iterator<Item = &'a Digest>,
@@ -657,6 +688,7 @@ fn exact<'a>(
         Ok(())
     }
 }
+
 fn expression(
     e: &Expression,
     f: &DocumentFields,
@@ -708,6 +740,7 @@ fn render(
     used.templates.insert(*template);
     Ok(())
 }
+
 fn function(
     f: &DocumentFields,
     used: &mut Used,
@@ -728,6 +761,7 @@ fn function(
     used.libraries.insert(*library);
     Ok(())
 }
+
 fn type_documents(
     table: &PortTable,
     f: &DocumentFields,
@@ -741,6 +775,7 @@ fn type_documents(
     }
     Ok(())
 }
+
 fn type_refs(t: &ValueType, f: &DocumentFields, roots: &BTreeSet<Digest>) -> Result<(), Error> {
     crate::context::visit_type(t, &|kind| {
         if let ValueTypeKind::Schema(d) = kind {
@@ -754,15 +789,18 @@ fn type_refs(t: &ValueType, f: &DocumentFields, roots: &BTreeSet<Digest>) -> Res
         Ok(())
     })
 }
+
 fn allocation(_: std::collections::TryReserveError) -> Error {
     Error::AllocationFailed
 }
+
 fn owned(s: &str) -> Result<String, Error> {
     let mut v = String::new();
     v.try_reserve_exact(s.len()).map_err(allocation)?;
     v.push_str(s);
     Ok(v)
 }
+
 fn check(n: usize, maximum: usize, limit: LimitKind) -> Result<(), Error> {
     if n > maximum {
         Err(Error::LimitExceeded { limit, maximum })
@@ -774,6 +812,7 @@ fn check(n: usize, maximum: usize, limit: LimitKind) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn symbolic_scope_dependencies_reject_cycles_without_recursion() {
         let limits = Limits::default();

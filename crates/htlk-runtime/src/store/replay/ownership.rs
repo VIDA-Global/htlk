@@ -1,5 +1,6 @@
 //! Reconstruct fences and lease intervals independently of live store authority.
 use super::*;
+
 impl ReplayState {
     pub(super) fn park(&mut self, entry: &JournalEntry) -> Result<(), StoreError> {
         let [owner, fence, wake] = array::<3>(&entry.payload)?;
@@ -17,6 +18,7 @@ impl ReplayState {
         self.header.expires_at_ms = None;
         Ok(())
     }
+
     pub(super) fn claim(&mut self, entry: &JournalEntry) -> Result<(), StoreError> {
         if self.header.status.is_terminal() || entry.command_id.is_some() {
             return Err(StoreError::Corrupt);
@@ -33,6 +35,7 @@ impl ReplayState {
         self.header.expires_at_ms = Some(expiry);
         Ok(())
     }
+
     fn validate_claim(
         &self,
         entry: &JournalEntry,
@@ -52,6 +55,7 @@ impl ReplayState {
             _ => Err(StoreError::Corrupt),
         }
     }
+
     fn acquire(&self, fence: i64, now: i64) -> Result<(), StoreError> {
         if fence
             != self
@@ -66,6 +70,7 @@ impl ReplayState {
         Ok(())
     }
 }
+
 pub(super) fn lease(
     entry: &JournalEntry,
     owner: &Value,

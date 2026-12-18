@@ -37,9 +37,11 @@ const RESERVED: &[&str] = &[
     "mcp",
     "predicates",
 ];
+
 pub(crate) fn identifier(s: &str) -> Result<Identifier> {
     s.parse().map_err(|e| fail("C_NAME", e))
 }
+
 fn local_name(s: &str) -> Result<()> {
     identifier(s)?;
     if RESERVED.contains(&s) {
@@ -47,12 +49,14 @@ fn local_name(s: &str) -> Result<()> {
     }
     Ok(())
 }
+
 fn value_name(s: &str) -> Result<()> {
     for part in s.split('.') {
         identifier(part)?;
     }
     local_name(s.split('.').next().unwrap_or(""))
 }
+
 fn type_name(s: &str) -> Result<()> {
     let mut parts = s.rsplitn(2, '.');
     let last = parts.next().unwrap_or("");
@@ -69,6 +73,7 @@ fn type_name(s: &str) -> Result<()> {
     }
     Ok(())
 }
+
 fn builtin(s: &str) -> Option<BuiltinType> {
     Some(match s {
         "string" | "text" => BuiltinType::String,
@@ -82,6 +87,7 @@ fn builtin(s: &str) -> Option<BuiltinType> {
         _ => return result_type(s),
     })
 }
+
 fn result_type(s: &str) -> Option<BuiltinType> {
     Some(match s {
         "McpResourceResult" => BuiltinType::McpResourceResult,
@@ -91,6 +97,7 @@ fn result_type(s: &str) -> Option<BuiltinType> {
         _ => return None,
     })
 }
+
 pub(crate) fn located(
     mut e: crate::CompilationFailure,
     span: &crate::SourceSpan,
@@ -120,6 +127,7 @@ pub(crate) struct Session<'a> {
     budget: FrontendBudget<'a>,
     diagnostic_bytes: usize,
 }
+
 impl<'a> Session<'a> {
     pub fn new(
         compiler: &'a Compiler,
@@ -159,6 +167,7 @@ impl<'a> Session<'a> {
             diagnostic_bytes: 0,
         })
     }
+
     fn module_symbols(
         m: &Module,
         imports: &BTreeMap<String, usize>,
@@ -196,18 +205,23 @@ impl<'a> Session<'a> {
         }
         Ok(names)
     }
+
     fn l(&self) -> &Limits {
         &self.compiler.config.limits
     }
+
     fn charge(&mut self) -> Result<()> {
         self.charge_amount(1)
     }
+
     fn charge_amount(&mut self, amount: usize) -> Result<()> {
         self.budget.charge(amount)
     }
+
     fn account(&mut self, bytes: usize) -> Result<()> {
         self.budget.account(bytes)
     }
+
     fn report_limit(&mut self) -> Result<()> {
         self.charge_amount(
             self.source_map
@@ -228,9 +242,11 @@ impl<'a> Session<'a> {
         }
         Ok(())
     }
+
     fn enter(&mut self) -> Result<()> {
         self.budget.enter()
     }
+
     fn resolve(&self, module: usize, name: &str) -> Result<(usize, Decl)> {
         if let Some((alias, rest)) = name.split_once('.')
             && let Some(target) = self.imports[module].get(alias)
@@ -253,6 +269,7 @@ impl<'a> Session<'a> {
             .map(|d| (module, d))
             .ok_or_else(|| fail("C_NAME", format!("unknown declaration {name}")))
     }
+
     pub fn check_all(&mut self) -> Result<()> {
         for module in 0..self.modules.len() {
             let declarations = self.modules[module].declarations.clone();
@@ -265,6 +282,7 @@ impl<'a> Session<'a> {
         }
         Ok(())
     }
+
     fn check_declaration(&mut self, module: usize, d: &Decl) -> Result<()> {
         match &d.kind {
             DeclKind::Type(t) => self.ty(module, t).map(|_| ()),
@@ -279,6 +297,7 @@ impl<'a> Session<'a> {
             },
         }
     }
+
     fn collect_diagnostics(&mut self, diagnostics: Vec<Diagnostic>) -> Result<()> {
         for diagnostic in diagnostics {
             self.charge_amount(self.diagnostics.len().saturating_add(1))?;
@@ -293,6 +312,7 @@ impl<'a> Session<'a> {
         }
         Ok(())
     }
+
     fn standard(&self, module: usize, alias: &str) -> Result<()> {
         let (_, d) = self.resolve(module, alias)?;
         let DeclKind::Standard(version, pin) = d.kind else {
@@ -307,6 +327,7 @@ impl<'a> Session<'a> {
         }
         Ok(())
     }
+
     fn library(&mut self, module: usize, alias: &str) -> Result<Library> {
         let (_, d) = self.resolve(module, alias)?;
         let DeclKind::Library(id, version, pin) = d.kind else {
@@ -329,12 +350,14 @@ impl<'a> Session<'a> {
         self.pool.libraries.insert(digest, library.clone());
         Ok(library)
     }
+
     fn condition(&mut self, m: usize, e: Option<&Expr>) -> Result<Expression> {
         match e {
             Some(e) => self.expr(m, e),
             None => Ok(Expression::literal(ScalarLiteral::Boolean(true))),
         }
     }
+
     fn limits(&self, b: &Block) -> Result<ExecutionLimits> {
         let values = b
             .limits
@@ -344,12 +367,14 @@ impl<'a> Session<'a> {
         let value = Value::Map(Map::try_from_entries(values).map_err(crate::diagnostic::policy)?);
         ExecutionLimits::from_value(&value, self.l()).map_err(crate::diagnostic::policy)
     }
+
     pub fn scope_decl(&mut self, module: usize, name: &str) -> Result<Digest> {
         self.enter()?;
         let result = self.scope_decl_inner(module, name);
         self.budget.leave();
         result
     }
+
     fn scope_decl_inner(&mut self, module: usize, name: &str) -> Result<Digest> {
         let (m, d) = self.resolve(module, name)?;
         let key = (m, d.name.clone());
@@ -380,12 +405,14 @@ impl<'a> Session<'a> {
         }
         Ok(id)
     }
+
     pub fn source_error(&self, mut e: crate::CompilationFailure) -> crate::CompilationFailure {
         for d in &mut e.diagnostics {
             self.remap_diagnostic(d);
         }
         e
     }
+
     pub(crate) fn remap_diagnostic(&self, diagnostic: &mut Diagnostic) {
         for location in
             std::iter::once(&mut diagnostic.location).chain(&mut diagnostic.related_locations)
@@ -408,6 +435,7 @@ impl<'a> Session<'a> {
             }
         }
     }
+
     pub fn finish(&mut self, module: usize) -> Result<crate::CompilationSuccess> {
         let graphs = self.modules[module]
             .declarations
@@ -474,9 +502,11 @@ impl<'a> Session<'a> {
         Ok(success)
     }
 }
+
 fn one_port(name: &str, t: ValueType, l: &Limits) -> Result<PortTable> {
     PortTable::new(vec![(identifier(name)?, Port::new(t, true))], l).map_err(|e| fail("C_TYPE", e))
 }
+
 fn type_error(e: TypeError) -> crate::CompilationFailure {
     let code = match &e {
         TypeError::DuplicateEnumMember => "C_DUPLICATE",
@@ -487,6 +517,7 @@ fn type_error(e: TypeError) -> crate::CompilationFailure {
     };
     fail(code, e)
 }
+
 fn expression_error(e: ExpressionError) -> crate::CompilationFailure {
     let code = match &e {
         ExpressionError::DuplicateField => "C_DUPLICATE",
@@ -501,6 +532,7 @@ fn expression_error(e: ExpressionError) -> crate::CompilationFailure {
     };
     fail(code, e)
 }
+
 fn graph_error(e: GraphRecordError) -> crate::CompilationFailure {
     match e {
         GraphRecordError::Type(e) => type_error(e),
@@ -514,6 +546,7 @@ fn graph_error(e: GraphRecordError) -> crate::CompilationFailure {
         _ => fail("C_SCOPE", e),
     }
 }
+
 fn literal_value(e: &Expr) -> Result<Value> {
     match &e.value {
         ExprKind::Literal(l) => Ok(match l {

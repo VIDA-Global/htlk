@@ -1,5 +1,6 @@
 //! Validate the one-time start receipt and its initial root checkpoint.
 use super::*;
+
 impl ReplayState {
     pub(super) fn apply_initial(
         &mut self,
@@ -24,6 +25,7 @@ impl ReplayState {
         self.start_receipt = Some(receipt);
         Ok(())
     }
+
     fn is_pristine(&self) -> bool {
         self.header.sequence == 1
             && self.header.owner.is_none()
@@ -31,6 +33,7 @@ impl ReplayState {
             && self.records.is_empty()
             && self.start_receipt.is_none()
     }
+
     fn check_root(&self) -> Result<(), StoreError> {
         let root = RecordKey {
             family: RecordFamily::Scope,
@@ -54,6 +57,7 @@ impl ReplayState {
         Ok(())
     }
 }
+
 fn start_receipt(
     entry: &JournalEntry,
     host: &Value,
@@ -74,6 +78,7 @@ fn start_receipt(
         expires_at_ms,
     })
 }
+
 fn check_target(
     target: &Value,
     fingerprint: Digest,
@@ -86,6 +91,7 @@ fn check_target(
     }
     Ok(time)
 }
+
 fn check_actor(
     entry: &JournalEntry,
     principal: &str,

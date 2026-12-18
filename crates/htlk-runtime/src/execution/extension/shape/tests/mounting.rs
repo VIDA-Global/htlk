@@ -3,6 +3,7 @@ use crate::execution::step::tests::{root_state, waiting_run};
 use std::sync::atomic::{AtomicI64, Ordering};
 
 struct Crossing(AtomicI64);
+
 impl crate::clock::CoordinatorClock for Crossing {
     fn now_ms(&self) -> Result<i64, crate::failure::RuntimeFailure> {
         Ok(self.0.fetch_add(1, Ordering::SeqCst))

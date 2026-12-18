@@ -1,6 +1,7 @@
 use super::*;
 use crate::input::{array, field, map, text};
 type Interface = (McpBindingKind, PortTable, ValueType);
+
 impl Session<'_> {
     pub(super) fn mcp(
         &mut self,
@@ -16,6 +17,7 @@ impl Session<'_> {
         };
         Ok((Operation::Mcp { binding, retry }, inputs, outputs))
     }
+
     fn retry(&self, retry: &BTreeMap<String, Expr>) -> Result<RetryPolicy> {
         let count = literal_value(&retry["max_attempts"])?;
         let on = literal_value(&retry["on"])?;
@@ -30,6 +32,7 @@ impl Session<'_> {
             .collect::<Result<Vec<_>>>()?;
         RetryPolicy::new(number(&count)?, codes, delays, self.l()).map_err(crate::diagnostic::mcp)
     }
+
     fn binding(
         &mut self,
         kind: CatalogKind,
@@ -56,6 +59,7 @@ impl Session<'_> {
         let id = self.store_binding(binding, descriptor)?;
         Ok((id, inputs, one_port("value", output, self.l())?))
     }
+
     fn store_binding(&mut self, binding: McpBinding, descriptor: JsonDocument) -> Result<Digest> {
         for id in binding.schema_roots().chain(binding.inference_evidence()) {
             if !self.pool.documents.contains_key(&id) {
@@ -73,6 +77,7 @@ impl Session<'_> {
         self.pool.bindings.insert(id, binding);
         Ok(id)
     }
+
     fn interface(
         &mut self,
         kind: CatalogKind,
@@ -91,6 +96,7 @@ impl Session<'_> {
             CatalogKind::Prompt => self.prompt_interface(selection, descriptor),
         }
     }
+
     fn tool(
         &mut self,
         server: &ServerIdentity,
@@ -130,6 +136,7 @@ impl Session<'_> {
             ValueType::builtin(BuiltinType::McpToolResult),
         ))
     }
+
     fn template_interface(&self, selection: &str) -> Result<Interface> {
         let names = uri_template_variables(selection, self.l()).map_err(crate::diagnostic::mcp)?;
         let fields = names
@@ -153,6 +160,7 @@ impl Session<'_> {
             ValueType::builtin(BuiltinType::McpResourceResult),
         ))
     }
+
     fn prompt_interface(&self, selection: &str, descriptor: &JsonDocument) -> Result<Interface> {
         let fields = prompt_fields(descriptor)?;
         Ok((
@@ -166,6 +174,7 @@ impl Session<'_> {
         ))
     }
 }
+
 fn prompt_fields(descriptor: &JsonDocument) -> Result<Vec<(String, Port)>> {
     let d = map(descriptor.value())?;
     let mut fields = vec![];
@@ -182,6 +191,7 @@ fn prompt_fields(descriptor: &JsonDocument) -> Result<Vec<(String, Port)>> {
     }
     Ok(fields)
 }
+
 fn number(v: &Value) -> Result<u64> {
     match v {
         Value::Integer(n) => {
@@ -190,6 +200,7 @@ fn number(v: &Value) -> Result<u64> {
         _ => Err(fail("C_MCP", "retry count/delays must be integers")),
     }
 }
+
 fn check_pin(pin: Option<&str>, descriptor: &JsonDocument) -> Result<()> {
     if let Some(pin) = pin {
         let pin: Digest = pin.parse().map_err(crate::diagnostic::mcp)?;

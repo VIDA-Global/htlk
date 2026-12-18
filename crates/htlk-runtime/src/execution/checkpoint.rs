@@ -39,6 +39,7 @@ impl<'a> InvocationState<'a> {
             _ => Err(err()),
         }
     }
+
     fn check(&self, record: &StoredRecord) -> Result<(), RuntimeError> {
         let terminal = !matches!(self, InvocationState::Pending | InvocationState::Active);
         if record.final_record != terminal {
@@ -59,6 +60,7 @@ impl<'a> InvocationState<'a> {
         Ok(())
     }
 }
+
 impl<'a> InvocationCheckpoint<'a> {
     pub fn parse(record: &'a StoredRecord, limits: &Limits) -> Result<Self, RuntimeError> {
         let status = text(field(&record.payload, "status")?)?;
@@ -147,6 +149,7 @@ pub(super) enum NodeCompletion {
     Skipped,
     Failed(RuntimeFailure),
 }
+
 impl NodeCompletion {
     pub fn status(&self) -> &'static str {
         match self {
@@ -154,6 +157,7 @@ impl NodeCompletion {
             Self::Failed(_) => "failed",
         }
     }
+
     pub fn failure_value(&self, limits: &Limits) -> Result<Value, RuntimeError> {
         match self {
             Self::Skipped => Ok(Value::Null),

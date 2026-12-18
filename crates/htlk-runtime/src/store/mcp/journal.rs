@@ -1,5 +1,6 @@
 //! Append owner-scoped events and bound pages before decoding payloads.
 use super::*;
+
 impl SqliteStore {
     /// Reads a bounded owner journal page. This performs no dispatch or recovery.
     ///
@@ -22,6 +23,7 @@ impl SqliteStore {
             .map_err(StoreError::from_worker)
     }
 }
+
 fn page(
     db: &Db,
     owner: &McpOwner,
@@ -44,6 +46,7 @@ fn page(
     }
     Ok(result)
 }
+
 fn bounded_entry(
     row: &rusqlite::Row<'_>,
     retained: &mut usize,
@@ -57,12 +60,14 @@ fn bounded_entry(
     }
     decode(row, kind, bytes, limits).map(Some)
 }
+
 fn charged(retained: usize, bytes: &[u8], kind: &str) -> Result<usize, StoreError> {
     retained
         .checked_add(bytes.len())
         .and_then(|n| n.checked_add(kind.len() + 128))
         .ok_or(StoreError::Invalid)
 }
+
 fn decode(
     row: &rusqlite::Row<'_>,
     kind: String,
@@ -81,12 +86,14 @@ fn decode(
         payload: cbor::decode(bytes, limits)?,
     })
 }
+
 pub(super) struct Event<'a> {
     pub interaction: Option<Digest>,
     pub kind: &'a str,
     pub now: i64,
     pub payload: &'a Value,
 }
+
 impl Event<'_> {
     pub(super) fn append(
         self,

@@ -3,6 +3,7 @@ use super::*;
 use crate::store::db::Row;
 #[cfg(all(test, feature = "sqlite"))]
 mod tests;
+
 pub(super) fn interaction(
     db: &Db,
     owner: &McpOwner,
@@ -23,6 +24,7 @@ pub(super) fn interaction(
     }
     Ok(Some(record))
 }
+
 fn validate(record: &McpStoredInteraction, limits: &Limits) -> Result<(), StoreError> {
     check_identity(record, limits)?;
     check_state(record)?;
@@ -30,6 +32,7 @@ fn validate(record: &McpStoredInteraction, limits: &Limits) -> Result<(), StoreE
     check_delivery(record)?;
     check_reply(record, limits)
 }
+
 struct Wire {
     request: Vec<u8>,
     request_digest: Digest,
@@ -39,6 +42,7 @@ struct Wire {
     reply_digest: Option<Digest>,
     usage: Option<Vec<u8>>,
 }
+
 impl Wire {
     fn read(row: &Row<'_>, limits: &Limits) -> Result<Self, StoreError> {
         let (request, raw_digest, request_digest) = request(row, limits)?;
@@ -60,6 +64,7 @@ impl Wire {
         })
     }
 }
+
 fn request(row: &Row<'_>, limits: &Limits) -> Result<(Vec<u8>, Digest, Digest), StoreError> {
     let request = row.get_ref(3)?.as_blob().map_err(StoreError::corrupt)?;
     if request.len() > limits.max_document_bytes / 8 {
@@ -79,10 +84,12 @@ fn request(row: &Row<'_>, limits: &Limits) -> Result<(Vec<u8>, Digest, Digest), 
     }
     Ok((request.to_vec(), raw, canonical))
 }
+
 struct SavedReply {
     bytes: Option<Vec<u8>>,
     digest: Option<Digest>,
 }
+
 fn reply(row: &Row<'_>, request: &[u8], limits: &Limits) -> Result<SavedReply, StoreError> {
     let reply = bounded_blob(row, 10, limits)?;
     let reply_digest: Option<String> = row.get(11)?;
@@ -98,6 +105,7 @@ fn reply(row: &Row<'_>, request: &[u8], limits: &Limits) -> Result<SavedReply, S
     }
     Ok(SavedReply { bytes: reply, digest })
 }
+
 fn ancestry(
     db: &Db,
     owner: &McpOwner,
@@ -119,6 +127,7 @@ fn ancestry(
         _ => Err(StoreError::Corrupt),
     }
 }
+
 fn origin(row: &Row<'_>, owner: &McpOwner) -> Result<Option<McpOperationOrigin>, StoreError> {
     Ok(
         match (
@@ -141,6 +150,7 @@ fn origin(row: &Row<'_>, owner: &McpOwner) -> Result<Option<McpOperationOrigin>,
         },
     )
 }
+
 struct State {
     generation: i64,
     revision: i64,
@@ -150,6 +160,7 @@ struct State {
     outstanding: bool,
     call_charged: bool,
 }
+
 fn state(row: &Row<'_>) -> Result<State, StoreError> {
     Ok(State {
         generation: row.get(5)?,
@@ -162,11 +173,13 @@ fn state(row: &Row<'_>) -> Result<State, StoreError> {
         call_charged: row.get(17)?,
     })
 }
+
 struct Delivery {
     send_attempts: u64,
     transport_accepted: bool,
     settlement_digest: Option<Digest>,
 }
+
 fn delivery(row: &Row<'_>) -> Result<Delivery, StoreError> {
     Ok(Delivery {
         send_attempts: row.get(13)?,
@@ -177,6 +190,7 @@ fn delivery(row: &Row<'_>) -> Result<Delivery, StoreError> {
             .transpose()?,
     })
 }
+
 fn assemble(
     row: &Row<'_>,
     id: Digest,
@@ -235,6 +249,7 @@ fn assemble(
         settlement_digest,
     })
 }
+
 fn check_identity(record: &McpStoredInteraction, limits: &Limits) -> Result<(), StoreError> {
     let request_doc = JsonDocument::new(&record.request, limits).map_err(StoreError::corrupt)?;
     let request_id = McpRequestId::from_value(field(map(request_doc.value())?, "id")?)
@@ -252,6 +267,7 @@ fn check_identity(record: &McpStoredInteraction, limits: &Limits) -> Result<(), 
     }
     Ok(())
 }
+
 fn check_state(record: &McpStoredInteraction) -> Result<(), StoreError> {
     if (record.state == McpWorkState::Result && record.reply.is_none())
         || (matches!(record.state, McpWorkState::Pending | McpWorkState::Intent)
@@ -264,6 +280,7 @@ fn check_state(record: &McpStoredInteraction) -> Result<(), StoreError> {
     }
     Ok(())
 }
+
 fn check_accounting(record: &McpStoredInteraction) -> Result<(), StoreError> {
     if (record.outstanding != (record.work_delivery == McpWorkDelivery::Uncertain))
         || (record.outstanding && !record.call_charged)
@@ -273,6 +290,7 @@ fn check_accounting(record: &McpStoredInteraction) -> Result<(), StoreError> {
     }
     Ok(())
 }
+
 fn check_delivery(record: &McpStoredInteraction) -> Result<(), StoreError> {
     if record.generation <= 0
         || record.revision <= 0
@@ -286,6 +304,7 @@ fn check_delivery(record: &McpStoredInteraction) -> Result<(), StoreError> {
     }
     Ok(())
 }
+
 fn check_reply(record: &McpStoredInteraction, limits: &Limits) -> Result<(), StoreError> {
     if let Some(reply) = &record.reply {
         let delivery = if record.state == McpWorkState::Cancelled {
@@ -297,6 +316,7 @@ fn check_reply(record: &McpStoredInteraction, limits: &Limits) -> Result<(), Sto
     }
     Ok(())
 }
+
 fn settlement(
     db: &Db,
     record: &mut McpStoredInteraction,

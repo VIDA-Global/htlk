@@ -1,11 +1,13 @@
 //! Enforce negotiated sampling modalities and correlate uses with results.
 use super::*;
+
 fn blocks(content: &Value) -> &[Value] {
     match content {
         Value::Array(blocks) => blocks,
         block => std::slice::from_ref(block),
     }
 }
+
 pub(in crate::mcp::client) fn sampling_service(params: &Map) -> McpClientService {
     let tools = params.get("tools").is_some()
         || params.get("toolChoice").is_some()
@@ -23,6 +25,7 @@ pub(in crate::mcp::client) fn sampling_service(params: &Map) -> McpClientService
         (false, false) => McpClientService::Sampling,
     }
 }
+
 fn binary(content: &Value, limits: &Limits) -> Result<(), RuntimeFailure> {
     for block in blocks(content) {
         let block = as_map(block)?;
@@ -34,6 +37,7 @@ fn binary(content: &Value, limits: &Limits) -> Result<(), RuntimeFailure> {
     }
     Ok(())
 }
+
 pub(super) fn sampling_request(
     params: &Map,
     config: &McpClientConfig,
@@ -53,6 +57,7 @@ pub(super) fn sampling_request(
     }
     Ok(())
 }
+
 fn capabilities(params: &Map, config: &McpClientConfig) -> Result<bool, RuntimeFailure> {
     if config.handler(sampling_service(params)).is_none() {
         return Err(fail(FailureCode::McpProtocol));
@@ -64,6 +69,7 @@ fn capabilities(params: &Map, config: &McpClientConfig) -> Result<bool, RuntimeF
     // Use the same service selection as dispatch, including tool history.
     Ok(config.handler(McpClientService::SamplingTools).is_some())
 }
+
 fn declarations(params: &Map, limits: &Limits) -> Result<(), RuntimeFailure> {
     if let Some(Value::Array(declarations)) = params.get("tools") {
         let mut names = BTreeSet::new();
@@ -77,6 +83,7 @@ fn declarations(params: &Map, limits: &Limits) -> Result<(), RuntimeFailure> {
     }
     Ok(())
 }
+
 fn tool_schemas(declaration: &Map, limits: &Limits) -> Result<(), RuntimeFailure> {
     prepare_schema(get(declaration, "inputSchema")?, limits)?;
     if let Some(schema) = declaration.get("outputSchema") {
@@ -84,11 +91,13 @@ fn tool_schemas(declaration: &Map, limits: &Limits) -> Result<(), RuntimeFailure
     }
     Ok(())
 }
+
 #[derive(Default)]
 struct History<'a> {
     pending: BTreeSet<&'a str>,
     used: BTreeSet<&'a str>,
 }
+
 impl<'a> History<'a> {
     fn message(
         &mut self,
@@ -112,6 +121,7 @@ impl<'a> History<'a> {
         }
         self.uses(parts, role, tools)
     }
+
     fn results(
         &mut self,
         parts: &[Value],
@@ -127,6 +137,7 @@ impl<'a> History<'a> {
         }
         Ok(())
     }
+
     fn remove(&mut self, part: &Value) -> Result<(), RuntimeFailure> {
         if !self
             .pending
@@ -136,6 +147,7 @@ impl<'a> History<'a> {
         }
         Ok(())
     }
+
     fn uses(&mut self, parts: &'a [Value], role: &str, tools: bool) -> Result<(), RuntimeFailure> {
         for part in parts {
             let part = as_map(part)?;
@@ -153,6 +165,7 @@ impl<'a> History<'a> {
         Ok(())
     }
 }
+
 pub(super) fn sampling_result(
     params: &Map,
     result: &Map,
@@ -176,6 +189,7 @@ pub(super) fn sampling_result(
     }
     Ok(())
 }
+
 fn check_block<'a>(
     block: &'a Value,
     result: &Map,
@@ -195,6 +209,7 @@ fn check_block<'a>(
     }
     Ok(())
 }
+
 fn check_use<'a>(
     block: &'a Map,
     result: &Map,
@@ -209,6 +224,7 @@ fn check_use<'a>(
     }
     Ok(())
 }
+
 fn check_input(block: &Map, params: &Map, limits: &Limits) -> Result<(), RuntimeFailure> {
     let Value::Array(tools) = get(params, "tools")? else {
         return Err(fail(FailureCode::McpProtocol));

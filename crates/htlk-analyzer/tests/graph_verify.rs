@@ -10,6 +10,7 @@ use htlk_executable::{
     ExpressionContext as C, ExpressionKind as E, Node, NodeFields, Operation, Port, PortTable,
     ScalarLiteral as L, Scope, ScopeContext as Role, ScopeFields, ValueReference, ValueType,
 };
+
 fn ports(entries: &[(&str, P, bool)]) -> PortTable {
     PortTable::new(
         entries
@@ -25,6 +26,7 @@ fn ports(entries: &[(&str, P, bool)]) -> PortTable {
     )
     .unwrap()
 }
+
 fn node(name: &str, input: Option<bool>, guard: Expression) -> Node {
     let mut n = NodeFields::new(
         name.parse().unwrap(),
@@ -37,9 +39,11 @@ fn node(name: &str, input: Option<bool>, guard: Expression) -> Node {
     n.guard = guard;
     Node::new(n, &Limits::default()).unwrap()
 }
+
 fn truth() -> Expression {
     Expression::literal(L::Boolean(true))
 }
+
 fn succeeded(name: &str, _context: C) -> Expression {
     Expression::new(
         E::Binary {
@@ -53,21 +57,25 @@ fn succeeded(name: &str, _context: C) -> Expression {
     )
     .unwrap()
 }
+
 fn output(node: &str) -> S {
     S::Output {
         node: node.parse().unwrap(),
         port: "value".parse().unwrap(),
     }
 }
+
 fn input(node: &str) -> D {
     D::Input {
         node: node.parse().unwrap(),
         port: "input".parse().unwrap(),
     }
 }
+
 fn edge(id: &str, source: S, destination: D) -> Edge {
     Edge::new(id.parse().unwrap(), source, destination)
 }
+
 fn verify(
     fields: ScopeFields,
 ) -> Result<htlk_analyzer::ScopeGraphPlan, htlk_analyzer::ScopeVerificationError> {
@@ -89,6 +97,7 @@ fn verify(
         limits: &limits,
     })
 }
+
 fn chain() -> ScopeFields {
     ScopeFields {
         nodes: vec![node("a", None, truth()), node("b", Some(true), truth())],
@@ -100,6 +109,7 @@ fn chain() -> ScopeFields {
         ..ScopeFields::default()
     }
 }
+
 #[test]
 fn whole_port_chain_has_stable_complete_wait_dependencies() {
     let plan = verify(chain()).unwrap();
@@ -131,6 +141,7 @@ fn whole_port_chain_has_stable_complete_wait_dependencies() {
         verify(chain()).unwrap().topological_order()
     );
 }
+
 #[test]
 fn hidden_cycles_include_skipped_boolean_branches_and_optional_inputs() {
     let context = C::Guard { loop_body: false };
@@ -158,6 +169,7 @@ fn hidden_cycles_include_skipped_boolean_branches_and_optional_inputs() {
     };
     assert_eq!(verify(fields).unwrap_err().kind, Error::Cycle);
 }
+
 #[test]
 fn edge_guards_and_self_outcomes_are_checked_as_waits() {
     let mut fields = chain();
@@ -168,6 +180,7 @@ fn edge_guards_and_self_outcomes_are_checked_as_waits() {
     fields.nodes[0] = node("a", None, succeeded("a", C::Guard { loop_body: false }));
     assert_eq!(verify(fields).unwrap_err().kind, Error::SelfOutcome);
 }
+
 #[test]
 fn coverage_and_conditional_uniqueness_are_separate() {
     let mut fields = chain();
@@ -208,6 +221,7 @@ fn coverage_and_conditional_uniqueness_are_separate() {
     fields.edges[1] = fields.edges[1].clone().with_guard(condition);
     assert!(verify(fields).unwrap().bindings()[0].needs_uniqueness_check());
 }
+
 #[test]
 fn completion_observation_is_explicit_not_implicit_child_settlement() {
     let mut fields = ScopeFields {
@@ -221,6 +235,7 @@ fn completion_observation_is_explicit_not_implicit_child_settlement() {
     fields.postconditions = succeeded("side_effect", C::ScopePostconditions);
     verify(fields).unwrap();
 }
+
 #[test]
 fn loop_body_observability_is_checked_for_each_until_use() {
     let limits = Limits::default();
@@ -291,6 +306,7 @@ fn edge_types_and_expression_names_are_checked_in_their_own_contexts() {
     fields.nodes[1] = Node::new(bad, &Limits::default()).unwrap();
     assert_eq!(verify(fields).unwrap_err().kind, Error::UnknownReference);
 }
+
 #[test]
 fn optional_sources_can_feed_required_destinations_without_expression_presence_errors() {
     let fields = ScopeFields {

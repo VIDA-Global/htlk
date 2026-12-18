@@ -4,6 +4,7 @@ use super::*;
 mod tests;
 use crate::mcp::client::McpClientPersistence;
 use crate::store::{McpRemoteTaskAddress, McpRemoteTaskIntent};
+
 impl McpPreparedToolCall {
     /// Executes exactly one request. In particular, PossiblySent after a lost
     /// create acknowledgement is returned unchanged and never reissued.
@@ -14,6 +15,7 @@ impl McpPreparedToolCall {
     ) -> Result<McpTaskReply<McpToolTaskAcceptance>, McpTaskError> {
         self.dispatch_inner(limits, cancellation, None, None).await
     }
+
     pub(crate) async fn dispatch_operation(
         self,
         request: McpRequest,
@@ -31,6 +33,7 @@ impl McpPreparedToolCall {
         self.dispatch_inner(limits, cancellation, Some(request), context)
             .await
     }
+
     async fn dispatch_inner(
         self,
         limits: McpTaskLimits,
@@ -89,6 +92,7 @@ impl McpPreparedToolCall {
         }
         Ok(McpTaskReply { reply, value })
     }
+
     async fn claim(
         &self,
         persistence: &McpClientPersistence,
@@ -138,6 +142,7 @@ impl McpPreparedToolCall {
         }
         Ok(())
     }
+
     fn interpret(&self, document: &JsonDocument) -> Result<McpToolTaskAcceptance, McpTaskError> {
         match self.mode {
             McpToolTaskMode::Inline => {
@@ -163,6 +168,7 @@ impl McpPreparedToolCall {
             },
         }
     }
+
     fn creation(&self, document: &JsonDocument) -> Result<McpTaskState, McpTaskError> {
         validate_mcp_message(
             McpMessageKind::CreateTaskResult,
@@ -180,6 +186,7 @@ impl McpPreparedToolCall {
         )?;
         Ok(state)
     }
+
     async fn register(
         &self,
         persistence: &McpClientPersistence,

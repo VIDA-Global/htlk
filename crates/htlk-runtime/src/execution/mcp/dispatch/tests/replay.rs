@@ -4,6 +4,7 @@ use crate::mcp::{McpAdapter, McpFuture, McpRunContext};
 use htlk_executable::{NodeFields, RetryPolicy};
 
 struct Adapter;
+
 impl McpAdapter for Adapter {
     fn descriptor<'a>(
         &'a self,
@@ -13,6 +14,7 @@ impl McpAdapter for Adapter {
     ) -> McpFuture<'a, JsonDocument> {
         panic!("unexpected discovery during recovery")
     }
+
     fn invoke<'a>(
         &'a self,
         _: &'a McpBinding,
@@ -21,6 +23,7 @@ impl McpAdapter for Adapter {
     ) -> McpFuture<'a, Vec<u8>> {
         panic!("unexpected send during recovery")
     }
+
     fn deduplication(
         &self,
         binding: &McpBinding,

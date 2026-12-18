@@ -1,5 +1,6 @@
 //! Retain late evidence without changing authoritative results or accounting.
 use super::*;
+
 /// Unselected evidence, including the actual delivery classification and usage.
 pub struct McpLateEvidence {
     /// Original response bytes.
@@ -11,6 +12,7 @@ pub struct McpLateEvidence {
     /// Provider usage when available.
     pub usage: Option<Value>,
 }
+
 impl SqliteStore {
     /// Preserves a late reply even after expiry/fencing. The exact known interaction
     /// and request ID are checked, labels are unioned, and no authoritative result,
@@ -56,6 +58,7 @@ impl SqliteStore {
         }
         Ok(())
     }
+
     /// Reads a bounded late-evidence page by digest, without adopting it as a result.
     ///
     /// # Errors
@@ -78,6 +81,7 @@ impl SqliteStore {
             .map_err(StoreError::from_worker)
     }
 }
+
 fn page(
     db: &Db,
     old: &McpStoredInteraction,
@@ -104,6 +108,7 @@ fn page(
     }
     Ok(replies)
 }
+
 fn evidence_target(
     tx: &Db,
     owner: &McpOwner,
@@ -115,6 +120,7 @@ fn evidence_target(
     validate_reply(&old.request, reply, limits)?;
     Ok(old)
 }
+
 fn retained_size(
     retained: usize,
     result: &McpLateReply,
@@ -138,6 +144,7 @@ fn retained_size(
         + 512;
     retained.checked_add(size).ok_or(StoreError::Invalid)
 }
+
 fn merge_protection(
     tx: &Db,
     id: Digest,
@@ -171,6 +178,7 @@ fn merge_protection(
     }
     encode_protection(&protection, limits)
 }
+
 fn late_identity(
     id: Digest,
     raw: Digest,
@@ -191,6 +199,7 @@ fn late_identity(
         limits,
     )
 }
+
 pub(in crate::store::mcp) fn late_reply(
     row: &rusqlite::Row<'_>,
     id: Digest,
@@ -203,6 +212,7 @@ pub(in crate::store::mcp) fn late_reply(
     let identity = verify(row, id, &reply, usage.as_deref(), limits)?;
     assemble(request, reply, protection, usage, identity, limits)
 }
+
 fn assemble(
     request: &[u8],
     reply: Vec<u8>,
@@ -230,11 +240,13 @@ fn assemble(
             .transpose()?,
     })
 }
+
 struct EvidenceId {
     raw_digest: Digest,
     work_delivery: McpWorkDelivery,
     digest: Digest,
 }
+
 fn read_identity(row: &rusqlite::Row<'_>) -> Result<EvidenceId, StoreError> {
     let raw_digest = row
         .get::<_, String>(3)?
@@ -252,6 +264,7 @@ fn read_identity(row: &rusqlite::Row<'_>) -> Result<EvidenceId, StoreError> {
         digest,
     })
 }
+
 fn verify(
     row: &rusqlite::Row<'_>,
     id: Digest,

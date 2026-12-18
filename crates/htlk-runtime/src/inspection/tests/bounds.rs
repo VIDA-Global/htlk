@@ -1,4 +1,5 @@
 use super::*;
+
 #[test]
 fn metadata_pages_have_a_byte_ceiling_and_denied_definitions_are_not_decoded() {
     actix::System::new().block_on(async {
@@ -56,6 +57,7 @@ fn metadata_pages_have_a_byte_ceiling_and_denied_definitions_are_not_decoded() {
         hidden(&store, &host, &snapshot, &admitted, &policy).await;
     });
 }
+
 async fn pages(inspector: &Inspector, host: &InspectionContext, snapshot: &Snapshot) {
     assert_eq!(
         inspector
@@ -95,6 +97,7 @@ async fn pages(inspector: &Inspector, host: &InspectionContext, snapshot: &Snaps
     assert_eq!(second.items.len(), 1);
     assert_ne!(first.items[0].reference, second.items[0].reference);
 }
+
 async fn requests(inspector: &Inspector, host: &InspectionContext, snapshot: &Snapshot) {
     assert_eq!(
         inspector
@@ -122,6 +125,7 @@ async fn requests(inspector: &Inspector, host: &InspectionContext, snapshot: &Sn
         InspectionError::InvalidRequest
     );
 }
+
 async fn hidden(
     store: &Store,
     host: &InspectionContext,
@@ -153,6 +157,7 @@ async fn hidden(
         InspectionError::Corrupt
     );
 }
+
 #[test]
 fn structural_lifecycle_uses_only_the_selected_family_field_and_closed_states() {
     actix::System::new().block_on(async {
@@ -185,7 +190,9 @@ fn structural_lifecycle_uses_only_the_selected_family_field_and_closed_states() 
         }
     });
 }
+
 type Case = (RecordFamily, &'static str, Value, Option<&'static str>);
+
 fn lifecycle_cases() -> Vec<Case> {
     vec![
         (

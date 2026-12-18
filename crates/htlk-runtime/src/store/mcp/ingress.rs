@@ -16,6 +16,7 @@ pub struct McpInteractionIngress {
     /// Cumulative owner record ceiling.
     pub maximum_records: usize,
 }
+
 struct Callback {
     ingress: McpInteractionIngress,
     origin: Option<McpOperationOrigin>,
@@ -24,6 +25,7 @@ struct Callback {
     id: Digest,
     request_digest: Digest,
 }
+
 impl SqliteStore {
     /// Persists an admitted server request once, preserving original bytes. Equal
     /// typed request IDs within an epoch reuse the saved record; changed content
@@ -40,6 +42,7 @@ impl SqliteStore {
         self.receive_mcp_child_interaction(owner, None, None, ingress)
             .await
     }
+
     /// Admits a run-owned callback against its actual outstanding operation and
     /// ancestor protection/deadlines. Only roots inquiries may omit an operation.
     ///
@@ -57,6 +60,7 @@ impl SqliteStore {
         self.receive_mcp_child_interaction(owner, origin, None, ingress)
             .await
     }
+
     pub(crate) async fn receive_mcp_child_interaction(
         &self,
         owner: &McpOwner,
@@ -77,6 +81,7 @@ impl SqliteStore {
             .map_err(StoreError::from_worker)
     }
 }
+
 impl McpInteractionIngress {
     fn document(&self, limits: &Limits) -> Result<JsonDocument, StoreError> {
         let Self {
@@ -96,6 +101,7 @@ impl McpInteractionIngress {
         JsonDocument::new(request, limits).map_err(StoreError::invalid)
     }
 }
+
 fn checked_method(fields: &cbor::Map) -> Result<&str, StoreError> {
     if fields.get("jsonrpc") != Some(&Value::Text("2.0".into()))
         || fields.get("result").is_some()
@@ -111,6 +117,7 @@ fn checked_method(fields: &cbor::Map) -> Result<&str, StoreError> {
         _ => Err(StoreError::Invalid),
     }
 }
+
 impl Callback {
     fn parse(
         ingress: McpInteractionIngress,
@@ -141,6 +148,7 @@ impl Callback {
             request_digest,
         })
     }
+
     fn save(
         self,
         tx: &Db,
@@ -160,6 +168,7 @@ impl Callback {
         }
         self.insert(Admission { tx, owner, now, limits })
     }
+
     fn insert(self, admission: Admission<'_>) -> Result<McpStoredInteraction, StoreError> {
         let Admission { tx, owner, now, limits } = admission;
         let Self {
@@ -208,6 +217,7 @@ impl Callback {
         interaction(tx, owner, id, limits)?.ok_or(StoreError::Missing)
     }
 }
+
 fn ancestor(
     tx: &Db,
     owner: &McpOwner,
@@ -225,6 +235,7 @@ fn ancestor(
     }
     Ok(previous)
 }
+
 fn check_parent(
     previous: &McpStoredInteraction,
     session: Digest,
@@ -241,6 +252,7 @@ fn check_parent(
     }
     Ok(())
 }
+
 fn inherit_parent(
     previous: &McpStoredInteraction,
     labels: &mut SecurityLabels,
@@ -255,12 +267,14 @@ fn inherit_parent(
         .filter(|depth| *depth <= 1024)
         .ok_or(StoreError::Invalid)
 }
+
 struct Admission<'a> {
     tx: &'a Db,
     owner: &'a McpOwner,
     now: i64,
     limits: &'a Limits,
 }
+
 impl Admission<'_> {
     fn check_capacity(
         &self,
@@ -283,6 +297,7 @@ impl Admission<'_> {
         }
         Ok(protection)
     }
+
     fn log_receipt(
         &self,
         id: Digest,

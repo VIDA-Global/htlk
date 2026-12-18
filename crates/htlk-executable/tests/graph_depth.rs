@@ -43,6 +43,7 @@ fn fields(depth: usize, limits: &Limits) -> ScopeFields {
         ..ScopeFields::default()
     }
 }
+
 fn exercise() {
     let limits = Limits {
         max_depth: 128,

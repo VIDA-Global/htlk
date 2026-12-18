@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 pub fn native_compiler() -> (Compiler, NativeRegistry) {
     native_compiler_with_timeouts(1000, 100)
 }
+
 pub fn native_compiler_with_timeouts(
     timeout_ms: u64,
     attempt_timeout_ms: u64,
@@ -22,6 +23,7 @@ pub fn native_compiler_with_timeouts(
             .unwrap(),
     )
 }
+
 pub fn native_compiler_with_defaults(defaults: ExecutionLimits) -> (Compiler, NativeRegistry) {
     let limits = Limits::default();
     let policy = PolicyDocument::new(
@@ -59,6 +61,7 @@ pub fn native_compiler_with_defaults(defaults: ExecutionLimits) -> (Compiler, Na
     .unwrap();
     (compiler, registry)
 }
+
 pub fn catalogs() -> MCPCatalogInputs {
     MCPCatalogInputs::from_json(
         include_bytes!("../../specs/examples/decision_brief.catalogs.json"),

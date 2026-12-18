@@ -33,6 +33,7 @@ pub enum ExtractionError {
     /// A fallible allocation failed independently of a configured allowance.
     AllocationFailed,
 }
+
 impl fmt::Display for ExtractionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -48,6 +49,7 @@ impl fmt::Display for ExtractionError {
         }
     }
 }
+
 impl std::error::Error for ExtractionError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
@@ -60,6 +62,7 @@ impl std::error::Error for ExtractionError {
         }
     }
 }
+
 impl From<cbor::Error> for ExtractionError {
     fn from(value: cbor::Error) -> Self {
         Self::Codec(value)
@@ -76,6 +79,7 @@ pub enum TextExtractionMethod {
     /// A balanced strict object/array document occurs within display text.
     Embedded,
 }
+
 /// Original evidence location. Text offsets are UTF-8 bytes with exclusive ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExtractionSource {
@@ -100,11 +104,13 @@ pub struct ExtractedCandidate {
     document: JsonDocument,
     sources: Vec<ExtractionSource>,
 }
+
 impl ExtractedCandidate {
     /// Immutable strict JSON value and content identity.
     pub fn document(&self) -> &JsonDocument {
         &self.document
     }
+
     /// All bounded original locations, in deterministic discovery order.
     pub fn sources(&self) -> &[ExtractionSource] {
         &self.sources
@@ -123,6 +129,7 @@ pub enum ExtractionStatus {
     /// Inspection was incomplete; no selection is published.
     Exhausted,
 }
+
 /// Bounded parse evidence, separate from graph-visible failure classifications.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ExtractionDiagnostic {
@@ -135,6 +142,7 @@ pub struct ExtractionDiagnostic {
     /// Stable redacted category, with no submitted text.
     pub category: &'static str,
 }
+
 /// Monotonic deterministic resource charges, suitable for bounded diagnostics.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ExtractionUsage {
@@ -163,32 +171,39 @@ pub struct ExtractionReport {
     output_limit: usize,
     diagnostics: Vec<ExtractionDiagnostic>,
 }
+
 impl ExtractionReport {
     /// Distinct candidates; index `n` has identifier `candidate_n`.
     pub fn candidates(&self) -> &[ExtractedCandidate] {
         &self.candidates
     }
+
     /// Complete deterministic selection state.
     pub fn status(&self) -> ExtractionStatus {
         self.status
     }
+
     /// Exhausted allowance, independently of no JSON being found.
     pub fn exhausted_limit(&self) -> Option<&'static str> {
         self.exhausted_limit
     }
+
     /// Frozen selected candidate index, if any.
     pub fn selected_index(&self) -> Option<usize> {
         self.selected
     }
+
     /// Normalized data, preserving present JSON null versus absent selection.
     pub fn data(&self) -> Option<&Value> {
         self.selected
             .map(|index| self.candidates[index].document.value())
     }
+
     /// Cumulative charges; failed reservations do not perform the rejected work.
     pub fn usage(&self) -> ExtractionUsage {
         self.usage
     }
+
     /// Protected detailed evidence; callers retain source access restrictions.
     pub fn diagnostics(&self) -> &[ExtractionDiagnostic] {
         &self.diagnostics
@@ -233,6 +248,7 @@ impl ExtractionReport {
         cbor::encode(&value, &effective)?;
         Ok(value)
     }
+
     fn encode_candidates(&self) -> Result<Vec<Value>, ExtractionError> {
         let mut candidates = Vec::new();
         candidates
@@ -300,6 +316,7 @@ pub fn extract_mcp_json(
     }
     Ok(state.report)
 }
+
 fn admit<'a>(
     document: &'a JsonDocument,
     policy: &ExtractionPolicy,
@@ -317,12 +334,14 @@ fn admit<'a>(
     }
     Ok(protocol)
 }
+
 struct State<'a> {
     policy: &'a ExtractionPolicy,
     codec: &'a Limits,
     ids: BTreeMap<Digest, usize>,
     report: ExtractionReport,
 }
+
 impl State<'_> {
     fn blocks(&mut self, blocks: &[Value]) -> Result<(), ExtractionError> {
         for (index, block) in blocks.iter().enumerate() {
@@ -348,6 +367,7 @@ impl State<'_> {
         }
         Ok(())
     }
+
     fn reserve_original(&mut self, value: &Value, depth: usize) -> bool {
         if depth > self.policy.limits.depth.min(self.codec.max_depth) {
             self.exhaust("depth");
@@ -370,6 +390,7 @@ impl State<'_> {
             _ => true,
         }
     }
+
     fn reserve_member(&mut self, key: &str, value: &Value, depth: usize) -> bool {
         self.reserve("work", key.len())
             && self.reserve(
@@ -378,9 +399,11 @@ impl State<'_> {
             )
             && self.reserve_original(value, depth + 1)
     }
+
     fn exhausted(&self) -> bool {
         self.report.exhausted_limit.is_some()
     }
+
     fn exhaust(&mut self, limit: &'static str) {
         if !self.exhausted() {
             self.report.exhausted_limit = Some(limit);
@@ -388,6 +411,7 @@ impl State<'_> {
         self.report.selected = None;
         self.report.status = ExtractionStatus::Exhausted;
     }
+
     fn reserve(&mut self, name: &'static str, amount: usize) -> bool {
         if self.exhausted() {
             return false;
@@ -411,6 +435,7 @@ impl State<'_> {
         }
     }
 }
+
 fn source_value(source: ExtractionSource) -> Result<Value, ExtractionError> {
     Ok(match source {
         ExtractionSource::StructuredContent => object(vec![
@@ -453,6 +478,7 @@ fn source_value(source: ExtractionSource) -> Result<Value, ExtractionError> {
         },
     })
 }
+
 fn object(fields: Vec<(&str, Value)>) -> Result<Value, ExtractionError> {
     Ok(Value::Map(Map::try_from_entries(
         fields

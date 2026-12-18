@@ -20,6 +20,7 @@ pub struct McpSubscriptionLimits {
     bytes: usize,
     transitions: usize,
 }
+
 impl McpSubscriptionLimits {
     /// Checks positive finite quotas; byte limits are also checked against the store.
     ///
@@ -34,6 +35,7 @@ impl McpSubscriptionLimits {
     ) -> Result<Self, StoreError> {
         Self::with_ceiling(resources, consumers, operations, bytes, transitions, 65_536)
     }
+
     /// Selects an inventory ceiling within the durable consumer representation.
     ///
     /// # Errors
@@ -63,6 +65,7 @@ impl McpSubscriptionLimits {
             transitions,
         })
     }
+
     /// Maximum RPC transitions performed by one explicitly invoked host command.
     pub fn transitions(&self) -> usize {
         self.transitions
@@ -79,6 +82,7 @@ pub struct McpSubscriptionIntent {
     subscriber: String,
     desired: bool,
 }
+
 impl McpSubscriptionIntent {
     /// Creates bounded nonempty URI/subscriber keys, preserving their exact text.
     /// URIs are never expanded or fetched during validation.
@@ -116,6 +120,7 @@ pub enum McpSubscriptionState {
     /// The previous epoch closed or its owner generation was superseded.
     Gap,
 }
+
 impl McpSubscriptionState {
     fn parse(value: &str) -> Result<Self, StoreError> {
         match value {
@@ -126,6 +131,7 @@ impl McpSubscriptionState {
             _ => Err(StoreError::Corrupt),
         }
     }
+
     fn as_str(self) -> &'static str {
         match self {
             Self::Inactive => "inactive",
@@ -144,6 +150,7 @@ pub enum McpSubscriptionAction {
     /// End remote monitoring after the final consumer releases its intent.
     Unsubscribe,
 }
+
 impl McpSubscriptionAction {
     fn as_str(self) -> &'static str {
         match self {
@@ -151,6 +158,7 @@ impl McpSubscriptionAction {
             Self::Unsubscribe => "unsubscribe",
         }
     }
+
     fn parse(value: &str) -> Result<Self, StoreError> {
         match value {
             "subscribe" => Ok(Self::Subscribe),
@@ -174,47 +182,58 @@ pub struct McpStoredSubscription {
     gap_count: u64,
     operation: Option<Digest>,
 }
+
 impl McpStoredSubscription {
     /// Stable owner/server/URI identity, independent of transport epoch.
     pub fn id(&self) -> Digest {
         self.id
     }
+
     /// Exact compound server digest.
     pub fn server(&self) -> Digest {
         self.server
     }
+
     /// Protected exact resource URI; inspection does not fetch content.
     pub fn uri(&self) -> &str {
         &self.uri
     }
+
     /// Last targeted transport epoch identity, retained across disconnects.
     pub fn session(&self) -> Digest {
         self.session
     }
+
     /// Generation that last targeted the remote state.
     pub fn generation(&self) -> i64 {
         self.generation
     }
+
     /// Optimistic record revision, including subscriber desire changes.
     pub fn revision(&self) -> i64 {
         self.revision
     }
+
     /// Effective remote state; closed/superseded epochs are always gaps.
     pub fn state(&self) -> McpSubscriptionState {
         self.state
     }
+
     /// Number of distinct currently desired local consumer keys.
     pub fn desired_consumers(&self) -> usize {
         self.desired_consumers
     }
+
     /// Observed epoch delivery gaps. Zero never asserts server replay guarantees.
     pub fn gap_count(&self) -> u64 {
         self.gap_count
     }
+
     /// Latest possibly-sent operation, absent after a settled acknowledgement.
     pub fn operation(&self) -> Option<Digest> {
         self.operation
     }
+
     /// Whether current desired intent and known remote state agree.
     pub fn converged(&self) -> bool {
         matches!(
@@ -223,6 +242,7 @@ impl McpStoredSubscription {
         )
     }
 }
+
 impl fmt::Debug for McpStoredSubscription {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("McpStoredSubscription")
@@ -245,20 +265,24 @@ pub struct McpSubscriptionOperation {
     generation: i64,
     action: McpSubscriptionAction,
 }
+
 impl McpSubscriptionOperation {
     /// Durable exact attempt identity; it is not a remote idempotency guarantee.
     pub fn id(&self) -> Digest {
         self.id
     }
+
     /// Exact admitted protocol action.
     pub fn action(&self) -> McpSubscriptionAction {
         self.action
     }
+
     /// Session epoch to which this claim is bound.
     pub fn session(&self) -> Digest {
         self.session
     }
 }
+
 /// Only Dispatch authorizes a new remote request. Existing uncertainty never does.
 #[derive(Debug)]
 pub enum McpSubscriptionClaim {
@@ -272,6 +296,7 @@ pub enum McpSubscriptionClaim {
     /// No new request is permitted; inspect state for convergence, uncertainty/gap.
     Retained(McpStoredSubscription),
 }
+
 /// Trusted observed delivery fact. Correlated RPC errors remain uncertain because
 /// the protocol does not prove they left subscription state unchanged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -283,6 +308,7 @@ pub enum McpSubscriptionOutcome {
     /// It may have been sent or its remote state remains unknown.
     Uncertain,
 }
+
 impl McpSubscriptionOutcome {
     fn as_str(self) -> &'static str {
         match self {
@@ -303,6 +329,7 @@ pub struct McpSubscriptionRestore {
     /// New live session for the same server.
     pub session: Digest,
 }
+
 impl SqliteStore {
     async fn subscription_write<R: Send + 'static>(
         &self,
@@ -328,12 +355,14 @@ impl SqliteStore {
             .map_err(StoreError::from_worker)
     }
 }
+
 struct Write<'a> {
     tx: &'a Db,
     owner: &'a McpOwner,
     now: i64,
     limits: &'a Limits,
 }
+
 impl Write<'_> {
     fn current(&self, id: Digest, session: Digest) -> Result<McpStoredSubscription, StoreError> {
         let Self { tx, owner, limits, .. } = *self;
@@ -345,6 +374,7 @@ impl Write<'_> {
         Ok(record)
     }
 }
+
 fn validate_keys(uri: &str, subscriber: &str, limits: &Limits) -> Result<(), StoreError> {
     if uri.is_empty()
         || subscriber.is_empty()
@@ -362,6 +392,7 @@ fn validate_keys(uri: &str, subscriber: &str, limits: &Limits) -> Result<(), Sto
     )?;
     Ok(())
 }
+
 fn validate_budget(budget: McpSubscriptionLimits, limits: &Limits) -> Result<(), StoreError> {
     if budget.bytes > limits.max_document_bytes {
         Err(StoreError::Invalid)
@@ -369,6 +400,7 @@ fn validate_budget(budget: McpSubscriptionLimits, limits: &Limits) -> Result<(),
         Ok(())
     }
 }
+
 fn subscription_id(
     owner: &McpOwner,
     server: Digest,
@@ -385,6 +417,7 @@ fn subscription_id(
         limits,
     )
 }
+
 fn check_session(
     db: &Db,
     owner: &McpOwner,
@@ -402,6 +435,7 @@ fn check_session(
     }
     Ok(())
 }
+
 fn bump(db: &Db, id: Digest) -> Result<(), StoreError> {
     db.execute(
         "UPDATE mcp_resource_subscriptions SET revision=revision+1 WHERE subscription_id=?1",
@@ -409,6 +443,7 @@ fn bump(db: &Db, id: Digest) -> Result<(), StoreError> {
     )?;
     Ok(())
 }
+
 fn journal(
     db: &Db,
     owner: &McpOwner,

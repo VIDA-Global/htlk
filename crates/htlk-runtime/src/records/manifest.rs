@@ -1,4 +1,5 @@
 use super::*;
+
 /// Frozen declared-port entry. Pending is deliberately unrepresentable here.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ManifestEntry {
@@ -24,6 +25,7 @@ pub struct InputManifest {
     influence: SecurityLabels,
     input_hash: Digest,
 }
+
 impl InputManifest {
     /// Checks exact declared coverage and presence and freezes the content hash.
     /// Optional absence must be explicitly supplied. Required absence belongs to
@@ -65,18 +67,22 @@ impl InputManifest {
             input_hash,
         })
     }
+
     /// Iterates every declared port in decoded UTF-8 order.
     pub fn entries(&self) -> impl ExactSizeIterator<Item = (&Identifier, &ManifestEntry)> {
         self.entries.iter().map(|(name, entry)| (name, entry))
     }
+
     /// Frozen input and guard control influence, including absence decisions.
     pub fn influence_labels(&self) -> &SecurityLabels {
         &self.influence
     }
+
     /// Content-equivalence hash; it grants no authorization or cache reuse.
     pub const fn input_hash(&self) -> Digest {
         self.input_hash
     }
+
     /// Encodes the specified port-to-value/absence inventory. Content and label
     /// metadata are deliberately separate from the logical manifest entry shape.
     ///
@@ -94,6 +100,7 @@ impl InputManifest {
         }
         Ok(Value::Map(Map::try_from_entries(entries)?))
     }
+
     /// Encodes a private version-0.1 input checkpoint with content/label facts and
     /// the frozen hash. Logical manifest entries remain available via `to_value`.
     ///
@@ -118,6 +125,7 @@ impl InputManifest {
         ])?);
         Ok(cbor::encode(&record, limits)?)
     }
+
     fn header<'a>(&self, limits: &'a Limits) -> Result<RecordAccounting<'a>, RuntimeRecordError> {
         let mut accounting = RecordAccounting::new(limits)?;
         accounting.collection(4, 0)?;
@@ -132,6 +140,7 @@ impl InputManifest {
         accounting.text("influence_labels", 1)?;
         Ok(accounting)
     }
+
     fn encode_entries(
         &self,
         limits: &Limits,
@@ -148,6 +157,7 @@ impl InputManifest {
         }
         Ok(entries)
     }
+
     /// Restores a checkpoint against authoritative port declarations and recomputes
     /// its hash. Persisted bytes do not prove artifact authorization or integrity.
     ///
@@ -175,6 +185,7 @@ impl InputManifest {
 }
 
 type Entries = Vec<(Identifier, ManifestEntry)>;
+
 fn parse_record(
     record: &Map,
     limits: &Limits,
@@ -198,6 +209,7 @@ fn parse_record(
     let expected: Digest = expected.parse().map_err(|_| RuntimeRecordError::Manifest)?;
     Ok((parsed, influence, expected))
 }
+
 fn parse_entry(value: &Value, limits: &Limits) -> Result<ManifestEntry, RuntimeRecordError> {
     let Value::Map(fields) = value else {
         return Err(RuntimeRecordError::Manifest);
@@ -211,6 +223,7 @@ fn parse_entry(value: &Value, limits: &Limits) -> Result<ManifestEntry, RuntimeR
     };
     Ok(entry)
 }
+
 fn parse_value(fields: &Map, limits: &Limits) -> Result<ManifestEntry, RuntimeRecordError> {
     let (Some(Value::Text(artifact)), Some(Value::Text(content)), Some(labels)) = (
         fields.get("artifact_id"),
@@ -225,6 +238,7 @@ fn parse_value(fields: &Map, limits: &Limits) -> Result<ManifestEntry, RuntimeRe
         security_labels: SecurityLabels::from_value(labels, limits)?,
     })
 }
+
 fn account_entries<'a>(
     entries: &[(Identifier, ManifestEntry)],
     limits: &'a Limits,
@@ -238,6 +252,7 @@ fn account_entries<'a>(
     }
     Ok(accounting)
 }
+
 fn inventory(
     ports: &PortTable,
     entries: &[(Identifier, ManifestEntry)],
@@ -281,6 +296,7 @@ fn inventory(
     }
     Ok(inventory)
 }
+
 fn entry_value(
     entry: &ManifestEntry,
     metadata: bool,

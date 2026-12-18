@@ -1,6 +1,7 @@
 //! Authorized input replies, exact digest reconciliation and protected writes.
 use super::*;
 use crate::{identity::ValueDigest, records::SecurityLabels};
+
 impl Runtime {
     /// Submits an authenticated typed reply to an explicit input wait. Exact-action
     /// approval waits are resolved only by the separate approval API.
@@ -44,6 +45,7 @@ impl Runtime {
         };
         self.resolve_reply(wait_id, &wait, command).await
     }
+
     async fn resolve_reply(
         &self,
         wait_id: WaitId,
@@ -67,6 +69,7 @@ impl Runtime {
         command.route_wait(self, wait_id).await
     }
 }
+
 fn check_replay(
     runtime: &Runtime,
     wait: &StoredRecord,
@@ -77,6 +80,7 @@ fn check_replay(
     };
     check_digest(wait, reply_digest(runtime, wait, value)?)
 }
+
 fn closed(record: &StoredRecord) -> Result<RuntimeError, RuntimeError> {
     Ok(RuntimeError::failure(
         if string(&record.payload, "state")? == "expired" {
@@ -86,12 +90,14 @@ fn closed(record: &StoredRecord) -> Result<RuntimeError, RuntimeError> {
         },
     ))
 }
+
 fn check_digest(wait: &StoredRecord, digest: ValueDigest) -> Result<(), RuntimeError> {
     if string(&wait.payload, "accepted_reply_digest")? != digest.to_string() {
         return Err(RuntimeError::failure(FailureCode::IdempotencyConflict));
     }
     Ok(())
 }
+
 fn response_type(runtime: &Runtime, record: &StoredRecord) -> Result<ValueType, RuntimeError> {
     let ty = ValueType::from_value(
         field(&record.payload, "response_type")?,
@@ -101,6 +107,7 @@ fn response_type(runtime: &Runtime, record: &StoredRecord) -> Result<ValueType, 
     .map_err(RuntimeError::invariant)?;
     Ok(ty)
 }
+
 fn reply_digest(
     runtime: &Runtime,
     record: &StoredRecord,
@@ -113,6 +120,7 @@ fn reply_digest(
     )
     .map_err(RuntimeError::invariant)
 }
+
 pub(in crate::execution) async fn reply_writes(
     runtime: &Runtime,
     lease: &RunLease,
@@ -141,6 +149,7 @@ pub(in crate::execution) async fn reply_writes(
     };
     reply.writes(lease, id, value).await
 }
+
 fn encode_reply(
     runtime: &Runtime,
     record: &StoredRecord,
@@ -149,6 +158,7 @@ fn encode_reply(
     let encoded = cbor::encode(value, &runtime.config.limits)?;
     Ok((encoded, reply_digest(runtime, record, value)?))
 }
+
 async fn authorized(
     runtime: &Runtime,
     lease: &RunLease,
@@ -165,6 +175,7 @@ async fn authorized(
     authorize_reply(runtime, &command.context, lease.run_id(), &record, id).await?;
     Ok(record)
 }
+
 async fn validate(
     runtime: &Runtime,
     lease: &RunLease,
@@ -188,6 +199,7 @@ async fn validate(
     .map_err(RuntimeError::invalid_input)?;
     check_time(runtime, record).await
 }
+
 async fn owner(
     runtime: &Runtime,
     run: &RunId,
@@ -205,12 +217,14 @@ async fn owner(
         .await?;
     Ok(scope)
 }
+
 async fn check_time(runtime: &Runtime, record: &StoredRecord) -> Result<(), RuntimeError> {
     if expired(runtime, record).await? {
         return Err(RuntimeError::failure(FailureCode::WaitExpired));
     }
     Ok(())
 }
+
 struct Reply<'a> {
     runtime: &'a Runtime,
     command: &'a Command,
@@ -219,6 +233,7 @@ struct Reply<'a> {
     encoded: Vec<u8>,
     digest: ValueDigest,
 }
+
 impl Reply<'_> {
     async fn writes(
         self,
@@ -265,6 +280,7 @@ impl Reply<'_> {
         ))
     }
 }
+
 fn accepted(
     runtime: &Runtime,
     command: &Command,
@@ -295,6 +311,7 @@ fn accepted(
     )?;
     Ok(payload)
 }
+
 fn resume(
     runtime: &Runtime,
     invocation: &StoredRecord,
@@ -315,6 +332,7 @@ fn resume(
         false,
     ))
 }
+
 async fn authorize_reply(
     runtime: &Runtime,
     context: &HostContext,
@@ -339,6 +357,7 @@ async fn authorize_reply(
     )?;
     Ok(())
 }
+
 async fn routing(
     runtime: &Runtime,
     run: &RunId,
@@ -363,9 +382,11 @@ async fn routing(
         };
     Ok((authority, version, requester))
 }
+
 fn digest_value(value: &Value) -> Result<Digest, RuntimeError> {
     digest(value, "origin_executable")
 }
+
 fn record_terminal_wait(value: &Value) -> Result<bool, RuntimeError> {
     Ok(matches!(
         string(value, "state")?.as_str(),

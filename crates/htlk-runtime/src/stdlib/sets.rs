@@ -17,6 +17,7 @@ library!("htlk.set","sets.rs",
     jaccard_similarity(list_t,list_t) -> float = |a,_,m| operation(a,m,"jaccard");
 );
 type Members<'a> = BTreeMap<Vec<u8>, (usize, &'a Value)>;
+
 fn members<'a>(a: &'a [Arg], i: usize, m: &mut Meter<'_>) -> Result<Members<'a>, E> {
     let mut set = Members::new();
     let xs = array(a, i, m)?;
@@ -28,6 +29,7 @@ fn members<'a>(a: &'a [Arg], i: usize, m: &mut Meter<'_>) -> Result<Members<'a>,
     }
     Ok(set)
 }
+
 fn operation(a: &[Arg], m: &mut Meter<'_>, op: &str) -> Output {
     let (left, right) = (members(a, 0, m)?, members(a, 1, m)?);
     let n = left.keys().filter(|k| right.contains_key(*k)).count();
@@ -37,6 +39,7 @@ fn operation(a: &[Arg], m: &mut Meter<'_>, op: &str) -> Output {
         _ => relation(op, l, r, n),
     }
 }
+
 fn relation(op: &str, l: usize, r: usize, n: usize) -> Output {
     match op {
         "equals" => boolean((n, n) == (l, r)),
@@ -52,9 +55,11 @@ fn relation(op: &str, l: usize, r: usize, n: usize) -> Output {
         _ => Err(E::OperandType),
     }
 }
+
 fn subset(common: usize, left: usize, right: usize, proper: bool) -> Output {
     boolean(common == left && (!proper || left < right))
 }
+
 fn combine<'a>(left: &Members<'a>, right: &Members<'a>, op: &str, m: &mut Meter<'_>) -> Output {
     let mut xs = left
         .iter()

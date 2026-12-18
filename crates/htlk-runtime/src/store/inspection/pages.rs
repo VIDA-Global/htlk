@@ -1,6 +1,7 @@
 //! Account for the serialized page before advancing its continuation.
 use super::*;
 use crate::store::db::{Connection, Row, Rows};
+
 pub(super) fn runs(
     db: &Connection,
     rows: &mut Rows<'_>,
@@ -42,6 +43,7 @@ pub(super) fn runs(
         next,
     })
 }
+
 fn run_header(
     db: &Connection,
     row: &Row<'_>,
@@ -52,6 +54,7 @@ fn run_header(
     let (_, header) = historical_header(db, &run, position, limits)?;
     Ok(header)
 }
+
 pub(super) fn records(
     db: &Connection,
     rows: &mut Rows<'_>,
@@ -79,6 +82,7 @@ pub(super) fn records(
     }
     Ok(result)
 }
+
 pub(super) fn changes(
     rows: &mut Rows<'_>,
     pin: StorePosition,
@@ -94,6 +98,7 @@ pub(super) fn changes(
     }
     Ok(result)
 }
+
 fn change(
     row: &Row<'_>,
     pin: &StorePosition,
@@ -129,6 +134,7 @@ fn change(
         sequence,
     }))
 }
+
 fn change_key(row: &Row<'_>, limits: &Limits) -> Result<Option<RecordKey>, StoreError> {
     let key = if matches!(row.get_ref(3)?, rusqlite::types::ValueRef::Null) {
         None
@@ -140,6 +146,7 @@ fn change_key(row: &Row<'_>, limits: &Limits) -> Result<Option<RecordKey>, Store
     };
     Ok(key)
 }
+
 fn ordinals(row: &Row<'_>) -> Result<(i64, i64, i64), StoreError> {
     let cursor = row.get(0)?;
     let number = row.get(1)?;

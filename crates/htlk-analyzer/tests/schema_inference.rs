@@ -18,9 +18,11 @@ fn context() -> InferenceContext {
         extraction_policy: Digest::from_bytes([3; 32]),
     }
 }
+
 fn json(text: &str) -> JsonDocument {
     JsonDocument::new(text.as_bytes(), &Limits::default()).unwrap()
 }
+
 fn sample(reference: &str, value: &str) -> InferenceSample {
     InferenceSample {
         reference: reference.into(),
@@ -36,6 +38,7 @@ fn sample(reference: &str, value: &str) -> InferenceSample {
         excluded_fields: Vec::new(),
     }
 }
+
 fn infer(samples: &[InferenceSample]) -> InferenceRevision {
     infer_schema(
         samples,
@@ -45,12 +48,14 @@ fn infer(samples: &[InferenceSample]) -> InferenceRevision {
     )
     .unwrap()
 }
+
 fn field<'a>(value: &'a Value, key: &str) -> &'a Value {
     let Value::Map(value) = value else {
         panic!("record")
     };
     value.get(key).unwrap()
 }
+
 fn change(value: &Value, key: &str, replacement: Value) -> JsonDocument {
     let Value::Map(value) = value else {
         panic!("record")
@@ -67,6 +72,7 @@ fn change(value: &Value, key: &str, replacement: Value) -> JsonDocument {
     )
     .unwrap()
 }
+
 fn validates(revision: &InferenceRevision, value: &str) -> bool {
     let limits = Limits::default();
     let catalog = SchemaCatalog::new(

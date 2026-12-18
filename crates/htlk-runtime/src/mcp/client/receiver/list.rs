@@ -2,6 +2,7 @@
 use super::*;
 use crate::mcp::client::interactions::Target;
 use crate::store::McpReceiverSession;
+
 impl McpTaskReceiver {
     pub(super) async fn list(
         &self,
@@ -37,6 +38,7 @@ impl McpTaskReceiver {
         let tasks = self.visible_tasks(owner, server, page.tasks).await?;
         self.page_reply(request, tasks, page.next_cursor)
     }
+
     fn page_reply(
         &self,
         request: &JsonDocument,
@@ -54,6 +56,7 @@ impl McpTaskReceiver {
         .map_err(FailureCode::Profile.redact())?;
         self.result_reply(request, page)
     }
+
     async fn visible_tasks(
         &self,
         owner: &McpOwner,

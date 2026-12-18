@@ -72,6 +72,7 @@ pub enum RuntimeTypeCheckKind {
         step: PathStep,
     },
 }
+
 /// A runtime obligation attached to a canonical AST location.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RuntimeTypeCheck {
@@ -81,6 +82,7 @@ pub struct RuntimeTypeCheck {
     /// Required actual-value behavior.
     pub kind: RuntimeTypeCheckKind,
 }
+
 /// Inferred metadata for a canonical AST node. Callable metadata may contain a
 /// function type; it is never an ordinary application value.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,6 +96,7 @@ pub struct ExpressionNodeType {
     /// Value construction/projection retains schema-origin information internally.
     pub schema_derived: bool,
 }
+
 /// A native call's fully instantiated boundary, after generic inference.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExpressionCallType {
@@ -110,6 +113,7 @@ pub struct ExpressionCallType {
     /// Admitted direct function-reference arguments, in positional order.
     pub callbacks: Vec<ExpressionCallbackType>,
 }
+
 /// A direct callback's identity and independently instantiated actual signature.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExpressionCallbackType {
@@ -125,6 +129,7 @@ pub struct ExpressionCallbackType {
     /// Actual concrete function type, including parameter and return presence.
     pub signature: T,
 }
+
 /// Static analysis result, not a verified executable or an automatically enforced
 /// runtime plan. Schema projection obligations must be resolved by the schema layer.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -136,24 +141,29 @@ pub struct ExpressionAnalysis {
     calls: Vec<ExpressionCallType>,
     projection_roots: BTreeSet<Vec<usize>>,
 }
+
 impl ExpressionAnalysis {
     /// Inferred root type and presence, independent of an expected boundary type.
     pub fn result(&self) -> &Port {
         &self.result
     }
+
     /// Declared result boundary, independently enforced on successful evaluation.
     pub fn boundary(&self) -> Option<&Port> {
         self.boundary.as_ref()
     }
+
     /// Node metadata sorted by canonical child-index path.
     pub fn nodes(&self) -> &[ExpressionNodeType] {
         &self.nodes
     }
+
     /// Runtime obligations ordered by canonical AST path, preserving admission
     /// order among checks attached to the same node.
     pub fn runtime_checks(&self) -> &[RuntimeTypeCheck] {
         &self.checks
     }
+
     /// Runtime obligations for one exact canonical child-index path.
     pub fn checks_at(&self, path: &[usize]) -> &[RuntimeTypeCheck] {
         let start = self
@@ -164,10 +174,12 @@ impl ExpressionAnalysis {
                 .partition_point(|check| check.expression_path.as_slice() == path);
         &self.checks[start..end]
     }
+
     /// Instantiated native call boundaries in canonical AST path order.
     pub fn calls(&self) -> &[ExpressionCallType] {
         &self.calls
     }
+
     /// Whether this node must retain its original schema root for projection.
     pub fn retains_schema_root(&self, path: &[usize]) -> bool {
         self.projection_roots.contains(path)
@@ -197,6 +209,7 @@ pub fn check_expression(
     )
     .analyze(expression, expected)
 }
+
 /// Analyzes with conservative schema representation-family refinements, retaining
 /// original-root projection obligations for exact native validation at execution.
 ///
@@ -246,6 +259,7 @@ pub fn check_expression_with_options(
             error,
         })
 }
+
 /// Redacted static failure with a canonical child-index location. An empty path
 /// denotes the expression boundary (including whole-expression constraints).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -255,6 +269,7 @@ pub struct ExpressionDiagnostic {
     /// Underlying static failure, without submitted operand values.
     pub error: ExpressionTypeError,
 }
+
 impl fmt::Display for ExpressionDiagnostic {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
@@ -264,11 +279,13 @@ impl fmt::Display for ExpressionDiagnostic {
         )
     }
 }
+
 impl std::error::Error for ExpressionDiagnostic {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         Some(&self.error)
     }
 }
+
 /// Analyzes with conservative schema representation-family refinements, retaining
 /// original-root projection obligations for exact native validation at execution.
 ///
@@ -293,6 +310,7 @@ pub fn check_expression_with_schemas(
     )
     .analyze(expression, expected)
 }
+
 /// Checks a guard/contract as Boolean while retaining any required presence checks.
 ///
 /// # Errors
@@ -326,16 +344,19 @@ pub struct CallbackCompatibility {
     analysis_work: u64,
     result: Result<(), ExpressionTypeError>,
 }
+
 impl CallbackCompatibility {
     /// Ordered charges for actual and expected type preparation. A failed input
     /// charge may exceed the supplied allowance; later charges remain zero.
     pub fn input_work(&self) -> [u64; 2] {
         self.input_work
     }
+
     /// Compatibility-walk work, capped at the remaining allowance.
     pub fn analysis_work(&self) -> u64 {
         self.analysis_work
     }
+
     /// Consumes the report and returns its semantic result.
     ///
     /// # Errors
@@ -396,28 +417,33 @@ pub fn callback_compatibility(
     report.analysis_work = used.min(remaining);
     report
 }
+
 fn bound(e: crate::record_accounting::EncodingLimitError) -> ExpressionTypeError {
     ExpressionTypeError::LimitExceeded {
         limit: e.limit,
         maximum: e.maximum,
     }
 }
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Match {
     Yes,
     Runtime,
     Never,
 }
+
 struct Constraint {
     path: Vec<usize>,
     actual: Port,
     expected: Port,
     callback: bool,
 }
+
 enum OperationConstraint {
     Compare(Vec<usize>, B, T, T),
     Length(Vec<usize>, T),
 }
+
 struct Checker<'a> {
     context: ExpressionContext,
     environment: &'a ExpressionTypeEnvironment,
@@ -440,6 +466,7 @@ struct Checker<'a> {
     regex_literals: BTreeSet<(String, String)>,
     diagnostic: Option<&'a mut Option<Vec<usize>>>,
 }
+
 impl<'a> Checker<'a> {
     fn new(
         context: ExpressionContext,
@@ -470,6 +497,7 @@ impl<'a> Checker<'a> {
             diagnostic: None,
         }
     }
+
     fn mark_error(&mut self, path: &[usize]) {
         if let Some(slot) = self.diagnostic.as_deref_mut()
             && slot.is_none()
@@ -477,6 +505,7 @@ impl<'a> Checker<'a> {
             *slot = Some(path.to_vec());
         }
     }
+
     fn solve_deferred(&mut self) -> Result<(), ExpressionTypeError> {
         loop {
             let before = self.bindings.len();
@@ -492,6 +521,7 @@ impl<'a> Checker<'a> {
             }
         }
     }
+
     fn lookup_cost(&mut self, key_bytes: usize, count: usize) -> Result<(), ExpressionTypeError> {
         self.step(0)?;
         let levels = (usize::BITS - count.leading_zeros()).max(1) as usize;
@@ -502,6 +532,7 @@ impl<'a> Checker<'a> {
                 .ok_or(ExpressionTypeError::InferenceLimit)?,
         )
     }
+
     fn field<'b>(
         &mut self,
         fields: &'b [(String, Port)],
@@ -517,6 +548,7 @@ impl<'a> Checker<'a> {
             .ok()
             .map(|i| &fields[i].1))
     }
+
     fn account(&mut self, bytes: usize) -> Result<(), ExpressionTypeError> {
         self.bytes = self
             .bytes
@@ -527,6 +559,7 @@ impl<'a> Checker<'a> {
         }
         self.combined_budget()
     }
+
     fn step(&mut self, depth: usize) -> Result<(), ExpressionTypeError> {
         if depth > self.limits.max_depth {
             return Err(ExpressionTypeError::LimitExceeded {
@@ -543,6 +576,7 @@ impl<'a> Checker<'a> {
         }
         self.combined_budget()
     }
+
     fn combined_budget(&self) -> Result<(), ExpressionTypeError> {
         if self.combined_limit.is_some_and(|maximum| {
             self.work
@@ -553,21 +587,26 @@ impl<'a> Checker<'a> {
         }
         Ok(())
     }
+
     fn copy_type(&mut self, ty: &T) -> Result<T, ExpressionTypeError> {
         self.charge_type(ty)?;
         Ok(ty.clone())
     }
+
     fn charge_type(&mut self, ty: &T) -> Result<(), ExpressionTypeError> {
         let size = ty.encode(TypeContext::Signature, self.limits)?.len();
         self.account(size)
     }
+
     fn copy_port(&mut self, p: &Port) -> Result<Port, ExpressionTypeError> {
         Ok(Port::new(self.copy_type(p.value_type())?, p.required()))
     }
+
     fn make(&mut self, kind: K) -> Result<T, ExpressionTypeError> {
         self.step(0)?;
         Ok(T::new(kind, TypeContext::Signature, self.limits)?)
     }
+
     fn child(&mut self, path: &[usize], index: usize) -> Result<Vec<usize>, ExpressionTypeError> {
         self.step(path.len() + 1)?;
         let mut p = Vec::new();
@@ -576,6 +615,7 @@ impl<'a> Checker<'a> {
         p.push(index);
         Ok(p)
     }
+
     fn fresh(&mut self, mandatory: bool) -> Result<T, ExpressionTypeError> {
         self.step(0)?;
         let name = Identifier::new(format!("t{}", self.serial))
@@ -591,6 +631,7 @@ impl<'a> Checker<'a> {
         }
         self.make(K::Var(name))
     }
+
     fn add_check(
         &mut self,
         path: &[usize],
@@ -616,6 +657,7 @@ impl<'a> Checker<'a> {
         });
         Ok(())
     }
+
     fn constraint(
         &mut self,
         actual: &Port,
@@ -636,6 +678,7 @@ impl<'a> Checker<'a> {
         });
         Ok(())
     }
+
     fn require(
         &mut self,
         actual: &Port,
@@ -645,6 +688,7 @@ impl<'a> Checker<'a> {
         self.unify(&expected, actual.value_type(), 0)?;
         self.constraint(actual, &Port::new(expected, true), path, false)
     }
+
     fn instantiate(
         &mut self,
         signature: &FunctionSignature,
@@ -660,6 +704,7 @@ impl<'a> Checker<'a> {
             .collect::<Result<Vec<_>, _>>()?;
         Ok((params, self.rename_port(signature.returns(), &names, 0)?))
     }
+
     fn rename_port(
         &mut self,
         port: &Port,
@@ -671,6 +716,7 @@ impl<'a> Checker<'a> {
             port.required(),
         ))
     }
+
     fn rename(
         &mut self,
         ty: &T,
@@ -687,6 +733,7 @@ impl<'a> Checker<'a> {
         }
         self.map_children(ty, depth, |s, t, d| s.rename(t, names, d))
     }
+
     fn map_children(
         &mut self,
         ty: &T,
@@ -747,6 +794,7 @@ impl<'a> Checker<'a> {
             port.required(),
         ))
     }
+
     fn deref(&mut self, ty: &T) -> Result<T, ExpressionTypeError> {
         let mut current = ty;
         while let K::Var(name) = current.kind() {
@@ -772,17 +820,20 @@ impl<'a> Checker<'a> {
         }
         Ok(current.clone())
     }
+
     fn substitute_port(&mut self, p: &Port, depth: usize) -> Result<Port, ExpressionTypeError> {
         Ok(Port::new(
             self.substitute(p.value_type(), depth)?,
             p.required(),
         ))
     }
+
     fn substitute(&mut self, ty: &T, depth: usize) -> Result<T, ExpressionTypeError> {
         self.step(depth)?;
         let ty = self.deref(ty)?;
         self.map_children(&ty, depth, |s, t, d| s.substitute(t, d))
     }
+
     fn occurs(
         &mut self,
         name: &Identifier,
@@ -801,6 +852,7 @@ impl<'a> Checker<'a> {
         }
         Ok(false)
     }
+
     fn union(&mut self, types: Vec<T>) -> Result<T, ExpressionTypeError> {
         let mut unique = BTreeMap::new();
         let mut pending = types;
@@ -819,6 +871,7 @@ impl<'a> Checker<'a> {
         }
         self.make(K::Union(unique.into_values().collect()))
     }
+
     fn schema_path(
         &mut self,
         schema: Digest,
@@ -837,6 +890,7 @@ impl<'a> Checker<'a> {
         )?;
         Ok(port)
     }
+
     fn schema_hint(
         &mut self,
         schema: Digest,
@@ -852,6 +906,7 @@ impl<'a> Checker<'a> {
         self.account(work)?;
         Ok(port)
     }
+
     fn refined_families(&mut self, ty: &T) -> Result<u16, ExpressionTypeError> {
         self.step(0)?;
         if let K::Union(members) = ty.kind() {
@@ -868,6 +923,7 @@ impl<'a> Checker<'a> {
         }
         Ok(families(ty))
     }
+
     fn builtin_record(&mut self, builtin: P) -> Result<T, ExpressionTypeError> {
         self.step(0)?;
         let ty = crate::builtin_record_type(builtin, self.limits)?
@@ -897,9 +953,11 @@ fn children(ty: &T) -> Vec<&T> {
         _ => vec![],
     }
 }
+
 fn has_variable(ty: &T) -> bool {
     matches!(ty.kind(), K::Var(_)) || children(ty).into_iter().any(has_variable)
 }
+
 const NULL: u16 = 1;
 const BOOL: u16 = 2;
 const INT: u16 = 4;
@@ -909,6 +967,7 @@ const BYTES: u16 = 32;
 const ARRAY: u16 = 64;
 const OBJECT: u16 = 128;
 const JSON: u16 = NULL | BOOL | INT | FLOAT | TEXT | ARRAY | OBJECT;
+
 fn families(ty: &T) -> u16 {
     match ty.kind() {
         K::Builtin(p) => builtin_family(*p),
@@ -921,6 +980,7 @@ fn families(ty: &T) -> u16 {
         K::Function { .. } => 256,
     }
 }
+
 fn builtin_family(p: P) -> u16 {
     match p {
         P::Null => NULL,
@@ -933,6 +993,7 @@ fn builtin_family(p: P) -> u16 {
         _ => OBJECT,
     }
 }
+
 fn comparison(op: B, a: u16, b: u16) -> Match {
     let equality = matches!(op, B::Eq | B::Ne);
     if equality && (a == NULL && b & NULL != 0 || b == NULL && a & NULL != 0) {
@@ -952,6 +1013,7 @@ fn comparison(op: B, a: u16, b: u16) -> Match {
         Match::Runtime
     }
 }
+
 fn length_match(ty: &T) -> Match {
     match ty.kind() {
         K::Builtin(
@@ -981,6 +1043,7 @@ fn length_match(ty: &T) -> Match {
         _ => Match::Never,
     }
 }
+
 fn allocation(_: std::collections::TryReserveError) -> ExpressionTypeError {
     ExpressionTypeError::AllocationFailed
 }
@@ -1043,6 +1106,7 @@ pub enum ExpressionTypeError {
     /// A storage reservation failed.
     AllocationFailed,
 }
+
 macro_rules! from_error {
     ($t:ty, $v:ident) => {
         impl From<$t> for ExpressionTypeError {
@@ -1056,11 +1120,13 @@ from_error!(htlk_cbor::Error, Codec);
 from_error!(crate::ExpressionError, Expression);
 from_error!(crate::TypeError, Type);
 from_error!(crate::MetadataError, Metadata);
+
 impl fmt::Display for ExpressionTypeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "expression type error: {self:?}")
     }
 }
+
 impl std::error::Error for ExpressionTypeError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {

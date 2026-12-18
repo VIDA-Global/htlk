@@ -1,8 +1,10 @@
 use super::*;
+
 /// Trusted policy-assigned sorted unique opaque label strings. Merely constructing
 /// this set grants no authority; untrusted data fields cannot assign labels.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SecurityLabels(Arc<[String]>);
+
 impl SecurityLabels {
     /// Bounds supplied labels before sorting/deduplicating without Unicode changes.
     ///
@@ -18,10 +20,12 @@ impl SecurityLabels {
         labels.dedup();
         Ok(Self(labels.into()))
     }
+
     /// Borrows canonical decoded UTF-8 order.
     pub fn as_slice(&self) -> &[String] {
         &self.0
     }
+
     /// Produces the canonical label array.
     ///
     /// # Errors
@@ -36,6 +40,7 @@ impl SecurityLabels {
             self.0.iter().cloned().map(Value::Text).collect(),
         ))
     }
+
     /// Reads canonical persisted labels, rejecting duplicate or unsorted spelling.
     ///
     /// # Errors
@@ -59,6 +64,7 @@ impl SecurityLabels {
         }
         Ok(Self(labels.into()))
     }
+
     /// Hashes the label set under the private `htlk.security_labels` 0.1 domain.
     ///
     /// # Errors
@@ -70,6 +76,7 @@ impl SecurityLabels {
             limits,
         )?)
     }
+
     /// Conservatively unions trusted influence sets, preserving exact spelling.
     ///
     /// # Errors
@@ -101,6 +108,7 @@ impl SecurityLabels {
         }
         Self::new(result, limits)
     }
+
     /// Combines many immutable sets in one bounded traversal/sort. Each supplied
     /// set header is charged even when empty, preventing input-count amplification.
     /// Clone shares label storage; representation and digests remain unchanged.

@@ -22,35 +22,43 @@ pub struct AnalyzedDocument {
     limits: Limits,
     diagnostics: Vec<crate::AnalysisDiagnostic>,
 }
+
 impl AnalyzedDocument {
     /// Authoritative immutable canonical document.
     pub fn document(&self) -> &CanonicalDocument {
         &self.document
     }
+
     /// Fingerprint of the exact canonical document envelope.
     pub fn fingerprint(&self) -> Digest {
         self.fingerprint
     }
+
     /// Parsed linked policy declaration, without host authorization.
     pub fn policy(&self) -> &PolicyDocument {
         &self.policy
     }
+
     /// Derived policy-checked structural bounds.
     pub fn structural_summary(&self) -> StructuralSummary {
         self.structure
     }
+
     /// Prepared immutable offline schemas used for inference and obligations.
     pub fn schemas(&self) -> &NativeSchemas {
         &self.schemas
     }
+
     /// Read-only scope-use and expression plans.
     pub fn graphs(&self) -> &GraphVerification {
         &self.graphs
     }
+
     /// Codec and analysis ceilings used for this result.
     pub fn limits(&self) -> &Limits {
         &self.limits
     }
+
     /// Deterministic semantic warnings, outside executable identity.
     pub fn diagnostics(&self) -> &[crate::AnalysisDiagnostic] {
         &self.diagnostics
@@ -109,6 +117,7 @@ fn schema_error(error: LinkageError, limits: &Limits) -> DocumentAnalysisError {
     }
     error.into()
 }
+
 fn writer_diagnostics(
     document: &CanonicalDocument,
     graphs: &GraphVerification,
@@ -164,21 +173,25 @@ pub enum DocumentAnalysisError {
     /// Scope-use, expression, dependency or observability failure.
     Graph(Box<GraphVerificationError>),
 }
+
 impl From<LinkageError> for DocumentAnalysisError {
     fn from(e: LinkageError) -> Self {
         Self::Linkage(Box::new(e))
     }
 }
+
 impl From<GraphVerificationError> for DocumentAnalysisError {
     fn from(e: GraphVerificationError) -> Self {
         Self::Graph(Box::new(e))
     }
 }
+
 impl std::fmt::Display for DocumentAnalysisError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "document analysis: {self:?}")
     }
 }
+
 impl std::error::Error for DocumentAnalysisError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         Some(match self {

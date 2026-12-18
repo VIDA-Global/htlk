@@ -56,6 +56,7 @@ pub(super) async fn all(
     }
     Ok(rows)
 }
+
 pub(super) async fn enforce(runtime: Arc<Runtime>, lease: RunLease) -> Result<(), RuntimeError> {
     check(runtime, lease, None).await.map(|_| ())
 }
@@ -81,6 +82,7 @@ pub(super) async fn check(
     stop(&runtime, &lease, target, code, false, vec![]).await?;
     Ok(observation)
 }
+
 pub(super) async fn node_timeout_code(
     runtime: &Runtime,
     lease: &RunLease,

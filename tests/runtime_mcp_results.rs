@@ -32,6 +32,7 @@ struct Policy {
     granted: ToolResultPolicy,
     revoked: Arc<AtomicBool>,
 }
+
 impl RuntimePolicy for Policy {
     fn authorize(
         &self,
@@ -50,6 +51,7 @@ impl RuntimePolicy for Policy {
         }
         Ok(())
     }
+
     fn input_labels(
         &self,
         _: &HostContext,
@@ -59,6 +61,7 @@ impl RuntimePolicy for Policy {
     ) -> Result<SecurityLabels, RuntimeFailure> {
         Ok(SecurityLabels::default())
     }
+
     fn mcp_policy(&self, _: &HostContext, _: &McpBinding) -> Result<McpPolicy, RuntimeFailure> {
         Ok(McpPolicy {
             result_policy: if self.revoked.load(Ordering::SeqCst) {
@@ -73,6 +76,7 @@ impl RuntimePolicy for Policy {
         })
     }
 }
+
 struct Reply {
     descriptor: JsonDocument,
     raw: Vec<u8>,
@@ -80,6 +84,7 @@ struct Reply {
     revoked: Arc<AtomicBool>,
     revoke_on_reply: bool,
 }
+
 impl McpAdapter for Reply {
     fn descriptor<'a>(
         &'a self,
@@ -89,6 +94,7 @@ impl McpAdapter for Reply {
     ) -> McpFuture<'a, JsonDocument> {
         Box::pin(async move { Ok(self.descriptor.clone()) })
     }
+
     fn invoke<'a>(
         &'a self,
         _: &'a McpBinding,
@@ -104,12 +110,14 @@ impl McpAdapter for Reply {
         })
     }
 }
+
 fn field<'a>(value: &'a Value, key: &str) -> &'a Value {
     let Value::Map(value) = value else {
         panic!("record")
     };
     value.get(key).unwrap()
 }
+
 async fn terminal(runtime: &Runtime, caller: &HostContext, run: &RunId) -> RunView {
     tokio::time::timeout(Duration::from_millis(io_budget_ms(20_000)), async {
         loop {
@@ -125,6 +133,7 @@ async fn terminal(runtime: &Runtime, caller: &HostContext, run: &RunId) -> RunVi
     .await
     .expect("run did not settle within the bounded polling window")
 }
+
 async fn execute(
     declared: bool,
     selected: ToolResultPolicy,
@@ -134,6 +143,7 @@ async fn execute(
 ) -> (Arc<Runtime>, RunView, Arc<AtomicUsize>) {
     execute_with_revocation(declared, selected, granted, application, raw, false).await
 }
+
 async fn execute_with_revocation(
     declared: bool,
     selected: ToolResultPolicy,
@@ -153,6 +163,7 @@ async fn execute_with_revocation(
     .await;
     (runtime, view, calls)
 }
+
 fn result_compiler() -> (Compiler, htlk::runtime::NativeRegistry) {
     support::native_compiler_with_timeouts(io_budget_ms(10_000), io_budget_ms(1_000))
 }
@@ -382,6 +393,7 @@ fn scripted_adapter_cancellation_before_invoke_is_not_sent_and_calls_no_provider
         connection.close().await.unwrap();
     });
 }
+
 #[test]
 fn failed_tool_evidence_is_durable_authorized_bounded_and_not_a_success_artifact() {
     actix::System::new().block_on(async {

@@ -1,4 +1,5 @@
 use super::*;
+
 #[test]
 fn larger_token_budget_requires_explicit_opt_in_on_both_sides() {
     let cursor = ChangeCursor {
@@ -14,6 +15,7 @@ fn larger_token_budget_requires_explicit_opt_in_on_both_sides() {
         cursor
     );
 }
+
 #[test]
 fn references_cursors_and_foreign_snapshots_are_not_authority() {
     actix::System::new().block_on(async {
@@ -63,6 +65,7 @@ fn references_cursors_and_foreign_snapshots_are_not_authority() {
         foreign(&store, &inspector, &host, &a, &l).await;
     });
 }
+
 async fn cursors(
     inspector: &Inspector,
     other: &Inspector,
@@ -194,6 +197,7 @@ async fn reject_rebound(
         assert_eq!(result.unwrap_err(), InspectionError::InvalidReference);
     }
 }
+
 async fn foreign(
     store: &Store,
     inspector: &Inspector,

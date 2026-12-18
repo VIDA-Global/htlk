@@ -2,6 +2,7 @@
 use super::*;
 #[cfg(all(test, feature = "sqlite"))]
 mod tests;
+
 struct Inspection<'a> {
     runtime: &'a Runtime,
     context: &'a HostContext,
@@ -10,6 +11,7 @@ struct Inspection<'a> {
     invocation: InvocationId,
     remaining: usize,
 }
+
 impl Runtime {
     /// Reads one explicitly selected MCP attempt's protected original evidence,
     /// with tool-specific extraction when applicable.
@@ -52,6 +54,7 @@ impl Runtime {
             .await
     }
 }
+
 impl Inspection<'_> {
     fn selected<'a>(&self, view: &'a NodeView) -> Result<&'a AttemptView, RuntimeError> {
         let Self { attempt, invocation, .. } = *self;
@@ -68,6 +71,7 @@ impl Inspection<'_> {
         }
         Ok(selected)
     }
+
     fn view(
         &self,
         view: &NodeView,
@@ -106,6 +110,7 @@ impl Inspection<'_> {
             reconstruction_failure: None,
         }
     }
+
     async fn response(
         &mut self,
         mut result: McpEvidenceView,
@@ -137,6 +142,7 @@ impl Inspection<'_> {
         }
         Ok(result)
     }
+
     fn authorize(
         &self,
         result: &mut McpEvidenceView,
@@ -158,6 +164,7 @@ impl Inspection<'_> {
         )?;
         Ok(())
     }
+
     async fn observation(
         &self,
         result: &mut McpEvidenceView,
@@ -182,6 +189,7 @@ impl Inspection<'_> {
         }
         Ok(normalization)
     }
+
     fn read<'a>(
         &mut self,
         result: &mut McpEvidenceView,
@@ -219,6 +227,7 @@ impl Inspection<'_> {
         self.remaining -= take;
         Ok(Some(raw))
     }
+
     async fn reconstruct(
         &mut self,
         result: &mut McpEvidenceView,
@@ -247,6 +256,7 @@ impl Inspection<'_> {
         }
         Ok(())
     }
+
     fn recorded(
         &mut self,
         result: &mut McpEvidenceView,
@@ -272,6 +282,7 @@ impl Inspection<'_> {
         }
         Ok(())
     }
+
     fn normalized(
         &self,
         result: &mut McpEvidenceView,
@@ -296,6 +307,7 @@ impl Inspection<'_> {
         Ok(())
     }
 }
+
 fn recorded_status(result: &mut McpEvidenceView, value: &Value) -> Result<(), RuntimeError> {
     result.failure_code = match map(value)?.get("failure_code") {
         Some(Value::Text(code)) => Some(code.parse().map_err(RuntimeError::invariant)?),

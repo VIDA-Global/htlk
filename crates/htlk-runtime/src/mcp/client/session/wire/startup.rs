@@ -3,6 +3,7 @@ use super::*;
 #[cfg(test)]
 mod tests;
 type Output = Option<tokio::process::ChildStdout>;
+
 impl Wire {
     pub(in crate::mcp::client::session) fn start(
         supervisor: &Supervisor,
@@ -72,6 +73,7 @@ impl Wire {
         wire.watch_owner();
         Ok(wire)
     }
+
     fn read_until_closed(self: &Arc<Self>, output: Output) {
         let reader = self.clone();
         tokio::spawn(async move {
@@ -98,6 +100,7 @@ impl Wire {
             reader.close().await;
         });
     }
+
     fn watch_owner(self: &Arc<Self>) {
         if self.config.persistence.is_some() {
             let watcher = self.clone();
@@ -121,6 +124,7 @@ impl Wire {
         }
     }
 }
+
 fn reserve(
     memory: &Arc<tokio::sync::Semaphore>,
     config: &McpClientConfig,
@@ -139,6 +143,7 @@ fn reserve(
     };
     Ok(task_cancel_memory)
 }
+
 fn transport(
     endpoint: McpEndpoint,
     server: &ServerIdentity,

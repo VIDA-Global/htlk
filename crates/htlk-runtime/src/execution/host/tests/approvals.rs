@@ -11,11 +11,13 @@ struct Pending {
     id: WaitId,
     request: Digest,
 }
+
 impl Pending {
     async fn invocation(&self) -> StoredRecord {
         let scope = step::tests::root_state(&self.runtime, &self.lease).await;
         scope.nodes[&"review".parse::<crate::Identifier>().unwrap()].clone()
     }
+
     async fn new() -> Self {
         let (runtime, actor, lease, _) = step::tests::waiting_run().await;
         let scope = step::tests::root_state(&runtime, &lease).await;
@@ -53,6 +55,7 @@ impl Pending {
             request,
         }
     }
+
     async fn submit(&self, request: Digest, allow: bool, key: &str) -> Result<Value, RuntimeError> {
         let target = self.id.to_string();
         let args = Value::Array(vec![Value::Text(request.to_string()), Value::Bool(allow)]);

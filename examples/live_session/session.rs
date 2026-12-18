@@ -41,22 +41,27 @@ struct Audited {
     native: Arc<NativeMcpAdapter>,
     calls: Arc<AtomicUsize>,
 }
+
 struct Connection<'a> {
     native: Box<dyn McpConnection + 'a>,
     calls: Arc<AtomicUsize>,
 }
+
 impl McpConnection for Connection<'_> {
     fn descriptor(&self) -> &JsonDocument {
         self.native.descriptor()
     }
+
     fn invoke<'a>(&'a mut self, request: McpRequest) -> McpAttemptFuture<'a> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.native.invoke(request)
     }
+
     fn close(&mut self) -> McpFuture<'_, ()> {
         self.native.close()
     }
 }
+
 impl McpAdapter for Audited {
     fn connect<'a>(
         &'a self,
@@ -71,6 +76,7 @@ impl McpAdapter for Audited {
             }) as Box<dyn McpConnection + 'a>)
         })
     }
+
     fn descriptor<'a>(
         &'a self,
         binding: &'a McpBinding,
@@ -79,6 +85,7 @@ impl McpAdapter for Audited {
     ) -> McpFuture<'a, JsonDocument> {
         self.native.descriptor(binding, context, limits)
     }
+
     fn invoke<'a>(
         &'a self,
         binding: &'a McpBinding,

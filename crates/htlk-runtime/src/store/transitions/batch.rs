@@ -1,5 +1,6 @@
 //! One fenced publication for a sequence of pure transitions.
 use super::*;
+
 pub(crate) struct PureBatch {
     pub sequence: i64,
     pub observed: i64,
@@ -7,6 +8,7 @@ pub(crate) struct PureBatch {
     pub steps: Vec<Transition>,
     pub blobs: Vec<PreparedArtifact>,
 }
+
 impl SqliteStore {
     pub(crate) async fn commit_pure_batch(
         &self,
@@ -27,6 +29,7 @@ impl SqliteStore {
             .map_err(StoreError::from_worker)
     }
 }
+
 struct PreparedBatch {
     sequence: i64,
     observed: i64,
@@ -34,6 +37,7 @@ struct PreparedBatch {
     steps: Vec<PreparedTransition>,
     blobs: Vec<PreparedArtifact>,
 }
+
 impl PureBatch {
     fn prepare(self, lease: &RunLease, limits: &Limits) -> Result<PreparedBatch, StoreError> {
         let Self {
@@ -68,6 +72,7 @@ impl PureBatch {
         })
     }
 }
+
 impl PreparedBatch {
     fn apply(
         &self,
@@ -95,6 +100,7 @@ impl PreparedBatch {
         publish(tx, lease, end, now, self.steps.len())?;
         Ok(end)
     }
+
     fn append(
         &self,
         tx: &rusqlite::Transaction<'_>,
@@ -123,6 +129,7 @@ impl PreparedBatch {
         Ok(sequence)
     }
 }
+
 fn publish(
     tx: &rusqlite::Transaction<'_>,
     lease: &RunLease,

@@ -39,6 +39,7 @@ pub enum InferenceError {
     /// A fallible allocation failed independently of configured limits.
     AllocationFailed,
 }
+
 impl fmt::Display for InferenceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -63,6 +64,7 @@ impl fmt::Display for InferenceError {
         }
     }
 }
+
 impl std::error::Error for InferenceError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
@@ -72,11 +74,13 @@ impl std::error::Error for InferenceError {
         }
     }
 }
+
 impl From<JsonError> for InferenceError {
     fn from(value: JsonError) -> Self {
         Self::Json(value)
     }
 }
+
 impl From<cbor::Error> for InferenceError {
     fn from(value: cbor::Error) -> Self {
         Self::Codec(value)
@@ -93,6 +97,7 @@ pub struct InferenceContext {
     /// Full extraction-policy identity used for sample selection.
     pub extraction_policy: Digest,
 }
+
 /// Explicit source status; callers obtain it from authorized immutable evidence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SampleObservation {
@@ -106,6 +111,7 @@ pub struct SampleObservation {
     /// uncertainty is retained separately in source evidence and grants no replay.
     pub uncertain: bool,
 }
+
 /// Bounded operator/host-selected sample. This record grants no artifact access.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InferenceSample {
@@ -132,6 +138,7 @@ pub enum InferenceSampleKind {
     /// Explicit separate inference of complete tool-error observations.
     ToolError,
 }
+
 /// Cumulative inference ceilings; none creates a promise about future responses.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InferenceLimits {
@@ -148,6 +155,7 @@ pub struct InferenceLimits {
     /// Combined canonical schema/evidence output bytes.
     pub output_bytes: usize,
 }
+
 impl Default for InferenceLimits {
     fn default() -> Self {
         Self {
@@ -160,6 +168,7 @@ impl Default for InferenceLimits {
         }
     }
 }
+
 /// Explicit pinned inference policy; runtime Observe/Enforce is a separate adoption.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct InferencePolicy {
@@ -168,6 +177,7 @@ pub struct InferencePolicy {
     /// Cumulative bounds.
     pub limits: InferenceLimits,
 }
+
 impl InferencePolicy {
     /// Encodes every policy field as canonical JSON, with no implicit wire defaults.
     ///
@@ -176,6 +186,7 @@ impl InferencePolicy {
     pub fn document(&self, limits: &Limits) -> Result<JsonDocument, InferenceError> {
         wire::policy_document(self, limits)
     }
+
     /// Independently checks an exact complete policy document.
     ///
     /// # Errors
@@ -192,6 +203,7 @@ pub struct InferenceRevision {
     evidence: JsonDocument,
     context: InferenceContext,
 }
+
 impl InferenceRevision {
     /// Independently checks schema/evidence identities, policies and sample metadata.
     /// Does not authenticate sources or claim that observed requirements are universal.
@@ -211,18 +223,22 @@ impl InferenceRevision {
             context,
         })
     }
+
     /// Candidate schema document, with its own identity and no upstream mutation.
     pub fn schema(&self) -> &JsonDocument {
         &self.schema
     }
+
     /// Immutable identified observations, with value digests instead of raw values.
     pub fn evidence(&self) -> &JsonDocument {
         &self.evidence
     }
+
     /// Original selected capability/extraction-policy association.
     pub fn context(&self) -> InferenceContext {
         self.context
     }
+
     /// Explicitly chooses validation semantics; does not change an active executable.
     pub fn adoption(&self, mode: InferredSchemaPolicy) -> AdoptedInference {
         AdoptedInference {
@@ -231,6 +247,7 @@ impl InferenceRevision {
             mode,
         }
     }
+
     /// Produces bounded changed schema paths, retaining both immutable identities.
     ///
     /// # Errors
@@ -329,6 +346,7 @@ fn order_samples<'s>(
     }
     Ok(ordered)
 }
+
 fn validate_sample(
     sample: &InferenceSample,
     context: InferenceContext,
@@ -344,6 +362,7 @@ fn validate_sample(
 
     charge_sample(sample, budget)
 }
+
 fn charge_sample(sample: &InferenceSample, budget: &mut Budget<'_>) -> Result<(), InferenceError> {
     budget.sample_bytes(
         sample
@@ -361,12 +380,14 @@ fn charge_sample(sample: &InferenceSample, budget: &mut Budget<'_>) -> Result<()
     budget.allocate(sample.reference.len().saturating_add(256))?;
     Ok(())
 }
+
 struct Selection<'s> {
     values: Vec<&'s Value>,
     included: Vec<Value>,
     excluded: Vec<Value>,
     flags: [bool; 4],
 }
+
 fn select<'s>(
     ordered: BTreeMap<&str, &'s InferenceSample>,
     budget: &mut Budget<'_>,
@@ -404,6 +425,7 @@ fn select<'s>(
         flags,
     })
 }
+
 fn charge_metadata(
     sample: &InferenceSample,
     budget: &mut Budget<'_>,
@@ -421,12 +443,14 @@ fn charge_metadata(
     budget.allocate(metadata_bytes.saturating_mul(16).saturating_add(4096))?;
     Ok(())
 }
+
 fn record_flags(flags: &mut [bool; 4], status: SampleObservation) {
     flags[0] |= !status.successful;
     flags[1] |= !status.complete;
     flags[2] |= status.truncated;
     flags[3] |= status.uncertain;
 }
+
 fn exclusion(observation: SampleObservation, kind: InferenceSampleKind) -> Option<&'static str> {
     if !observation.complete {
         Some("incomplete")
@@ -449,6 +473,7 @@ struct Budget<'a> {
     output: usize,
     selected_samples: usize,
 }
+
 impl<'a> Budget<'a> {
     fn new(policy: &'a InferencePolicy) -> Self {
         Self {
@@ -460,12 +485,14 @@ impl<'a> Budget<'a> {
             selected_samples: 0,
         }
     }
+
     fn limit(&self, resource: &'static str) -> InferenceError {
         InferenceError::Limit {
             resource,
             selected_samples: self.selected_samples,
         }
     }
+
     fn visit(&mut self, count: usize) -> Result<(), InferenceError> {
         self.visited = self
             .visited
@@ -474,6 +501,7 @@ impl<'a> Budget<'a> {
             .ok_or_else(|| self.limit("nodes"))?;
         Ok(())
     }
+
     fn allocate(&mut self, bytes: usize) -> Result<(), InferenceError> {
         self.allocated = self
             .allocated
@@ -482,6 +510,7 @@ impl<'a> Budget<'a> {
             .ok_or_else(|| self.limit("allocation_bytes"))?;
         Ok(())
     }
+
     fn sample_bytes(&mut self, bytes: usize) -> Result<(), InferenceError> {
         self.samples_bytes = self
             .samples_bytes
@@ -490,6 +519,7 @@ impl<'a> Budget<'a> {
             .ok_or_else(|| self.limit("sample_bytes"))?;
         Ok(())
     }
+
     fn depth(&self, depth: usize) -> Result<(), InferenceError> {
         if depth > self.policy.limits.depth {
             Err(self.limit("depth"))
@@ -498,6 +528,7 @@ impl<'a> Budget<'a> {
         }
     }
 }
+
 fn finish_document(
     value: &Value,
     budget: &mut Budget<'_>,

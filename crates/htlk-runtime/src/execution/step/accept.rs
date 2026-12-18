@@ -1,11 +1,13 @@
 //! Prepare outputs, evaluate the contract, then publish with final control influence.
 use super::*;
 use htlk_executable::Port;
+
 pub(in crate::execution) struct OutputProposal<'a> {
     pub values: &'a Value,
     pub influence: SecurityLabels,
     pub parents: Vec<ArtifactId>,
 }
+
 pub(in crate::execution) async fn accept_node(
     runtime: &Arc<Runtime>,
     lease: &RunLease,
@@ -39,6 +41,7 @@ pub(in crate::execution) async fn accept_node(
     let publication = acceptance.rebuild(prepared, &influence).await?;
     acceptance.publish(publication, influence).await
 }
+
 struct Acceptance<'a> {
     runtime: &'a Arc<Runtime>,
     lease: &'a RunLease,
@@ -46,21 +49,25 @@ struct Acceptance<'a> {
     node: &'a Node,
     record: &'a StoredRecord,
 }
+
 struct Prepared {
     outputs: Vec<(String, Value)>,
     artifacts: Vec<PreparedArtifact>,
 }
+
 struct Publication {
     outputs: Vec<(String, Value)>,
     writes: Vec<RecordWrite>,
     blobs: Vec<PreparedArtifact>,
 }
+
 struct Origin<'a> {
     invocation: InvocationId,
     now: i64,
     parents: Vec<ArtifactId>,
     influence: &'a SecurityLabels,
 }
+
 impl Acceptance<'_> {
     async fn origin<'a>(
         &self,
@@ -85,6 +92,7 @@ impl Acceptance<'_> {
             influence,
         })
     }
+
     async fn prepare(
         &self,
         values: &Value,
@@ -105,6 +113,7 @@ impl Acceptance<'_> {
         }
         Ok(Ok(prepared))
     }
+
     async fn prepare_port(
         &self,
         prepared: &mut Prepared,
@@ -155,6 +164,7 @@ impl Acceptance<'_> {
         artifacts.push(artifact);
         Ok(None)
     }
+
     async fn value(&self, value: &Value) -> Result<Value, RuntimeError> {
         let Self { runtime, scope, .. } = *self;
         let value = if let Some(value) = map(value)?.get("value") {
@@ -167,6 +177,7 @@ impl Acceptance<'_> {
         };
         Ok(value)
     }
+
     async fn postconditions(
         &self,
         values: &Value,
@@ -196,6 +207,7 @@ impl Acceptance<'_> {
         )?;
         Ok(post)
     }
+
     async fn reject(
         &self,
         error: RuntimeFailure,
@@ -275,6 +287,7 @@ impl Acceptance<'_> {
             blobs,
         })
     }
+
     async fn relabel(
         &self,
         artifact: PreparedArtifact,
@@ -300,6 +313,7 @@ impl Acceptance<'_> {
         )?;
         Ok(artifact)
     }
+
     async fn publish(
         &self,
         publication: Publication,
@@ -348,6 +362,7 @@ impl Acceptance<'_> {
         .await
     }
 }
+
 fn append_absent(
     outputs: Vec<(String, Value)>,
     final_outputs: &mut Vec<(String, Value)>,

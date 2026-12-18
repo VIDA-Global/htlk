@@ -12,6 +12,7 @@ pub(crate) struct HostRequest {
     pub key: String,
     pub digest: Digest,
 }
+
 pub(crate) enum AdmissionTime {
     Relative(i64),
     Absolute {
@@ -20,10 +21,12 @@ pub(crate) enum AdmissionTime {
         clock: Arc<dyn crate::clock::CoordinatorClock>,
     },
 }
+
 pub(crate) struct RunIdBlock {
     namespace: String,
     remaining: std::ops::RangeInclusive<i64>,
 }
+
 impl RunIdBlock {
     fn allocate(db: &mut rusqlite::Connection) -> Result<Self, StoreError> {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -45,6 +48,7 @@ impl RunIdBlock {
             remaining: next..=end,
         })
     }
+
     fn validate(namespace: &str, previous: i64) -> Result<(), StoreError> {
         if namespace.len() != 32
             || !namespace
@@ -57,6 +61,7 @@ impl RunIdBlock {
         Ok(())
     }
 }
+
 impl SqliteStore {
     pub(crate) async fn coordinator_time(&self, observed: i64) -> Result<i64, StoreError> {
         timestamp(observed)?;
@@ -65,6 +70,7 @@ impl SqliteStore {
             .await
             .map_err(StoreError::from_worker)
     }
+
     pub(crate) async fn reserve_run_id(&self) -> Result<RunId, StoreError> {
         let mut block = self.run_ids.lock().await;
         if block
@@ -86,6 +92,7 @@ impl SqliteStore {
         )
         .map_err(StoreError::invalid)
     }
+
     pub(crate) async fn host_receipt(
         &self,
         request: &HostRequest,
@@ -105,6 +112,7 @@ impl SqliteStore {
             .await
             .map_err(StoreError::from_worker)
     }
+
     pub(crate) async fn initialize_run(
         &self,
         mut prepared: PreparedRun,
@@ -127,6 +135,7 @@ impl SqliteStore {
             .map_err(StoreError::from_worker)
     }
 }
+
 impl HostRequest {
     fn owned(&self) -> Self {
         Self {
@@ -137,6 +146,7 @@ impl HostRequest {
             digest: self.digest,
         }
     }
+
     pub(crate) fn check(&self, limits: &Limits) -> Result<(), StoreError> {
         let mut accounting = htlk_executable::record_accounting::RecordAccounting::new(limits)?;
         accounting.collection(5, 0).map_err(StoreError::invalid)?;
@@ -155,6 +165,7 @@ impl HostRequest {
         Ok(())
     }
 }
+
 pub(super) fn observed_time(db: &rusqlite::Connection, observed: i64) -> Result<i64, StoreError> {
     timestamp(observed)?;
     let (watermark, committed): (i64, i64) = db.query_row(
@@ -164,6 +175,7 @@ pub(super) fn observed_time(db: &rusqlite::Connection, observed: i64) -> Result<
     )?;
     Ok(observed.max(watermark).max(committed))
 }
+
 fn receipt(
     tx: &rusqlite::Transaction<'_>,
     request: &HostRequest,
@@ -186,6 +198,7 @@ fn receipt(
     }
     Ok(Some(RunId::new(run, limits).map_err(StoreError::corrupt)?))
 }
+
 #[cfg(all(test, feature = "sqlite"))]
 mod tests {
     use super::*;
@@ -231,6 +244,7 @@ mod tests {
         };
         (store, prepared, request)
     }
+
     #[test]
     fn failed_host_receipt_commit_rolls_back_run_scope_timers_and_all_notices() {
         actix::System::new().block_on(async{
@@ -245,6 +259,7 @@ mod tests {
             assert_eq!(counts,(0,0));
         });
     }
+
     #[test]
     fn allocator_is_unique_and_clock_includes_known_committed_run_timestamps() {
         actix::System::new().block_on(async {
@@ -275,6 +290,7 @@ mod tests {
             assert_eq!(store.coordinator_time(500).await.unwrap(), 2000);
         });
     }
+
     #[test]
     fn replay_initialization_matches_authority_root_and_host_retention_receipt() {
         actix::System::new().block_on(async {

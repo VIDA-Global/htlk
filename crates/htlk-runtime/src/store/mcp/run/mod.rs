@@ -33,6 +33,7 @@ fn record(
         )?,
     })
 }
+
 fn text<'a>(value: &'a Value, key: &str) -> Result<&'a str, StoreError> {
     if let Value::Text(text) = field(map(value)?, key)? {
         Ok(text)
@@ -40,6 +41,7 @@ fn text<'a>(value: &'a Value, key: &str) -> Result<&'a str, StoreError> {
         Err(StoreError::Corrupt)
     }
 }
+
 fn number(value: &Value, key: &str) -> Result<i64, StoreError> {
     if let Value::Integer(value) = field(map(value)?, key)? {
         Ok(*value)
@@ -47,12 +49,14 @@ fn number(value: &Value, key: &str) -> Result<i64, StoreError> {
         Err(StoreError::Corrupt)
     }
 }
+
 fn protection(value: &Value, limits: &Limits) -> Result<SecurityLabels, StoreError> {
     match map(value)?.get("influence_labels") {
         Some(value) => SecurityLabels::from_value(value, limits).map_err(StoreError::corrupt),
         None => Ok(SecurityLabels::default()),
     }
 }
+
 fn parent(
     db: &Db,
     run: &RunId,
@@ -67,6 +71,7 @@ fn parent(
         _ => return Err(StoreError::Corrupt),
     })
 }
+
 fn server_matches(db: &Db, session: Digest, attempt: &StoredRecord) -> Result<(), StoreError> {
     let server: String = db.query_row(
         "SELECT server_digest FROM mcp_epochs WHERE session_id=?1",

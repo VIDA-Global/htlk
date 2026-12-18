@@ -1,6 +1,7 @@
 //! Preserve rejected or late service evidence separately from the selected reply.
 use super::*;
 use crate::store::{McpLateEvidence, McpReplySubmission};
+
 impl McpInteractionHost {
     pub(in crate::mcp::client) async fn finish(
         &self,
@@ -73,6 +74,7 @@ impl McpInteractionHost {
             },
         }
     }
+
     fn check_outcome(
         &self,
         owner: &McpOwner,

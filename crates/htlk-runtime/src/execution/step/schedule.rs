@@ -3,6 +3,7 @@ use super::*;
 use crate::execution::control;
 #[cfg(all(test, feature = "sqlite"))]
 mod deadlines;
+
 pub(super) struct Tick<'a> {
     pub runtime: &'a Arc<Runtime>,
     pub lease: &'a RunLease,
@@ -10,6 +11,7 @@ pub(super) struct Tick<'a> {
     pub sequence: i64,
     pub pure_batch_steps: usize,
 }
+
 pub(in crate::execution) async fn tick(
     runtime: Arc<Runtime>,
     lease: RunLease,
@@ -24,6 +26,7 @@ pub(in crate::execution) async fn tick(
     )
     .await
 }
+
 pub(super) async fn tick_observed(
     runtime: Arc<Runtime>,
     lease: RunLease,
@@ -62,6 +65,7 @@ pub(super) async fn tick_observed(
     )
     .await
 }
+
 impl Tick<'_> {
     async fn scopes(
         &self,
@@ -104,6 +108,7 @@ impl Tick<'_> {
         }
         Ok(scopes)
     }
+
     async fn advance(&self, record: StoredRecord, wake_at: &mut i64) -> Result<bool, RuntimeError> {
         if record.final_record
             || map(&record.payload)?.get("status") == Some(&Value::Text("pending".into()))
@@ -117,6 +122,7 @@ impl Tick<'_> {
         let scope = self.load(record, id).await?;
         self.advance_scope(&scope, wake_at).await
     }
+
     async fn advance_scope(
         &self,
         scope: &ScopeState,
@@ -135,6 +141,7 @@ impl Tick<'_> {
         }
         self.nodes(scope, wake_at).await
     }
+
     async fn load(
         &self,
         record: StoredRecord,
@@ -169,6 +176,7 @@ impl Tick<'_> {
             scheduling_invocations(runtime, lease, id, &scope.definition.fields().nodes).await?;
         Ok(scope)
     }
+
     async fn instantiate(&self, scope: &ScopeState) -> Result<(), RuntimeError> {
         let Self { runtime, lease, .. } = *self;
         let mut writes = Vec::new();
@@ -192,6 +200,7 @@ impl Tick<'_> {
         )
         .await
     }
+
     async fn nodes(&self, scope: &ScopeState, wake_at: &mut i64) -> Result<bool, RuntimeError> {
         let definitions = &scope.definition.fields().nodes;
         for (index, definition) in definitions.iter().enumerate() {
@@ -211,6 +220,7 @@ impl Tick<'_> {
         }
         Ok(false)
     }
+
     async fn node(
         &self,
         scope: &ScopeState,
@@ -226,6 +236,7 @@ impl Tick<'_> {
         }
         self.dispatch(scope, index, record).await
     }
+
     async fn dispatch(
         &self,
         scope: &ScopeState,
@@ -252,6 +263,7 @@ impl Tick<'_> {
             operate(runtime, lease, scope, definition, record).await
         }
     }
+
     async fn timeout(&self, record: &StoredRecord) -> Result<(), RuntimeError> {
         let Self { runtime, lease, .. } = *self;
         let code = control::node_timeout_code(runtime, lease, record).await?;
@@ -265,6 +277,7 @@ impl Tick<'_> {
         )
         .await
     }
+
     async fn external(
         &self,
         mut wake_at: i64,
@@ -286,6 +299,7 @@ impl Tick<'_> {
         }
         self.confirm(waits || retries, wake_at).await
     }
+
     async fn waits(&self, wake_at: &mut i64) -> Result<bool, RuntimeError> {
         let mut external = false;
         for wait in control::all(self.runtime, self.lease, RecordFamily::Wait).await? {
@@ -296,6 +310,7 @@ impl Tick<'_> {
         }
         Ok(external)
     }
+
     async fn retries(&self, wake_at: &mut i64) -> Result<bool, RuntimeError> {
         let mut external = false;
         for invocation in control::all(self.runtime, self.lease, RecordFamily::Invocation).await? {
@@ -309,6 +324,7 @@ impl Tick<'_> {
         }
         Ok(external)
     }
+
     async fn confirm(&self, external: bool, wake_at: i64) -> Result<Progress, RuntimeError> {
         let Self {
             runtime, lease, sequence, ..
@@ -332,6 +348,7 @@ impl Tick<'_> {
         Err(RuntimeError::failure(FailureCode::Invariant))
     }
 }
+
 fn retain(runtime: &Runtime, scopes: &[StoredRecord]) {
     working::with(|set| {
         set.scopes_complete = true;
@@ -389,6 +406,7 @@ fn initial(
     ])?;
     Ok(insert(RecordFamily::Invocation, invocation, payload, false))
 }
+
 async fn scheduling_invocations(
     runtime: &Runtime,
     lease: &RunLease,
@@ -418,6 +436,7 @@ async fn scheduling_invocations(
     }
     Ok(records)
 }
+
 async fn load_cold(
     runtime: &Runtime,
     lease: &RunLease,

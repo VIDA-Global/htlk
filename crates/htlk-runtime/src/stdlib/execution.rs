@@ -18,6 +18,7 @@ library!("htlk.execution","execution.rs",
         if n==0{Ok(V::Absent)}else{float(count(a,m,"succeeded")? as f64/n as f64)}
     };
 );
+
 fn count(a: &[Arg], m: &mut Meter<'_>, target: &str) -> Result<usize, E> {
     Ok(array(a, 0, m)?
         .iter()

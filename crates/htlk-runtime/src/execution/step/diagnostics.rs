@@ -1,11 +1,13 @@
 //! Canonical observation paths, protected contract failures and binding records.
 use super::*;
+
 pub(in crate::execution) struct DiagnosticSite<'a> {
     pub scope: &'a ScopeState,
     pub node: Option<&'a Node>,
     pub site: &'a str,
     pub revision: i64,
 }
+
 pub(in crate::execution) fn condition_error(
     result: &crate::influence::InfluencedEvaluation,
     false_code: FailureCode,
@@ -20,6 +22,7 @@ pub(in crate::execution) fn condition_error(
         },
     }
 }
+
 pub(in crate::execution) fn contract_diagnostic(
     runtime: &Runtime,
     location: DiagnosticSite<'_>,
@@ -71,6 +74,7 @@ pub(in crate::execution) fn contract_diagnostic(
         influence,
     )
 }
+
 pub(in crate::execution) fn validation_diagnostics(
     runtime: &Runtime,
     scope: &ScopeState,
@@ -136,6 +140,7 @@ fn diagnostic(
         true,
     ))
 }
+
 pub(in crate::execution) fn binding_writes(
     scope: ScopeInstanceId,
     node: &str,
@@ -173,6 +178,7 @@ pub(in crate::execution) fn binding_writes(
         })
         .collect()
 }
+
 fn binding_state(binding: &BindingDecision) -> Result<(&'static str, Value), RuntimeError> {
     Ok(match binding {
         BindingDecision::Value { artifact_id, .. } => {
@@ -183,6 +189,7 @@ fn binding_state(binding: &BindingDecision) -> Result<(&'static str, Value), Run
         BindingDecision::Pending { .. } => return Err(err()),
     })
 }
+
 fn binding_failures(
     binding: &BindingDecision,
     runtime: &Runtime,

@@ -20,6 +20,7 @@ fn signature(depth: usize, l: &Limits) -> FunctionSignature {
     )
     .unwrap()
 }
+
 fn exercise() {
     let l = Limits {
         max_depth: 128,
@@ -53,6 +54,7 @@ fn exercise() {
         Err(MetadataError::Codec(_))
     ));
 }
+
 #[test]
 fn metadata_on_controlled_stacks() {
     const CHILD: &str = "HTLK_METADATA_DEPTH_STACK";

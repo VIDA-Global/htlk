@@ -1,6 +1,7 @@
 //! Traverse only the canonical document for authored relations.
 use super::*;
 use htlk_executable::{EdgeDestination, EdgeSource, Operation};
+
 pub(super) fn executable(entity: &EntityId) -> Option<Digest> {
     match entity {
         EntityId::Graph(id) => Some(*id),
@@ -10,6 +11,7 @@ pub(super) fn executable(entity: &EntityId) -> Option<Digest> {
         _ => None,
     }
 }
+
 impl Inspector {
     pub(super) async fn authored_targets(
         &self,
@@ -50,6 +52,7 @@ impl Inspector {
         Ok(targets)
     }
 }
+
 fn children(
     doc: &CanonicalDocument,
     executable: Digest,
@@ -85,6 +88,7 @@ fn children(
     );
     Ok(())
 }
+
 fn definition_use(
     doc: &CanonicalDocument,
     executable: Digest,
@@ -108,6 +112,7 @@ fn definition_use(
     }
     Ok(())
 }
+
 fn dataflow(
     doc: &CanonicalDocument,
     executable: Digest,

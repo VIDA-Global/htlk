@@ -1,11 +1,13 @@
 //! Generic constraints and deferred union inference.
 use super::*;
+
 #[derive(Default)]
 struct Alternatives<'a> {
     known: BTreeSet<Vec<u8>>,
     known_types: Vec<&'a T>,
     candidates: Vec<&'a T>,
 }
+
 impl Checker<'_> {
     pub(super) fn unify(
         &mut self,
@@ -27,6 +29,7 @@ impl Checker<'_> {
             _ => self.unify_children(&formal, &actual, depth),
         }
     }
+
     fn bind(
         &mut self,
         name: &Identifier,
@@ -69,6 +72,7 @@ impl Checker<'_> {
             _ => Ok(()), // Concrete compatibility is checked after all constraints resolve.
         }
     }
+
     fn unify_fields(
         &mut self,
         a: &[(String, Port)],
@@ -82,6 +86,7 @@ impl Checker<'_> {
         }
         Ok(())
     }
+
     fn unify_functions(
         &mut self,
         a: &[Port],
@@ -124,6 +129,7 @@ impl Checker<'_> {
             _ => self.defer(formal, actual, depth),
         }
     }
+
     fn defer(&mut self, formal: &T, actual: &T, depth: usize) -> Result<(), ExpressionTypeError> {
         let formal = self.copy_type(formal)?;
         let actual = self.copy_type(actual)?;
@@ -131,6 +137,7 @@ impl Checker<'_> {
         self.deferred.push((formal, actual, depth));
         Ok(())
     }
+
     fn uncovered(
         &mut self,
         actual: &T,
@@ -145,6 +152,7 @@ impl Checker<'_> {
         }
         Ok(remaining)
     }
+
     fn classify_alternatives<'t>(
         &mut self,
         members: &'t [T],
@@ -165,6 +173,7 @@ impl Checker<'_> {
 
         Ok(arms)
     }
+
     fn covered(
         &mut self,
         value: &T,

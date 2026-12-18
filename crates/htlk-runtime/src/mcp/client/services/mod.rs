@@ -38,6 +38,7 @@ pub enum McpServiceError {
     /// A complete response exceeded a host service admission bound.
     ResponseLimit,
 }
+
 impl McpServiceError {
     /// Observed delivery, independent of service success.
     pub fn delivery(&self) -> McpDelivery {
@@ -50,6 +51,7 @@ impl McpServiceError {
         }
     }
 }
+
 impl fmt::Debug for McpServiceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -66,11 +68,13 @@ impl fmt::Debug for McpServiceError {
         }
     }
 }
+
 impl fmt::Display for McpServiceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "MCP service: {self:?}")
     }
 }
+
 impl std::error::Error for McpServiceError {}
 
 /// Immutable response and absolute elapsed-time bounds for one utility RPC.
@@ -80,6 +84,7 @@ pub struct McpServiceLimits {
     response_bytes: usize,
     timeout_ms: u64,
 }
+
 impl McpServiceLimits {
     /// Checks positive representable response and time limits before dispatch.
     ///
@@ -101,10 +106,12 @@ impl McpServiceLimits {
             timeout_ms,
         })
     }
+
     /// Maximum complete JSON-RPC response bytes, including its envelope.
     pub fn response_bytes(&self) -> usize {
         self.response_bytes
     }
+
     /// Absolute elapsed-time ceiling; progress does not renew it.
     pub fn timeout_ms(&self) -> u64 {
         self.timeout_ms
@@ -123,6 +130,7 @@ pub enum McpCatalogKind {
     /// Resource-template descriptors, without expanding or reading a URI.
     ResourceTemplates,
 }
+
 impl McpCatalogKind {
     fn protocol(
         self,
@@ -170,6 +178,7 @@ impl McpCatalogKind {
 /// the absence of a cursor. Debug does not disclose server-provided cursor text.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct McpCatalogCursor(String);
+
 impl McpCatalogCursor {
     /// Checks only bounded representation, never parses or normalizes cursor text.
     ///
@@ -180,11 +189,13 @@ impl McpCatalogCursor {
             .map_err(|_| McpServiceError::InvalidInput)?;
         Ok(Self(value))
     }
+
     /// Exact opaque text for explicitly persisting/resuming a page request.
     pub fn as_str(&self) -> &str {
         &self.0
     }
 }
+
 impl fmt::Debug for McpCatalogCursor {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("McpCatalogCursor")
@@ -202,6 +213,7 @@ pub struct McpCatalogLimits {
     page: McpServiceLimits,
     total_bytes: usize,
 }
+
 impl McpCatalogLimits {
     /// Checks positive finite page, item, page-byte, total-byte, and time budgets.
     /// The time budget covers the entire enumeration, including local validation.
@@ -228,18 +240,22 @@ impl McpCatalogLimits {
             total_bytes,
         })
     }
+
     /// Maximum accepted pages, additionally capped by session catalog limits.
     pub fn pages(&self) -> usize {
         self.pages
     }
+
     /// Maximum retained descriptors, additionally capped by session catalog limits.
     pub fn items(&self) -> usize {
         self.items
     }
+
     /// Per-page complete response and overall enumeration time ceilings.
     pub fn page_limits(&self) -> McpServiceLimits {
         self.page
     }
+
     /// Maximum cumulative original result-object bytes admitted.
     pub fn total_bytes(&self) -> usize {
         self.total_bytes
@@ -254,19 +270,23 @@ pub struct McpCatalogPage {
     next_cursor: Option<McpCatalogCursor>,
     response_bytes: usize,
 }
+
 impl McpCatalogPage {
     /// Catalog category validated for this page.
     pub fn kind(&self) -> McpCatalogKind {
         self.kind
     }
+
     /// Complete validated descriptors in server order.
     pub fn descriptors(&self) -> &[JsonDocument] {
         &self.descriptors
     }
+
     /// Exact next cursor; absence proves only the end of this traversal.
     pub fn next_cursor(&self) -> Option<&McpCatalogCursor> {
         self.next_cursor.as_ref()
     }
+
     /// Original result-object bytes charged, including unknown fields.
     pub fn response_bytes(&self) -> usize {
         self.response_bytes
@@ -291,6 +311,7 @@ pub enum McpCatalogStop {
     /// A service/validation failure occurred after any retained prefix.
     Failed(McpServiceError),
 }
+
 /// Explicit terminal or incomplete catalog disposition.
 #[derive(Debug)]
 pub enum McpCatalogStatus {
@@ -299,6 +320,7 @@ pub enum McpCatalogStatus {
     /// The retained validated prefix is incomplete for the specified reason.
     Incomplete(McpCatalogStop),
 }
+
 /// A bounded ordered prefix of complete validated pages. No descriptor is
 /// automatically adopted, deduplicated, or interpreted as dispatch authority.
 pub struct McpCatalog {
@@ -309,28 +331,34 @@ pub struct McpCatalog {
     next_cursor: Option<McpCatalogCursor>,
     status: McpCatalogStatus,
 }
+
 impl McpCatalog {
     /// Category of the retained descriptors.
     pub fn kind(&self) -> McpCatalogKind {
         self.kind
     }
+
     /// Validated descriptors, in page/server order, without silent truncation.
     pub fn descriptors(&self) -> &[JsonDocument] {
         &self.descriptors
     }
+
     /// Number of accepted complete pages, including accepted empty pages.
     pub fn pages(&self) -> usize {
         self.pages
     }
+
     /// Cumulative original accepted result bytes, including metadata/cursors.
     pub fn response_bytes(&self) -> usize {
         self.response_bytes
     }
+
     /// Next unadopted page's input cursor. None can mean an incomplete first page;
     /// always inspect status before treating None as traversal completion.
     pub fn next_cursor(&self) -> Option<&McpCatalogCursor> {
         self.next_cursor.as_ref()
     }
+
     /// Explicit completeness; partial data must never masquerade as a full catalog.
     pub fn status(&self) -> &McpCatalogStatus {
         &self.status
@@ -345,9 +373,11 @@ pub enum McpCompletionReference {
     /// A resource URI-template argument, never expanded or fetched here.
     ResourceTemplate(String),
 }
+
 /// Checked immutable completion parameters, including optional resolved arguments.
 #[derive(Clone)]
 pub struct McpCompletionRequest(JsonDocument);
+
 impl McpCompletionRequest {
     /// Builds and validates completion parameters against the pinned request shape.
     /// Empty prefixes are valid. Context values are strings, not fetched content.
@@ -400,6 +430,7 @@ impl McpCompletionRequest {
         validate_completion_request(&document, limits)?;
         Ok(Self(document))
     }
+
     /// Checked protocol parameters without a synthetic JSON-RPC envelope.
     pub fn params(&self) -> &JsonDocument {
         &self.0
@@ -413,19 +444,23 @@ pub struct McpCompletion {
     total: Option<u64>,
     has_more: Option<bool>,
 }
+
 impl McpCompletion {
     /// At most 100 completion alternatives in server order.
     pub fn values(&self) -> &[String] {
         &self.values
     }
+
     /// Remote total when known; absent is unknown, not zero.
     pub fn total(&self) -> Option<u64> {
         self.total
     }
+
     /// Remote additional-values hint; absence remains unknown.
     pub fn has_more(&self) -> Option<bool> {
         self.has_more
     }
+
     /// Complete validated result, including extension fields.
     pub fn document(&self) -> &JsonDocument {
         &self.document
@@ -452,6 +487,7 @@ pub enum McpLoggingLevel {
     /// Emergency messages only.
     Emergency,
 }
+
 impl McpLoggingLevel {
     /// Exact wire spelling.
     pub fn as_str(self) -> &'static str {
@@ -477,6 +513,7 @@ pub enum McpResourceSubscriptionAction {
     /// Request that notifications for this URI cease in this session.
     Unsubscribe,
 }
+
 /// Positive correlated subscription acknowledgement for one exact session epoch.
 /// An acknowledgement promises neither replay nor uninterrupted delivery. Updates
 /// already in flight may still arrive after an unsubscribe acknowledgement.
@@ -486,19 +523,23 @@ pub struct McpResourceSubscriptionAck {
     action: McpResourceSubscriptionAction,
     result: JsonDocument,
 }
+
 impl McpResourceSubscriptionAck {
     /// Exact opaque resource URI used in the request.
     pub fn uri(&self) -> &str {
         &self.uri
     }
+
     /// Source session epoch; acknowledgement must not be reused in a new epoch.
     pub fn epoch(&self) -> u64 {
         self.epoch
     }
+
     /// Acknowledged protocol action.
     pub fn action(&self) -> McpResourceSubscriptionAction {
         self.action
     }
+
     /// Complete empty-result object, including metadata/extensions.
     pub fn result(&self) -> &JsonDocument {
         &self.result
@@ -516,6 +557,7 @@ impl McpClientSession {
         self.list_catalog(McpCatalogKind::Tools, cursor, limits, cancellation)
             .await
     }
+
     /// Lists one prompts page without retrieving prompts.
     pub async fn list_prompts(
         &self,
@@ -526,6 +568,7 @@ impl McpClientSession {
         self.list_catalog(McpCatalogKind::Prompts, cursor, limits, cancellation)
             .await
     }
+
     /// Lists one resources page without reading resource content.
     pub async fn list_resources(
         &self,
@@ -536,6 +579,7 @@ impl McpClientSession {
         self.list_catalog(McpCatalogKind::Resources, cursor, limits, cancellation)
             .await
     }
+
     /// Lists one resource-template page without expanding or fetching a URI.
     pub async fn list_resource_templates(
         &self,
@@ -551,6 +595,7 @@ impl McpClientSession {
         )
         .await
     }
+
     /// Enumerates tools within cumulative page/item/byte/time budgets.
     pub async fn enumerate_tools(
         &self,
@@ -560,6 +605,7 @@ impl McpClientSession {
         self.enumerate_catalog(McpCatalogKind::Tools, None, limits, cancellation)
             .await
     }
+
     /// Enumerates prompts without retrieving prompt messages.
     pub async fn enumerate_prompts(
         &self,
@@ -569,6 +615,7 @@ impl McpClientSession {
         self.enumerate_catalog(McpCatalogKind::Prompts, None, limits, cancellation)
             .await
     }
+
     /// Enumerates resources without reading their content.
     pub async fn enumerate_resources(
         &self,
@@ -578,6 +625,7 @@ impl McpClientSession {
         self.enumerate_catalog(McpCatalogKind::Resources, None, limits, cancellation)
             .await
     }
+
     /// Enumerates templates without expanding/fetching resources.
     pub async fn enumerate_resource_templates(
         &self,
@@ -617,6 +665,7 @@ impl McpClientSession {
             .await?;
         self.completion(document)
     }
+
     fn completion(&self, document: JsonDocument) -> Result<McpCompletion, McpServiceError> {
         validate_mcp_message(
             McpMessageKind::CompletionResult,
@@ -639,6 +688,7 @@ impl McpClientSession {
         })
     }
 }
+
 fn completion_metadata(
     completion: &Map,
     count: usize,
@@ -655,6 +705,7 @@ fn completion_metadata(
     };
     Ok((total, has_more))
 }
+
 impl McpClientSession {
     /// Sets a capability-gated server logging threshold. Log notifications remain
     /// ordinary bounded host events and never authorize additional acquisition.
@@ -699,6 +750,7 @@ impl McpClientSession {
         )
         .await
     }
+
     /// Sends resources/unsubscribe. Already-queued updates can arrive after its
     /// acknowledgement and must remain observable rather than causing content reads.
     ///
@@ -833,11 +885,13 @@ impl McpClientSession {
 }
 
 struct CancelOnDrop(Arc<McpCancellation>);
+
 impl Drop for CancelOnDrop {
     fn drop(&mut self) {
         self.0.cancel();
     }
 }
+
 fn validate_completion_request(
     params: &JsonDocument,
     limits: &Limits,
@@ -854,6 +908,7 @@ fn validate_completion_request(
     validate_mcp_message(McpMessageKind::CompletionRequest, &envelope, limits)
         .map_err(|_| McpServiceError::InvalidInput)
 }
+
 fn validate_empty_result(document: &JsonDocument) -> Result<(), McpServiceError> {
     let fields = as_map(document.value()).map_err(|_| McpServiceError::InvalidResponse)?;
     if fields
@@ -864,6 +919,7 @@ fn validate_empty_result(document: &JsonDocument) -> Result<(), McpServiceError>
     }
     Ok(())
 }
+
 fn completion_values(completion: &Map) -> Result<Vec<String>, McpServiceError> {
     let Some(Value::Array(values)) = completion.get("values") else {
         return Err(McpServiceError::InvalidResponse);

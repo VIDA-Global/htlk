@@ -80,12 +80,15 @@ library!("htlk.text","strings.rs",
     word_count(string) -> integer = |a,_,m| number(text(a,0,m)?.split_whitespace().count() as i64);
     line_count(string) -> integer = |a,_,m| number(text(a,0,m)?.lines().count() as i64);
 );
+
 fn every(s: &str, f: fn(char) -> bool) -> Output {
     boolean(!s.is_empty() && s.chars().all(f))
 }
+
 fn case(s: &str, lower: bool) -> Output {
     boolean(s.contains(char::is_lowercase) == lower && s.contains(char::is_uppercase) != lower)
 }
+
 fn transform(it: impl Iterator<Item = char>, m: &mut Meter<'_>) -> Output {
     let mut out = String::new();
     for c in it {
@@ -93,6 +96,7 @@ fn transform(it: impl Iterator<Item = char>, m: &mut Meter<'_>) -> Output {
     }
     string(out)
 }
+
 fn multi(a: &[Arg], m: &mut Meter<'_>, mode: &str) -> Output {
     let input = text(a, 0, m)?;
     for v in array(a, 1, m)? {
@@ -109,6 +113,7 @@ fn multi(a: &[Arg], m: &mut Meter<'_>, mode: &str) -> Output {
     }
     boolean(matches!(mode, "all" | "none"))
 }
+
 fn join(a: &[Arg], _: &Context<'_>, m: &mut Meter<'_>) -> Output {
     let mut out = String::new();
     let sep = text(a, 1, m)?;
@@ -120,6 +125,7 @@ fn join(a: &[Arg], _: &Context<'_>, m: &mut Meter<'_>) -> Output {
     }
     string(out)
 }
+
 fn find(a: &[Arg], m: &mut Meter<'_>, last: bool) -> Output {
     let (s, p) = (text(a, 0, m)?, text(a, 1, m)?);
     let found = if last {
@@ -129,6 +135,7 @@ fn find(a: &[Arg], m: &mut Meter<'_>, last: bool) -> Output {
     };
     found.map_or(Ok(V::Absent), |i| number(s[..i].chars().count() as i64))
 }
+
 fn replace(a: &[Arg], m: &mut Meter<'_>, n: usize) -> Output {
     let (s, old, new) = (text(a, 0, m)?, text(a, 1, m)?, text(a, 2, m)?);
     let count = s.matches(old).take(n).count();
@@ -138,6 +145,7 @@ fn replace(a: &[Arg], m: &mut Meter<'_>, n: usize) -> Output {
     )?;
     string(s.replacen(old, new, n))
 }
+
 fn pad(a: &[Arg], m: &mut Meter<'_>, left: bool) -> Output {
     let (s, n, fill) = (text(a, 0, m)?, index(a, 1)?, text(a, 2, m)?);
     if fill.chars().count() != 1 {

@@ -24,6 +24,7 @@ enum Kind {
     Scope,
     Document,
 }
+
 fn parse(kind: Kind, value: &Value, l: &Limits) -> Result<Value, Box<dyn std::error::Error>> {
     Ok(match kind {
         Kind::Type => ValueType::from_value(value, TypeContext::Signature, l)?
@@ -46,6 +47,7 @@ fn parse(kind: Kind, value: &Value, l: &Limits) -> Result<Value, Box<dyn std::er
         Kind::Document => CanonicalDocument::from_value(value, l)?.to_value(l)?,
     })
 }
+
 fn mutations(value: &Value, depth: usize) -> Vec<Value> {
     let mut out = vec![
         Value::Null,

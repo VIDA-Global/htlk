@@ -30,9 +30,11 @@ fn compile(source: &str) -> (CompilationSuccess, VerifiedExecutable<'static>) {
     .unwrap();
     (output, verified)
 }
+
 fn labels(value: &str) -> SecurityLabels {
     SecurityLabels::new(vec![value.into()], &Limits::default()).unwrap()
 }
+
 fn meta(value: &str) -> ReferenceInfluence {
     ReferenceInfluence {
         labels: labels(value),

@@ -2,6 +2,7 @@
 use super::*;
 #[cfg(all(test, feature = "sqlite"))]
 mod tests;
+
 impl Coordinator {
     fn wake_deadline(&mut self, ctx: &mut Context<Self>, delay: Duration) {
         let delay = delay.min(
@@ -27,8 +28,10 @@ impl Coordinator {
 fn deadline_delay(at: i64, now: i64) -> Duration {
     Duration::from_millis(at.saturating_sub(now).max(0) as u64)
 }
+
 impl Actor for Coordinator {
     type Context = Context<Self>;
+
     fn started(&mut self, ctx: &mut Self::Context) {
         ctx.set_mailbox_capacity(32);
         let runtime = self.runtime.clone();
@@ -69,6 +72,7 @@ impl Actor for Coordinator {
             .min(Duration::from_millis(self.config.lease_ms as u64 / 3));
         ctx.run_interval(renewal_tick, |_, ctx| ctx.notify(RenewLease));
     }
+
     fn stopped(&mut self, _: &mut Self::Context) {
         self.stop.cancel();
         if let Some(parent) = self.parent.upgrade() {
@@ -76,8 +80,10 @@ impl Actor for Coordinator {
         }
     }
 }
+
 impl Handler<CheckDeadline> for Coordinator {
     type Result = ();
+
     fn handle(&mut self, _: CheckDeadline, ctx: &mut Self::Context) {
         if self.checking {
             return;
@@ -128,6 +134,7 @@ impl Handler<CheckDeadline> for Coordinator {
 
 impl Handler<RenewLease> for Coordinator {
     type Result = ();
+
     fn handle(&mut self, _: RenewLease, ctx: &mut Self::Context) {
         let Some(lease) = self.state.lease().cloned() else {
             return;
@@ -170,6 +177,7 @@ impl Handler<RenewLease> for Coordinator {
 
 impl Handler<Pulse> for Coordinator {
     type Result = ();
+
     fn handle(&mut self, _: Pulse, ctx: &mut Self::Context) {
         if self.busy {
             return;
@@ -201,6 +209,7 @@ impl Handler<Pulse> for Coordinator {
         );
     }
 }
+
 impl Coordinator {
     fn restore(&mut self, ctx: &mut Context<Self>, working: &mut working::Slot) {
         if let Some(at) = working.as_mut().and_then(|set| set.deadline_hint.take()) {
@@ -211,6 +220,7 @@ impl Coordinator {
             }
         }
     }
+
     fn progress(
         &mut self,
         ctx: &mut Context<Self>,
@@ -233,6 +243,7 @@ impl Coordinator {
             _ => ctx.stop(),
         }
     }
+
     fn park(&mut self, ctx: &mut Context<Self>, sequence: i64, wake_at: i64) {
         let runtime = self.runtime.clone();
         let Some(lease) = self.state.lease().cloned() else {
@@ -260,8 +271,10 @@ impl Coordinator {
         );
     }
 }
+
 impl Handler<Stop> for Coordinator {
     type Result = ();
+
     fn handle(&mut self, _: Stop, ctx: &mut Self::Context) {
         self.stop.cancel();
         ctx.stop();

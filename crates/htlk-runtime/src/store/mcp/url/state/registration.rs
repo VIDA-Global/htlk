@@ -1,11 +1,13 @@
 //! Register protected URL requests, preserving the original error and link order.
 use super::*;
+
 #[derive(Clone, Copy)]
 pub(in super::super) struct Registration<'a> {
     pub request_labels: &'a SecurityLabels,
     pub deadline: i64,
     pub maximum: usize,
 }
+
 pub(in super::super) fn register(
     db: &Db,
     scope: Scope<'_>,
@@ -33,6 +35,7 @@ pub(in super::super) fn register(
 
     Ok(id)
 }
+
 fn checked_id(
     scope: Scope<'_>,
     request: &McpUrlRequest,
@@ -45,12 +48,14 @@ fn checked_id(
     }
     url_id(scope, request.elicitation_id(), limits)
 }
+
 struct Previous {
     digest: String,
     callback: Option<String>,
     protection: Vec<u8>,
     consent: String,
 }
+
 fn existing(db: &Db, id: Digest) -> Result<Option<Previous>, StoreError> {
     let previous: Option<(String, Option<String>, Vec<u8>, String)> = db
         .query_row(
@@ -68,6 +73,7 @@ fn existing(db: &Db, id: Digest) -> Result<Option<Previous>, StoreError> {
         }),
     )
 }
+
 impl Previous {
     fn check(&self, request: &McpUrlRequest, callback: Option<Digest>) -> Result<(), StoreError> {
         let previous = &self.digest;
@@ -83,6 +89,7 @@ impl Previous {
         }
         Ok(())
     }
+
     fn merge(
         self,
         db: &Db,
@@ -101,6 +108,7 @@ impl Previous {
         Ok(())
     }
 }
+
 pub(in super::super) fn required(
     db: &Db,
     scope: Scope<'_>,
@@ -129,6 +137,7 @@ pub(in super::super) fn required(
     }
     Ok(ids)
 }
+
 struct Original<'a> {
     scope: Scope<'a>,
     rpc: &'a McpRequestId,
@@ -136,6 +145,7 @@ struct Original<'a> {
     registration: Registration<'a>,
     id: Digest,
 }
+
 impl Original<'_> {
     fn persist(&self, db: &Db, request_id: Vec<u8>, limits: &Limits) -> Result<(), StoreError> {
         let Self {
@@ -176,6 +186,7 @@ impl Original<'_> {
         }
         Ok(())
     }
+
     fn merge(
         &self,
         db: &Db,

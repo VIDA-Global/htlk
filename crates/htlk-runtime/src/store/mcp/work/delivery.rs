@@ -1,5 +1,6 @@
 //! Cancellation and transport receipts cannot settle uncertain operations.
 use super::*;
+
 impl SqliteStore {
     /// Records cancellation without releasing possibly dispatched work reservations.
     /// A saved result remains immutable. No protocol response is sent by storage.
@@ -37,6 +38,7 @@ impl SqliteStore {
         self.with_work(owner, id, now_ms, move |work| work.cancelled_reply(reply))
             .await
     }
+
     /// Records attempted send or transport acceptance of an existing immutable
     /// reply. This does not authorize rerunning its handler or original operation.
     ///
@@ -54,6 +56,7 @@ impl SqliteStore {
             .await
     }
 }
+
 impl Work<'_, '_> {
     fn cancel(self) -> Result<McpStoredInteraction, StoreError> {
         let Self {
@@ -77,6 +80,7 @@ impl Work<'_, '_> {
         .append(tx, owner, limits)?;
         self.reload()
     }
+
     fn cancelled_reply(self, reply: Vec<u8>) -> Result<McpStoredInteraction, StoreError> {
         let Self {
             tx,
@@ -104,6 +108,7 @@ impl Work<'_, '_> {
         .append(tx, owner, limits)?;
         self.reload()
     }
+
     fn check_cancelled(&self, reply: &[u8]) -> Result<(), StoreError> {
         let Self {
             tx,
@@ -120,6 +125,7 @@ impl Work<'_, '_> {
         validate_work_reply(reply, McpWorkDelivery::Uncertain, limits)?;
         Ok(())
     }
+
     fn delivery(&self, accepted: bool) -> Result<(), StoreError> {
         let Self {
             tx,
@@ -148,6 +154,7 @@ impl Work<'_, '_> {
         Ok(())
     }
 }
+
 fn attempts(old: &McpStoredInteraction, accepted: bool) -> Result<Option<u64>, StoreError> {
     if old.reply.is_none() || (accepted && old.send_attempts == 0) {
         return Err(StoreError::Invalid);

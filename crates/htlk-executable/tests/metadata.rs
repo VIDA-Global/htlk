@@ -14,12 +14,15 @@ use std::error::Error as _;
 fn d(n: u8) -> Digest {
     Digest::from_bytes([n; 32])
 }
+
 fn port(p: P) -> Port {
     Port::new(T::builtin(p), true)
 }
+
 fn engine() -> Engine {
     Engine::new("x".into(), "v".into(), "d".into(), d(0), &Limits::default()).unwrap()
 }
+
 fn server() -> ServerIdentity {
     ServerIdentity::new(
         "Prod/EU".into(),
@@ -30,10 +33,13 @@ fn server() -> ServerIdentity {
     )
     .unwrap()
 }
+
 use htlk_executable::ServerIdentity;
+
 fn profile() -> Profile {
     Profile::new(d(1), engine(), engine(), engine(), d(2), &Limits::default()).unwrap()
 }
+
 fn signature() -> Signature {
     Signature::new(
         vec![],
@@ -43,6 +49,7 @@ fn signature() -> Signature {
     )
     .unwrap()
 }
+
 fn replace(v: &Value, key: &str, replacement: Option<Value>) -> Value {
     let Value::Map(m) = v else {
         panic!()

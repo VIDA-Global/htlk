@@ -23,6 +23,7 @@ library!("htlk.regex","patterns.rs",
         string(regex::escape(x))
     };
 );
+
 fn compile(v: &Value, s: &str, full: bool, m: &mut Meter<'_>) -> Result<Regex, E> {
     let Value::Map(record) = v else {
         return Err(E::OperandType);
@@ -43,10 +44,12 @@ fn compile(v: &Value, s: &str, full: bool, m: &mut Meter<'_>) -> Result<Regex, E
     };
     crate::evaluate::compile_regex_for_match(pattern, flags, m)
 }
+
 fn pair<'a>(a: &'a [Arg], m: &mut Meter<'_>) -> Result<(&'a str, Regex), E> {
     let s = text(a, 0, m)?;
     Ok((s, compile(value(a, 1)?, s, false, m)?))
 }
+
 fn multi(a: &[Arg], m: &mut Meter<'_>, mode: &str) -> Output {
     let s = text(a, 0, m)?;
     for x in array(a, 1, m)? {
@@ -56,6 +59,7 @@ fn multi(a: &[Arg], m: &mut Meter<'_>, mode: &str) -> Output {
     }
     boolean(mode != "any")
 }
+
 fn capture(a: &[Arg], m: &mut Meter<'_>, named: bool, all: bool) -> Output {
     let (s, r) = pair(a, m)?;
     let i = if named {
@@ -81,6 +85,7 @@ fn capture(a: &[Arg], m: &mut Meter<'_>, named: bool, all: bool) -> Output {
     }
     optional_text(first)
 }
+
 fn replace(a: &[Arg], m: &mut Meter<'_>, limit: usize) -> Output {
     let (s, r) = pair(a, m)?;
     let replacement = text(a, 2, m)?;

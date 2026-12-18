@@ -1,5 +1,6 @@
 //! Resolve the first due target in the same snapshot as the sequence check.
 use super::*;
+
 impl SqliteStore {
     /// Reuse the last deadline reduction only while its sequence is still current
     /// and no deadline could be due. Select due targets in the same snapshot.
@@ -22,6 +23,7 @@ impl SqliteStore {
             .map_err(StoreError::from_worker)
     }
 }
+
 fn observe(
     tx: &rusqlite::Transaction<'_>,
     run: &RunId,
@@ -56,6 +58,7 @@ fn observe(
     let target = result.scan(tx, run, limits)?;
     Ok((result, target))
 }
+
 impl DeadlineObservation {
     fn scan(
         &mut self,
@@ -82,6 +85,7 @@ impl DeadlineObservation {
         Ok(None)
     }
 }
+
 fn target(
     row: &rusqlite::Row<'_>,
     payload: Value,

@@ -18,9 +18,11 @@ library!("htlk.digest","digest.rs",
     algorithm(string) -> string = |a,_,m| string(parts(text(a,0,m)?)?.0);
     hex(string) -> string = |a,_,m| string(parts(text(a,0,m)?)?.1);
 );
+
 fn sha256(bs: &[u8]) -> String {
     htlk_executable::digest::hash_bytes(bs).to_string()
 }
+
 fn sha512(bs: &[u8]) -> String {
     let mut out = String::from("sha512:");
     for byte in Sha512::digest(bs) {
@@ -28,6 +30,7 @@ fn sha512(bs: &[u8]) -> String {
     }
     out
 }
+
 fn parts(s: &str) -> Result<(&str, &str), E> {
     let (algorithm, hex) = s.split_once(':').ok_or(E::OperandType)?;
     if matches!((algorithm, hex.len()), ("sha256", 64) | ("sha512", 128))

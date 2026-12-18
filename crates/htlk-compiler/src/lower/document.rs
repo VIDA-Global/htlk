@@ -1,4 +1,5 @@
 use super::*;
+
 impl Session<'_> {
     pub fn document(&mut self, name: &str, root: Digest) -> Result<CanonicalDocument> {
         self.charge()?;
@@ -13,6 +14,7 @@ impl Session<'_> {
         self.include_schemas(&mut out)?;
         CanonicalDocument::new(out, l).map_err(crate::diagnostic::serialization)
     }
+
     fn collect_records(&mut self, root: Digest, out: &mut DocumentFields) -> Result<()> {
         let mut pending = BTreeSet::from([root]);
         let mut reached = BTreeSet::new();
@@ -25,6 +27,7 @@ impl Session<'_> {
         }
         Ok(())
     }
+
     fn include_record(&self, id: Digest, out: &mut DocumentFields, pending: &mut BTreeSet<Digest>) {
         if let Some(scope) = self.pool.scopes.get(&id) {
             scope_dependencies(scope, pending);
@@ -38,11 +41,13 @@ impl Session<'_> {
             out.libraries.insert(id, library.clone());
         }
     }
+
     fn binding_documents(&self, binding: &McpBinding, out: &mut DocumentFields) {
         for id in std::iter::once(binding.descriptor()).chain(binding.inference_evidence()) {
             out.documents.insert(id, self.pool.documents[&id].clone());
         }
     }
+
     fn include_schemas(&self, out: &mut DocumentFields) -> Result<()> {
         let l = self.l();
         let mut schemas = self.catalogs.schemas.clone();
@@ -78,6 +83,7 @@ impl Session<'_> {
         Ok(())
     }
 }
+
 fn scope_dependencies(scope: &Scope, out: &mut BTreeSet<Digest>) {
     let f = scope.fields();
     expression_dependencies(&f.preconditions, out);
@@ -106,6 +112,7 @@ fn scope_dependencies(scope: &Scope, out: &mut BTreeSet<Digest>) {
         }
     }
 }
+
 fn expression_dependencies(e: &Expression, out: &mut BTreeSet<Digest>) {
     match e.kind() {
         ExpressionKind::FunctionRef { library, .. } => {

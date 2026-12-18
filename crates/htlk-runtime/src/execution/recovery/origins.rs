@@ -3,6 +3,7 @@ use super::*;
 #[cfg(all(test, feature = "sqlite"))]
 mod tests;
 type Origin = (Arc<Executable>, Digest);
+
 pub(super) async fn scope(
     runtime: &Runtime,
     scope: &StoredRecord,
@@ -27,6 +28,7 @@ pub(super) async fn scope(
     collect(&scope.payload, artifacts)?;
     Ok((id, (executable, definition)))
 }
+
 fn target<'a>(
     executable: &'a Executable,
     site: &ScopeUse,
@@ -66,6 +68,7 @@ fn target<'a>(
         .ok_or_else(corrupt)?;
     Ok(target)
 }
+
 fn status(scope: &StoredRecord) -> Result<String, RuntimeError> {
     let status = string(&scope.payload, "status")?;
     if !matches!(
@@ -77,6 +80,7 @@ fn status(scope: &StoredRecord) -> Result<String, RuntimeError> {
     }
     Ok(status)
 }
+
 async fn scope_inputs(
     runtime: &Runtime,
     scope: &StoredRecord,
@@ -112,6 +116,7 @@ pub(super) fn resolve<'a>(
         .ok_or_else(corrupt)?;
     Ok((scope, executable, definition))
 }
+
 fn identity(
     scope: ScopeInstanceId,
     executable: &Executable,
@@ -129,6 +134,7 @@ fn identity(
     }
     Ok(id)
 }
+
 pub(super) async fn invocation(
     runtime: &Runtime,
     definitions: &Definitions,
@@ -154,6 +160,7 @@ pub(super) async fn invocation(
     }
     Ok(id)
 }
+
 async fn invocation_inputs(
     runtime: &Runtime,
     node: &StoredRecord,
