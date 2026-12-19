@@ -266,7 +266,22 @@ fn accepted_pin_survives_reopen_without_inspection_authority() {
             .await
             .unwrap()
             .value;
-        assert_eq!(host.policy.calls.lock().unwrap().len(), 1);
+        // A lease may expire before acceptance. Count durable producer records,
+        // not policy checks made by workers that lost the race.
+        let calls = host.policy.calls.lock().unwrap().clone();
+        assert!(!calls.is_empty());
+        assert!(
+            calls
+                .iter()
+                .all(|(id, q)| id == &run && *q == InspectionQuery::OpenCaller)
+        );
+        let artifacts = host
+            .store
+            .records(&run, htlk::runtime::store::RecordFamily::Artifact, None, 2)
+            .await
+            .unwrap();
+        assert_eq!(artifacts.len(), 1);
+        assert_eq!(artifacts[0].key.id, request.to_string());
         host.store.close().await.unwrap();
         drop(host.runtime);
         let reopened = Host::on(

@@ -89,6 +89,24 @@ fn items(page: &Value) -> &[Value] {
 }
 
 #[actix::test]
+async fn closed_store_is_an_operational_error_not_a_workflow_failure() {
+    let r = Reader::new().await;
+    r.service.store.clone().close().await.unwrap();
+    let mut labels = SecurityLabels::default();
+    let result = r
+        .service
+        .observe(
+            &r.context,
+            Q::OpenCaller,
+            BTreeMap::new(),
+            &mut labels,
+            &Limits::default(),
+        )
+        .await;
+    assert!(matches!(result, Err(crate::RuntimeError::Storage(_))));
+}
+
+#[actix::test]
 async fn workflow_selectors_preserve_pinned_identities_and_closed_shapes() {
     let r = Reader::new().await;
     assert_eq!(r.read(Q::OpenCaller, &[]).await, r.snapshot);

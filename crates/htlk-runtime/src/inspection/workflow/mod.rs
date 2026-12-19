@@ -53,7 +53,7 @@ impl Inspector {
                 InspectionError::Denied | InspectionError::Unknown => FailureCode::Policy,
                 InspectionError::Corrupt => FailureCode::Digest,
                 InspectionError::Limit => FailureCode::Budget,
-                InspectionError::Storage(e) => e.code(),
+                InspectionError::Storage(e) => return RuntimeError::Storage(e),
                 InspectionError::InvalidRequest
                 | InspectionError::InvalidCursor
                 | InspectionError::InvalidReference => FailureCode::Input,

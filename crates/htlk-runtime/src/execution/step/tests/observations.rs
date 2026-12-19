@@ -117,6 +117,67 @@ fn labels_of(record: &StoredRecord) -> SecurityLabels {
 }
 
 #[actix::test]
+async fn expired_processing_cannot_dispatch_and_a_replaced_owner_cannot_publish() {
+    let labels = SecurityLabels::new(vec!["private".into()], &Limits::default()).unwrap();
+    let (runtime, lease, grants, state) = ready(labels).await;
+    let node = &state.definition.fields().nodes[0];
+    let record = &state.nodes[node.id()];
+    let attempt = || operate(&runtime, &lease, &state, node, record);
+    let before = runtime.store.inspection_position().await.unwrap();
+    let expired = processing::DEADLINE
+        .scope(std::time::Instant::now(), attempt())
+        .await;
+    assert_eq!(expired.unwrap_err().code(), FailureCode::Budget);
+    assert_eq!(grants.calls.load(Ordering::SeqCst), 0);
+    assert_eq!(runtime.store.inspection_position().await.unwrap(), before);
+    let replacement = runtime
+        .store
+        .acquire(lease.run_id(), "new-owner".into(), 10001, 20000)
+        .await
+        .unwrap();
+    assert!(replacement.fence() > lease.fence());
+    let handoff = runtime.store.inspection_position().await.unwrap();
+    assert!(attempt().await.is_err());
+    assert_eq!(grants.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(runtime.store.inspection_position().await.unwrap(), handoff);
+    assert_eq!(
+        &root_state(&runtime, &replacement).await.nodes[node.id()],
+        record
+    );
+    assert_replay(&runtime, &replacement).await;
+}
+
+#[actix::test]
+async fn cancelling_before_acceptance_fences_the_in_flight_observation() {
+    use crate::execution::control::{Target, stop};
+    let labels = SecurityLabels::new(vec!["private".into()], &Limits::default()).unwrap();
+    let (runtime, lease, _, state) = ready(labels).await;
+    let node = &state.definition.fields().nodes[0];
+    let record = &state.nodes[node.id()];
+    stop(
+        &runtime,
+        &lease,
+        Target::Run,
+        FailureCode::Cancelled,
+        true,
+        vec![],
+    )
+    .await
+    .unwrap();
+    let cancelled = runtime.store.inspection_position().await.unwrap();
+    assert!(
+        operate(&runtime, &lease, &state, node, record)
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        runtime.store.inspection_position().await.unwrap(),
+        cancelled
+    );
+    assert_replay(&runtime, &lease).await;
+}
+
+#[actix::test]
 async fn empty_host_classification_cannot_publish_even_an_own_run_pin() {
     let (runtime, lease, grants, state) = ready(SecurityLabels::default()).await;
     let node = &state.definition.fields().nodes[0];
