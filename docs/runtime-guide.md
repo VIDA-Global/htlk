@@ -376,6 +376,10 @@ A terminal run cannot extend; an identical historical installation may return it
 
 ## Inspect results and retain source metadata
 
+For an authored graph, enable [workflow inspection](workflow-inspection.md) on
+the runtime before launch. The application supplies both the Inspector policy
+and a conservative classification for each permitted workflow operation.
+
 Use `inspect_run`, `inspect_node`, and `inspect_graph` for authorized logical views.
 They expose scope/definition/origin identities, frozen manifests, status, waits,
 usage, bindings, guard causes, protected diagnostics, and delivery-aware attempts.

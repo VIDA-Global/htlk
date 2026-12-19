@@ -300,6 +300,56 @@ embedding procedure and the [runtime specification](../specs/runtime-spec.md#151
 for the exact contract. Identity, sharing, search/indexes and experience-reuse policy
 belong to the application; MCP transport hosting belongs to the separate sibling.
 
+## Enable workflow inspection
+
+This host configuration fragment accepts a runtime constructed with the
+application's own `RuntimePolicy`. It limits native observation to one
+principal, an approved set of runs and a structural subset of the operations.
+The host's label must protect **everything** observable within that subset.
+
+```rust
+use htlk::runtime::{
+    Runtime, identity::RunId, records::SecurityLabels,
+    inspection::{ContentKind, DiscoveryTarget, InspectionContext, InspectionPolicy, InspectionTarget},
+};
+use htlk::compiler::executable::InspectionQuery;
+use std::{collections::BTreeSet, sync::Arc};
+
+struct Readers {
+    approved: BTreeSet<RunId>,
+    classification: SecurityLabels,
+}
+
+impl InspectionPolicy for Readers {
+    fn workflow_labels(&self, c: &InspectionContext, query: InspectionQuery)
+        -> Option<SecurityLabels>
+    {
+        let caller = c.caller_run()?;
+        (c.host().principal() == "reviewer"
+            && self.approved.contains(caller)
+            && matches!(query, InspectionQuery::OpenCaller | InspectionQuery::OpenSnapshot
+                | InspectionQuery::Select | InspectionQuery::ReadHistory))
+            .then(|| self.classification.clone())
+    }
+
+    fn discover(&self, c: &InspectionContext, target: &DiscoveryTarget<'_>) -> bool {
+        c.host().principal() == "reviewer" && self.approved.contains(target.reference.run_id())
+    }
+
+    fn structure(&self, c: &InspectionContext, target: &InspectionTarget<'_>) -> bool {
+        c.host().principal() == "reviewer" && self.approved.contains(target.reference.run_id())
+    }
+
+    fn content(&self, _: &InspectionContext, _: &InspectionTarget<'_>, _: ContentKind) -> bool {
+        false
+    }
+}
+
+fn enable(runtime: Runtime, grants: Readers) -> Runtime {
+    runtime.with_inspection_policy(Arc::new(grants))
+}
+```
+
 ## Local identifiers
 
 `Identifier` is an immutable local name with exact ASCII spelling
