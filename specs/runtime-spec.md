@@ -696,6 +696,14 @@ and run transitions share the same atomic storage boundary.
 
 ## 15. Runtime API
 
+An ordinary engine shutdown acknowledges a local stop request. Confirmed
+shutdown MUST wait for the supervisor, coordinators, outstanding local work
+and calculation workers to relinquish execution resources, even if sending
+stop failed. Concurrent and repeated callers observe the same termination.
+Timing out is not confirmation. Shutdown alone neither rewrites durable
+outcomes nor proves remote cancellation, transport or store closure, or lease
+transfer. Hosts bound their own wait and may await confirmation again.
+
 An **API**, or application programming interface, is the set of operations another program can request. These definitions describe the runtime's logical API, not a released software library or a required network endpoint layout. The host's authenticated request context supplies who the caller is; a field inside an ordinary data object cannot impersonate that caller.
 
 In the notation below, parentheses contain supplied arguments, `->` separates an operation from its result, braces group named fields, and `?` marks an optional argument. `map(T)` means named entries whose values have type T. Runtime values use the representation defined in section 8.1. HTTP is a network request-and-response protocol; an implementation exposing this API over HTTP must define how it carries bytes and tagged input forms rather than guessing.

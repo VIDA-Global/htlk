@@ -80,7 +80,9 @@ impl Handler<Command> for Supervisor {
 
     fn handle(&mut self, msg: Command, _: &mut Self::Context) -> Self::Result {
         let actor = self.active.get(&msg.run).cloned();
+        let lifetime = self.lifetime.clone();
         Box::pin(async move {
+            let _lifetime = lifetime;
             let actor = actor.ok_or_else(|| RuntimeError::failure(FailureCode::Fenced))?;
             actor
                 .send(msg)

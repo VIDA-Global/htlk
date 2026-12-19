@@ -131,6 +131,7 @@ impl Default for ExecutionConfig {
 #[derive(Clone)]
 pub struct ExecutionEngine {
     address: Addr<Supervisor>,
+    termination: tokio::sync::watch::Receiver<()>,
 }
 
 impl ExecutionConfig {
@@ -183,8 +184,13 @@ impl ExecutionEngine {
         {
             return Err(RuntimeError::failure(FailureCode::Profile));
         }
-        let workers = SyncArbiter::start(config.workers, || Worker);
+        let (lifetime, termination) = tokio::sync::watch::channel(());
+        let factory = lifetime.clone();
+        let workers = SyncArbiter::start(config.workers, move || Worker {
+            _lifetime: factory.clone(),
+        });
         let address = Supervisor {
+            lifetime,
             stop: Arc::new(crate::mcp::McpCancellation::new()),
             runtime: runtime.clone(),
             config,
@@ -200,7 +206,7 @@ impl ExecutionEngine {
         }
         .start();
         *execution = Some(address.downgrade());
-        Ok(Self { address })
+        Ok(Self { address, termination })
     }
 
     /// Select an existing run for this engine's lifetime. Repetition is idempotent;
@@ -230,9 +236,25 @@ impl ExecutionEngine {
             .await
             .map_err(RuntimeError::invariant)
     }
+
+    /// Request shutdown and wait for this engine's supervisor, coordinators and
+    /// calculation workers to release their local execution resources. Requires
+    /// only this handle. Concurrent and repeated calls share the same evidence.
+    ///
+    /// A failed stop request alone cannot confirm termination. A cancelled or
+    /// timed-out wait may be retried. This does not close the store or separately
+    /// owned transports, confirm remote cancellation, or transfer durable leases.
+    pub async fn shutdown_and_confirm(&self) {
+        self.address.do_send(Stop);
+        // No values are published. Only the last execution owner's drop closes it.
+        let mut termination = self.termination.clone();
+        while termination.changed().await.is_ok() {}
+    }
 }
 
-struct Worker;
+struct Worker {
+    _lifetime: tokio::sync::watch::Sender<()>,
+}
 
 impl Actor for Worker {
     type Context = SyncContext<Self>;
@@ -285,6 +307,7 @@ pub(crate) struct Supervisor {
     wake: Option<SpawnHandle>,
     next_eligible: Option<Instant>,
     cursor: Option<RunId>,
+    lifetime: tokio::sync::watch::Sender<()>,
 }
 
 impl Actor for Supervisor {
@@ -413,6 +436,7 @@ struct Coordinator {
     deadline_wake: Option<(Instant, SpawnHandle)>,
     deadline_hint: Option<i64>,
     working: working::Slot,
+    _lifetime: tokio::sync::watch::Sender<()>,
 }
 
 enum CoordinationState {

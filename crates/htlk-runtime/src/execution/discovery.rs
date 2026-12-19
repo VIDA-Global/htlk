@@ -112,6 +112,7 @@ impl Supervisor {
                 continue;
             }
             let address = Coordinator {
+                _lifetime: self.lifetime.clone(),
                 stop: Arc::new(crate::mcp::McpCancellation::linked(&self.stop)),
                 runtime: self.runtime.clone(),
                 config: self.config.clone(),

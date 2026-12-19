@@ -36,6 +36,7 @@ async fn rejected_scheduler_settings_leave_the_runtime_available_for_launch() {
 async fn supervisor() -> (Supervisor, RunId) {
     let (runtime, _, lease, _) = step::tests::waiting_run().await;
     let actor = Supervisor {
+        lifetime: tokio::sync::watch::channel(()).0,
         stop: Arc::new(crate::mcp::McpCancellation::new()),
         options: Default::default(),
         runtime,
@@ -44,7 +45,9 @@ async fn supervisor() -> (Supervisor, RunId) {
             max_runs: 2,
             ..Default::default()
         },
-        workers: SyncArbiter::start(1, || Worker),
+        workers: SyncArbiter::start(1, || Worker {
+            _lifetime: tokio::sync::watch::channel(()).0,
+        }),
         active: BTreeMap::new(),
         attached: BTreeSet::new(),
         polling: false,
@@ -54,6 +57,70 @@ async fn supervisor() -> (Supervisor, RunId) {
         cursor: None,
     };
     (actor, lease.run_id().clone())
+}
+
+struct HoldWorker(
+    tokio::sync::oneshot::Sender<()>,
+    std::sync::mpsc::Receiver<()>,
+);
+
+impl Message for HoldWorker {
+    type Result = ();
+}
+
+impl Handler<HoldWorker> for Supervisor {
+    type Result = ();
+
+    fn handle(&mut self, msg: HoldWorker, _: &mut Self::Context) {
+        self.workers.do_send(msg);
+    }
+}
+
+impl Handler<HoldWorker> for Worker {
+    type Result = ();
+
+    fn handle(&mut self, msg: HoldWorker, _: &mut Self::Context) {
+        msg.0.send(()).unwrap();
+        let _ = msg.1.recv_timeout(Duration::from_secs(10));
+    }
+}
+
+#[actix::test]
+async fn stop_acknowledgement_cannot_confirm_a_live_worker() {
+    let (runtime, _, lease, _) = step::tests::waiting_run().await;
+    let config = ExecutionConfig {
+        scope: ExecutionScope::Attached,
+        ..Default::default()
+    };
+    let engine = ExecutionEngine::launch(runtime.clone(), config.clone()).unwrap();
+    let other = engine.clone();
+    let (entered, active) = tokio::sync::oneshot::channel();
+    let (release, held) = std::sync::mpsc::channel();
+    engine.address.do_send(HoldWorker(entered, held));
+    active.await.unwrap();
+    engine.shutdown().await.unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(10), other.shutdown_and_confirm())
+            .await
+            .is_err()
+    );
+    let before = runtime.store.run_header(lease.run_id()).await.unwrap();
+    release.send(()).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(engine.shutdown_and_confirm(), other.shutdown_and_confirm());
+        drop(other);
+        let replacement = ExecutionEngine::launch(runtime.clone(), config.clone()).unwrap();
+        engine.shutdown_and_confirm().await;
+        assert!(engine.attach_run(lease.run_id()).await.is_err());
+        assert!(ExecutionEngine::launch(runtime.clone(), config).is_err());
+        replacement.shutdown_and_confirm().await;
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        before,
+        runtime.store.run_header(lease.run_id()).await.unwrap()
+    );
 }
 
 #[actix::test]

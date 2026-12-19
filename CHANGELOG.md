@@ -41,6 +41,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Await local execution worker termination with `shutdown_and_confirm`.
+
 - Reconcile exact retained reply and approval receipts without starting an
   engine or resubmitting the command.
 
