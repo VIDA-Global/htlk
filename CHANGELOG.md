@@ -43,7 +43,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 - Meter active recovery and graph steps with host-reserved processing grants.
   Metered engines require single-step batches and bound MCP dispatch while
-  retaining received evidence.
+  retaining received evidence. Resuming a parked run reserves separately for
+  recovery, including recovery triggered by a host command.
 
 - Await local execution worker termination with `shutdown_and_confirm`.
 

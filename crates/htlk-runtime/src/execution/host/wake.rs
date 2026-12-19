@@ -10,7 +10,7 @@ impl Handler<WakeCommand> for Supervisor {
         let runtime = self.runtime.clone();
         let lease_ms = self.config.lease_ms;
         AtomicResponse::new(Box::pin(
-            wake(runtime, msg.0, selected, lease_ms)
+            wake(runtime, msg.0, selected, lease_ms, self.stop.clone())
                 .into_actor(self)
                 .map(|result, _, ctx| {
                     ctx.notify(crate::execution::Poll);
@@ -25,6 +25,7 @@ async fn wake(
     command: Command,
     selected: bool,
     lease_ms: i64,
+    stop: Arc<crate::mcp::McpCancellation>,
 ) -> Result<Value, RuntimeError> {
     if !selected {
         return Err(RuntimeError::failure(FailureCode::Fenced));
@@ -33,7 +34,7 @@ async fn wake(
         return Ok(response);
     }
     let (wake_at, lease) = acquire(&runtime, &command.run, lease_ms).await?;
-    let result = match crate::execution::recovery::validate(&runtime, &lease).await {
+    let result = match crate::execution::processing::validate_wake(&runtime, &lease, &stop).await {
         Ok(()) => apply(runtime.clone(), lease.clone(), command).await,
         Err(error) => Err(error),
     };

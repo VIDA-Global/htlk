@@ -95,25 +95,60 @@ pub(super) async fn drive(
     let Some(budget) = &runtime.processing else {
         return recovery::drive(runtime, lease, recovering, batch).await;
     };
-    let Some(grant) = budget.reserve(&lease).await? else {
-        return recovery::finish(runtime, lease, Err(exhausted())).await;
+    let result = metered(&runtime, &lease, recovering, budget.as_ref(), &stop).await?;
+    recovery::finish(runtime, lease, result).await
+}
+
+pub(super) async fn validate_wake(
+    runtime: &Arc<Runtime>,
+    lease: &RunLease,
+    stop: &McpCancellation,
+) -> Result<(), RuntimeError> {
+    let Some(budget) = &runtime.processing else {
+        return recovery::validate(runtime, lease).await;
+    };
+    match metered(runtime, lease, true, budget.as_ref(), stop).await? {
+        Ok(Progress::Changed) => Ok(()),
+        Ok(_) => Err(crate::store::StoreError::Fenced.into()),
+        Err(error) if error.code() == FailureCode::Budget => {
+            recovery::finish(runtime.clone(), lease.clone(), Err(error)).await?;
+            Err(exhausted())
+        },
+        Err(error) => Err(error),
+    }
+}
+
+// Only the inner result is eligible for durable execution failure handling.
+// Provider errors must never be interpreted as evidence of exhaustion.
+async fn metered(
+    runtime: &Arc<Runtime>,
+    lease: &RunLease,
+    recovering: bool,
+    budget: &dyn ProcessingBudget,
+    stop: &McpCancellation,
+) -> Result<Result<Progress, RuntimeError>, RuntimeError> {
+    if stop.is_cancelled() {
+        return Ok(Ok(Progress::Blocked));
+    }
+    let Some(grant) = budget.reserve(lease).await? else {
+        return Ok(Err(exhausted()));
     };
     let start = Instant::now();
     let Some(end) = start
         .checked_add(grant.allowance)
         .filter(|_| grant.allowance.as_millis() > 0)
     else {
-        budget.settle(&lease, grant, Duration::ZERO).await?;
+        budget.settle(lease, grant, Duration::ZERO).await?;
         return Err(RuntimeError::failure(FailureCode::Profile));
     };
     if stop.is_cancelled() {
-        budget.settle(&lease, grant, Duration::ZERO).await?;
-        return Ok(Progress::Blocked);
+        budget.settle(lease, grant, Duration::ZERO).await?;
+        return Ok(Ok(Progress::Blocked));
     }
     let result = DEADLINE
-        .scope(end, active(&runtime, &lease, recovering))
+        .scope(end, active(runtime, lease, recovering))
         .await;
-    let settlement = budget.settle(&lease, grant, start.elapsed()).await;
+    let settlement = budget.settle(lease, grant, start.elapsed()).await;
     if settlement.is_err()
         && matches!(
             result,
@@ -122,10 +157,10 @@ pub(super) async fn drive(
             ))
         )
     {
-        return result;
+        return Ok(result);
     }
     settlement?;
-    recovery::finish(runtime, lease, result).await
+    Ok(result)
 }
 
 async fn active(

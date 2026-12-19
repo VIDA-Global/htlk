@@ -102,6 +102,35 @@ async fn only_positive_exhaustion_can_terminate_a_waiting_run() {
 }
 
 #[actix::test]
+async fn parked_recovery_requires_capacity_but_cancelled_validation_reserves_nothing() {
+    let (runtime, meter) = setup(Ok(None), false).await;
+    let stopped = McpCancellation::new();
+    stopped.cancel();
+    let before = runtime.store.inspection_position().await.unwrap();
+    assert!(matches!(
+        validate_wake(&runtime, &meter.lease, &stopped).await,
+        Err(RuntimeError::Storage(StoreError::Fenced))
+    ));
+    assert_eq!(runtime.store.inspection_position().await.unwrap(), before);
+    assert_eq!(
+        validate_wake(&runtime, &meter.lease, &McpCancellation::new())
+            .await
+            .unwrap_err()
+            .code(),
+        FailureCode::Budget
+    );
+    assert_eq!(
+        runtime
+            .store
+            .run_header(meter.lease.run_id())
+            .await
+            .unwrap()
+            .status,
+        RunStatus::Failed
+    );
+}
+
+#[actix::test]
 async fn malformed_reservations_are_settled_without_execution() {
     for invalid in [Duration::ZERO, Duration::from_micros(999), Duration::MAX] {
         let (runtime, meter) = setup(Ok(Some(invalid)), false).await;

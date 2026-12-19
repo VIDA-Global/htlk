@@ -625,7 +625,8 @@ sequenceDiagram
 
 An optional trusted processing provider MUST reserve durable capacity for
 the exact run, owner and fence before each worker recovery or execution step.
-Metered launches require a single pure step per slice. A parked wait holds
+This includes validation when a host command wakes a parked run, but never
+read-only receipt reconciliation. Metered launches require a single pure step per slice. A parked wait holds
 no grant. A successor or resumed run MUST obtain a fresh reservation. The
 provider owns atomic ownership checks, idempotent accounting and recovery
 of missing or uncertain settlements. Refusal with no grant confirms exhaustion;
