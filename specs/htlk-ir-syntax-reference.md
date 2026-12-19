@@ -183,6 +183,7 @@ Every primitive operation produces one output named `value`. A composite node ha
 | `fetch(mcp.prompt(server, name))` | Derived `arguments` record of string prompt parameters | `McpPromptResult` |
 | `use(task_name)` | Referenced task's inputs | Referenced task's outputs |
 | `wait(T)` | One `request: json` | `value: T` |
+| `inspect.name()` | Fixed by the inspection query below | One protected `value` |
 | `loop { ... }` | Declared loop inputs | Declared loop outputs |
 
 `server`, tool/prompt names, URIs, templates, manifest version/digest, and wait topics are string literals. Task and prompt references are statically resolved declaration names. No operation name is computed from an input.
@@ -234,6 +235,40 @@ The language recognizes exactly these limit fields:
 | `max_concurrency` | Positive limit on concurrent descendant MCP dispatches. |
 
 Compiler/deployment policy provides finite defaults for time and evaluator limits. A graph can only narrow ceilings. Specifying unsupported hard token/cost enforcement is an error; mere best-effort usage reports do not enforce a hard budget. Loop `max_iterations` is always explicit.
+
+### Native inspection
+
+`inspect` is a node operation namespace, never an expression. Only
+`inspect.open_snapshot(caller)` accepts a selector in parentheses; it removes
+the `run_id` port. All other arguments come from ordinary edges. The following
+inventory is closed. `?` denotes an optional input. Page operations also accept
+`page_size?: integer` and `cursor?: bytes`, except changes which uses `after`
+instead of `cursor`. Omitted page size requests one candidate.
+
+| Name | Inputs | Value |
+|---|---|---|
+| `list_runs` | `run_id?`, `status?`, `fingerprint?`, `since_ms?`, `until_ms?` | page of run summaries |
+| `open_snapshot` | `run_id` (unless caller), `at?` | snapshot |
+| `refresh_snapshot` | `snapshot` | snapshot |
+| `list_entities` | `snapshot`, `kind` | page of entities |
+| `inspect_entity` | `snapshot`, `reference` | entity |
+| `select` | `snapshot`, `entity` | entity |
+| `follow_relations` | `snapshot`, `reference`, `relation` | page of relations |
+| `read_history` | `snapshot`, `reference?` | page of events |
+| `read_changes` | `after?`, `through?` | change page |
+| `resolve_reference` | `reference` | snapshot and entity |
+| `read_content` | `snapshot`, `reference`, `kind`, `max_bytes` | selected content |
+| `read_original_artifact` | `snapshot`, `reference`, `max_bytes` | verified original content |
+
+Positions (`at`, `through`) are records with `namespace: string` and
+`number: integer`. A snapshot has `run_id: string` and `position`. References,
+query cursors and change offsets are distinct Inspector token encodings in
+`bytes`. Times and positive byte bounds are integers. Other scalar filters and
+selectors are strings. An entity selector is a closed record with `kind` and
+the corresponding identity fields. A page has `position`, `items` and optional
+`next`; a change page always returns `next`. Content has `availability` and only
+available content includes `data: bytes` and original protection. Payload data
+uses canonical CBOR; original byte reads preserve the exact stored encoding.
 
 ## 6. Ports, edges, and guards
 
@@ -410,7 +445,8 @@ operation = "eval", "(", port_type, ",", expression, ")"
           | "read", "(", resource_ref, ")"
           | "fetch", "(", prompt_ref, ")"
           | "use", "(", qualified_name, ")"
-          | "wait", "(", value_type, ")" ;
+          | "wait", "(", value_type, ")"
+          | "inspect", ".", identifier, "(", [ "caller" ], ")" ;
 tool_ref = "mcp.tool", "(", string, ",", string, ")" ;
 resource_ref = ( "mcp.resource" | "mcp.template" ), "(", string, ",", string, ")" ;
 prompt_ref = "mcp.prompt", "(", string, ",", string, ")" ;

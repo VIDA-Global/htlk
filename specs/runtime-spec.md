@@ -908,9 +908,32 @@ an optional committed upper bound. It identifies changed run/record entities at 
 actual commit boundary. Feed reads and outbox acknowledgments MUST NOT consume another
 consumer's changes. Live change offsets are not frozen query continuations: absent an
 explicit upper bound, each read captures a new one. Denied entries still advance the
-consumer past examined candidates under current policy. Inspection adds no native
-executable operations; MCP hosting and transport belong to an embedding application
-such as the separate `htlk-mcp` project, not this workspace.
+consumer past examined candidates under current policy.
+
+#### Workflow observations
+
+An `inspect` node MUST use the runtime store and public Inspector under an
+explicit application grant. The executing lease supplies the caller run even
+in nested scopes and after recovery. Position resolution is part of historical
+selection, never a separate source of authority. The host MUST classify the
+entire observation, including omissions, continuations and errors, before any
+query. Combine that classification with input, control and selected source
+labels before ordinary output and destination checks. Missing authority or
+classification fails closed. Missing and denied targets MUST be indistinguishable
+without discovery. Expired, not-retained and too-large content are normal
+unavailable results; corruption and invalid requests are failures.
+
+One operation performs at most one bounded page or selection under the current
+processing reservation. Preparation, read, conversion and fenced publication
+are work in that slice. Host, Inspector, codec and node ceilings all apply.
+Self reads see only committed facts preceding acceptance, without acquiring
+another owner. No target transaction spans acceptance. The normal invocation
+outcome and artifact commit is the acceptance point. Before commit, recovery
+may repeat an authorized read with the same frozen arguments, including any
+explicit pin and bounds; an unpinned read can observe newer facts. After commit,
+including lost acknowledgment, replay MUST use accepted evidence, never read
+the target again. Viewer authorization still applies. No MCP attempt, retry,
+subscription, retention root or new private storage format is implied.
 
 ## 16. Stable failures
 
