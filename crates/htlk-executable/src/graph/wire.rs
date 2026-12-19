@@ -677,7 +677,7 @@ fn ordered<'a>(
 
 fn validate_node(f: &NodeFields, limits: &Limits) -> Result<(), GraphRecordError> {
     if let Operation::Inspect(query) = f.operation {
-        let (inputs, outputs) = query.ports(limits)?;
+        let (inputs, outputs) = query.expected_ports(&f.outputs, limits)?;
         if inputs != f.inputs || outputs != f.outputs {
             return Err(GraphRecordError::InvalidPorts("inspection interface"));
         }

@@ -285,7 +285,10 @@ The canonical executable is a closed typed record defined by [htlk-executable.cd
 | `wait(T)` | `["wait", topic, timeout_ms]` |
 | `inspect.name()` | `["inspect", name]`; `open_snapshot(caller)` uses `open_caller` |
 
-Inspection names are closed by the language inventory. `open_caller` is wire-only.
+Inspection names are closed by the language inventory. `open_caller` and
+`read_artifact` are wire-only. The latter represents `inspect.read_content(T)`;
+its required `value` output has an optional `data` field declaring T. Admission
+validates T in value context and reconstructs the complete interface from it.
 Compiler and executable admission MUST derive and compare exact ports, including
 presence. The analyzer treats these as distinct runtime observations with normal
 guard, contract, dependency and limit checks. Neither evaluation, merging nor

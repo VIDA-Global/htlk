@@ -187,6 +187,9 @@ async fn workflow_artifact_content_requires_current_grant_and_accumulates_source
         &Value::Bytes(b"\x70cross-run secret".to_vec())
     );
     assert_eq!(protection.as_slice(), ["reader", "source-secret"]);
+    let (decoded, labels) = r.query(Q::ReadArtifact, &args).await.unwrap();
+    assert_eq!(get(&decoded, "data"), &text("cross-run secret"));
+    assert_eq!(labels, protection);
     args.push(("kind", text("artifact_value")));
     assert_eq!(r.read(Q::ReadContent, &args).await, original);
     args[2].1 = Value::Integer(16);

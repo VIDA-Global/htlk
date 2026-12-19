@@ -51,7 +51,7 @@ operation = "eval", "(", port_type, ",", expression, ")"
           | "fetch", "(", prompt_ref, ")"
           | "use", "(", qualified_name, ")"
           | "wait", "(", value_type, ")"
-          | "inspect", ".", identifier, "(", [ "caller" ], ")" ;
+          | "inspect", ".", identifier, "(", [ "caller" | value_type ], ")" ;
 tool_ref = "mcp.tool", "(", string, ",", string, ")" ;
 resource_ref = ( "mcp.resource" | "mcp.template" ), "(", string, ",", string, ")" ;
 prompt_ref = "mcp.prompt", "(", string, ",", string, ")" ;

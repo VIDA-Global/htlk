@@ -69,7 +69,7 @@ impl Read<'_> {
             Query::ListRuns => self.runs().await,
             Query::ReadChanges => self.changes().await,
             Query::ResolveReference => self.resolve().await,
-            Query::ReadContent => self.content().await,
+            Query::ReadContent | Query::ReadArtifact => self.content(query).await,
             Query::ReadOriginalArtifact => self.original().await,
             _ => self.pinned(query).await,
         }
@@ -199,7 +199,7 @@ impl Read<'_> {
         match s.read_original_artifact(c, &pin, &reference, bound).await? {
             OriginalArtifactResult::Unavailable(reason) => output::unavailable(reason),
             OriginalArtifactResult::Available(a) => {
-                self.available(a.bytes().to_vec(), &a.protection)
+                self.available(Value::Bytes(a.bytes), &a.protection)
             },
         }
     }
@@ -212,27 +212,34 @@ impl Read<'_> {
         })
     }
 
-    async fn content(&mut self) -> Result<Value> {
+    async fn content(&mut self, query: Query) -> Result<Value> {
         let (s, c) = (self.service, self.context);
         let bound = self.byte_bound()?;
         let reference = self.reference()?;
-        let kind = self.content_kind()?;
+        let kind = if query == Query::ReadArtifact {
+            ContentKind::ArtifactValue
+        } else {
+            self.content_kind()?
+        };
         let pin = self.pin().await?;
         match s.read_content(c, &pin, &reference, kind, bound).await? {
             ContentResult::Unavailable(reason) => output::unavailable(reason),
-            ContentResult::Available(content) => self.payload(*content),
+            ContentResult::Available(content) => self.payload(*content, query),
         }
     }
 
-    fn payload(&mut self, content: ProtectedContent) -> Result<Value> {
+    fn payload(&mut self, content: ProtectedContent, query: Query) -> Result<Value> {
         let value = match content.value {
             ContentValue::Run(r) => tokens::header_value(&r),
             ContentValue::Definition(v) => v,
             ContentValue::Record(r) => tokens::record_value(&r),
             ContentValue::Event(e) => tokens::event_value(&e),
+            ContentValue::Artifact(a) if query == Query::ReadArtifact => {
+                return self.available(a.value, &content.protection);
+            },
             ContentValue::Artifact(a) => a.value,
         };
         let data = cbor::encode(&value, self.limits).map_err(|_| InspectionError::Limit)?;
-        self.available(data, &content.protection)
+        self.available(Value::Bytes(data), &content.protection)
     }
 }

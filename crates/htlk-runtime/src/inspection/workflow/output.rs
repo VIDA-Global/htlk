@@ -92,10 +92,10 @@ impl Read<'_> {
             .map_err(|_| InspectionError::Limit)
     }
 
-    pub(super) fn available(&mut self, data: Vec<u8>, protection: &Protection) -> Result<Value> {
+    pub(super) fn available(&mut self, data: Value, protection: &Protection) -> Result<Value> {
         object(vec![
             ("availability", text("available")),
-            ("data", Value::Bytes(data)),
+            ("data", data),
             ("protection", self.protected(protection)?),
         ])
     }

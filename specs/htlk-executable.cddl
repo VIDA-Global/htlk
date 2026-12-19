@@ -126,7 +126,7 @@ operation = ["eval", expression]
           / ["inspect", inspection_name]
 inspection_name = "list_runs" / "open_snapshot" / "open_caller" / "refresh_snapshot"
                 / "list_entities" / "inspect_entity" / "select" / "follow_relations"
-                / "read_content" / "read_original_artifact" / "read_history"
+                / "read_content" / "read_artifact" / "read_original_artifact" / "read_history"
                 / "read_changes" / "resolve_reference"
 
 edge = {

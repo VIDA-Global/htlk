@@ -73,7 +73,11 @@ and the current processing grant.
 ## Content, failures and replay
 
 `read_content` takes `kind = "payload"` or `"artifact_value"`. Available
-`data` is canonical CBOR in a native byte string. `read_original_artifact`
+`data` is canonical CBOR in a native byte string. To use the decoded value
+directly, write e.g. `selected = inspect.read_content(integer)` and omit the
+`kind` edge. This form requires `ReadArtifact` operation permission and
+`ArtifactValue` access. The annotation checks the result without converting it.
+`read_original_artifact`
 returns unchanged bytes after expiry, length, storage digest, canonical
 decoding and typed digest checks. The `protection` field carries canonical
 labels and optional artifact metadata. A snapshot does not extend retention.

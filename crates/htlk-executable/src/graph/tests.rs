@@ -55,6 +55,21 @@ const QUERIES: &[(&str, Q, &str, &str)] = &[
 ];
 
 #[test]
+fn decoded_artifacts_require_an_explicit_optional_payload_field() {
+    let l = Limits::default();
+    let mut fields = NodeFields::new("read".parse().unwrap(), Operation::Inspect(Q::ReadArtifact));
+    (fields.inputs, fields.outputs) =
+        Q::artifact_ports(ValueType::builtin(BuiltinType::Integer), &l).unwrap();
+    let node = Node::new(fields.clone(), &l).unwrap();
+    assert_eq!(Node::decode(&node.encode(&l).unwrap(), &l).unwrap(), node);
+    fields.outputs = Q::OpenCaller.ports(&l).unwrap().1;
+    assert!(Node::new(fields.clone(), &l).is_err());
+    fields.outputs = PortTable::default();
+    assert!(Node::new(fields, &l).is_err());
+    assert!(Q::ReadArtifact.ports(&l).is_err());
+}
+
+#[test]
 fn inspection_wire_contracts_distinguish_selector_presence_and_pagination_domains() {
     let l = Limits::default();
     for &(name, query, required, optional) in QUERIES {

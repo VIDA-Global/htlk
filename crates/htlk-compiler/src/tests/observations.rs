@@ -1,6 +1,21 @@
 use super::*;
 
 #[test]
+fn bad_inspection_names_locate_the_method_not_the_parenthesis() {
+    let (compiler, _) = compiler();
+    for name in ["not_a_query", "open_caller", "read_artifact"] {
+        let source = MAIN.replace("nodes{}", &format!("nodes{{pin=inspect.{name}()}}"));
+        let error = compiler
+            .compile_source(&source, &MCPCatalogInputs::empty())
+            .unwrap_err();
+        let DiagnosticLocation::SourceSpan(span) = &error.diagnostics[0].location else {
+            panic!()
+        };
+        assert_eq!(&source[span.start_byte..span.end_byte], name);
+    }
+}
+
+#[test]
 fn caller_is_static_and_cannot_be_combined_with_explicit_identity() {
     let (compiler, _) = compiler();
     let source = r#"ir_version="0.1"

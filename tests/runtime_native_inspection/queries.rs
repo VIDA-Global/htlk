@@ -134,6 +134,44 @@ async fn artifact(host: &Host, run: &RunId) -> (Value, Value) {
 }
 
 #[test]
+fn typed_read_checks_artifact_without_json_round_trip_or_coercion() {
+    let source = r#"ir_version="0.1"
+        graph inspection.typed {
+            inputs={pin=record {run_id=string,position=record {namespace=string,number=integer}},reference=bytes}
+            outputs={result=record {availability=string,data=optional(integer)}}
+            nodes{read=inspect.read_content(integer) size=eval(integer,9)}
+            edges{
+                edge pin{from=inputs.pin to=read.inputs.snapshot}
+                edge reference{from=inputs.reference to=read.inputs.reference}
+                edge bound{from=size.outputs.value to=read.inputs.max_bytes}
+                edge result{from=read.outputs.value to=outputs.result}
+            }
+        }"#;
+    actix::System::new().block_on(async {
+        let host = Host::new(true).await;
+        let engine = host.launch();
+        let run = host
+            .execute(PRODUCER, &[], "producer", RunStatus::Succeeded)
+            .await;
+        let (pin, reference) = artifact(&host, &run).await;
+        let args = [("pin", pin), ("reference", reference)];
+        let read = host
+            .execute(source, &args, "typed", RunStatus::Succeeded)
+            .await;
+        assert_eq!(
+            field(&host.output(&read, "result").await, "data"),
+            &Value::Integer(9_007_199_254_740_993)
+        );
+        let wrong = source
+            .replace("optional(integer)", "optional(float)")
+            .replace("read_content(integer)", "read_content(float)");
+        host.execute(&wrong, &args, "mismatch", RunStatus::Failed)
+            .await;
+        engine.shutdown_and_confirm().await;
+    });
+}
+
+#[test]
 fn original_bytes_and_provenance_obey_separate_current_grants() {
     actix::System::new().block_on(async {
         let host = Host::new(true).await;

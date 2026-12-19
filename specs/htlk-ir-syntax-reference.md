@@ -240,7 +240,9 @@ Compiler/deployment policy provides finite defaults for time and evaluator limit
 
 `inspect` is a node operation namespace, never an expression. Only
 `inspect.open_snapshot(caller)` accepts a selector in parentheses; it removes
-the `run_id` port. All other arguments come from ordinary edges. The following
+the `run_id` port. `inspect.read_content(T)` selects an artifact value and
+checks its native representation against T without coercion. All other
+arguments come from ordinary edges. The following
 inventory is closed. `?` denotes an optional input. Page operations also accept
 `page_size?: integer` and `cursor?: bytes`, except changes which uses `after`
 instead of `cursor`. Omitted page size requests one candidate.
@@ -258,6 +260,7 @@ instead of `cursor`. Omitted page size requests one candidate.
 | `read_changes` | `after?`, `through?` | change page |
 | `resolve_reference` | `reference` | snapshot and entity |
 | `read_content` | `snapshot`, `reference`, `kind`, `max_bytes` | selected content |
+| `read_content(T)` | `snapshot`, `reference`, `max_bytes` | selected artifact with optional `data: T` |
 | `read_original_artifact` | `snapshot`, `reference`, `max_bytes` | verified original content |
 
 Positions (`at`, `through`) are records with `namespace: string` and
@@ -267,8 +270,9 @@ query cursors and change offsets are distinct Inspector token encodings in
 selectors are strings. An entity selector is a closed record with `kind` and
 the corresponding identity fields. A page has `position`, `items` and optional
 `next`; a change page always returns `next`. Content has `availability` and only
-available content includes `data: bytes` and original protection. Payload data
-uses canonical CBOR; original byte reads preserve the exact stored encoding.
+available content includes `data` and original protection. Without an annotation,
+`data: bytes` uses canonical CBOR; original byte reads preserve the exact stored
+encoding. An incompatible annotation fails ordinary output validation.
 
 ## 6. Ports, edges, and guards
 
@@ -446,7 +450,7 @@ operation = "eval", "(", port_type, ",", expression, ")"
           | "fetch", "(", prompt_ref, ")"
           | "use", "(", qualified_name, ")"
           | "wait", "(", value_type, ")"
-          | "inspect", ".", identifier, "(", [ "caller" ], ")" ;
+          | "inspect", ".", identifier, "(", [ "caller" | value_type ], ")" ;
 tool_ref = "mcp.tool", "(", string, ",", string, ")" ;
 resource_ref = ( "mcp.resource" | "mcp.template" ), "(", string, ",", string, ")" ;
 prompt_ref = "mcp.prompt", "(", string, ",", string, ")" ;

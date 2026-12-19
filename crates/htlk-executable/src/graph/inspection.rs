@@ -23,6 +23,8 @@ pub enum InspectionQuery {
     FollowRelations,
     /// Obtain explicitly authorized payload or artifact content.
     ReadContent,
+    /// Read a decoded artifact with the node's declared result type.
+    ReadArtifact,
     /// Obtain verified stored artifact bytes.
     ReadOriginalArtifact,
     /// Read one pinned history page.
@@ -47,6 +49,7 @@ impl InspectionQuery {
         (Self::InspectEntity, "inspect_entity"),
         (Self::FollowRelations, "follow_relations"),
         (Self::ReadContent, "read_content"),
+        (Self::ReadArtifact, "read_artifact"),
         (Self::ReadOriginalArtifact, "read_original_artifact"),
         (Self::ReadHistory, "read_history"),
         (Self::ReadChanges, "read_changes"),
@@ -73,14 +76,50 @@ impl InspectionQuery {
     /// Derives exact input and output port tables without runtime state.
     ///
     /// # Errors
-    /// Returns a graph error if the contract exceeds codec limits.
+    /// Returns a graph error if the contract exceeds codec limits or a decoded
+    /// artifact needs an explicit type via [`Self::artifact_ports`].
     pub fn ports(self, limits: &Limits) -> Result<(PortTable, PortTable)> {
         let contract = Contract(limits);
         let (inputs, output) = contract.query(self)?;
-        Ok((
-            contract.table(inputs)?,
-            contract.table(vec![("value", output)])?,
-        ))
+        contract.ports(inputs, output)
+    }
+
+    /// Derives the ports of `inspect.read_content(T)` for the checked value T.
+    /// A type annotation cannot change the stored artifact or grant access.
+    ///
+    /// # Errors
+    /// Returns invalid value types or codec/resource failures.
+    pub fn artifact_ports(data: ValueType, limits: &Limits) -> Result<(PortTable, PortTable)> {
+        let contract = Contract(limits);
+        let (inputs, output) = contract.content(Self::ReadArtifact, required(data))?;
+        contract.ports(inputs, output)
+    }
+
+    pub(super) fn expected_ports(
+        self,
+        outputs: &PortTable,
+        limits: &Limits,
+    ) -> Result<(PortTable, PortTable)> {
+        if self != Self::ReadArtifact {
+            return self.ports(limits);
+        }
+        let invalid = GraphRecordError::InvalidPorts("typed inspection result");
+        let Some(ValueTypeKind::Record(fields)) =
+            outputs.get("value").map(|p| p.value_type().kind())
+        else {
+            return Err(invalid);
+        };
+        let (_, data) = fields
+            .iter()
+            .find(|(name, _)| name == "data")
+            .ok_or(invalid)?;
+        Self::artifact_ports(data.value_type().clone(), limits)
+    }
+}
+
+impl Contract<'_> {
+    fn ports(&self, inputs: Fields, output: Port) -> Result<(PortTable, PortTable)> {
+        Ok((self.table(inputs)?, self.table(vec![("value", output)])?))
     }
 }
 
@@ -181,7 +220,8 @@ impl Contract<'_> {
             Q::OpenCaller => (vec![at], snapshot),
             Q::OpenSnapshot => (vec![("run_id", string()), at], snapshot),
             Q::RefreshSnapshot => (vec![("snapshot", snapshot.clone())], snapshot),
-            Q::ReadContent | Q::ReadOriginalArtifact => return self.content(q),
+            Q::ReadContent | Q::ReadOriginalArtifact => return self.content(q, bytes()),
+            Q::ReadArtifact => return Err(GraphRecordError::InvalidPorts("missing artifact type")),
             _ => return self.navigation(q),
         })
     }
@@ -201,7 +241,7 @@ impl Contract<'_> {
         })
     }
 
-    fn content(&self, q: InspectionQuery) -> Result<(Fields, Port)> {
+    fn content(&self, q: InspectionQuery, data: Port) -> Result<(Fields, Port)> {
         let pin = ("snapshot", self.snapshot()?);
         let reference = ("reference", bytes());
         let mut inputs = vec![pin, reference, ("max_bytes", integer())];
@@ -212,7 +252,7 @@ impl Contract<'_> {
             inputs,
             self.record(vec![
                 ("availability", string()),
-                ("data", optional(bytes())),
+                ("data", optional(data)),
                 ("protection", optional(bytes())),
             ])?,
         ))
