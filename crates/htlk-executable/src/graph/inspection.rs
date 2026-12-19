@@ -175,43 +175,53 @@ impl Contract<'_> {
 
     fn query(&self, q: InspectionQuery) -> Result<(Fields, Port)> {
         use InspectionQuery as Q;
+        let snapshot = self.snapshot()?;
+        let at = ("at", optional(self.position()?));
+        Ok(match q {
+            Q::OpenCaller => (vec![at], snapshot),
+            Q::OpenSnapshot => (vec![("run_id", string()), at], snapshot),
+            Q::RefreshSnapshot => (vec![("snapshot", snapshot.clone())], snapshot),
+            Q::ReadContent | Q::ReadOriginalArtifact => return self.content(q),
+            _ => return self.navigation(q),
+        })
+    }
+
+    fn navigation(&self, q: InspectionQuery) -> Result<(Fields, Port)> {
+        use InspectionQuery as Q;
         let pin = ("snapshot", self.snapshot()?);
         let reference = ("reference", bytes());
         Ok(match q {
-            Q::OpenCaller => (vec![("at", optional(self.position()?))], self.snapshot()?),
-            Q::OpenSnapshot => (
-                vec![("run_id", string()), ("at", optional(self.position()?))],
-                self.snapshot()?,
-            ),
-            Q::RefreshSnapshot => (vec![pin], self.snapshot()?),
             Q::Select => (vec![pin, ("entity", self.selector()?)], self.entity()?),
             Q::InspectEntity => (vec![pin, reference], self.entity()?),
             Q::ResolveReference => (
                 vec![reference],
                 self.record(vec![pin, ("entity", self.entity()?)])?,
             ),
-            Q::ReadContent | Q::ReadOriginalArtifact => {
-                let mut inputs = vec![pin, reference, ("max_bytes", integer())];
-                if q == Q::ReadContent {
-                    inputs.push(("kind", string()));
-                }
-                (
-                    inputs,
-                    self.record(vec![
-                        ("availability", string()),
-                        ("data", optional(bytes())),
-                        ("protection", optional(bytes())),
-                    ])?,
-                )
-            },
-            _ => self.page(q)?,
+            _ => return self.page(q),
         })
     }
 
-    fn page(&self, q: InspectionQuery) -> Result<(Fields, Port)> {
+    fn content(&self, q: InspectionQuery) -> Result<(Fields, Port)> {
+        let pin = ("snapshot", self.snapshot()?);
+        let reference = ("reference", bytes());
+        let mut inputs = vec![pin, reference, ("max_bytes", integer())];
+        if q == InspectionQuery::ReadContent {
+            inputs.push(("kind", string()));
+        }
+        Ok((
+            inputs,
+            self.record(vec![
+                ("availability", string()),
+                ("data", optional(bytes())),
+                ("protection", optional(bytes())),
+            ])?,
+        ))
+    }
+
+    fn page_item(&self, q: InspectionQuery) -> Result<(Fields, Port)> {
         use InspectionQuery as Q;
         let pin = ("snapshot", self.snapshot()?);
-        let (mut inputs, item) = match q {
+        Ok(match q {
             Q::ListRuns => (
                 vec![
                     ("run_id", optional(string())),
@@ -235,6 +245,14 @@ impl Contract<'_> {
                     ("relation", string()),
                 ])?,
             ),
+            _ => return self.journal_item(q),
+        })
+    }
+
+    fn journal_item(&self, q: InspectionQuery) -> Result<(Fields, Port)> {
+        use InspectionQuery as Q;
+        let pin = ("snapshot", self.snapshot()?);
+        Ok(match q {
             Q::ReadHistory => (
                 vec![pin, ("reference", optional(bytes()))],
                 self.record(vec![
@@ -255,8 +273,12 @@ impl Contract<'_> {
                 ])?,
             ),
             _ => return Err(GraphRecordError::UnknownOperation),
-        };
-        let changes = q == Q::ReadChanges;
+        })
+    }
+
+    fn page(&self, q: InspectionQuery) -> Result<(Fields, Port)> {
+        let (mut inputs, item) = self.page_item(q)?;
+        let changes = q == InspectionQuery::ReadChanges;
         inputs.push(("page_size", optional(integer())));
         inputs.push((
             if changes {

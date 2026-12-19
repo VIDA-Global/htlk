@@ -385,35 +385,36 @@ pub(super) fn relation_query(
     )
 }
 
-fn relation_name(kind: RelationKind) -> Result<&'static str> {
-    // Explicit versioned spellings, independent of Rust discriminant assignment.
-    const NAMES: &[(RelationKind, &str)] = &[
-        (RelationKind::AuthoredChild, "authored_child"),
-        (
-            RelationKind::AuthoredDataflow(DataflowEnd::Source),
-            "authored_source",
-        ),
-        (
-            RelationKind::AuthoredDataflow(DataflowEnd::Destination),
-            "authored_destination",
-        ),
-        (RelationKind::ExecutionParent, "execution_parent"),
-        (RelationKind::WaitRequest, "wait_request"),
-        (RelationKind::Bindings, "bindings"),
-        (RelationKind::OriginExecutable, "origin_executable"),
-        (RelationKind::DefinitionUse, "definition_use"),
-        (RelationKind::ExecutionChild, "execution_child"),
-        (RelationKind::InstanceOf, "instance_of"),
-        (RelationKind::Attempts, "attempts"),
-        (RelationKind::Waits, "waits"),
-        (RelationKind::Produces, "produces"),
-        (RelationKind::SelectedArtifact, "selected_artifact"),
-        (RelationKind::SelectedEdge, "selected_edge"),
-        (RelationKind::Causes, "causes"),
-        (RelationKind::Provenance, "provenance"),
-        (RelationKind::Reuses, "reuses"),
-    ];
-    NAMES
+// Explicit versioned spellings, independent of Rust discriminant assignment.
+pub(super) const RELATIONS: &[(RelationKind, &str)] = &[
+    (RelationKind::AuthoredChild, "authored_child"),
+    (
+        RelationKind::AuthoredDataflow(DataflowEnd::Source),
+        "authored_source",
+    ),
+    (
+        RelationKind::AuthoredDataflow(DataflowEnd::Destination),
+        "authored_destination",
+    ),
+    (RelationKind::ExecutionParent, "execution_parent"),
+    (RelationKind::WaitRequest, "wait_request"),
+    (RelationKind::Bindings, "bindings"),
+    (RelationKind::OriginExecutable, "origin_executable"),
+    (RelationKind::DefinitionUse, "definition_use"),
+    (RelationKind::ExecutionChild, "execution_child"),
+    (RelationKind::InstanceOf, "instance_of"),
+    (RelationKind::Attempts, "attempts"),
+    (RelationKind::Waits, "waits"),
+    (RelationKind::Produces, "produces"),
+    (RelationKind::SelectedArtifact, "selected_artifact"),
+    (RelationKind::SelectedEdge, "selected_edge"),
+    (RelationKind::Causes, "causes"),
+    (RelationKind::Provenance, "provenance"),
+    (RelationKind::Reuses, "reuses"),
+];
+
+pub(super) fn relation_name(kind: RelationKind) -> Result<&'static str> {
+    RELATIONS
         .iter()
         .find_map(|(relation, name)| (*relation == kind).then_some(*name))
         .ok_or(InspectionError::InvalidRequest)
@@ -463,7 +464,7 @@ pub(super) fn event_value(e: &JournalEntry) -> Value {
     ])
 }
 
-fn event_name(e: JournalEvent) -> &'static str {
+pub(super) fn event_name(e: JournalEvent) -> &'static str {
     match e {
         JournalEvent::ArtifactExpired => "artifact_expired",
         JournalEvent::TerminalReceipt => "terminal_receipt",
@@ -495,7 +496,7 @@ pub(super) fn run_summary_value(reference: &Reference, status: RunStatus) -> Val
     array(vec![reference_value(reference), text(status.as_str())])
 }
 
-fn protection_value(p: &Protection, limits: &Limits) -> Result<Value> {
+pub(super) fn protection_value(p: &Protection, limits: &Limits) -> Result<Value> {
     Ok(array(vec![
         p.labels
             .to_value(limits)

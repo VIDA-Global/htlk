@@ -43,6 +43,7 @@ mod history;
 mod navigation;
 mod pages;
 mod tokens;
+pub(crate) mod workflow;
 
 /// Trusted host identity and optional executing run. Never populate this from
 /// untrusted inspection arguments. A caller run enables [`RunSelector::Caller`]
@@ -291,6 +292,20 @@ pub struct DiscoveryTarget<'a> {
 /// Hooks must be safe to call repeatedly and must not infer a grant from possession
 /// of a reference. Discovery denial omits candidates from pages.
 pub trait InspectionPolicy: Send + Sync {
+    /// Authorizes one workflow query and classifies **all** possible observations,
+    /// including filtered candidates, metadata, timing-independent failures and
+    /// empty pages. Supply a conservative nonempty label set covering the entire
+    /// permitted domain or return `None` to deny. This synchronous hook must be
+    /// bounded and nonblocking. It does not substitute for individual grants.
+    /// Direct Rust reads never invoke this workflow-only hook.
+    fn workflow_labels(
+        &self,
+        _context: &InspectionContext,
+        _query: htlk_executable::InspectionQuery,
+    ) -> Option<SecurityLabels> {
+        None
+    }
+
     /// Permit disclosure that the selected run/entity exists.
     fn discover(&self, context: &InspectionContext, target: &DiscoveryTarget<'_>) -> bool;
 

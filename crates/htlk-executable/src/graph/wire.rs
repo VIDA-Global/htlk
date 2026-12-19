@@ -500,12 +500,16 @@ pub(super) fn parse_operation(v: &Value, l: &Limits) -> Result<Operation, GraphR
         "scope" => digest(&v[1]).map(Operation::Scope),
         "mcp" => parse_mcp(v, l),
         "wait" => parse_wait(v),
-        "inspect" => InspectionQuery::parse(text(&v[1], "inspection name")?)
-            .map(Operation::Inspect)
-            .ok_or(GraphRecordError::UnknownOperation),
+        "inspect" => parse_inspection(&v[1]),
         "loop" => parse_loop(v, l),
         _ => Err(GraphRecordError::UnknownOperation),
     }
+}
+
+fn parse_inspection(name: &Value) -> Result<Operation, GraphRecordError> {
+    InspectionQuery::parse(text(name, "inspection name")?)
+        .map(Operation::Inspect)
+        .ok_or(GraphRecordError::UnknownOperation)
 }
 
 fn operation_tag(v: &[Value]) -> Result<&str, GraphRecordError> {

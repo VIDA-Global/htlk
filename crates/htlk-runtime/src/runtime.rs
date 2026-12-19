@@ -439,6 +439,7 @@ pub struct Runtime {
     cache: Mutex<BTreeMap<Digest, Arc<VerifiedExecutable<'static>>>>,
     pub(crate) execution: Mutex<Option<actix::WeakAddr<crate::execution::Supervisor>>>,
     pub(crate) processing: Option<Arc<dyn crate::execution::ProcessingBudget>>,
+    pub(crate) inspection: Option<crate::Inspector>,
     pub(crate) mcp: Option<Arc<dyn crate::mcp::McpAdapter>>,
     pub(crate) mcp_control: crate::mcp::control::McpControl,
     // Rebuildable scheduler observation: valid only at this exact journal sequence
@@ -514,6 +515,7 @@ impl Runtime {
             cache: Mutex::new(BTreeMap::new()),
             execution: Mutex::new(None),
             processing: None,
+            inspection: None,
             mcp: None,
             mcp_control: Default::default(),
             quiescent: Mutex::new(BTreeMap::new()),
@@ -531,6 +533,15 @@ impl Runtime {
     /// that an embedding transport must advertise to its callers.
     pub fn config(&self) -> &RuntimeConfig {
         &self.config
+    }
+
+    /// Enables native workflow observations against this runtime's own store.
+    /// Each invocation requires [`crate::InspectionPolicy::workflow_labels`]
+    /// and the usual independent Inspector decisions. Without this opt-in,
+    /// inspection nodes fail with `E_POLICY`. No worker or connection is opened.
+    pub fn with_inspection_policy(mut self, policy: Arc<dyn crate::InspectionPolicy>) -> Self {
+        self.inspection = Some(crate::Inspector::new(self.store.clone(), policy));
+        self
     }
 
     /// Selects a trusted bounded MCP adapter without loading code from executable
