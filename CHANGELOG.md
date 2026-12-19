@@ -8,6 +8,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Security
 
+- Reject nonfinal or contradictory stored host receipts before replay.
+
 - Reject empty MCP interaction identities during run recovery and require
   each history page to advance past the previous identity.
 - Reject checkpoint pages with repeated or non-advancing record IDs before

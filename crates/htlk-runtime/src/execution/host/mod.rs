@@ -160,6 +160,7 @@ pub(super) async fn recorded(
         .await
     {
         Ok(record) => {
+            validate_receipt(&record, command)?;
             if string(&record.payload, "request_digest")? != command.digest.to_string() {
                 return Err(RuntimeError::failure(FailureCode::IdempotencyConflict));
             }
@@ -168,6 +169,17 @@ pub(super) async fn recorded(
         Err(crate::store::StoreError::Missing) => Ok(None),
         Err(error) => Err(error.into()),
     }
+}
+
+fn validate_receipt(record: &StoredRecord, command: &Command) -> Result<(), RuntimeError> {
+    if !record.final_record
+        || string(&record.payload, "principal")? != command.context.principal()
+        || string(&record.payload, "method")? != command.method
+        || string(&record.payload, "target")? != command.target
+    {
+        return Err(err());
+    }
+    Ok(())
 }
 
 pub(super) fn receipt(

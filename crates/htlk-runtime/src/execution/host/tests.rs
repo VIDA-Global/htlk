@@ -37,10 +37,25 @@ async fn competing_host_replays_cannot_advance_the_journal_or_replace_an_accepte
     let submit = |value, key| reply(&runtime, &lease, &actor, wait, value, key);
     let execute = |command| apply(runtime.clone(), lease.clone(), command);
     let command = submit(false, "first");
+    let lookup = |key| runtime.reconcile_reply(&actor, wait, Value::Bool(false), key);
+    assert_eq!(lookup("first").await.unwrap(), None);
     let receipt = execute(command.clone()).await.unwrap();
     assert_eq!(string(&receipt, "disposition").unwrap(), "accepted");
     let header = runtime.store.run_header(lease.run_id()).await.unwrap();
     let notices = runtime.store.pending_outbox(1).await.unwrap();
+    assert_eq!(
+        lookup("first").await.unwrap(),
+        Some(ReplyReceipt::decode(wait, &receipt).unwrap())
+    );
+    let other = HostContext::new("another-principal".into(), &runtime.config.limits).unwrap();
+    assert_eq!(
+        runtime
+            .reconcile_reply(&other, wait, Value::Bool(false), "first")
+            .await
+            .unwrap(),
+        None
+    );
+    assert_eq!(lookup("second").await.unwrap(), None);
     assert_eq!(execute(command.clone()).await.unwrap(), receipt);
     let (saved, writes) = reply_writes(&runtime, &lease, &command, wait, &Value::Bool(false))
         .await
@@ -62,6 +77,46 @@ async fn competing_host_replays_cannot_advance_the_journal_or_replace_an_accepte
 }
 
 struct Deadline(i64);
+
+#[actix::test]
+async fn contradictory_retained_evidence_is_not_a_receipt() {
+    let (runtime, actor, lease, wait) = step::tests::waiting_run().await;
+    for field in ["principal", "method", "target", "response", "final"] {
+        let command = reply(&runtime, &lease, &actor, wait, true, field);
+        let response = object([("disposition", Value::Text("accepted".into()))]).unwrap();
+        let mut write = receipt(&runtime, &command, response).unwrap();
+        if field == "final" {
+            write.final_record = false;
+        } else {
+            let wrong = Value::Text("other".into());
+            let value = if field == "response" {
+                object([("disposition", wrong)]).unwrap()
+            } else {
+                wrong
+            };
+            write.payload = replace(&write.payload, [(field, value)]).unwrap();
+        }
+        step::commit(
+            &runtime,
+            &lease,
+            format!("contradiction:{field}"),
+            vec![write],
+            None,
+        )
+        .await
+        .unwrap();
+        let before = runtime.store.inspection_position().await.unwrap();
+        assert_eq!(
+            runtime
+                .reconcile_reply(&actor, wait, Value::Bool(true), field)
+                .await
+                .unwrap_err()
+                .code(),
+            FailureCode::Invariant
+        );
+        assert_eq!(runtime.store.inspection_position().await.unwrap(), before);
+    }
+}
 
 impl CoordinatorClock for Deadline {
     fn now_ms(&self) -> Result<i64, crate::failure::RuntimeFailure> {

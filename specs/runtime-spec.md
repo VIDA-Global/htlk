@@ -461,7 +461,9 @@ current authorization, action binding and key validation before receipt lookup.
 Only a retained receipt matching principal, method, wait, key and canonical
 request digest (including the approval decision) proves acceptance, even past
 expiry. A changed request under the same key conflicts. Storage or invalid
-receipt errors MUST propagate. Absence is not evidence of non-delivery. Never
+receipt errors MUST propagate. A nonfinal receipt or contradictory retained
+principal, method, target or disposition MUST fail closed. Absence is not
+evidence of non-delivery. Never
 infer success from resolved wait state, write, wake, acquire ownership or dispatch.
 
 A wait records a question or request and releases the worker instead of keeping a worker occupied until someone replies. **JSON** is a text-based format for named fields, lists, text, numbers, true/false, and null. `request: json` means the request is data representable in that format. The **topic** labels the kind of request for the host, and the **deadline** is the time after which a new reply is too late.
