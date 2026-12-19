@@ -1,8 +1,36 @@
 //! Independent wire and node contract tests for native inspection.
+use htlk_executable::cbor::Map;
 use htlk_executable::{
     InspectionQuery, Node, NodeFields, Operation, PortTable,
     cbor::{Limits, Value},
 };
+
+#[test]
+fn changing_only_the_wire_selector_cannot_supply_or_remove_target_authority() {
+    let limits = Limits::default();
+    let mut fields = NodeFields::new(
+        "pin".parse().unwrap(),
+        Operation::Inspect(InspectionQuery::OpenSnapshot),
+    );
+    (fields.inputs, fields.outputs) = InspectionQuery::OpenSnapshot.ports(&limits).unwrap();
+    assert!(fields.inputs.get("run_id").unwrap().required());
+    let node = Node::new(fields, &limits).unwrap();
+    let Value::Map(original) = node.to_value(&limits).unwrap() else {
+        panic!()
+    };
+    let forged = Map::try_from_entries(original.iter().map(|(key, value)| {
+        let value = match key {
+            "operation" => Value::Array(vec![
+                Value::Text("inspect".into()),
+                Value::Text("open_caller".into()),
+            ]),
+            _ => value.clone(),
+        };
+        (key.to_owned(), value)
+    }))
+    .unwrap();
+    assert!(Node::from_value(&Value::Map(forged), &limits).is_err());
+}
 
 #[test]
 fn inspection_discriminants_and_interfaces_are_closed() {
