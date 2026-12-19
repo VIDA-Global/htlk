@@ -408,7 +408,7 @@ pub(super) async fn cross_run_artifact_contract(store: &Store) {
     .await;
 }
 
-async fn publish(
+pub(super) async fn publish(
     store: &Store,
     admitted: &VerifiedExecutable<'_>,
     producer: &Run,

@@ -9,6 +9,7 @@ mod frames;
 mod guards;
 mod initialization;
 mod inspection;
+mod observations;
 mod outputs;
 mod replies;
 mod reservations;
