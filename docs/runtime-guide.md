@@ -286,6 +286,50 @@ both apply. Loop feedback and final-next checks persist across restart. See the
 
 ## Answer waits and approve actions
 
+The [typed input host](../tests/host_input_wait/contract.rs) runs a fixed,
+provider-free graph. Supply the prompt as `InputValue::Inline`, never as source.
+Save the authenticated context, graph fingerprint, typed inputs, limits, key
+and absolute deadline before `start_run_not_after`. After a lost acknowledgement,
+pass that same `RunStartRequest` and `Some(deadline)` to `reconcile_run_start`.
+Attach only the intended run with `ExecutionScope::Attached`.
+
+Match its fingerprint, root scope, invocation, wait ID, generation, purpose,
+topic and expiry against your saved request before displaying or answering it.
+Topics can recur across runs and generations. Authorize the caller independently.
+An ordinary string reply cannot approve an external action.
+
+For the original request bytes, select the artifact record on the owning run's
+snapshot, then call `inspector.read_original_artifact(&context, &pin,
+&selected.reference, max_bytes).await?`. Preserve the returned protection
+alongside `bytes()`. The host can explicitly set `with_original_artifact_limit`
+up to the codec ceiling. Old pins cannot defeat revocation, expiry or collection.
+Handle `TooLarge`, `Expired` and `NotRetained` separately.
+
+After losing a reply acknowledgement, call
+`runtime.reconcile_reply(&caller, wait_id, value, key).await?` with the original
+arguments. For approvals use `reconcile_approval` with the exact request digest
+and decision. These reads need no engine. `None` means there is no retained
+matching receipt; never infer either non-delivery or success from wait state.
+
+### Metering and handoff
+
+The example's `Meter` records the run, owner and fence for each grant. In a
+durable host, reserve atomically against current ownership and settle once by
+grant ID and original lease, including any overrun. Recover unsettled grants
+before granting further capacity. Return `Ok(None)` only for known exhaustion,
+and an error when accounting is uncertain. Install with
+`runtime.with_processing_budget(meter)` before sharing the runtime. Keep
+`pure_batch_steps` at one. Dormant waits hold no grant. Active time includes
+connection and dispatch; expiry prevents further work but cannot preempt
+synchronous code or retract a request already sent.
+
+Before relinquishing local execution, await `engine.shutdown_and_confirm()`.
+A timeout leaves termination unconfirmed; retry the wait. Close separately
+owned transports and storage separately and check distributed ownership before
+handoff. Recompile new native graphs after implementation changes. For historical
+execution use a compatible retained verifier; inspecting stored bytes never
+upgrades the executable identity.
+
 Input waits expose addressed requests with topic, request artifact, response type,
 deadline, and trusted authority/version. The topic helps routing. The frozen
 requester, current policy, authenticated responder, and wait ID govern acceptance.

@@ -29,6 +29,7 @@ pub(in crate::execution) async fn accept_node(
         parents,
     } = proposal;
     let origin = acceptance.origin(parents, &influence).await?;
+    processing::check()?;
     let prepared = match acceptance.prepare(values, origin).await? {
         Ok(prepared) => prepared,
         Err(code) => return finish_failure(runtime, lease, record, code, influence).await,

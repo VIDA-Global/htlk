@@ -38,6 +38,7 @@ use htlk_executable::{
 use std::{fmt, sync::Arc};
 
 mod content;
+pub use content::{OriginalArtifact, OriginalArtifactResult};
 mod history;
 mod navigation;
 mod pages;
@@ -580,6 +581,7 @@ type Result<T> = std::result::Result<T, InspectionError>;
 pub struct Inspector {
     store: Store,
     policy: Arc<dyn InspectionPolicy>,
+    original_bytes: usize,
 }
 
 struct Selected {
@@ -611,7 +613,12 @@ impl Inspector {
     /// Use the store's validated codec/page ceilings, additionally capping public
     /// candidate pages at 256 and selected content requests at 1 MiB by default.
     pub fn new(store: Store, policy: Arc<dyn InspectionPolicy>) -> Self {
-        Self { store, policy }
+        let original_bytes = store.options().inspection_content_bytes;
+        Self {
+            store,
+            policy,
+            original_bytes,
+        }
     }
 
     /// Resolve a transported store position, rejecting another store's namespace.

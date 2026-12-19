@@ -354,6 +354,46 @@ fn cancellation_closes_waits_and_expiry_is_not_an_approval_or_success() {
 }
 
 #[test]
+fn reconciliation_requires_the_exact_retained_command_and_never_advances_the_run() {
+    actix::System::new().block_on(async {
+        let (runtime, engine, clock, run, store) = setup().await;
+        let wait = open(&runtime, &run).await;
+        let alice = context("alice");
+        let answer = Value::Text("answer".into());
+        let lookup = |key| runtime.reconcile_reply(&alice, wait, answer.clone(), key);
+        assert_eq!(lookup("original").await.unwrap(), None);
+        let receipt = runtime
+            .submit_reply(&alice, wait, answer.clone(), "original")
+            .await
+            .unwrap();
+        assert_eq!(terminal(&runtime, &run).await, RunStatus::Succeeded);
+        engine.shutdown().await.unwrap();
+        clock.0.store(5000, Ordering::SeqCst);
+        let before = store.inspection_position().await.unwrap();
+        assert_eq!(lookup("original").await.unwrap(), Some(receipt));
+        assert_eq!(lookup("another").await.unwrap(), None);
+        assert_eq!(lookup("").await.unwrap_err().code(), FailureCode::Input);
+        assert_eq!(
+            runtime
+                .reconcile_reply(&alice, wait, Value::Text("other".into()), "original")
+                .await
+                .unwrap_err()
+                .code(),
+            FailureCode::IdempotencyConflict
+        );
+        assert_eq!(
+            runtime
+                .reconcile_reply(&context("bob"), wait, answer, "original")
+                .await
+                .unwrap_err()
+                .code(),
+            FailureCode::Policy
+        );
+        assert_eq!(store.inspection_position().await.unwrap(), before);
+    });
+}
+
+#[test]
 fn accepted_waits_return_the_same_disposition_under_fresh_keys_and_reject_changed_values() {
     actix::System::new().block_on(async {
         let (runtime, engine, clock, run, store) = setup().await;

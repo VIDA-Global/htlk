@@ -400,12 +400,17 @@ fn approval_generations_are_authenticated_and_old_allow_cannot_authorize_new_req
             approval: true,
             version: AtomicUsize::new(1),
         });
-        let store = SqliteStore::in_memory(StoreConfig::default())
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("htlk-approval-{nonce}.db"));
+        let store = SqliteStore::open(&path, StoreConfig::default())
             .await
             .unwrap();
         let runtime = Arc::new(
             Runtime::new(
-                store,
+                store.clone(),
                 Arc::new(registry),
                 policy.clone(),
                 RuntimeConfig::default(),
@@ -434,6 +439,8 @@ fn approval_generations_are_authenticated_and_old_allow_cannot_authorize_new_req
             .unwrap();
         let first = pending_approval(&runtime, &caller, &run.run_id, None).await;
         let digest = first.request_digest.unwrap();
+        let lookup = || runtime.reconcile_approval(&approver, first.wait_id, digest, true, "old");
+        assert_eq!(lookup().await.unwrap(), None);
         assert!(
             runtime
                 .submit_reply(&caller, first.wait_id, Value::Bool(true), "not-approval")
@@ -447,7 +454,7 @@ fn approval_generations_are_authenticated_and_old_allow_cannot_authorize_new_req
                 .is_err()
         );
         script.pause_discovery.store(true, Ordering::SeqCst);
-        runtime
+        let original = runtime
             .submit_approval(&approver, first.wait_id, digest, true, "old")
             .await
             .unwrap();
@@ -462,6 +469,10 @@ fn approval_generations_are_authenticated_and_old_allow_cannot_authorize_new_req
         script.pause_discovery.store(false, Ordering::SeqCst);
         let second = pending_approval(&runtime, &caller, &run.run_id, Some(first.wait_id)).await;
         assert_ne!(second.request_digest, first.request_digest);
+        assert!(runtime
+            .reconcile_approval(&approver, second.wait_id, digest, true, "old")
+            .await.is_err());
+        assert_eq!(lookup().await.unwrap().unwrap(), original);
         assert!(matches!(runtime.inspect_run(&caller,&run.run_id).await.unwrap().usage,Value::Map(m) if m.get("calls_spent")==Some(&Value::Integer(0))));
         runtime
             .submit_approval(&approver, first.wait_id, digest, true, "old")
@@ -533,7 +544,7 @@ fn approval_generations_are_authenticated_and_old_allow_cannot_authorize_new_req
                 .await
                 .is_err()
         );
-        runtime
+        let refusal = runtime
             .submit_approval(
                 &approver,
                 request.wait_id,
@@ -563,7 +574,29 @@ fn approval_generations_are_authenticated_and_old_allow_cannot_authorize_new_req
                 .await
                 .is_err()
         );
-        engine.shutdown().await.unwrap();
+        engine.shutdown_and_confirm().await;
+        drop(runtime);
+        store.close().await.unwrap();
+        let reopened = SqliteStore::open(&path, StoreConfig::default()).await.unwrap();
+        let before = reopened.inspection_position().await.unwrap();
+        let registry = support::native_compiler_with_timeouts(10000, 1000).1;
+        let reader = Runtime::new(
+            reopened.clone(), Arc::new(registry), policy, RuntimeConfig::default(),
+        ).unwrap();
+        for (wait, allowed, key, expected) in [
+            (first, true, "old", original),
+            (request, false, "deny", refusal),
+        ] {
+            let recovered = reader.reconcile_approval(
+                &approver, wait.wait_id, wait.request_digest.unwrap(), allowed, key,
+            ).await.unwrap();
+            assert_eq!(recovered, Some(expected));
+        }
+        assert_eq!(reopened.inspection_position().await.unwrap(), before);
+        assert_eq!(script.calls.load(Ordering::SeqCst),1);
+        drop(reader);
+        reopened.close().await.unwrap();
+        support::store::remove_file(path).unwrap();
     })
 }
 

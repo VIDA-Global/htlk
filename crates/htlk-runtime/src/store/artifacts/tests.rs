@@ -88,6 +88,26 @@ fn transition(command: &str, writes: Vec<RecordWrite>) -> Transition {
 }
 
 #[actix::test]
+async fn expired_processing_rolls_back_the_entire_publication_on_the_storage_worker() {
+    let (store, [artifact, _, _], lease) = setup_many().await;
+    let before = store.inspection_position().await.unwrap();
+    let id = artifact.metadata().artifact_id();
+    let transition = transition("expired", vec![write(&artifact)]);
+    let expired = Some(std::time::Instant::now());
+    assert!(matches!(
+        store
+            .commit_execution(&lease, transition, None, vec![artifact], expired)
+            .await,
+        Err(StoreError::Deadline(FailureCode::Budget))
+    ));
+    assert_eq!(before, store.inspection_position().await.unwrap());
+    assert!(matches!(
+        store.artifact_metadata(id).await,
+        Err(StoreError::Missing)
+    ));
+}
+
+#[actix::test]
 async fn accepting_transaction_rolls_back_blob_with_failed_publication() {
     let (store, [artifact, retry, duplicate], lease) = setup_many().await;
     let before = store.run_header(lease.run_id()).await.unwrap();
@@ -205,7 +225,10 @@ fn recovery_rebuilds_producer_slots_from_canonical_metadata_and_rejects_bad_byte
             .await
             .unwrap();
         let before = store.run_header(lease.run_id()).await.unwrap();
-        store.recover_artifacts(&lease, vec![], 1).await.unwrap();
+        store
+            .recover_artifacts(&lease, vec![], 1, None)
+            .await
+            .unwrap();
         let port = store
             .connection
             .call(|db| {
@@ -227,7 +250,7 @@ fn recovery_rebuilds_producer_slots_from_canonical_metadata_and_rejects_bad_byte
             .await
             .unwrap();
         assert_eq!(
-            store.recover_artifacts(&lease, vec![], 1).await,
+            store.recover_artifacts(&lease, vec![], 1, None).await,
             Err(StoreError::Corrupt)
         );
     })

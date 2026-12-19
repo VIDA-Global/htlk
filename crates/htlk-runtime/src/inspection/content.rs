@@ -1,7 +1,91 @@
 //! Only read artifact bytes after current content authorization.
 use super::*;
 
+/// Verified original canonical bytes and the protection required for delivery.
+#[derive(Clone)]
+pub struct OriginalArtifact {
+    bytes: Vec<u8>,
+    /// Original metadata and current selection's protection labels.
+    pub protection: Protection,
+}
+
+impl OriginalArtifact {
+    /// Borrow the complete retained representation without re-encoding it.
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
+impl fmt::Debug for OriginalArtifact {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OriginalArtifact")
+            .field("byte_length", &self.bytes.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// Authorized original read; unavailable content is never truncated.
+#[derive(Clone, Debug)]
+pub enum OriginalArtifactResult {
+    /// The stored bytes passed both storage and typed identity checks.
+    Available(Box<OriginalArtifact>),
+    /// Current retention or the requested size precludes delivery.
+    Unavailable(UnavailableReason),
+}
+
 impl Inspector {
+    /// Explicitly replace the store inspection ceiling for original bytes only.
+    /// This trusted host choice can raise the default 1 MiB up to the codec limit.
+    /// It grants no discovery or content authority and changes no stored state.
+    ///
+    /// # Errors
+    /// Rejects zero or a size above the store document limit.
+    pub fn with_original_artifact_limit(mut self, bytes: usize) -> Result<Self> {
+        if bytes == 0 || bytes > self.limits().max_document_bytes {
+            return Err(InspectionError::InvalidRequest);
+        }
+        self.original_bytes = bytes;
+        Ok(self)
+    }
+
+    /// Read one unchanged retained artifact after current discovery and artifact
+    /// content authorization. The snapshot pins neither permission nor retention.
+    /// No position advances and no retention hold is created.
+    ///
+    /// # Errors
+    /// Rejects invalid pins, non-artifacts, zero or excessive bounds, denial,
+    /// integrity failures and storage errors. Absence is an availability result.
+    pub async fn read_original_artifact(
+        &self,
+        context: &InspectionContext,
+        snapshot: &Snapshot,
+        reference: &Reference,
+        max_bytes: usize,
+    ) -> Result<OriginalArtifactResult> {
+        if max_bytes > self.original_bytes {
+            return Err(InspectionError::InvalidRequest);
+        }
+        let selected = self
+            .authorized_content(
+                context,
+                snapshot,
+                reference,
+                ContentKind::ArtifactValue,
+                max_bytes,
+            )
+            .await?;
+        let protection = selected.protection;
+        Ok(
+            match self.verified_artifact(&protection, max_bytes).await? {
+                Ok((bytes, _)) => OriginalArtifactResult::Available(Box::new(OriginalArtifact {
+                    bytes,
+                    protection,
+                })),
+                Err(reason) => OriginalArtifactResult::Unavailable(reason),
+            },
+        )
+    }
+
     /// Read exactly one full selected payload or accepted artifact value. Discovery
     /// and content are checked before blob access; structure permission is independent.
     /// `max_bytes` bounds canonical encoded content, including record/event wrappers.
@@ -16,13 +100,36 @@ impl Inspector {
         kind: ContentKind,
         max_bytes: usize,
     ) -> Result<ContentResult> {
-        if max_bytes == 0
-            || max_bytes
-                > self
-                    .limits()
-                    .max_document_bytes
-                    .min(self.store.options().inspection_content_bytes)
-        {
+        if max_bytes > self.store.options().inspection_content_bytes {
+            return Err(InspectionError::InvalidRequest);
+        }
+        let selected = self
+            .authorized_content(context, snapshot, reference, kind, max_bytes)
+            .await?;
+        if kind != ContentKind::ArtifactValue {
+            return self.inline_content(snapshot, selected, max_bytes);
+        }
+        let protection = selected.protection;
+        Ok(
+            match self.verified_artifact(&protection, max_bytes).await? {
+                Ok((_, value)) => ContentResult::Available(Box::new(ProtectedContent {
+                    value: ContentValue::Artifact(value),
+                    protection,
+                })),
+                Err(reason) => ContentResult::Unavailable(reason),
+            },
+        )
+    }
+
+    async fn authorized_content(
+        &self,
+        context: &InspectionContext,
+        snapshot: &Snapshot,
+        reference: &Reference,
+        kind: ContentKind,
+        max_bytes: usize,
+    ) -> Result<Selected> {
+        if max_bytes == 0 || max_bytes > self.limits().max_document_bytes {
             return Err(InspectionError::InvalidRequest);
         }
         self.check_reference(context, snapshot, reference).await?;
@@ -33,17 +140,14 @@ impl Inspector {
         if !self.policy.content(context, &target, kind) {
             return Err(InspectionError::Denied);
         }
-        if kind == ContentKind::ArtifactValue {
-            return self.artifact_content(selected.protection, max_bytes).await;
-        }
-        self.inline_content(snapshot, selected, max_bytes)
+        Ok(selected)
     }
 
-    async fn artifact_content(
+    async fn verified_artifact(
         &self,
-        protection: Protection,
+        protection: &Protection,
         max_bytes: usize,
-    ) -> Result<ContentResult> {
+    ) -> Result<std::result::Result<(Vec<u8>, AuthorizedValue), UnavailableReason>> {
         let Some(metadata) = protection.artifact.as_ref() else {
             return Err(InspectionError::InvalidRequest);
         };
@@ -57,25 +161,25 @@ impl Inspector {
             .await
         {
             Ok(Some(bytes)) => bytes,
-            Ok(None) => return Ok(ContentResult::Unavailable(UnavailableReason::TooLarge)),
+            Ok(None) => return Ok(Err(UnavailableReason::TooLarge)),
             Err(StoreError::Expired) => {
-                return Ok(ContentResult::Unavailable(UnavailableReason::Expired));
+                return Ok(Err(UnavailableReason::Expired));
             },
             Err(StoreError::Missing) => {
-                return Ok(ContentResult::Unavailable(UnavailableReason::NotRetained));
+                return Ok(Err(UnavailableReason::NotRetained));
             },
             Err(error) => return Err(error.into()),
         };
         let value = metadata
             .verify_value(&bytes, self.limits())
             .map_err(|_| InspectionError::Corrupt)?;
-        Ok(ContentResult::Available(Box::new(ProtectedContent {
-            value: ContentValue::Artifact(AuthorizedValue {
+        Ok(Ok((
+            bytes,
+            AuthorizedValue {
                 metadata: metadata.clone(),
                 value,
-            }),
-            protection,
-        })))
+            },
+        )))
     }
 
     fn inline_content(

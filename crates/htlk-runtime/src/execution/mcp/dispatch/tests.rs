@@ -46,6 +46,30 @@ impl McpConnection for Cancelled<'_> {
 }
 
 #[actix::test]
+async fn expired_processing_after_negotiation_closes_without_inspection_or_send() {
+    let (runtime, _, lease, _) = step::tests::waiting_run().await;
+    let scope = step::tests::root_state(&runtime, &lease).await;
+    let binding = resource();
+    let record = &scope.nodes[&"review".parse::<crate::Identifier>().unwrap()];
+    let call = action(&runtime, &lease, &scope, record, &binding);
+    let token = Arc::new(McpCancellation::new());
+    let mut closed = 0;
+    let before = runtime.store.inspection_position().await.unwrap();
+    processing::DEADLINE
+        .scope(std::time::Instant::now(), async {
+            let connection = Box::new(Cancelled(&mut closed));
+            let error = prepared(&call)
+                .finish_connection(Ok(Ok(connection)), &token)
+                .await
+                .unwrap_err();
+            assert_eq!(error.code(), FailureCode::Budget);
+        })
+        .await;
+    assert_eq!(closed, 1);
+    assert_eq!(runtime.store.inspection_position().await.unwrap(), before);
+}
+
+#[actix::test]
 async fn expired_or_fenced_negotiation_closes_any_returned_handle_without_invocation() {
     let (runtime, _, lease, _) = step::tests::waiting_run().await;
     let scope = step::tests::root_state(&runtime, &lease).await;

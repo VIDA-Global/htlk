@@ -22,7 +22,7 @@ use super::{
     checkpoint::{InvocationCheckpoint, NodeCompletion},
     frame::Frame,
     model::*,
-    working,
+    processing, working,
 };
 use crate::{
     EvaluationValue, HostContext, Runtime, RuntimeError,
@@ -88,6 +88,7 @@ async fn commit_with_blobs(
     status: Option<RunStatus>,
     blobs: Vec<PreparedArtifact>,
 ) -> Result<(), RuntimeError> {
+    processing::check()?;
     let now = runtime.clock.now_ms()?;
     let transition = Transition {
         context: TransitionContext {
@@ -190,9 +191,10 @@ async fn commit_one(
     });
     let sequence = working::with(|set| set.sequence).filter(|sequence| *sequence > 0);
     let hint = super::control::earliest(&transition.writes);
+    processing::check()?;
     let receipt = runtime
         .store
-        .commit_with_artifacts(lease, transition, sequence, blobs)
+        .commit_execution(lease, transition, sequence, blobs, processing::deadline())
         .await?;
     if let Some(retained) = retained {
         working::with(|set| {

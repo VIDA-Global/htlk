@@ -112,15 +112,17 @@ async fn only_a_reply_observed_strictly_before_the_attempt_deadline_can_publish_
             delivery: ResponseReceived,
             result: Ok(raw.to_vec()),
         };
+        let policy = McpPolicy::default();
+        let record = writer.record(
+            outcome,
+            None,
+            &policy,
+            SecurityLabels::default(),
+            Some(deadline),
+        );
         assert!(
-            writer
-                .record(
-                    outcome,
-                    None,
-                    &McpPolicy::default(),
-                    SecurityLabels::default(),
-                    Some(deadline)
-                )
+            crate::execution::processing::DEADLINE
+                .scope(std::time::Instant::now(), record)
                 .await
                 .unwrap()
         );

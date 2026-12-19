@@ -179,7 +179,7 @@ async fn recovery_and_point_reads_require_final_metadata_under_its_exact_identit
             .await
             .unwrap();
         let read = store.artifact_metadata(key).await;
-        let recovered = store.recover_artifacts(&lease, vec![], 1).await;
+        let recovered = store.recover_artifacts(&lease, vec![], 1, None).await;
         if key == id && final_record {
             assert_eq!(&read.unwrap(), artifact.metadata());
             recovered.unwrap();

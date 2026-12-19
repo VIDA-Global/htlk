@@ -9,6 +9,7 @@ async fn coordinator() -> Coordinator {
     // Drive handlers directly without a competing discovery loop.
     let supervisor = Context::<Supervisor>::new();
     Coordinator {
+        _lifetime: tokio::sync::watch::channel(()).0,
         stop: Arc::new(crate::mcp::McpCancellation::new()),
         options: Default::default(),
         runtime,
@@ -18,7 +19,9 @@ async fn coordinator() -> Coordinator {
         state: CoordinationState::Recovering(lease),
         busy: false,
         renewing: false,
-        workers: SyncArbiter::start(1, || Worker),
+        workers: SyncArbiter::start(1, || Worker {
+            _lifetime: tokio::sync::watch::channel(()).0,
+        }),
         parent: supervisor.address().downgrade(),
         initial_time: 1000,
         renew_after: 1001,

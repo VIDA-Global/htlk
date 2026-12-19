@@ -80,7 +80,9 @@ impl Handler<Command> for Supervisor {
 
     fn handle(&mut self, msg: Command, _: &mut Self::Context) -> Self::Result {
         let actor = self.active.get(&msg.run).cloned();
+        let lifetime = self.lifetime.clone();
         Box::pin(async move {
+            let _lifetime = lifetime;
             let actor = actor.ok_or_else(|| RuntimeError::failure(FailureCode::Fenced))?;
             actor
                 .send(msg)
@@ -158,6 +160,7 @@ pub(super) async fn recorded(
         .await
     {
         Ok(record) => {
+            validate_receipt(&record, command)?;
             if string(&record.payload, "request_digest")? != command.digest.to_string() {
                 return Err(RuntimeError::failure(FailureCode::IdempotencyConflict));
             }
@@ -166,6 +169,17 @@ pub(super) async fn recorded(
         Err(crate::store::StoreError::Missing) => Ok(None),
         Err(error) => Err(error.into()),
     }
+}
+
+fn validate_receipt(record: &StoredRecord, command: &Command) -> Result<(), RuntimeError> {
+    if !record.final_record
+        || string(&record.payload, "principal")? != command.context.principal()
+        || string(&record.payload, "method")? != command.method
+        || string(&record.payload, "target")? != command.target
+    {
+        return Err(err());
+    }
+    Ok(())
 }
 
 pub(super) fn receipt(
@@ -251,6 +265,22 @@ async fn apply(
 }
 
 impl Command {
+    async fn retained_wait(&self, runtime: &Runtime) -> Result<Option<ReplyReceipt>, RuntimeError> {
+        let Some(response) = recorded(runtime, self).await? else {
+            return Ok(None);
+        };
+        let (wait, expected) = match self.operation {
+            Operation::Reply { wait, .. } => (wait, "accepted"),
+            Operation::Approval { wait, allow, .. } => (wait, approval::decision(allow)),
+            _ => return Err(err()),
+        };
+        let receipt = ReplyReceipt::decode(wait, &response)?;
+        if receipt.disposition != expected {
+            return Err(err());
+        }
+        Ok(Some(receipt))
+    }
+
     async fn route_wait(
         self,
         runtime: &Runtime,

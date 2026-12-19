@@ -207,7 +207,7 @@ impl SqliteStore {
         lease: &RunLease,
         transition: Transition,
     ) -> Result<CommitReceipt, StoreError> {
-        self.commit_transition(lease, transition, None, false, Vec::new())
+        self.commit_transition(lease, transition, None, Vec::new())
             .await
     }
 
@@ -218,7 +218,20 @@ impl SqliteStore {
         sequence: Option<i64>,
         blobs: Vec<PreparedArtifact>,
     ) -> Result<CommitReceipt, StoreError> {
-        self.commit_transition(lease, transition, sequence, true, blobs)
+        self.commit_execution(lease, transition, sequence, blobs, None)
+            .await
+    }
+
+    pub(crate) async fn commit_execution(
+        &self,
+        lease: &RunLease,
+        transition: Transition,
+        sequence: Option<i64>,
+        blobs: Vec<PreparedArtifact>,
+        deadline: Option<std::time::Instant>,
+    ) -> Result<CommitReceipt, StoreError> {
+        let execution = ExecutionCommit { sequence, deadline };
+        self.commit_transition(lease, transition, Some(execution), blobs)
             .await
     }
 
@@ -226,8 +239,7 @@ impl SqliteStore {
         &self,
         lease: &RunLease,
         transition: Transition,
-        sequence: Option<i64>,
-        coordinated: bool,
+        execution: Option<ExecutionCommit>,
         mut blobs: Vec<PreparedArtifact>,
     ) -> Result<CommitReceipt, StoreError> {
         let limits = self.config.limits.clone();
@@ -240,8 +252,15 @@ impl SqliteStore {
                 lease.run_id().to_string(),
                 move |db| -> Result<CommitReceipt, StoreError> {
                     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                    let receipt =
-                        prepared.apply_at_sequence(&tx, &lease, &limits, sequence, coordinated)?;
+                    let sequence = execution.as_ref().and_then(|commit| commit.sequence);
+                    let receipt = prepared.apply_at_sequence(
+                        &tx,
+                        &lease,
+                        &limits,
+                        sequence,
+                        execution.is_some(),
+                    )?;
+                    check_processing(execution.and_then(|commit| commit.deadline))?;
                     tx.commit()?;
                     Ok(receipt)
                 },
@@ -273,6 +292,18 @@ impl SqliteStore {
         }
         i64::try_from(page_size).map_err(StoreError::invalid)
     }
+}
+
+struct ExecutionCommit {
+    sequence: Option<i64>,
+    deadline: Option<std::time::Instant>,
+}
+
+pub(super) fn check_processing(deadline: Option<std::time::Instant>) -> Result<(), StoreError> {
+    if deadline.is_some_and(|end| std::time::Instant::now() >= end) {
+        return Err(StoreError::Deadline(FailureCode::Budget));
+    }
+    Ok(())
 }
 
 fn check_acceptance_deadline(write: &RecordWrite, now: i64) -> Result<(), StoreError> {

@@ -8,6 +8,7 @@ impl SqliteStore {
         lease: &RunLease,
         referenced: Vec<ArtifactId>,
         observed: i64,
+        deadline: Option<std::time::Instant>,
     ) -> Result<(), StoreError> {
         let limits = self.config.limits.clone();
         cbor::encode(
@@ -30,17 +31,28 @@ impl SqliteStore {
                 }
 
                 let ids = recovery_ids(&tx, lease.run_id(), referenced)?;
-                // Producer-slot indexes are derived, never a substitute for canonical
-                // accepted metadata and the final producer/output crosslinks.
-                for id in ids {
-                    restore(&tx, id, &limits)?;
-                }
+                restore_slots(&tx, ids, &limits, deadline)?;
                 tx.commit()?;
                 Ok(())
             })
             .await
             .map_err(StoreError::from_worker)
     }
+}
+
+// Producer-slot indexes are derived, never a substitute for canonical
+// accepted metadata and the final producer/output crosslinks.
+fn restore_slots(
+    tx: &Transaction<'_>,
+    ids: std::collections::BTreeSet<ArtifactId>,
+    limits: &Limits,
+    deadline: Option<std::time::Instant>,
+) -> Result<(), StoreError> {
+    for id in ids {
+        transitions::check_processing(deadline)?;
+        restore(tx, id, limits)?;
+    }
+    transitions::check_processing(deadline)
 }
 
 fn recovery_ids(

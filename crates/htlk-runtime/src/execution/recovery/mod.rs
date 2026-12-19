@@ -33,11 +33,28 @@ pub(super) async fn drive(
     recovering: bool,
     pure_batch_steps: usize,
 ) -> Result<Progress, RuntimeError> {
-    let result = if recovering {
-        validate(&runtime, &lease).await.map(|()| Progress::Changed)
+    let result = work(&runtime, &lease, recovering, pure_batch_steps).await;
+    finish(runtime, lease, result).await
+}
+
+pub(super) async fn work(
+    runtime: &Arc<Runtime>,
+    lease: &RunLease,
+    recovering: bool,
+    pure_batch_steps: usize,
+) -> Result<Progress, RuntimeError> {
+    if recovering {
+        validate(runtime, lease).await.map(|()| Progress::Changed)
     } else {
         step::tick(runtime.clone(), lease.clone(), pure_batch_steps).await
-    };
+    }
+}
+
+pub(super) async fn finish(
+    runtime: Arc<Runtime>,
+    lease: RunLease,
+    result: Result<Progress, RuntimeError>,
+) -> Result<Progress, RuntimeError> {
     match result {
         Err(RuntimeError::Storage(StoreError::Deadline(FailureCode::Timeout))) => {
             // A deadline can cross between a worker's last check and SQLite
@@ -95,6 +112,7 @@ pub(super) async fn validate(runtime: &Arc<Runtime>, lease: &RunLease) -> Result
     }
     runtime.admitted(header.fingerprint).await?;
     let mut recovery = Recovery::load(runtime, lease, header.fence, header.root_scope).await?;
+    super::processing::check()?;
     let artifacts = recovery.validate_origins().await?;
     recovery.producers().await?;
     recovery.attempts().await?;
@@ -116,9 +134,15 @@ async fn reconcile(
         .store
         .coordinator_time(runtime.clock.now_ms()?)
         .await?;
+    super::processing::check()?;
     runtime
         .store
-        .recover_artifacts(lease, artifacts.into_iter().collect(), now)
+        .recover_artifacts(
+            lease,
+            artifacts.into_iter().collect(),
+            now,
+            super::processing::deadline(),
+        )
         .await?;
     Ok(())
 }

@@ -11,6 +11,7 @@ impl Recovery<'_> {
         let runtime = self.runtime;
         let lease = self.lease;
         for attempt in control::all(runtime, lease, RecordFamily::Attempt).await? {
+            crate::execution::processing::check()?;
             self.check_attempt(&attempt).await?;
             dispatch(runtime, lease, &attempt).await?;
         }

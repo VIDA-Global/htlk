@@ -456,6 +456,16 @@ Restart resumes the last committed iteration transition. It does not rerun commi
 
 ## 11. Waits, replies, and approvals
 
+`reconcile_reply` and `reconcile_approval` MUST use submission's wait purpose,
+current authorization, action binding and key validation before receipt lookup.
+Only a retained receipt matching principal, method, wait, key and canonical
+request digest (including the approval decision) proves acceptance, even past
+expiry. A changed request under the same key conflicts. Storage or invalid
+receipt errors MUST propagate. A nonfinal receipt or contradictory retained
+principal, method, target or disposition MUST fail closed. Absence is not
+evidence of non-delivery. Never
+infer success from resolved wait state, write, wake, acquire ownership or dispatch.
+
 A wait records a question or request and releases the worker instead of keeping a worker occupied until someone replies. **JSON** is a text-based format for named fields, lists, text, numbers, true/false, and null. `request: json` means the request is data representable in that format. The **topic** labels the kind of request for the host, and the **deadline** is the time after which a new reply is too late.
 
 A wait invocation freezes `request: json`, records its topic and deadline, and creates one durable wait record without a worker lease:
@@ -613,6 +623,32 @@ sequenceDiagram
 
 ## 13. Limits, authorization, and cancellation
 
+### Host processing grants
+
+An optional trusted processing provider MUST reserve durable capacity for
+the exact run, owner and fence before each worker recovery or execution step.
+This includes validation when a host command wakes a parked run, but never
+read-only receipt reconciliation. Metered launches require a single pure step per slice. A parked wait holds
+no grant. A successor or resumed run MUST obtain a fresh reservation. The
+provider owns atomic ownership checks, idempotent accounting and recovery
+of missing or uncertain settlements. Refusal with no grant confirms exhaustion;
+an error stops local progression without asserting exhaustion.
+
+A grant must represent at least one millisecond and fit a monotonic deadline.
+Malformed grants authorize nothing and are returned for settlement with zero
+elapsed time. On return, including a work error, settle the original grant once
+with actual monotonic elapsed time excluding accounting calls. Never clamp an
+overrun, refund an uncertain settlement or retry it implicitly. After settlement,
+confirmed exhaustion uses the fenced run failure path (`E_BUDGET`); fencing,
+conflict, terminal, storage and uncertain commit errors remain distinct.
+
+The processing deadline limits new work and graph publication, including
+recovery and artifact transactions. It does not preempt synchronous computation
+or replace the authoritative clock. Existing run, node, attempt and transport
+deadlines can only shorten work. An expired slice may preserve attempt and
+response evidence under the original identity but MUST NOT dispatch, retry,
+advance the graph or accept success on that authority.
+
 A **limit** is a maximum allowed duration, amount of work, or simultaneous activity. A **budget reservation** sets aside capacity before starting work so several workers cannot each spend the same remaining allowance. **Deployment policy** is configuration controlled by the system operator, not by the graph author. An **ancestor** is a containing task, loop, or root graph.
 
 The effective ceiling is the tightest applicable limit from deployment, principal, run, ancestor, definition, and node settings. Omitted source fields inherit; they do not deny all capabilities or create unlimited defaults. Compiler profile defaults supply finite operation/attempt deadlines. Source cannot grant authority.
@@ -687,6 +723,14 @@ run-owned MCP state retain their separate namespaces; compound callback accounti
 and run transitions share the same atomic storage boundary.
 
 ## 15. Runtime API
+
+An ordinary engine shutdown acknowledges a local stop request. Confirmed
+shutdown MUST wait for the supervisor, coordinators, outstanding local work
+and calculation workers to relinquish execution resources, even if sending
+stop failed. Concurrent and repeated callers observe the same termination.
+Timing out is not confirmation. Shutdown alone neither rewrites durable
+outcomes nor proves remote cancellation, transport or store closure, or lease
+transfer. Hosts bound their own wait and may await confirmation again.
 
 An **API**, or application programming interface, is the set of operations another program can request. These definitions describe the runtime's logical API, not a released software library or a required network endpoint layout. The host's authenticated request context supplies who the caller is; a field inside an ordinary data object cannot impersonate that caller.
 
@@ -795,6 +839,16 @@ expiry MUST apply even when metadata was selected at a pre-expiry position. Sele
 content distinguishes expired, not-retained and too-large content; corruption remains
 an integrity failure. Reading historical metadata MUST NOT fetch artifact value bytes
 or create a retention root. Retention and recovery acceptance rules remain unchanged.
+
+An original artifact read MUST reject a zero or excessive bound before resolving
+the pin and reference. It MUST check current discovery before loading the selected
+metadata, recheck discovery and authorize artifact content before requiring an
+artifact and reading its blob. Current expiry and length are checked before
+loading the full value. Return only the unchanged stored bytes after storage
+digest, canonical decoding and typed digest verification, with the original
+protection. The original ceiling inherits the selected-content limit (default
+1 MiB) unless the host explicitly replaces it on the inspector. Neither ceiling
+may exceed the codec document limit. Decoded reads retain their original bound.
 
 #### Current application policy and content
 

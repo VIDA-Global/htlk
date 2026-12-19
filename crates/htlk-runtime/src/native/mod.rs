@@ -228,6 +228,7 @@ const CORE: &[&[u8]] = &[
     include_bytes!("../execution/artifacts.rs"),
     include_bytes!("../execution/boundary.rs"),
     include_bytes!("../execution/retry.rs"),
+    include_bytes!("../execution/processing.rs"),
     include_bytes!("../store/mcp/mod.rs"),
     include_bytes!("../store/mcp/work/mod.rs"),
     include_bytes!("../store/mcp/work/claims.rs"),

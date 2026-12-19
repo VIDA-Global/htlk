@@ -438,6 +438,7 @@ pub struct Runtime {
     pub(crate) clock: Arc<dyn CoordinatorClock>,
     cache: Mutex<BTreeMap<Digest, Arc<VerifiedExecutable<'static>>>>,
     pub(crate) execution: Mutex<Option<actix::WeakAddr<crate::execution::Supervisor>>>,
+    pub(crate) processing: Option<Arc<dyn crate::execution::ProcessingBudget>>,
     pub(crate) mcp: Option<Arc<dyn crate::mcp::McpAdapter>>,
     pub(crate) mcp_control: crate::mcp::control::McpControl,
     // Rebuildable scheduler observation: valid only at this exact journal sequence
@@ -512,6 +513,7 @@ impl Runtime {
             clock: Arc::new(SystemClock),
             cache: Mutex::new(BTreeMap::new()),
             execution: Mutex::new(None),
+            processing: None,
             mcp: None,
             mcp_control: Default::default(),
             quiescent: Mutex::new(BTreeMap::new()),

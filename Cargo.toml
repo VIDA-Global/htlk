@@ -47,7 +47,7 @@ isocountry = "=0.3.2"
 language-tags = "=0.3.2"
 email_address = { version = "=0.2.10", default-features = false }
 semver = "=1.0.28"
-mime = "=0.3.17"
+mime = "=0.3.18"
 
 [workspace.lints.rust]
 missing_docs = "warn"

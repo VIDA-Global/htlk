@@ -8,6 +8,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Security
 
+- Reject nonfinal or contradictory stored host receipts before replay.
+
 - Reject empty MCP interaction identities during run recovery and require
   each history page to advance past the previous identity.
 - Reject checkpoint pages with repeated or non-advancing record IDs before
@@ -40,6 +42,22 @@ User-visible changes and compatibility boundaries are recorded here, following
   Recompile native executables for the updated implementation identity.
 
 ### Added
+
+- Demonstrate attached, typed input waits across store reopen and lost
+  acknowledgements using the public host API.
+
+- Meter active recovery and graph steps with host-reserved processing grants.
+  Metered engines require single-step batches and bound MCP dispatch while
+  retaining received evidence. Resuming a parked run reserves separately for
+  recovery, including recovery triggered by a host command.
+
+- Await local execution worker termination with `shutdown_and_confirm`.
+
+- Reconcile exact retained reply and approval receipts without starting an
+  engine or resubmitting the command.
+
+- Read verified original artifact bytes under current inspection permissions
+  and retention. Recompile new native graphs for the updated runtime profile.
 
 - Share local and CI checks for crate boundaries, tracked file hygiene and
   Rust lint exceptions. Report design and churn hotspots for review.
@@ -116,6 +134,8 @@ User-visible changes and compatibility boundaries are recorded here, following
   targets and optional PostgreSQL wait sampling.
 
 ### Changed
+
+- Pin `mime` to 0.3.18 for compatibility with hosts requiring that patch.
 
 - Consume input labels directly in the security-label merge loop, preserving
   canonical order and charging shared labels only once.
