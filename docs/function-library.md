@@ -1,8 +1,8 @@
 # Standard function library
 
 Use the [signature tables](function-signatures.md) to find functions by category.
-The [standard predicate reference](../specs/predicate-library-reference.md)
-shows when each predicate returns true, returns false or fails.
+The [standard library reference](../specs/standard-library-reference.md)
+explains each function’s result, failure conditions and examples.
 A predicate returns a Boolean. `list.append` instead returns a new list, so put
 it inside `eval` to keep that list or inside a Boolean expression to test it.
 Core `length`, `present`, `render`, `status`, `error` and operators need no link.

@@ -10,17 +10,24 @@ import { sourcePackageDigest, encodeSourceValue } from "./source-package-digest.
 const root = path.dirname(fileURLToPath(import.meta.url));
 const files = ["htlk-ir-syntax-reference.md", "compiler-spec.md", "runtime-spec.md",
   "mcp-spec.md", "../docs/user-guide.md", "../docs/mcp-guide.md",
-  "examples/README.md", "examples/modules/README.md", "README.md", "predicate-library-reference.md"];
+  "examples/README.md", "examples/modules/README.md", "README.md", "standard-library-reference.md"];
 const docs = files.map(name => ({ name, text: fs.readFileSync(path.join(root, name), "utf8") }));
 const signatures = fs.readFileSync(path.join(root, "../docs/function-signatures.md"), "utf8");
-const predicates = docs.find(doc => doc.name === "predicate-library-reference.md").text;
-const expectedPredicates = [...signatures.matchAll(/^\| `([^`]+)` \| `([^`]+)` \| predicate \|$/gm)]
-  .map(([, name, signature]) => name + signature);
-const documentedPredicates = [...predicates.matchAll(/^\| `([^`]+)` \| `([^`]+)` \|/gm)]
-  .map(([, name, parameters]) => name + parameters + " -> boolean");
-assert(expectedPredicates.length > 0, "No predicates found in standard function signatures");
-assert.deepEqual(documentedPredicates.sort(), expectedPredicates.sort(),
-  "Standard predicate reference must cover each catalog predicate exactly once with matching parameters");
+const reference = docs.find(doc => doc.name === "standard-library-reference.md").text;
+const expectedFunctions = signatures.split("\n").filter(line => line.startsWith("| `std."));
+const documentedFunctions = [];
+let category;
+for (const line of reference.split("\n")) {
+  if (line.startsWith("## ")) category = line.slice(3);
+  if (!line.startsWith("| `std.")) continue;
+  const [name, signature, kind, result, example] = line.split(" | ");
+  assert(name.startsWith("| `std." + category + "."), name + ": wrong category");
+  assert(result && example?.includes(" → "), name + ": missing contract or example");
+  documentedFunctions.push(`${name} | ${signature} | ${kind} |`);
+}
+assert(expectedFunctions.length > 0, "No standard function signatures found");
+assert.deepEqual(documentedFunctions.sort(), expectedFunctions.sort(),
+  "Standard library reference must cover each catalog function once with matching signature and class");
 
 const grammarText = fs.readFileSync(path.join(root, "htlk-ir.ebnf"), "utf8");
 const grammarBlock = docs.find(doc => doc.name === "htlk-ir-syntax-reference.md")
@@ -565,6 +572,7 @@ for (let i = 0; i < words.length; i++) {
 }
 console.log(JSON.stringify({
   markdown_documents: docs.length,
+  standard_functions_checked: documentedFunctions.length,
   grammar_productions: rules.size,
   htlk_examples_parsed: examples,
   complete_programs_parsed: completePrograms,
