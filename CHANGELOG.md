@@ -117,6 +117,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Changed
 
+- Pin `mime` to 0.3.18 for compatibility with hosts requiring that patch.
+
 - Consume input labels directly in the security-label merge loop, preserving
   canonical order and charging shared labels only once.
 - Distribute mutation testing across CI jobs and verify every planned candidate
