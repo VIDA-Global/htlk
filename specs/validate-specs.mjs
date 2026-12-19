@@ -10,8 +10,18 @@ import { sourcePackageDigest, encodeSourceValue } from "./source-package-digest.
 const root = path.dirname(fileURLToPath(import.meta.url));
 const files = ["htlk-ir-syntax-reference.md", "compiler-spec.md", "runtime-spec.md",
   "mcp-spec.md", "../docs/user-guide.md", "../docs/mcp-guide.md",
-  "examples/README.md", "examples/modules/README.md", "README.md"];
+  "examples/README.md", "examples/modules/README.md", "README.md", "predicate-library-reference.md"];
 const docs = files.map(name => ({ name, text: fs.readFileSync(path.join(root, name), "utf8") }));
+const signatures = fs.readFileSync(path.join(root, "../docs/function-signatures.md"), "utf8");
+const predicates = docs.find(doc => doc.name === "predicate-library-reference.md").text;
+const expectedPredicates = [...signatures.matchAll(/^\| `([^`]+)` \| `([^`]+)` \| predicate \|$/gm)]
+  .map(([, name, signature]) => name + signature);
+const documentedPredicates = [...predicates.matchAll(/^\| `([^`]+)` \| `([^`]+)` \|/gm)]
+  .map(([, name, parameters]) => name + parameters + " -> boolean");
+assert(expectedPredicates.length > 0, "No predicates found in standard function signatures");
+assert.deepEqual(documentedPredicates.sort(), expectedPredicates.sort(),
+  "Standard predicate reference must cover each catalog predicate exactly once with matching parameters");
+
 const grammarText = fs.readFileSync(path.join(root, "htlk-ir.ebnf"), "utf8");
 const grammarBlock = docs.find(doc => doc.name === "htlk-ir-syntax-reference.md")
   .text.match(/^```ebnf\n([\s\S]*?)^```/m)?.[1];

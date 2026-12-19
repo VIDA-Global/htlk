@@ -9,6 +9,9 @@ intent. Only signatures determine where a call type checks. In particular,
 
 ## Standard catalog
 
+The [standard predicate reference](predicate-library-reference.md) defines
+the result and failure conditions for each predicate in this catalog.
+
 Each category has ID `htlk.` followed by the suffix below. The source alias is
 the suffix except where indicated. A category is available only through its
 complete linked manifest. That manifest lists the exact signatures, including

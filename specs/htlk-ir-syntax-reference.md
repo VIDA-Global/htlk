@@ -76,6 +76,8 @@ The legacy spelling `predicate_library alias = predicates.library(...)` selects 
 
 `function_library std = functions.standard() { version = "1" digest = "..." }` selects the pinned [standard bundle](function-library-spec.md). Calls and static references use the category alias, for example `std.content.data(inputs.response)` or `&std.content.data`.
 
+See the [standard predicate reference](predicate-library-reference.md) for the conditions tested by each standard predicate.
+
 ```htlk
 type Document = record {
     title = string,
