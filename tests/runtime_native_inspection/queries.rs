@@ -3,6 +3,9 @@ use htlk::runtime::inspection::{EntityId, Inspector, Reference, RunSelector};
 use htlk::runtime::store::{RecordFamily, RecordKey};
 use std::sync::atomic::Ordering::SeqCst;
 
+#[path = "measure.rs"]
+mod measure;
+
 const COMPARE: &str = include_str!("../../examples/inspection/inspect_run.htlk");
 const HISTORY: &str = include_str!("../../examples/inspection/inspect_history.htlk");
 const ARTIFACT: &str = include_str!("../../examples/inspection/inspect_artifact.htlk");
