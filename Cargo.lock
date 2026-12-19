@@ -639,7 +639,7 @@ dependencies = [
 
 [[package]]
 name = "htlk"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "actix",
  "htlk-analyzer",
@@ -652,7 +652,7 @@ dependencies = [
 
 [[package]]
 name = "htlk-analyzer"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "htlk-executable",
  "iri-string",
@@ -667,7 +667,7 @@ dependencies = [
 
 [[package]]
 name = "htlk-compiler"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "htlk-analyzer",
  "htlk-executable",
@@ -675,7 +675,7 @@ dependencies = [
 
 [[package]]
 name = "htlk-executable"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "cbor2",
  "half",
@@ -687,7 +687,7 @@ dependencies = [
 
 [[package]]
 name = "htlk-runtime"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "actix",
  "base64 0.23.1",

@@ -114,7 +114,7 @@ store handle's `open`/`in_memory` constructors. To enable PostgreSQL through the
 facade, select its Cargo feature:
 
 ```toml
-htlk = { version = "0.2.0", features = ["postgres"] }
+htlk = { version = "0.3.0", features = ["postgres"] }
 ```
 
 For PostgreSQL-only builds, add `default-features = false`. The same feature names
