@@ -177,6 +177,23 @@ impl Host {
         panic!("wait never opened")
     }
 
+    async fn resume(&self, wait: htlk::runtime::identity::WaitId) {
+        // The wait is visible before the new coordinator has acquired its lease.
+        // Resubmit the same idempotent host command only during that handoff.
+        for _ in 0..1000 {
+            match self
+                .runtime
+                .submit_reply(&self.context, wait, Value::Bool(true), "resume")
+                .await
+            {
+                Ok(_) => return,
+                Err(e) => assert_eq!(e.code(), htlk::runtime::failure::FailureCode::Fenced),
+            }
+            actix::clock::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("reopened coordinator never accepted the reply")
+    }
+
     async fn output(&self, run: &RunId, key: &str) -> Value {
         let view = self.runtime.inspect_run(&self.context, run).await.unwrap();
         let id = field(field(&view.outputs.unwrap(), key), "artifact_id").clone();
@@ -292,11 +309,7 @@ fn accepted_pin_survives_reopen_without_inspection_authority() {
         );
         let engine = reopened.launch();
         assert_eq!(reopened.wait(&run).await, wait);
-        reopened
-            .runtime
-            .submit_reply(&reopened.context, wait, Value::Bool(true), "resume")
-            .await
-            .unwrap();
+        reopened.resume(wait).await;
         let header = reopened.finish(&run).await;
         engine.shutdown_and_confirm().await;
         assert_eq!(header.status, RunStatus::Succeeded);
