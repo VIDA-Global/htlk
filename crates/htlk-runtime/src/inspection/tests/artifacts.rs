@@ -114,6 +114,103 @@ fn selected_artifact_bytes_are_separate_and_current_expiry_survives_an_old_pin()
     });
 }
 
+async fn original_limits(
+    inspector: &Inspector,
+    host: &InspectionContext,
+    snapshot: &Snapshot,
+    reference: &Reference,
+    size: usize,
+) {
+    let ceiling = inspector.limits().max_document_bytes;
+    for invalid in [0, ceiling + 1] {
+        assert!(matches!(
+            inspector.clone().with_original_artifact_limit(invalid),
+            Err(InspectionError::InvalidRequest)
+        ));
+    }
+    let limited = inspector
+        .clone()
+        .with_original_artifact_limit(size)
+        .unwrap();
+    for invalid in [0, size + 1] {
+        assert_eq!(
+            limited
+                .read_original_artifact(host, snapshot, reference, invalid)
+                .await
+                .unwrap_err(),
+            InspectionError::InvalidRequest
+        );
+    }
+    assert!(matches!(
+        limited
+            .read_original_artifact(host, snapshot, reference, size - 1)
+            .await
+            .unwrap(),
+        OriginalArtifactResult::Unavailable(UnavailableReason::TooLarge)
+    ));
+    let OriginalArtifactResult::Available(result) = limited
+        .read_original_artifact(host, snapshot, reference, size)
+        .await
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(result.bytes(), b"\x6bblob-secret");
+    assert_eq!(
+        format!("{result:?}"),
+        "OriginalArtifact { byte_length: 12, .. }"
+    );
+    original_ceiling(inspector, host, snapshot, reference, size).await;
+}
+
+async fn original_ceiling(
+    inspector: &Inspector,
+    host: &InspectionContext,
+    snapshot: &Snapshot,
+    reference: &Reference,
+    size: usize,
+) {
+    let ceiling = inspector.limits().max_document_bytes;
+    let large = inspector
+        .clone()
+        .with_original_artifact_limit(ceiling)
+        .unwrap();
+    assert!(matches!(
+        large
+            .read_original_artifact(host, snapshot, reference, ceiling)
+            .await
+            .unwrap(),
+        OriginalArtifactResult::Available(_)
+    ));
+    assert_eq!(
+        large
+            .read_content(
+                host,
+                snapshot,
+                reference,
+                ContentKind::ArtifactValue,
+                ceiling
+            )
+            .await
+            .unwrap_err(),
+        InspectionError::InvalidRequest
+    );
+    assert_eq!(
+        inspector
+            .read_original_artifact(host, snapshot, reference, ceiling)
+            .await
+            .unwrap_err(),
+        InspectionError::InvalidRequest
+    );
+    assert_eq!(
+        inspector
+            .read_original_artifact(host, snapshot, &snapshot.reference(), size)
+            .await
+            .unwrap_err(),
+        InspectionError::InvalidRequest
+    );
+}
+
 async fn retained(
     inspector: &Inspector,
     host: &InspectionContext,
@@ -121,6 +218,7 @@ async fn retained(
     reference: &Reference,
     artifact: &PreparedArtifact,
 ) {
+    original_limits(inspector, host, snapshot, reference, artifact.bytes().len()).await;
     let inspected = inspector
         .inspect_entity(host, snapshot, reference)
         .await
@@ -237,6 +335,20 @@ async fn expiry(
             .is_empty()
     );
     policy.content.store(true, Ordering::SeqCst);
+    assert!(matches!(
+        inspector
+            .read_original_artifact(host, snapshot, reference, 65536)
+            .await
+            .unwrap(),
+        OriginalArtifactResult::Unavailable(UnavailableReason::Expired)
+    ));
+    assert_eq!(
+        inspector
+            .read_original_artifact(host, &expired, reference, 65536)
+            .await
+            .unwrap_err(),
+        InspectionError::InvalidReference
+    );
     assert!(matches!(
         inspector
             .read_content(host, snapshot, reference, ContentKind::ArtifactValue, 65536)
@@ -383,6 +495,21 @@ async fn read_origin(
         artifact.metadata()
     );
     assert_eq!(metadata.protection.labels, labels());
+    let before = inspector.store.inspection_position().await.unwrap();
+    let OriginalArtifactResult::Available(result) = inspector
+        .read_original_artifact(host, origin_snapshot, original, artifact.bytes().len())
+        .await
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(result.bytes(), artifact.bytes());
+    assert_eq!(
+        result.protection.artifact.as_ref(),
+        Some(artifact.metadata())
+    );
+    assert_eq!(result.protection.labels, labels());
+    assert_eq!(before, inspector.store.inspection_position().await.unwrap());
     assert!(matches!(
         inspector
             .read_content(
@@ -439,6 +566,7 @@ async fn faults(
 ) {
     use crate::store::db::params;
     let corrupt = storage.clone();
+    let read = || inspector.read_original_artifact(host, origin_snapshot, original, 65536);
     inspector
         .store
         .connection
@@ -450,6 +578,7 @@ async fn faults(
         })
         .await
         .unwrap();
+    assert_eq!(read().await.unwrap_err(), InspectionError::Corrupt);
     assert_eq!(
         inspector
             .read_content(
@@ -464,6 +593,7 @@ async fn faults(
         InspectionError::Corrupt
     );
     policy.content.store(false, Ordering::SeqCst);
+    assert_eq!(read().await.unwrap_err(), InspectionError::Denied);
     assert_eq!(
         inspector
             .read_content(
@@ -508,6 +638,13 @@ async fn missing(
         })
         .await
         .unwrap();
+    assert!(matches!(
+        inspector
+            .read_original_artifact(host, origin_snapshot, original, 65536)
+            .await
+            .unwrap(),
+        OriginalArtifactResult::Unavailable(UnavailableReason::NotRetained)
+    ));
     assert!(matches!(
         inspector
             .read_content(

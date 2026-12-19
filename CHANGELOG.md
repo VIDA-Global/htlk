@@ -41,6 +41,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Read verified original artifact bytes under current inspection permissions
+  and retention. Recompile new native graphs for the updated runtime profile.
+
 - Share local and CI checks for crate boundaries, tracked file hygiene and
   Rust lint exceptions. Report design and churn hotspots for review.
 

@@ -796,6 +796,16 @@ content distinguishes expired, not-retained and too-large content; corruption re
 an integrity failure. Reading historical metadata MUST NOT fetch artifact value bytes
 or create a retention root. Retention and recovery acceptance rules remain unchanged.
 
+An original artifact read MUST reject a zero or excessive bound before resolving
+the pin and reference. It MUST check current discovery before loading the selected
+metadata, recheck discovery and authorize artifact content before requiring an
+artifact and reading its blob. Current expiry and length are checked before
+loading the full value. Return only the unchanged stored bytes after storage
+digest, canonical decoding and typed digest verification, with the original
+protection. The original ceiling inherits the selected-content limit (default
+1 MiB) unless the host explicitly replaces it on the inspector. Neither ceiling
+may exceed the codec document limit. Decoded reads retain their original bound.
+
 #### Current application policy and content
 
 The application owns identity, tenant/agent isolation, sharing and grants, discovery
