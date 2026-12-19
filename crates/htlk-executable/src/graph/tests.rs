@@ -66,7 +66,10 @@ fn decoded_artifacts_require_an_explicit_optional_payload_field() {
     assert!(Node::new(fields.clone(), &l).is_err());
     fields.outputs = PortTable::default();
     assert!(Node::new(fields, &l).is_err());
-    assert!(Q::ReadArtifact.ports(&l).is_err());
+    assert!(matches!(
+        Q::ReadArtifact.ports(&l),
+        Err(GraphRecordError::InvalidPorts(_))
+    ));
 }
 
 #[test]

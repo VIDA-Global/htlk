@@ -1,6 +1,30 @@
 use super::*;
 
 #[test]
+fn decoded_artifact_type_is_part_of_executable_identity() {
+    let (compiler, _) = compiler();
+    let source = r#"ir_version="0.1"
+        graph inspect.decode {
+            inputs={pin=record {run_id=string,position=record {namespace=string,number=integer}},reference=bytes}
+            outputs={result=record {availability=string}}
+            nodes{read=inspect.read_content(TYPE) bound=eval(integer,128)}
+            edges{
+                edge pinned{from=inputs.pin to=read.inputs.snapshot}
+                edge reference{from=inputs.reference to=read.inputs.reference}
+                edge size{from=bound.outputs.value to=read.inputs.max_bytes}
+                edge result{from=read.outputs.value to=outputs.result}
+            }
+        }"#;
+    let compile =
+        |ty: &str| compiler.compile_source(&source.replace("TYPE", ty), &MCPCatalogInputs::empty());
+    let integer = compile("integer").unwrap();
+    let bytes = compile("bytes").unwrap();
+    assert_ne!(integer.fingerprint, bytes.fingerprint);
+    // The untyped form cannot silently infer a content kind from the reference.
+    assert!(compile("").is_err());
+}
+
+#[test]
 fn bad_inspection_names_locate_the_method_not_the_parenthesis() {
     let (compiler, _) = compiler();
     for name in ["not_a_query", "open_caller", "read_artifact"] {

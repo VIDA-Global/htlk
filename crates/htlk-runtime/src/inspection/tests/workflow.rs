@@ -89,6 +89,20 @@ fn items(page: &Value) -> &[Value] {
 }
 
 #[actix::test]
+async fn direct_inspector_grants_do_not_implicitly_authorize_workflows() {
+    let r = Reader::new().await;
+    assert_eq!(r.policy.workflow_labels(&r.context, Q::OpenCaller), None);
+    let limits = Limits::default();
+    let mut labels = SecurityLabels::new(vec!["input".into()], &limits).unwrap();
+    let error = r
+        .service
+        .classify(&r.context, Q::OpenCaller, &mut labels, &limits)
+        .unwrap_err();
+    assert_eq!(error.code(), FailureCode::Policy);
+    assert_eq!(labels.as_slice(), ["input"]);
+}
+
+#[actix::test]
 async fn closed_store_is_an_operational_error_not_a_workflow_failure() {
     let r = Reader::new().await;
     r.service.store.clone().close().await.unwrap();
@@ -188,6 +202,10 @@ async fn run_inputs_have_no_producer_and_the_root_is_an_execution_child() {
         )
         .await;
     assert_eq!(get(&items(&children)[0], "source"), &root);
+    assert_eq!(
+        get(&items(&children)[0], "relation"),
+        &text("execution_child")
+    );
 }
 
 #[actix::test]
@@ -312,6 +330,39 @@ async fn selected_payloads_remain_canonical_and_never_require_structure() {
         let decoded = cbor::decode(data, &limits).unwrap();
         assert_eq!(cbor::encode(&decoded, &limits).unwrap(), *data);
         assert_eq!(get(&content, "availability"), &text("available"));
+    }
+}
+
+#[actix::test]
+async fn malformed_structural_inputs_and_cross_domain_tokens_fail_closed() {
+    let r = Reader::new().await;
+    let at = object([
+        ("namespace", text("foreign")),
+        ("number", Value::Integer(1)),
+        ("extra", Value::Bool(true)),
+    ]);
+    for (query, args) in [
+        (Q::OpenCaller, vec![("at", at)]),
+        (Q::OpenSnapshot, vec![("run_id", Value::Integer(0))]),
+        (Q::RefreshSnapshot, vec![("snapshot", r.token())]),
+        (Q::ReadHistory, vec![r.pin(), ("cursor", text("not bytes"))]),
+        (Q::ReadChanges, vec![("after", r.token())]),
+        (Q::ListRuns, vec![("status", text("unknown"))]),
+        (
+            Q::ReadContent,
+            vec![
+                r.pin(),
+                ("reference", r.token()),
+                ("kind", text("original")),
+                ("max_bytes", Value::Integer(17)),
+            ],
+        ),
+    ] {
+        assert_eq!(
+            r.query(query, &args).await.unwrap_err(),
+            FailureCode::Input,
+            "{query:?}"
+        );
     }
 }
 
