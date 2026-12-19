@@ -81,6 +81,10 @@ struct Host {
 impl Host {
     async fn new(enabled: bool) -> Self {
         let store = TestStore::in_memory(StoreConfig::default()).await.unwrap();
+        Self::on(store, enabled)
+    }
+
+    fn on(store: TestStore, enabled: bool) -> Self {
         let (compiler, registry) = support::native_compiler_with_timeouts(60_000, 2000);
         let policy = Arc::new(Policy::default());
         let mut runtime = Runtime::new(
@@ -147,6 +151,22 @@ impl Host {
         panic!("workflow did not settle")
     }
 
+    async fn wait(&self, run: &RunId) -> htlk::runtime::identity::WaitId {
+        for _ in 0..1000 {
+            match self.runtime.inspect_run(&self.context, run).await {
+                Ok(view) => {
+                    assert_eq!(view.header.status, RunStatus::Running);
+                    if let Some(wait) = view.waits.first() {
+                        return wait.wait_id;
+                    }
+                },
+                Err(e) => assert_eq!(e.code(), htlk::runtime::failure::FailureCode::Fenced),
+            }
+            actix::clock::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("wait never opened")
+    }
+
     async fn output(&self, run: &RunId, key: &str) -> Value {
         let view = self.runtime.inspect_run(&self.context, run).await.unwrap();
         let id = field(field(&view.outputs.unwrap(), key), "artifact_id").clone();
@@ -177,6 +197,103 @@ fn field<'a>(v: &'a Value, key: &str) -> &'a Value {
 }
 
 const SELF: &str = include_str!("../examples/inspection/inspect_self.htlk");
+
+const PARK: &str = r#"ir_version="0.1"
+graph inspection.park {
+    inputs={} outputs={pin=record {run_id=string}, resumed=boolean}
+    nodes {
+        pin=inspect.open_snapshot(caller)
+        pause=wait(boolean){topic="resume" timeout_ms=50000}
+    }
+    edges {
+        edge request{from=pin.outputs.value to=pause.inputs.request}
+        edge pin{from=pin.outputs.value to=outputs.pin}
+        edge resumed{from=pause.outputs.value to=outputs.resumed}
+    }
+}"#;
+
+#[test]
+fn accepted_pin_survives_reopen_without_inspection_authority() {
+    actix::System::new().block_on(async {
+        let path =
+            std::env::temp_dir().join(format!("htlk-inspection-{}.sqlite", std::process::id()));
+        let host = Host::on(
+            TestStore::open(&path, StoreConfig::default())
+                .await
+                .unwrap(),
+            true,
+        );
+        let engine = host.launch();
+        let run = host.start(PARK, BTreeMap::new(), "park").await;
+        let wait = host.wait(&run).await;
+        engine.shutdown_and_confirm().await;
+        let view = host.runtime.inspect_run(&host.context, &run).await.unwrap();
+        let request = view.waits[0].request_artifact_id.unwrap();
+        let original = host
+            .runtime
+            .read_artifact(&host.context, request)
+            .await
+            .unwrap()
+            .value;
+        assert_eq!(host.policy.calls.lock().unwrap().len(), 1);
+        host.store.close().await.unwrap();
+        drop(host.runtime);
+        let reopened = Host::on(
+            TestStore::open(&path, StoreConfig::default())
+                .await
+                .unwrap(),
+            false,
+        );
+        let engine = reopened.launch();
+        assert_eq!(reopened.wait(&run).await, wait);
+        reopened
+            .runtime
+            .submit_reply(&reopened.context, wait, Value::Bool(true), "resume")
+            .await
+            .unwrap();
+        let header = reopened.finish(&run).await;
+        engine.shutdown_and_confirm().await;
+        assert_eq!(header.status, RunStatus::Succeeded);
+        assert_eq!(reopened.output(&run, "pin").await, original);
+        verify_replay(&reopened.store, &header).await;
+        reopened.store.close().await.unwrap();
+        support::store::remove_file(path).unwrap();
+    });
+}
+
+async fn verify_replay(store: &TestStore, header: &RunHeader) {
+    use htlk::runtime::store::{RecordFamily, ReplayState};
+    let entries = store.journal(&header.run_id, 0, 100).await.unwrap();
+    let limits = Limits::default();
+    let mut replay = ReplayState::begin(&entries[0], &limits).unwrap();
+    for entry in &entries[1..] {
+        replay.apply(entry, &limits).unwrap();
+    }
+    assert_eq!(replay.header(), header);
+    for family in [
+        RecordFamily::Artifact,
+        RecordFamily::Invocation,
+        RecordFamily::Binding,
+    ] {
+        let records = store
+            .records(&header.run_id, family, None, 100)
+            .await
+            .unwrap();
+        assert!(!records.is_empty());
+        for record in records {
+            assert_eq!(replay.record(&record.key), Some(&record));
+        }
+    }
+    for family in [RecordFamily::Attempt, RecordFamily::Response] {
+        assert!(
+            store
+                .records(&header.run_id, family, None, 1)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+}
 
 #[test]
 fn self_observation_is_running_after_completion_without_mcp() {
