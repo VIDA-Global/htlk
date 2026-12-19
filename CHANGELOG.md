@@ -41,6 +41,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Demonstrate attached, typed input waits across store reopen and lost
+  acknowledgements using the public host API.
+
 - Meter active recovery and graph steps with host-reserved processing grants.
   Metered engines require single-step batches and bound MCP dispatch while
   retaining received evidence. Resuming a parked run reserves separately for

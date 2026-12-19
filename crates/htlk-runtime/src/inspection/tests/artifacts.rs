@@ -413,6 +413,57 @@ async fn publish(
     admitted: &VerifiedExecutable<'_>,
     producer: &Run,
 ) -> PreparedArtifact {
+    publish_value(
+        store,
+        admitted,
+        producer,
+        BuiltinType::String,
+        text("cross-run secret"),
+    )
+    .await
+}
+
+#[actix::test]
+async fn original_integer_preserves_bits_outside_the_json_safe_range() {
+    let store = Store::in_memory(StoreConfig::default()).await.unwrap();
+    let admitted = graph(&store, "integer.artifact").await;
+    let owner = run(&store, &admitted, "integer").await;
+    let artifact = publish_value(
+        &store,
+        &admitted,
+        &owner,
+        BuiltinType::Integer,
+        Value::Integer(9_007_199_254_740_993),
+    )
+    .await;
+    let policy = Policy::all();
+    let inspector = Inspector::new(store, policy.clone());
+    let host = context("host", None);
+    let pin = inspector
+        .open_snapshot(&host, RunSelector::Id(owner.id), None)
+        .await
+        .unwrap();
+    let reference = reference(
+        &pin,
+        RecordFamily::Artifact,
+        artifact.metadata().artifact_id(),
+    );
+    let read = || inspector.read_original_artifact(&host, &pin, &reference, 9);
+    let OriginalArtifactResult::Available(value) = read().await.unwrap() else {
+        panic!()
+    };
+    assert_eq!(value.bytes(), b"\x1b\x00\x20\x00\x00\x00\x00\x00\x01");
+    *policy.hidden.lock().unwrap() = Some(reference.entity().clone());
+    assert_eq!(read().await.unwrap_err(), InspectionError::Denied);
+}
+
+async fn publish_value(
+    store: &Store,
+    admitted: &VerifiedExecutable<'_>,
+    producer: &Run,
+    kind: BuiltinType,
+    value: Value,
+) -> PreparedArtifact {
     let before = store.inspection_position().await.unwrap();
     let l = Limits::default();
     let artifact = PreparedArtifact::new(
@@ -423,8 +474,8 @@ async fn publish(
                 extension_number: 0,
                 port: "first".parse().unwrap(),
             },
-            value_type: &ValueType::builtin(BuiltinType::String),
-            value: &text("cross-run secret"),
+            value_type: &ValueType::builtin(kind),
+            value: &value,
             input_artifact_ids: vec![],
             security_labels: labels(),
             accepted_at: 1,

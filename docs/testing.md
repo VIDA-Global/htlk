@@ -433,6 +433,14 @@ recovery, exact output and provider-call count, and late/rejected evidence.
 
 ## Native identity and fixtures
 
+Run `cargo test --locked --test host_input_wait` to exercise the public
+provider-free typed wait across store reopen, including exact original bytes,
+accounting and receipt lookup without a running engine. Repeat with
+`HTLK_TEST_BACKEND=postgres`, the disposable URL above and `--all-features`.
+The [contract](../tests/host_input_wait/contract.rs) imports only `htlk` and
+Actix; a standalone host can supply the compiled graph, linked registry and
+independently opened stores to `start`, `finish` and `reconcile`.
+
 For standard library changes, run `cargo test -p htlk --test standard_library --locked`
 and `cargo test -p htlk-runtime --test standard --locked`. Regenerate the signature
 reference explicitly when changing signatures:
