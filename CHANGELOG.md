@@ -41,6 +41,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Reconcile exact retained reply and approval receipts without starting an
+  engine or resubmitting the command.
+
 - Read verified original artifact bytes under current inspection permissions
   and retention. Recompile new native graphs for the updated runtime profile.
 

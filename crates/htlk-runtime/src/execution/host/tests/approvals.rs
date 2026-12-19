@@ -226,6 +226,11 @@ async fn approval_receipts_bind_the_exact_decision_even_for_a_new_command_key() 
         let p = Pending::new().await;
         let header = || p.runtime.store.run_header(p.lease.run_id());
         let before = header().await.unwrap();
+        let lookup = |decision, key| {
+            p.runtime
+                .reconcile_approval(&p.actor, p.id, p.request, decision, key)
+        };
+        assert_eq!(lookup(allow, "first").await.unwrap(), None);
         assert_eq!(
             p.runtime
                 .submit_approval(&p.actor, p.id, p.request, allow, "")
@@ -253,6 +258,15 @@ async fn approval_receipts_bind_the_exact_decision_even_for_a_new_command_key() 
         );
         let after = header().await.unwrap();
         assert!(after.sequence > before.sequence);
+        assert_eq!(
+            lookup(allow, "first").await.unwrap(),
+            Some(ReplyReceipt::decode(p.id, &accepted).unwrap())
+        );
+        assert_eq!(lookup(allow, "new").await.unwrap(), None);
+        assert_eq!(
+            lookup(!allow, "first").await.unwrap_err().code(),
+            FailureCode::IdempotencyConflict
+        );
         for key in ["first", "new"] {
             assert_eq!(p.submit(p.request, allow, key).await.unwrap(), accepted);
             assert_eq!(

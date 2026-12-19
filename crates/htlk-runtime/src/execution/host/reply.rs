@@ -15,6 +15,38 @@ impl Runtime {
         value: Value,
         idempotency_key: &str,
     ) -> Result<ReplyReceipt, RuntimeError> {
+        let (command, wait) = self
+            .prepare_reply(context, wait_id, value, idempotency_key)
+            .await?;
+        self.resolve_reply(wait_id, &wait, command).await
+    }
+
+    /// Look up a retained receipt for the original principal, input wait, value
+    /// and key under current reply authority. Never submits, wakes or leases.
+    /// `None` is missing evidence, not proof of non-delivery, even after expiry.
+    ///
+    /// # Errors
+    /// Returns wait, policy, input, key conflict, receipt or storage errors.
+    pub async fn reconcile_reply(
+        &self,
+        context: &HostContext,
+        wait_id: WaitId,
+        value: Value,
+        idempotency_key: &str,
+    ) -> Result<Option<ReplyReceipt>, RuntimeError> {
+        let (command, _) = self
+            .prepare_reply(context, wait_id, value, idempotency_key)
+            .await?;
+        command.retained_wait(self).await
+    }
+
+    async fn prepare_reply(
+        &self,
+        context: &HostContext,
+        wait_id: WaitId,
+        value: Value,
+        idempotency_key: &str,
+    ) -> Result<(Command, StoredRecord), RuntimeError> {
         let (run, wait) = self
             .store
             .find_record(RecordFamily::Wait, &wait_id.to_string())
@@ -43,7 +75,7 @@ impl Runtime {
             digest,
             operation: Operation::Reply { wait: wait_id, value },
         };
-        self.resolve_reply(wait_id, &wait, command).await
+        Ok((command, wait))
     }
 
     async fn resolve_reply(
@@ -52,8 +84,8 @@ impl Runtime {
         wait: &StoredRecord,
         command: Command,
     ) -> Result<ReplyReceipt, RuntimeError> {
-        if let Some(response) = recorded(self, &command).await? {
-            return ReplyReceipt::decode(wait_id, &response);
+        if let Some(receipt) = command.retained_wait(self).await? {
+            return Ok(receipt);
         }
         if string(&wait.payload, "state")? == "accepted" {
             check_replay(self, wait, &command)?;

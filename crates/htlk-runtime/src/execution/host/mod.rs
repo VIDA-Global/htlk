@@ -251,6 +251,22 @@ async fn apply(
 }
 
 impl Command {
+    async fn retained_wait(&self, runtime: &Runtime) -> Result<Option<ReplyReceipt>, RuntimeError> {
+        let Some(response) = recorded(runtime, self).await? else {
+            return Ok(None);
+        };
+        let (wait, expected) = match self.operation {
+            Operation::Reply { wait, .. } => (wait, "accepted"),
+            Operation::Approval { wait, allow, .. } => (wait, approval::decision(allow)),
+            _ => return Err(err()),
+        };
+        let receipt = ReplyReceipt::decode(wait, &response)?;
+        if receipt.disposition != expected {
+            return Err(err());
+        }
+        Ok(Some(receipt))
+    }
+
     async fn route_wait(
         self,
         runtime: &Runtime,

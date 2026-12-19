@@ -456,6 +456,14 @@ Restart resumes the last committed iteration transition. It does not rerun commi
 
 ## 11. Waits, replies, and approvals
 
+`reconcile_reply` and `reconcile_approval` MUST use submission's wait purpose,
+current authorization, action binding and key validation before receipt lookup.
+Only a retained receipt matching principal, method, wait, key and canonical
+request digest (including the approval decision) proves acceptance, even past
+expiry. A changed request under the same key conflicts. Storage or invalid
+receipt errors MUST propagate. Absence is not evidence of non-delivery. Never
+infer success from resolved wait state, write, wake, acquire ownership or dispatch.
+
 A wait records a question or request and releases the worker instead of keeping a worker occupied until someone replies. **JSON** is a text-based format for named fields, lists, text, numbers, true/false, and null. `request: json` means the request is data representable in that format. The **topic** labels the kind of request for the host, and the **deadline** is the time after which a new reply is too late.
 
 A wait invocation freezes `request: json`, records its topic and deadline, and creates one durable wait record without a worker lease:

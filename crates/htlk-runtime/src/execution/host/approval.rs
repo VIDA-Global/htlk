@@ -16,6 +16,40 @@ impl Runtime {
         allow: bool,
         idempotency_key: &str,
     ) -> Result<ReplyReceipt, RuntimeError> {
+        let (command, wait) = self
+            .prepare_approval(context, wait_id, request_digest, allow, idempotency_key)
+            .await?;
+        self.resolve_approval(wait_id, &wait, allow, command).await
+    }
+
+    /// Look up a retained decision for this principal, exact approval wait,
+    /// action digest, decision and key under current approver authority.
+    /// Never submits, wakes or invokes. `None` cannot rule out a prior commit.
+    ///
+    /// # Errors
+    /// Returns wait, policy, input, key conflict, receipt or storage errors.
+    pub async fn reconcile_approval(
+        &self,
+        context: &HostContext,
+        wait_id: WaitId,
+        request_digest: Digest,
+        allow: bool,
+        idempotency_key: &str,
+    ) -> Result<Option<ReplyReceipt>, RuntimeError> {
+        let (command, _) = self
+            .prepare_approval(context, wait_id, request_digest, allow, idempotency_key)
+            .await?;
+        command.retained_wait(self).await
+    }
+
+    async fn prepare_approval(
+        &self,
+        context: &HostContext,
+        wait_id: WaitId,
+        request_digest: Digest,
+        allow: bool,
+        idempotency_key: &str,
+    ) -> Result<(Command, StoredRecord), RuntimeError> {
         let (run, wait) = self
             .store
             .find_record(RecordFamily::Wait, &wait_id.to_string())
@@ -55,7 +89,7 @@ impl Runtime {
                 allow,
             },
         };
-        self.resolve_approval(wait_id, &wait, allow, command).await
+        Ok((command, wait))
     }
 
     async fn resolve_approval(
@@ -65,8 +99,8 @@ impl Runtime {
         allow: bool,
         command: Command,
     ) -> Result<ReplyReceipt, RuntimeError> {
-        if let Some(response) = recorded(self, &command).await? {
-            return ReplyReceipt::decode(wait_id, &response);
+        if let Some(receipt) = command.retained_wait(self).await? {
+            return Ok(receipt);
         }
         let state = string(&wait.payload, "state")?;
         if state == "accepted" {
@@ -84,7 +118,7 @@ impl Runtime {
     }
 }
 
-fn decision(allow: bool) -> &'static str {
+pub(super) fn decision(allow: bool) -> &'static str {
     if allow {
         "allow"
     } else {
