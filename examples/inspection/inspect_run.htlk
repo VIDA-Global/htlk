@@ -1,0 +1,55 @@
+ir_version = "0.1"
+
+type Pin = record { run_id = string, position = record { namespace = string, number = integer } }
+type Status = record { run_status = optional(string), sequence = optional(integer), reference = bytes }
+
+task status_at {
+    inputs = { pin = Pin }
+    outputs = { status = Status }
+    nodes {
+        root = eval(record { kind = string }, { kind = "run" })
+        select_root = inspect.select()
+    }
+    edges {
+        edge pin { from = inputs.pin to = select_root.inputs.snapshot }
+        edge selector { from = root.outputs.value to = select_root.inputs.entity }
+        edge result { from = select_root.outputs.value to = outputs.status }
+    }
+}
+
+graph inspection.compare {
+    inputs = { completed = string, active = string }
+    outputs = {
+        completed = Status, active = Status, caller = Status, refreshed = Status,
+        original = Pin, later = Pin, runs = record { items = list(record { run_id = string }) }
+    }
+    nodes {
+        discovery = inspect.list_runs()
+        finished = inspect.open_snapshot()
+        running = inspect.open_snapshot()
+        own = inspect.open_snapshot(caller)
+        refresh = inspect.refresh_snapshot()
+        completed_status = use(status_at)
+        active_status = use(status_at)
+        first = use(status_at)
+        second = use(status_at)
+    }
+    edges {
+        edge target { from = inputs.completed to = finished.inputs.run_id }
+        edge filter { from = inputs.completed to = discovery.inputs.run_id }
+        edge live { from = inputs.active to = running.inputs.run_id }
+        edge done { from = finished.outputs.value to = completed_status.inputs.pin }
+        edge now { from = running.outputs.value to = active_status.inputs.pin }
+        edge refresh { from = own.outputs.value to = refresh.inputs.snapshot }
+        edge first { from = own.outputs.value to = first.inputs.pin }
+        edge second { from = refresh.outputs.value to = second.inputs.pin }
+        edge original { from = own.outputs.value to = outputs.original }
+        edge later { from = refresh.outputs.value to = outputs.later }
+        edge completed { from = completed_status.outputs.status to = outputs.completed }
+        edge active { from = active_status.outputs.status to = outputs.active }
+        edge caller { from = first.outputs.status to = outputs.caller }
+        edge refreshed { from = second.outputs.status to = outputs.refreshed }
+        edge runs { from = discovery.outputs.value to = outputs.runs }
+    }
+    postconditions = outputs.original.position.number < outputs.later.position.number
+}

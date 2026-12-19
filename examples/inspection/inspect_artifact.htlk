@@ -1,0 +1,25 @@
+ir_version = "0.1"
+
+type Content = record { availability = string, data = optional(bytes), protection = optional(bytes) }
+type Pin = record { run_id = string, position = record { namespace = string, number = integer } }
+
+graph inspection.artifact {
+    inputs = { pin = Pin, reference = bytes, max_bytes = integer }
+    outputs = { original = Content, selected = Content }
+    nodes {
+        original = inspect.read_original_artifact()
+        kind = eval(string, "artifact_value")
+        selected = inspect.read_content()
+    }
+    edges {
+        edge snapshot { from = inputs.pin to = original.inputs.snapshot }
+        edge original { from = inputs.reference to = original.inputs.reference }
+        edge bound { from = inputs.max_bytes to = original.inputs.max_bytes }
+        edge at { from = inputs.pin to = selected.inputs.snapshot }
+        edge ref { from = inputs.reference to = selected.inputs.reference }
+        edge kind { from = kind.outputs.value to = selected.inputs.kind }
+        edge ceiling { from = inputs.max_bytes to = selected.inputs.max_bytes }
+        edge bytes { from = original.outputs.value to = outputs.original }
+        edge content { from = selected.outputs.value to = outputs.selected }
+    }
+}

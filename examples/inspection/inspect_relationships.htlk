@@ -1,0 +1,29 @@
+ir_version = "0.1"
+
+graph inspection.trace {
+    inputs = { reference = bytes }
+    outputs = {
+        source = record { reference = bytes },
+        parents = record { items = list(record { source = bytes, target = bytes, relation = string }) }
+    }
+    nodes {
+        resolve = inspect.resolve_reference()
+        pin = eval(record { run_id = string, position = record { namespace = string, number = integer } }, inputs.result.snapshot) {
+            inputs = { result = record { snapshot = record { run_id = string, position = record { namespace = string, number = integer } } } }
+        }
+        source = inspect.inspect_entity()
+        kind = eval(string, "provenance")
+        traverse = inspect.follow_relations()
+    }
+    edges {
+        edge reference { from = inputs.reference to = resolve.inputs.reference }
+        edge resolved { from = resolve.outputs.value to = pin.inputs.result }
+        edge source { from = inputs.reference to = source.inputs.reference }
+        edge at { from = pin.outputs.value to = source.inputs.snapshot }
+        edge relation { from = kind.outputs.value to = traverse.inputs.relation }
+        edge origin { from = inputs.reference to = traverse.inputs.reference }
+        edge boundary { from = pin.outputs.value to = traverse.inputs.snapshot }
+        edge identity { from = source.outputs.value to = outputs.source }
+        edge parents { from = traverse.outputs.value to = outputs.parents }
+    }
+}

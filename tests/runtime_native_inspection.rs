@@ -1,5 +1,6 @@
 //! Authored native observations on the production scheduler and test-selected store.
-#[allow(dead_code)]
+#[path = "runtime_native_inspection/queries.rs"]
+mod queries;
 mod support;
 use htlk::{
     compiler::MCPCatalogInputs,
@@ -30,6 +31,10 @@ use support::store::TestStore;
 #[derive(Default)]
 struct Policy {
     calls: Mutex<Vec<(RunId, InspectionQuery)>>,
+    denied: Mutex<Option<InspectionQuery>>,
+    hidden: Mutex<Option<RunId>>,
+    no_structure: std::sync::atomic::AtomicBool,
+    no_artifacts: std::sync::atomic::AtomicBool,
 }
 
 impl RuntimePolicy for Policy {
@@ -54,19 +59,24 @@ impl InspectionPolicy for Policy {
             .lock()
             .unwrap()
             .push((c.caller_run()?.clone(), q));
+        if *self.denied.lock().unwrap() == Some(q) {
+            return None;
+        }
         Some(SecurityLabels::new(vec!["restricted".into()], &Limits::default()).unwrap())
     }
 
-    fn discover(&self, c: &InspectionContext, _: &DiscoveryTarget<'_>) -> bool {
+    fn discover(&self, c: &InspectionContext, target: &DiscoveryTarget<'_>) -> bool {
         c.host().principal() == "alice"
+            && self.hidden.lock().unwrap().as_ref() != Some(target.reference.run_id())
     }
 
     fn structure(&self, _: &InspectionContext, _: &InspectionTarget<'_>) -> bool {
-        true
+        !self.no_structure.load(std::sync::atomic::Ordering::SeqCst)
     }
 
-    fn content(&self, _: &InspectionContext, _: &InspectionTarget<'_>, _: ContentKind) -> bool {
-        true
+    fn content(&self, _: &InspectionContext, _: &InspectionTarget<'_>, kind: ContentKind) -> bool {
+        kind != ContentKind::ArtifactValue
+            || !self.no_artifacts.load(std::sync::atomic::Ordering::SeqCst)
     }
 }
 
@@ -197,6 +207,27 @@ fn field<'a>(v: &'a Value, key: &str) -> &'a Value {
 }
 
 const SELF: &str = include_str!("../examples/inspection/inspect_self.htlk");
+
+#[test]
+fn unrelated_catalogs_do_not_affect_native_operation_identity() {
+    let (compiler, _) = support::native_compiler();
+    let native = compiler
+        .compile_source(SELF, &MCPCatalogInputs::empty())
+        .unwrap();
+    let unrelated = compiler.compile_source(SELF, &support::catalogs()).unwrap();
+    assert_eq!(native.executable_bytes, unrelated.executable_bytes);
+    let changed = SELF
+        .replace("inspect.open_snapshot(caller)", "inspect.open_snapshot()")
+        .replace("inputs = {}", "inputs = { target = string }")
+        .replace(
+            "edges {",
+            "edges { edge target { from = inputs.target to = snapshot.inputs.run_id }",
+        );
+    let explicit = compiler
+        .compile_source(&changed, &MCPCatalogInputs::empty())
+        .unwrap();
+    assert_ne!(native.fingerprint, explicit.fingerprint);
+}
 
 const PARK: &str = r#"ir_version="0.1"
 graph inspection.park {
