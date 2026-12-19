@@ -82,7 +82,6 @@ impl OutcomeWriter<'_> {
         let Self { runtime, lease, attempt } = *self;
         let attempt_id = &attempt.key.id;
         let current = runtime.store.record(lease.run_id(), &attempt.key).await?;
-        let writes = response_writes(&current, response.clone(), false)?;
         // Discovery may have closed the session before a lease renewal advanced
         // the scheduler sequence. Preserve its failure rather than reconnecting
         // to a closed session. The transaction still fences the lease and CASes
@@ -90,15 +89,7 @@ impl OutcomeWriter<'_> {
         if current == *attempt {
             crate::execution::working::with(|set| set.reset(0));
         }
-        match step::commit(
-            runtime,
-            lease,
-            format!("response:{attempt_id}"),
-            writes,
-            None,
-        )
-        .await
-        {
+        match self.commit_evidence(&current, response.clone()).await {
             Ok(()) => {},
             Err(RuntimeError::Storage(
                 crate::store::StoreError::Terminal | crate::store::StoreError::Fenced,
@@ -111,6 +102,39 @@ impl OutcomeWriter<'_> {
             Err(error) => return Err(error),
         }
         Ok(true)
+    }
+
+    // The only worker publication allowed after processing expiry. Construct
+    // the two evidence writes here; never accept arbitrary transitions, new
+    // attempts, artifact bytes, graph progress or a terminal status.
+    async fn commit_evidence(
+        &self,
+        current: &StoredRecord,
+        response: Value,
+    ) -> Result<(), RuntimeError> {
+        use crate::store::{Transition, TransitionContext};
+        let Self { runtime, lease, .. } = *self;
+        let transition = Transition {
+            context: TransitionContext {
+                command_id: format!("response:{}", current.key.id),
+                actor: lease.owner().into(),
+                causation: "execution".into(),
+                timestamp_ms: runtime.clock.now_ms()?,
+            },
+            writes: response_writes(current, response, false)?,
+            next_status: None,
+            root: None,
+            expected_fingerprint: None,
+        };
+        let sequence = crate::execution::working::with(|set| set.sequence).filter(|s| *s > 0);
+        let receipt = runtime
+            .store
+            .commit_with_artifacts(lease, transition, sequence, Vec::new())
+            .await?;
+        crate::execution::working::with(|set| {
+            set.committed(receipt.sequence, Vec::new(), &runtime.config.limits)
+        });
+        Ok(())
     }
 }
 

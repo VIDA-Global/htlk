@@ -54,6 +54,7 @@ pub(super) async fn tick_observed(
     let scopes = tick.scopes(cached_sequence, page.scopes).await?;
     let mut wake_at = i64::MAX;
     for record in scopes {
+        processing::check()?;
         if tick.advance(record, &mut wake_at).await? {
             return Ok(Progress::Changed);
         }
@@ -128,6 +129,7 @@ impl Tick<'_> {
         scope: &ScopeState,
         wake_at: &mut i64,
     ) -> Result<bool, RuntimeError> {
+        processing::check()?;
         if due(&scope.record.payload, self.now)? {
             stop_scope(self.runtime, self.lease, scope, FailureCode::Timeout).await?;
             return Ok(true);
@@ -227,6 +229,7 @@ impl Tick<'_> {
         index: usize,
         record: &StoredRecord,
     ) -> Result<bool, RuntimeError> {
+        processing::check()?;
         if due(&record.payload, self.now)? {
             self.timeout(record).await?;
             return Ok(true);

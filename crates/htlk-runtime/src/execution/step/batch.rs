@@ -50,6 +50,7 @@ impl Tick<'_> {
             .iter()
             .filter_map(|step| control::earliest(&step.writes))
             .min();
+        processing::check()?;
         runtime
             .store
             .commit_pure_batch(

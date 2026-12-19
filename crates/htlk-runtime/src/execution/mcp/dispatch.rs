@@ -1,5 +1,6 @@
 //! Recheck the frozen action before negotiation and again before durable send.
 use super::*;
+use crate::execution::processing;
 #[cfg(all(test, feature = "sqlite"))]
 mod tests;
 use crate::failure::RuntimeFailure;
@@ -22,6 +23,7 @@ struct SendPlan {
 
 impl Call<'_> {
     pub(super) async fn dispatch(&self, settings: Settings) -> Result<bool, RuntimeError> {
+        processing::check()?;
         let Call {
             runtime,
             lease,
@@ -190,7 +192,7 @@ impl Dispatch<'_> {
             .attempt_timeout_ms()
             .ok_or_else(err)?
             .min((number(&record.payload, "deadline_ms")? - now) as u64);
-        Ok(connect_timeout)
+        processing::timeout(connect_timeout)
     }
 
     async fn connect(&self) -> Result<bool, RuntimeError> {
@@ -216,7 +218,7 @@ impl Dispatch<'_> {
         };
         let connected = bounded(
             &cancellation.token,
-            connect_timeout,
+            processing::timeout(connect_timeout)?,
             runtime.config.cancellation_grace_ms,
             adapter.connect(binding, &session_context, &runtime.config.limits),
         )
@@ -319,6 +321,7 @@ impl Dispatch<'_> {
         connection: &mut dyn McpConnection,
         token: &Arc<McpCancellation>,
     ) -> Result<bool, RuntimeError> {
+        processing::check()?;
         if connection.descriptor().digest() != self.call.binding.descriptor() {
             return self
                 .not_sent(RuntimeFailure::new(FailureCode::McpDescriptor))
@@ -352,6 +355,7 @@ impl Dispatch<'_> {
             ..
         } = *self.call;
         let attempt_id = &self.attempt_id;
+        processing::check()?;
         let mut usage = match reserve(runtime, lease, scope, record, attempt_id).await {
             Ok(writes) => writes,
             Err(error) => {
@@ -388,7 +392,7 @@ impl Dispatch<'_> {
         let record = self.call.record;
         let effective = &self.settings.effective;
         let node_deadline = number(&record.payload, "deadline_ms")?;
-        let timeout = effective.attempt_timeout_ms().ok_or_else(err)?;
+        let timeout = processing::timeout(effective.attempt_timeout_ms().ok_or_else(err)?)?;
         Ok(node_deadline.min(now.saturating_add(i64::try_from(timeout).unwrap_or(i64::MAX))))
     }
 
@@ -480,6 +484,7 @@ impl Dispatch<'_> {
             graph_attempt,
         } = plan;
         let dispatch_deadline = graph_attempt.deadline_ms;
+        let timeout = processing::timeout(timeout)?;
         if timeout == 0 {
             return self
                 .not_sent(RuntimeFailure::new(FailureCode::McpTimeout))

@@ -621,6 +621,31 @@ sequenceDiagram
 
 ## 13. Limits, authorization, and cancellation
 
+### Host processing grants
+
+An optional trusted processing provider MUST reserve durable capacity for
+the exact run, owner and fence before each worker recovery or execution step.
+Metered launches require a single pure step per slice. A parked wait holds
+no grant. A successor or resumed run MUST obtain a fresh reservation. The
+provider owns atomic ownership checks, idempotent accounting and recovery
+of missing or uncertain settlements. Refusal with no grant confirms exhaustion;
+an error stops local progression without asserting exhaustion.
+
+A grant must represent at least one millisecond and fit a monotonic deadline.
+Malformed grants authorize nothing and are returned for settlement with zero
+elapsed time. On return, including a work error, settle the original grant once
+with actual monotonic elapsed time excluding accounting calls. Never clamp an
+overrun, refund an uncertain settlement or retry it implicitly. After settlement,
+confirmed exhaustion uses the fenced run failure path (`E_BUDGET`); fencing,
+conflict, terminal, storage and uncertain commit errors remain distinct.
+
+The processing deadline limits new work and graph publication, including
+recovery and artifact transactions. It does not preempt synchronous computation
+or replace the authoritative clock. Existing run, node, attempt and transport
+deadlines can only shorten work. An expired slice may preserve attempt and
+response evidence under the original identity but MUST NOT dispatch, retry,
+advance the graph or accept success on that authority.
+
 A **limit** is a maximum allowed duration, amount of work, or simultaneous activity. A **budget reservation** sets aside capacity before starting work so several workers cannot each spend the same remaining allowance. **Deployment policy** is configuration controlled by the system operator, not by the graph author. An **ancestor** is a containing task, loop, or root graph.
 
 The effective ceiling is the tightest applicable limit from deployment, principal, run, ancestor, definition, and node settings. Omitted source fields inherit; they do not deny all capabilities or create unlimited defaults. Compiler profile defaults supply finite operation/attempt deadlines. Source cannot grant authority.

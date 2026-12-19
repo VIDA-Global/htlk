@@ -55,6 +55,11 @@ at capacity rather than evict a fence and permit a stale-generation open.
 
 ## Dispatch and attribution
 
+Graph clients receive a timeout bounded by the active processing grant when
+installed, in addition to native deadlines and transport limits. Connection
+time consumes the grant. Interruption preserves delivery uncertainty; recording
+a received response is separate from authorizing another delivery or acceptance.
+
 Reception continues during idle periods and while a handler awaits. Transport
 readers and session locks cannot be held across a host callback. Each direction
 has its own request-ID namespace; integer and string IDs remain distinct. Outgoing

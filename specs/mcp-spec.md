@@ -318,6 +318,13 @@ defining even an optional property's type can change accepted values.
 
 ## Durability
 
+For metered execution, connection and dispatch timeouts MUST also fit the
+remaining monotonic processing grant. Recheck after negotiation and intent
+publication and before invoking. No remaining whole millisecond means no
+dispatch. A persisted dispatch deadline cannot be extended. A received
+outcome may still be checkpointed with its original attempt after grant
+expiry; this evidence alone never authorizes graph progress or retry.
+
 Persist exact received bounded responses and original labels before local
 assessment. Persist/reconstruct normalization decisions under pinned implementations
 without provider recall. Atomic artifact publication remains conditional on node

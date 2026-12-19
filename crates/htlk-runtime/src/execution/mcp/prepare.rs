@@ -16,6 +16,7 @@ impl Call<'_> {
         settings: Settings,
         max_attempts: u64,
     ) -> Result<bool, RuntimeError> {
+        crate::execution::processing::check()?;
         let Call {
             runtime,
             lease,

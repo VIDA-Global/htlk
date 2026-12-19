@@ -41,6 +41,10 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Meter active recovery and graph steps with host-reserved processing grants.
+  Metered engines require single-step batches and bound MCP dispatch while
+  retaining received evidence.
+
 - Await local execution worker termination with `shutdown_and_confirm`.
 
 - Reconcile exact retained reply and approval receipts without starting an

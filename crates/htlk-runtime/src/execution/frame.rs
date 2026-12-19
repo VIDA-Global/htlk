@@ -159,6 +159,7 @@ impl Frame {
         site: &ScopeUse,
         expression: &ExpressionSite,
     ) -> Result<InfluencedEvaluation, crate::RuntimeError> {
+        super::processing::check()?;
         let authorize = |labels: &SecurityLabels| {
             self.policy.authorize(
                 &self.context,

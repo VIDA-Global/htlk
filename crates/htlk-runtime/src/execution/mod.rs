@@ -16,7 +16,9 @@ pub use mcp::{
     McpEvidenceKind, McpEvidencePayload, McpEvidenceView, McpInferenceSelection,
     ProtectedInferenceRevision,
 };
+mod processing;
 mod recovery;
+pub use processing::{ProcessingBudget, ProcessingGrant};
 mod retry;
 pub use inspection::{
     AttemptView, DecisionView, GraphView, HistoryEntry, HistoryPage, NodeView, RunView, ScopeView,
@@ -171,7 +173,10 @@ impl ExecutionEngine {
         config: ExecutionConfig,
         options: ExecutionOptions,
     ) -> Result<Self, RuntimeError> {
-        if System::try_current().is_none() || !config.valid(&options) {
+        if System::try_current().is_none()
+            || !config.valid(&options)
+            || (runtime.processing.is_some() && config.pure_batch_steps != 1)
+        {
             return Err(RuntimeError::failure(FailureCode::Profile));
         }
         // Reserve routing before starting any workers. Concurrent launches must
@@ -283,7 +288,13 @@ impl Handler<Work> for Worker {
         let cell = std::cell::RefCell::new(msg.working);
         let mut run = Box::pin(working::WORKING.scope(
             cell,
-            recovery::drive(msg.runtime, msg.lease, msg.recovering, msg.pure_batch_steps),
+            processing::drive(
+                msg.runtime,
+                msg.lease,
+                msg.recovering,
+                msg.pure_batch_steps,
+                msg.stop,
+            ),
         ));
         let result = System::new().block_on(run.as_mut());
         let cache = run
