@@ -31,6 +31,10 @@ impl Session<'_> {
 
     fn operation(&mut self, m: usize, n: &AstNode, b: &Block) -> Result<NodeInterface> {
         match &n.operation {
+            AstOperation::Inspect(query) => {
+                let (inputs, outputs) = query.ports(self.l()).map_err(graph_error)?;
+                Ok((Operation::Inspect(*query), inputs, outputs))
+            },
             AstOperation::Eval(t, e) => self.eval(m, b, t, e),
             AstOperation::Wait(t) => self.wait(m, b, t),
             AstOperation::Use(name) => self.task(m, name),

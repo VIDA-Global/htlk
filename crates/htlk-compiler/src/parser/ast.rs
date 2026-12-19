@@ -76,6 +76,7 @@ pub(crate) struct Block {
 
 #[derive(Clone, Debug)]
 pub(crate) enum AstOperation {
+    Inspect(htlk_executable::InspectionQuery),
     Eval(PortTy, Expr),
     Mcp(CatalogKind, String, String),
     Use(String),

@@ -11,6 +11,7 @@ pub(super) async fn operate(
 ) -> Result<bool, RuntimeError> {
     let result = match &node.fields().operation {
         Operation::Eval(_) => return evaluate(runtime, lease, scope, node, record).await,
+        Operation::Inspect(_) => Err(RuntimeError::failure(FailureCode::Policy)),
         Operation::Scope(_) | Operation::Loop { .. } => {
             return composite::operate(runtime, lease, scope, node, record).await;
         },

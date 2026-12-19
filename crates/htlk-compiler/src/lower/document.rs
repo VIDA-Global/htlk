@@ -108,7 +108,7 @@ fn scope_dependencies(scope: &Scope, out: &mut BTreeSet<Digest>) {
             Operation::Mcp { binding, .. } => {
                 out.insert(*binding);
             },
-            Operation::Wait { .. } => {},
+            Operation::Wait { .. } | Operation::Inspect(_) => {},
         }
     }
 }

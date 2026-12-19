@@ -27,6 +27,7 @@ pub fn implementation_digest() -> Digest {
         include_bytes!("expression/wire.rs"),
         include_bytes!("expression/template.rs"),
         include_bytes!("graph/mod.rs"),
+        include_bytes!("graph/inspection.rs"),
         include_bytes!("graph/error.rs"),
         include_bytes!("graph/wire.rs"),
         include_bytes!("types/mod.rs"),
