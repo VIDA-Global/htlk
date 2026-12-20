@@ -10,7 +10,8 @@ import { sourcePackageDigest, encodeSourceValue } from "./source-package-digest.
 const root = path.dirname(fileURLToPath(import.meta.url));
 const files = ["htlk-ir-syntax-reference.md", "compiler-spec.md", "runtime-spec.md",
   "mcp-spec.md", "../docs/user-guide.md", "../docs/mcp-guide.md",
-  "examples/README.md", "examples/modules/README.md", "README.md", "standard-library-reference.md"];
+  "examples/README.md", "examples/modules/README.md", "README.md", "standard-library-reference.md",
+  "inspection-reference.md"];
 const docs = files.map(name => ({ name, text: fs.readFileSync(path.join(root, name), "utf8") }));
 const signatures = fs.readFileSync(path.join(root, "../docs/function-signatures.md"), "utf8");
 const reference = docs.find(doc => doc.name === "standard-library-reference.md").text;
@@ -530,6 +531,41 @@ assert.deepEqual([...executableShape.matchAll(/^\s*([a-z_]+):/gm)].map(m => m[1]
 assert.match(executableShape, /fingerprint:\s*digest/);
 assert.match(executableShape, /payload:\s*bstr/);
 assert(cddl.includes('ir_version: "0.1"'), "Canonical document version mismatch");
+
+// Compare the documented vocabulary with the executable and runtime inventories.
+const inspection = docs.find(doc => doc.name === "inspection-reference.md").text;
+const crateSource = file => fs.readFileSync(path.join(root, "../crates", file), "utf8");
+const quotedNames = text => [...text.matchAll(/"([a-z_]+)"/g)].map(m => m[1]).sort();
+const inventory = (text, name) => {
+  const entries = text.match(new RegExp(`const ${name}:[^=]+= &\\[([\\s\\S]*?)\\];`));
+  assert(entries, `Missing inspection inventory: ${name}`);
+  return entries[1];
+};
+const queryNames = quotedNames(inventory(crateSource("htlk-executable/src/graph/inspection.rs"), "NAMES"));
+const queryRows = [...inspection.matchAll(/^\| `(inspect\.[a-z_]+\(\w*\))` \| `([a-z_]+)` \|/gm)];
+assert.deepEqual(queryRows.map(m => m[2]).sort(), queryNames, "Inspection reference wire names");
+assert.deepEqual(quotedNames(cddl.match(/^inspection_name\s*=(.*(?:\n\s+\/.*)*)/m)[1]), queryNames,
+  "Inspection CDDL wire names");
+const exampleDir = path.join(root, "../examples/inspection");
+const exampleSources = fs.readdirSync(exampleDir).filter(f => f.endsWith(".htlk"))
+  .map(f => fs.readFileSync(path.join(exampleDir, f), "utf8")).join("\n");
+for (const [, source, wire] of queryRows) {
+  const form = { open_caller: "open_snapshot(caller)", read_artifact: "read_content(T)" }[wire];
+  assert.equal(source, `inspect.${form ?? wire + "()"}`, `Source form for ${wire}`);
+  assert(exampleSources.includes(source.replace("(T)", "(integer)")), `Missing example: ${source}`);
+}
+const relationNames = quotedNames(inventory(crateSource("htlk-runtime/src/inspection/tokens.rs"), "RELATIONS"));
+const relationTable = inspection.split("## Relations\n")[1].split("\n## ")[0].split("|---|---|")[1];
+assert.deepEqual([...relationTable.matchAll(/^\| `([a-z_]+)` \|/gm)].map(m => m[1]).sort(),
+  relationNames, "Inspection reference relations");
+const families = inventory(crateSource("htlk-runtime/src/inspection/navigation/mod.rs"), "FAMILIES");
+const spellings = new Map([...crateSource("htlk-runtime/src/store/transitions/mod.rs")
+  .matchAll(/(\w+) => "([a-z_]+)"/g)].map(m => [m[1], m[2]]));
+const familyNames = [...families.matchAll(/RecordFamily::(\w+)/g)].map(m => spellings.get(m[1])).sort();
+const familyList = inspection.split("### Record families\n")[1].split("\n## ")[0].split("\n- ").slice(1);
+assert.deepEqual([...familyList.join(" ").matchAll(/`([a-z_]+)`/g)].map(m => m[1]).sort(),
+  familyNames, "Inspection reference record families");
+
 const compilerText = docs.find(doc => doc.name === "compiler-spec.md").text;
 const runtimeText = docs.find(doc => doc.name === "runtime-spec.md").text;
 const failureSource = fs.readFileSync(path.join(root, "../crates/htlk-runtime/src/failure.rs"), "utf8");
@@ -573,6 +609,9 @@ for (let i = 0; i < words.length; i++) {
 console.log(JSON.stringify({
   markdown_documents: docs.length,
   standard_functions_checked: documentedFunctions.length,
+  inspection_forms_checked: queryRows.length,
+  inspection_relations_checked: relationNames.length,
+  inspection_families_checked: familyNames.length,
   grammar_productions: rules.size,
   htlk_examples_parsed: examples,
   complete_programs_parsed: completePrograms,

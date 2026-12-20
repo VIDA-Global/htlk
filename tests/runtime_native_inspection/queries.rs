@@ -135,18 +135,7 @@ async fn artifact(host: &Host, run: &RunId) -> (Value, Value) {
 
 #[test]
 fn typed_read_checks_artifact_without_json_round_trip_or_coercion() {
-    let source = r#"ir_version="0.1"
-        graph inspection.typed {
-            inputs={pin=record {run_id=string,position=record {namespace=string,number=integer}},reference=bytes}
-            outputs={result=record {availability=string,data=optional(integer)}}
-            nodes{read=inspect.read_content(integer) size=eval(integer,9)}
-            edges{
-                edge pin{from=inputs.pin to=read.inputs.snapshot}
-                edge reference{from=inputs.reference to=read.inputs.reference}
-                edge bound{from=size.outputs.value to=read.inputs.max_bytes}
-                edge result{from=read.outputs.value to=outputs.result}
-            }
-        }"#;
+    let source = include_str!("../../examples/inspection/inspect_typed.htlk");
     actix::System::new().block_on(async {
         let host = Host::new(true).await;
         let engine = host.launch();

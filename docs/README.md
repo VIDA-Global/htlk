@@ -7,7 +7,7 @@
 3. [MCP guide](mcp-guide.md): service connections, results, evidence, and schema adoption.
 4. [Detailed API examples](executable-api.md): checked Rust examples across the workspace.
 5. [Standard functions](function-library.md): linking, source declarations and [signatures](function-signatures.md).
-6. [Workflow inspection](workflow-inspection.md): host grants, native queries, examples and migration from htlk-mcp.
+6. [Workflow inspection](workflow-inspection.md): host grants, [query reference](../specs/inspection-reference.md), examples and migration from htlk-mcp.
 
 Component entry points: [compiler](../crates/htlk-compiler/README.md),
 [runtime](../crates/htlk-runtime/README.md),
