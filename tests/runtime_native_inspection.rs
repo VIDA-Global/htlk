@@ -166,7 +166,12 @@ impl Host {
             match self.runtime.inspect_run(&self.context, run).await {
                 Ok(view) => {
                     assert_eq!(view.header.status, RunStatus::Running);
-                    if let Some(wait) = view.waits.first() {
+                    // The wait can be visible before parking releases the lease.
+                    // Shutdown during that gap leaves the next host fenced.
+                    if view.blocked
+                        && view.header.owner.is_none()
+                        && let Some(wait) = view.waits.first()
+                    {
                         return wait.wait_id;
                     }
                 },
@@ -174,24 +179,7 @@ impl Host {
             }
             actix::clock::sleep(Duration::from_millis(10)).await;
         }
-        panic!("wait never opened")
-    }
-
-    async fn resume(&self, wait: htlk::runtime::identity::WaitId) {
-        // The wait is visible before the new coordinator has acquired its lease.
-        // Resubmit the same idempotent host command only during that handoff.
-        for _ in 0..1000 {
-            match self
-                .runtime
-                .submit_reply(&self.context, wait, Value::Bool(true), "resume")
-                .await
-            {
-                Ok(_) => return,
-                Err(e) => assert_eq!(e.code(), htlk::runtime::failure::FailureCode::Fenced),
-            }
-            actix::clock::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("reopened coordinator never accepted the reply")
+        panic!("run never parked on its wait")
     }
 
     async fn output(&self, run: &RunId, key: &str) -> Value {
@@ -309,7 +297,11 @@ fn accepted_pin_survives_reopen_without_inspection_authority() {
         );
         let engine = reopened.launch();
         assert_eq!(reopened.wait(&run).await, wait);
-        reopened.resume(wait).await;
+        reopened
+            .runtime
+            .submit_reply(&reopened.context, wait, Value::Bool(true), "resume")
+            .await
+            .unwrap();
         let header = reopened.finish(&run).await;
         engine.shutdown_and_confirm().await;
         assert_eq!(header.status, RunStatus::Succeeded);
