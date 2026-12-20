@@ -50,7 +50,8 @@ operation = "eval", "(", port_type, ",", expression, ")"
           | "read", "(", resource_ref, ")"
           | "fetch", "(", prompt_ref, ")"
           | "use", "(", qualified_name, ")"
-          | "wait", "(", value_type, ")" ;
+          | "wait", "(", value_type, ")"
+          | "inspect", ".", identifier, "(", [ "caller" | value_type ], ")" ;
 tool_ref = "mcp.tool", "(", string, ",", string, ")" ;
 resource_ref = ( "mcp.resource" | "mcp.template" ), "(", string, ",", string, ")" ;
 prompt_ref = "mcp.prompt", "(", string, ",", string, ")" ;

@@ -26,8 +26,8 @@ pub use expression::{
     FunctionId, PathStep, PromptTemplate, ScalarLiteral, TemplatePart, ValueReference,
 };
 pub use graph::{
-    Edge, EdgeDestination, EdgeSource, GraphRecordError, Node, NodeFields, Operation, PortTable,
-    Scope, ScopeContext, ScopeFields,
+    Edge, EdgeDestination, EdgeSource, GraphRecordError, InspectionQuery, Node, NodeFields,
+    Operation, PortTable, Scope, ScopeContext, ScopeFields,
 };
 pub use identifier::{Identifier, ParseIdentifierError};
 pub use implementation::implementation_digest;

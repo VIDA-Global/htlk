@@ -404,6 +404,7 @@ mod bounds;
 mod history;
 mod navigation;
 mod tokens;
+mod workflow;
 use access::public_contract;
 use artifacts::cross_run_artifact_contract;
 

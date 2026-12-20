@@ -206,8 +206,12 @@ impl Parser {
         Ok(if op == "loop" {
             (AstOperation::Loop, self.block("loop")?)
         } else {
-            self.expect("(")?;
-            let operation = self.operation(&op)?;
+            let operation = if op == "inspect" {
+                self.inspection()?
+            } else {
+                self.expect("(")?;
+                self.operation(&op)?
+            };
             self.expect(")")?;
             let options = if self.is("{") {
                 self.block("node")?
@@ -216,6 +220,36 @@ impl Parser {
             };
             (operation, options)
         })
+    }
+
+    fn inspection(&mut self) -> Result<AstOperation> {
+        use htlk_executable::InspectionQuery;
+        self.expect(".")?;
+        let span = self.span();
+        let name = self.word()?;
+        let query = InspectionQuery::parse(&name)
+            .filter(|q| {
+                !matches!(
+                    q,
+                    InspectionQuery::OpenCaller | InspectionQuery::ReadArtifact
+                )
+            })
+            .ok_or_else(|| {
+                at(
+                    "unknown inspection operation",
+                    span.source,
+                    span.start_byte,
+                    span.end_byte,
+                )
+            })?;
+        self.expect("(")?;
+        if query == InspectionQuery::OpenSnapshot && self.eat("caller") {
+            return Ok(AstOperation::Inspect(InspectionQuery::OpenCaller));
+        }
+        if query == InspectionQuery::ReadContent && !self.is(")") {
+            return self.ty().map(AstOperation::ReadArtifact);
+        }
+        Ok(AstOperation::Inspect(query))
     }
 
     fn operation(&mut self, op: &str) -> Result<AstOperation> {

@@ -43,6 +43,11 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Author `inspect.*` nodes for authorized self and cross-run inspection, pinned
+  history, provenance, protected content, verified artifact bytes and independent
+  change pages. Enable them with `Runtime::with_inspection_policy`; native
+  workflows need no MCP configuration. Recompile for the new native profile.
+
 - Demonstrate attached, typed input waits across store reopen and lost
   acknowledgements using the public host API.
 

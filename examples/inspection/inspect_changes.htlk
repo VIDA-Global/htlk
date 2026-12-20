@@ -1,0 +1,22 @@
+ir_version = "0.1"
+
+graph inspection.changes {
+    inputs = {
+        after = optional(bytes), page_size = integer,
+        through = optional(record { namespace = string, number = integer })
+    }
+    outputs = {
+        page = record {
+            position = record { namespace = string, number = integer },
+            items = list(record { reference = bytes, sequence = integer, cursor = integer }),
+            next = bytes
+        }
+    }
+    nodes { changes = inspect.read_changes() }
+    edges {
+        edge after { from = inputs.after to = changes.inputs.after }
+        edge bound { from = inputs.through to = changes.inputs.through }
+        edge size { from = inputs.page_size to = changes.inputs.page_size }
+        edge result { from = changes.outputs.value to = outputs.page }
+    }
+}

@@ -481,7 +481,8 @@ impl<'a, 'p> Links<'a, 'p> {
             ),
             Operation::Mcp { binding, .. } => self.mcp(n, binding),
             Operation::Scope(d) | Operation::Loop { body: d, .. } => self.nested(n, d, node_path),
-            Operation::Wait { .. } => Ok(()),
+            // These runtime observations have no expression or catalog dependencies.
+            Operation::Wait { .. } | Operation::Inspect(_) => Ok(()),
         }
     }
 

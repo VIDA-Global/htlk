@@ -114,7 +114,7 @@ store handle's `open`/`in_memory` constructors. To enable PostgreSQL through the
 facade, select its Cargo feature:
 
 ```toml
-htlk = { version = "0.2.0", features = ["postgres"] }
+htlk = { version = "0.3.0", features = ["postgres"] }
 ```
 
 For PostgreSQL-only builds, add `default-features = false`. The same feature names
@@ -375,6 +375,10 @@ compilation or installation leaves the wait unchanged until its original deadlin
 A terminal run cannot extend; an identical historical installation may return its receipt.
 
 ## Inspect results and retain source metadata
+
+For an authored graph, enable [workflow inspection](workflow-inspection.md) on
+the runtime before launch. The application supplies both the Inspector policy
+and a conservative classification for each permitted workflow operation.
 
 Use `inspect_run`, `inspect_node`, and `inspect_graph` for authorized logical views.
 They expose scope/definition/origin identities, frozen manifests, status, waits,

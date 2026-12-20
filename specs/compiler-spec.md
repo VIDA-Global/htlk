@@ -283,6 +283,19 @@ The canonical executable is a closed typed record defined by [htlk-executable.cd
 | `use(task)` and composed operand | `["scope", scope_digest]` |
 | `loop` | `["loop", body_scope_digest, initializers, until, max_iterations]` |
 | `wait(T)` | `["wait", topic, timeout_ms]` |
+| `inspect.name()` | `["inspect", name]`; `open_snapshot(caller)` uses `open_caller` |
+
+Inspection names are closed by the language inventory. `open_caller` and
+`read_artifact` are wire-only. The latter represents `inspect.read_content(T)`;
+its required `value` output has an optional `data` field declaring T. Admission
+validates T in value context and reconstructs the complete interface from it.
+Compiler and executable admission MUST derive and compare exact ports, including
+presence. The analyzer treats these as distinct runtime observations with normal
+guard, contract, dependency and limit checks. Neither evaluation, merging nor
+elimination of these observations is permitted during compilation. No catalog
+binding, retry policy or authority is encoded. The existing 0.1 envelope hashes
+the new operation with its node; older decoders reject the tag. Native profile
+changes require recompilation, never relabeling history.
 
 Source descriptions, comments, layout, redundant type aliases, and catalog aliases are removed from canonical identity. Source maps retain their associations for diagnostics. All guards and contracts are normalized to explicit Boolean expressions; omission means the literal true. Missing input tables on pure nodes become empty tables. Missing MCP retry policy becomes the trusted compiler's explicit default, initially one attempt with empty code and delay lists. An authored policy takes precedence. The selected policy MUST be materialized in the canonical operation.
 

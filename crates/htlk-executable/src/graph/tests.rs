@@ -1,6 +1,113 @@
 use super::*;
 use crate::{BuiltinType, ExpressionKind, ValueType};
 
+use InspectionQuery as Q;
+
+const QUERIES: &[(&str, Q, &str, &str)] = &[
+    ("open_caller", Q::OpenCaller, "", "at"),
+    ("open_snapshot", Q::OpenSnapshot, "run_id", "at"),
+    ("refresh_snapshot", Q::RefreshSnapshot, "snapshot", ""),
+    (
+        "list_runs",
+        Q::ListRuns,
+        "",
+        "cursor fingerprint page_size run_id since_ms status until_ms",
+    ),
+    ("select", Q::Select, "entity snapshot", ""),
+    ("inspect_entity", Q::InspectEntity, "reference snapshot", ""),
+    ("resolve_reference", Q::ResolveReference, "reference", ""),
+    (
+        "list_entities",
+        Q::ListEntities,
+        "kind snapshot",
+        "cursor page_size",
+    ),
+    (
+        "read_history",
+        Q::ReadHistory,
+        "snapshot",
+        "cursor page_size reference",
+    ),
+    (
+        "read_changes",
+        Q::ReadChanges,
+        "",
+        "after page_size through",
+    ),
+    (
+        "follow_relations",
+        Q::FollowRelations,
+        "reference relation snapshot",
+        "cursor page_size",
+    ),
+    (
+        "read_content",
+        Q::ReadContent,
+        "kind max_bytes reference snapshot",
+        "",
+    ),
+    (
+        "read_original_artifact",
+        Q::ReadOriginalArtifact,
+        "max_bytes reference snapshot",
+        "",
+    ),
+];
+
+#[test]
+fn decoded_artifacts_require_an_explicit_optional_payload_field() {
+    let l = Limits::default();
+    let mut fields = NodeFields::new("read".parse().unwrap(), Operation::Inspect(Q::ReadArtifact));
+    (fields.inputs, fields.outputs) =
+        Q::artifact_ports(ValueType::builtin(BuiltinType::Integer), &l).unwrap();
+    let node = Node::new(fields.clone(), &l).unwrap();
+    assert_eq!(Node::decode(&node.encode(&l).unwrap(), &l).unwrap(), node);
+    fields.outputs = Q::OpenCaller.ports(&l).unwrap().1;
+    assert!(Node::new(fields.clone(), &l).is_err());
+    fields.outputs = PortTable::default();
+    assert!(Node::new(fields, &l).is_err());
+    assert!(matches!(
+        Q::ReadArtifact.ports(&l),
+        Err(GraphRecordError::InvalidPorts(_))
+    ));
+}
+
+#[test]
+fn inspection_wire_contracts_distinguish_selector_presence_and_pagination_domains() {
+    let l = Limits::default();
+    for &(name, query, required, optional) in QUERIES {
+        let op = Operation::Inspect(query);
+        let wire = Value::Array(vec![
+            Value::Text("inspect".into()),
+            Value::Text(name.into()),
+        ]);
+        assert_eq!(Operation::from_value(&wire, &l).unwrap(), op);
+        assert_eq!(op.to_value(&l).unwrap(), wire);
+        let (inputs, outputs) = query.ports(&l).unwrap();
+        assert_eq!(outputs.len(), 1);
+        assert!(outputs.get("value").unwrap().required());
+        for (names, presence) in [(required, true), (optional, false)] {
+            for port in names.split_whitespace() {
+                assert_eq!(
+                    inputs.get(port).unwrap().required(),
+                    presence,
+                    "{name}.{port}"
+                );
+            }
+        }
+        assert_eq!(
+            inputs.len(),
+            required.split_whitespace().count() + optional.split_whitespace().count()
+        );
+        let mut fields = NodeFields::new("read".parse().unwrap(), op);
+        fields.outputs = outputs;
+        assert!(Node::new(fields.clone(), &l).is_err());
+        fields.inputs = inputs;
+        let node = Node::new(fields, &l).unwrap();
+        assert_eq!(Node::decode(&node.encode(&l).unwrap(), &l).unwrap(), node);
+    }
+}
+
 fn check(build: impl Fn(&Limits) -> Result<Value, GraphRecordError>) {
     let limits = Limits::default();
     let wire = build(&limits).unwrap();

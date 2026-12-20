@@ -50,6 +50,17 @@ pub struct MCPCatalogInputs {
 }
 
 impl MCPCatalogInputs {
+    /// No MCP authority or descriptors. Suitable for native-only workflows.
+    pub fn empty() -> Self {
+        Self {
+            bytes: 0,
+            depth: 0,
+            servers: BTreeMap::new(),
+            entries: BTreeMap::new(),
+            schemas: BTreeMap::new(),
+        }
+    }
+
     /// Parses the complete three-catalog JSON input, rejecting duplicate keys.
     ///
     /// # Errors

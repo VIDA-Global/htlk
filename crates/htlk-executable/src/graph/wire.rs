@@ -211,6 +211,11 @@ impl<'a> Builder<'a> {
     fn operation(&mut self, op: &Operation, d: usize) -> Result<Value, GraphRecordError> {
         match op {
             Operation::Eval(expr) => self.eval(expr, d),
+            Operation::Inspect(query) => {
+                let mut v = self.tag("inspect", 2, d)?;
+                push(&mut v, self.text(query.name(), d + 1)?)?;
+                Ok(Value::Array(v))
+            },
             Operation::Mcp { binding, retry } => self.mcp(*binding, retry, d),
             Operation::Scope(scope) => self.scope_reference(*scope, d),
             Operation::Loop {
@@ -344,7 +349,7 @@ impl<'a> Builder<'a> {
     }
 
     fn node(&mut self, f: &NodeFields, d: usize) -> Result<Value, GraphRecordError> {
-        validate_node(f)?;
+        validate_node(f, self.limits)?;
         self.accounting.collection(8, d)?;
 
         let d = d + 1;
@@ -495,9 +500,16 @@ pub(super) fn parse_operation(v: &Value, l: &Limits) -> Result<Operation, GraphR
         "scope" => digest(&v[1]).map(Operation::Scope),
         "mcp" => parse_mcp(v, l),
         "wait" => parse_wait(v),
+        "inspect" => parse_inspection(&v[1]),
         "loop" => parse_loop(v, l),
         _ => Err(GraphRecordError::UnknownOperation),
     }
+}
+
+fn parse_inspection(name: &Value) -> Result<Operation, GraphRecordError> {
+    InspectionQuery::parse(text(name, "inspection name")?)
+        .map(Operation::Inspect)
+        .ok_or(GraphRecordError::UnknownOperation)
 }
 
 fn operation_tag(v: &[Value]) -> Result<&str, GraphRecordError> {
@@ -506,7 +518,7 @@ fn operation_tag(v: &[Value]) -> Result<&str, GraphRecordError> {
         "operation tag",
     )?;
     let n = match tag {
-        "eval" | "scope" => 2,
+        "eval" | "scope" | "inspect" => 2,
         "mcp" | "wait" => 3,
         "loop" => 5,
         _ => return Err(GraphRecordError::UnknownOperation),
@@ -578,7 +590,7 @@ pub(super) fn parse_node(v: &Value, l: &Limits) -> Result<Node, GraphRecordError
         ],
     )?;
     let fields = node_fields(m, l)?;
-    validate_node(&fields)?;
+    validate_node(&fields, l)?;
     Ok(Node { fields: Box::new(fields) })
 }
 
@@ -663,7 +675,13 @@ fn ordered<'a>(
     Ok(())
 }
 
-fn validate_node(f: &NodeFields) -> Result<(), GraphRecordError> {
+fn validate_node(f: &NodeFields, limits: &Limits) -> Result<(), GraphRecordError> {
+    if let Operation::Inspect(query) = f.operation {
+        let (inputs, outputs) = query.expected_ports(&f.outputs, limits)?;
+        if inputs != f.inputs || outputs != f.outputs {
+            return Err(GraphRecordError::InvalidPorts("inspection interface"));
+        }
+    }
     if [
         "inputs",
         "outputs",

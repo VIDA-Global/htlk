@@ -7,6 +7,17 @@ file. Keep results per backend and hardware configuration.
 
 ## Reproduce a campaign
 
+For a focused inspection comparison, run
+`cargo test --release --locked --test runtime_native_inspection compare_native_and_direct_reads -- --nocapture`.
+This uses one completed producer, one pin and the same grants for the direct
+Inspector and the authored history, provenance and artifact examples. Direct
+times cover each query or indicated group. Workflow times include start,
+execution, durable publication and terminal polling (10 ms interval), excluding
+compilation, registration and result verification. Output sizes count encoded
+public values; journal sizes count canonical payloads, not database overhead.
+Writes count acknowledged worker calls. The three self reads use separate runs.
+Compare repeated trials on an idle machine; these are not latency assertions.
+
 On macOS or Linux, use Python 3.11+, Rust, and Node.js for the local MCP
 fixtures. For PostgreSQL, start a disposable database reachable only on loopback:
 

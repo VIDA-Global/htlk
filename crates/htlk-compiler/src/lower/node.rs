@@ -31,12 +31,28 @@ impl Session<'_> {
 
     fn operation(&mut self, m: usize, n: &AstNode, b: &Block) -> Result<NodeInterface> {
         match &n.operation {
+            AstOperation::ReadArtifact(t) => self.read_artifact(m, t),
+            AstOperation::Inspect(query) => {
+                let (inputs, outputs) = query.ports(self.l()).map_err(graph_error)?;
+                Ok((Operation::Inspect(*query), inputs, outputs))
+            },
             AstOperation::Eval(t, e) => self.eval(m, b, t, e),
             AstOperation::Wait(t) => self.wait(m, b, t),
             AstOperation::Use(name) => self.task(m, name),
             AstOperation::Loop => self.loop_node(m, b),
             AstOperation::Mcp(kind, server, selection) => self.mcp(*kind, server, selection, b),
         }
+    }
+
+    fn read_artifact(&mut self, m: usize, t: &Ty) -> Result<NodeInterface> {
+        let ty = self.ty(m, t)?;
+        let (inputs, outputs) =
+            InspectionQuery::artifact_ports(ty, self.l()).map_err(graph_error)?;
+        Ok((
+            Operation::Inspect(InspectionQuery::ReadArtifact),
+            inputs,
+            outputs,
+        ))
     }
 
     fn eval(&mut self, m: usize, b: &Block, t: &PortTy, e: &Expr) -> Result<NodeInterface> {

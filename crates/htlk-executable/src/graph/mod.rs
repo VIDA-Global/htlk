@@ -1,6 +1,7 @@
 //! Canonical graph definition records and local structural checks.
 
 mod error;
+mod inspection;
 #[cfg(test)]
 mod tests;
 mod wire;
@@ -11,6 +12,7 @@ use crate::{ExecutionLimits, Expression, Identifier, Port, RetryPolicy, ScalarLi
 use htlk_cbor::{Limits, Value};
 
 pub use error::GraphRecordError;
+pub use inspection::InspectionQuery;
 
 /// The use context of a scope definition; never a serialized scope label.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -212,6 +214,8 @@ impl Edge {
 /// Authored or decoded operation metadata. Only MCP has a retry-policy slot.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Operation {
+    /// One bounded observation under current runtime authority.
+    Inspect(InspectionQuery),
     /// Pure calculation using the node's own inputs.
     Eval(Expression),
     /// MCP operation selected by a binding digest.

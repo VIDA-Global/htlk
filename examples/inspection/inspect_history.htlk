@@ -1,0 +1,30 @@
+ir_version = "0.1"
+
+graph inspection.diagnose {
+    inputs = {
+        run_id = string, page_size = integer, cursor = optional(bytes),
+        at = optional(record { namespace = string, number = integer })
+    }
+    outputs = {
+        events = record { position = record { namespace = string, number = integer }, items = list(record { sequence = integer, event = string }), next = optional(bytes) },
+        invocations = record { items = list(record { reference = bytes, status = optional(string) }) }
+    }
+    nodes {
+        pin = inspect.open_snapshot()
+        history = inspect.read_history()
+        family = eval(string, "invocation")
+        nodes_at_pin = inspect.list_entities()
+    }
+    edges {
+        edge target { from = inputs.run_id to = pin.inputs.run_id }
+        edge at { from = inputs.at to = pin.inputs.at }
+        edge history { from = pin.outputs.value to = history.inputs.snapshot }
+        edge page { from = inputs.page_size to = history.inputs.page_size }
+        edge cursor { from = inputs.cursor to = history.inputs.cursor }
+        edge snapshot { from = pin.outputs.value to = nodes_at_pin.inputs.snapshot }
+        edge family { from = family.outputs.value to = nodes_at_pin.inputs.kind }
+        edge bound { from = inputs.page_size to = nodes_at_pin.inputs.page_size }
+        edge events { from = history.outputs.value to = outputs.events }
+        edge nodes { from = nodes_at_pin.outputs.value to = outputs.invocations }
+    }
+}

@@ -1,0 +1,24 @@
+ir_version = "0.1"
+
+graph inspection.self {
+    inputs = {}
+    outputs = {
+        pin = record { run_id = string, position = record { namespace = string, number = integer } },
+        observed = record { run_status = optional(string), sequence = optional(integer) },
+        history = record { items = list(record { sequence = integer, event = string }) }
+    }
+    nodes {
+        snapshot = inspect.open_snapshot(caller)
+        root = eval(record { kind = string }, { kind = "run" })
+        current = inspect.select()
+        history = inspect.read_history()
+    }
+    edges {
+        edge at { from = snapshot.outputs.value to = current.inputs.snapshot }
+        edge root { from = root.outputs.value to = current.inputs.entity }
+        edge boundary { from = snapshot.outputs.value to = history.inputs.snapshot }
+        edge pin { from = snapshot.outputs.value to = outputs.pin }
+        edge observed { from = current.outputs.value to = outputs.observed }
+        edge history { from = history.outputs.value to = outputs.history }
+    }
+}

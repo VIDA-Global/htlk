@@ -11,6 +11,7 @@ mod admission;
 mod composition;
 mod inspection;
 mod lowering;
+mod observations;
 
 const MAIN: &str = r#"ir_version="0.1" graph test.empty{inputs={} outputs={} nodes{} edges{}}"#;
 

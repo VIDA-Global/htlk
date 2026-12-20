@@ -4,7 +4,7 @@ use super::*;
 /// Verified original canonical bytes and the protection required for delivery.
 #[derive(Clone)]
 pub struct OriginalArtifact {
-    bytes: Vec<u8>,
+    pub(super) bytes: Vec<u8>,
     /// Original metadata and current selection's protection labels.
     pub protection: Protection,
 }
