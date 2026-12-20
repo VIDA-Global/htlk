@@ -6,6 +6,11 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ## [Unreleased]
 
+### Changed
+
+- Clarified processing callback execution contexts. The rustdoc correction
+  changes the source-pinned native identity; recompile new admissions.
+
 ### Fixed
 
 - Authorized cancellation of parked runs verifies durable evidence under a

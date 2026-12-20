@@ -24,7 +24,10 @@ pub struct ProcessingGrant {
 
 /// Trusted host accounting. The host must atomically check ownership, reserve
 /// capacity and reconcile outstanding reservations across crashes and handoff.
-/// Calls run on calculation workers; bound their latency independently.
+/// Graph steps and ordinary recovery call from calculation workers. Parked
+/// command recovery can call from a supervisor or coordinator handling the
+/// command atomically. Keep futures nonblocking, bound accounting latency
+/// independently and avoid waiting on the actor handling the command.
 pub trait ProcessingBudget: Send + Sync {
     /// Reserve for this exact run, owner and fence. Only `Ok(None)` establishes
     /// exhaustion. An error stops local processing without publishing exhaustion.

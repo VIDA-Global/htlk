@@ -647,6 +647,13 @@ acquiring an attempt lease; policy/disposition are rechecked after discovery. Th
 records `possibly_sent` also spends a call and reserves concurrency in the run,
 invocation and every containing scope/wrapper. Only then can the adapter send.
 
+With a [processing budget](runtime-guide.md#metering-and-handoff), connection
+and dispatch share the remaining grant. Negotiation and intent publication
+consume time. Dispatch needs at least one whole millisecond left and still
+obeys the earlier attempt and node deadlines. The runtime can record a
+received response under its original attempt after grant expiry; that
+evidence grants no permission to retry or publish outputs.
+
 Raw responses or classified failures are persisted before local validation and atomic
 output acceptance. Result protection is saved with the response; later policy changes
 cannot remove those labels. Raw digests protect saved response bytes. Runtime response
@@ -717,6 +724,8 @@ Hints inherit execution-stop signals, including shutdown before tracking or queu
 work. Shutdown bounds local network work without inventing terminal outcomes; saved
 facts remain available for higher-fence recovery. Tracking registrations are removed
 on completion even if an adapter retains a request/token for its own audit.
+Await `engine.shutdown_and_confirm()` for local execution termination, then
+`NativeMcpAdapter::shutdown()` for adapter cleanup. Neither proves remote cancellation.
 
 ## Approval generations
 
@@ -729,6 +738,11 @@ input hash, invocation, compound operation, authority, requester, version and ex
 authenticated approver policy, exact request, current generation and deadline, and
 records an immutable disposition and approver. `submit_reply` cannot resolve approval
 waits. Approval never produces graph-visible Boolean authority.
+
+If acknowledgement is lost, call `reconcile_approval` with those same five
+arguments under current authority. It looks up only the original decision
+receipt without waking the run. `None` is inconclusive. A receipt for a prior
+generation cannot approve a replacement.
 
 Changed policy requests create a fresh generation within the original invocation
 deadline. An old accepted record stays immutable; its repeated submission returns a

@@ -774,6 +774,11 @@ submit_approval(
     idempotency_key
 ) -> { wait_id, disposition }
 
+reconcile_reply(wait_id, value: RuntimeValue, idempotency_key)
+    -> { wait_id, disposition }?
+reconcile_approval(wait_id, request_digest, decision: "allow" | "deny", idempotency_key)
+    -> { wait_id, disposition }?
+
 extend_run(
     run_id,
     expected_fingerprint,
