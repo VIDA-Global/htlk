@@ -244,14 +244,16 @@ supervises every eligible nonterminal run in the store.
 
 Attached mode starts empty. Admission, inspection, and host-command notifications
 never attach work. Unattached runs receive no ownership, recovery, deadline changes,
-or dispatch. Active commands for a run without local coordination return `E_FENCED`.
+or dispatch. A new command for an unselected active run returns `E_FENCED`.
+For a selected parked run the supervisor can acquire a fence on demand.
 Attachment is idempotent and grants no policy authority or deadline reset.
 `max_attached_runs` bounds the additive lifetime selection; terminal runs consume
 no new entry, but completed prior attachments remain. `max_runs` separately bounds
 concurrent coordinators. Restarting attached mode requires attaching again.
 
 Only one live engine may attach to a given runtime. A duplicate launch returns
-`E_PROFILE`; after acknowledged shutdown a replacement can attach.
+`E_PROFILE`. For a local handoff await `shutdown_and_confirm()` before
+launching a replacement. Acknowledgement alone can leave workers running.
 
 ## Idempotency, time, and lifecycle
 
@@ -261,8 +263,11 @@ to retrieve its receipt; changed arguments under the same key fail
 `E_IDEMPOTENCY_CONFLICT`. Current authorization is checked on retries. Historical
 receipts grant no artifact access and can survive unavailable old implementations.
 
-`RuntimeConfig::idempotency_retention_ms` is positive and finite (24 hours by
-default). A key may identify new work after expiry. Artifact retention is separate.
+`RuntimeConfig::idempotency_retention_ms` sets the run admission receipt
+lifetime (positive, 24 hours by default). A start key may identify new work
+after expiry. Reply and approval reconciliation looks up retained records
+within the run; it does not apply the admission timer. A wait deadline limits
+new answers, not lookup of an accepted command. Artifact retention is separate.
 Trusted coordinator time is normalized against durable watermarks; wall-clock
 rollback cannot revive expired requests. Run IDs are opaque and not reused after
 failed reservations.
@@ -310,6 +315,10 @@ After losing a reply acknowledgement, call
 arguments. For approvals use `reconcile_approval` with the exact request digest
 and decision. These reads need no engine. `None` means there is no retained
 matching receipt; never infer either non-delivery or success from wait state.
+Reconciliation checks current authority and the original principal, method,
+wait, key and request digest. A different answer or decision under the same
+key conflicts. Resubmission can return a matching accepted disposition even
+under a different key; that does not establish a receipt for the new key.
 
 ### Metering and handoff
 
@@ -323,7 +332,16 @@ and an error when accounting is uncertain. Install with
 connection and dispatch; expiry prevents further work but cannot preempt
 synchronous code or retract a request already sent.
 
-To suspend execution while allowing cancellation, keep the run in the engine's
+Reserve at least one millisecond per recovery or step. Bound both accounting
+calls independently and avoid blocking: a parked command can await them inside
+the supervisor or coordinator. Elapsed time excludes accounting. Invalid
+allowances settle with zero work. HTLK does not automatically retry an
+uncertain settlement. `Ok(None)` can fail the run with `E_BUDGET`; use a
+provider error for a temporary refusal. A parked reply, approval or extension
+needs a fresh recovery grant before application.
+
+**Unreleased cancellation fix:** In 0.3.0 a parked cancellation can also
+require a recovery grant. With the fix, keep the run in the engine's
 execution scope and authorize `Authorization::CancelRun` independently. A
 budget error blocks ordinary parked wakes, including replies and approvals.
 `cancel_run` checks the parked run's durable evidence under a valid fence and
@@ -331,11 +349,14 @@ stops it without requesting a processing grant. It cannot repair damaged
 history or replace an already committed timeout or budget failure.
 
 Before relinquishing local execution, await `engine.shutdown_and_confirm()`.
-A timeout leaves termination unconfirmed; retry the wait. Close separately
-owned transports and storage separately and check distributed ownership before
-handoff. Recompile new native graphs after implementation changes. For historical
+A timeout leaves termination unconfirmed; retry the wait. Close independently
+owned transports and storage separately. Confirmation does not transfer a
+durable lease: a successor may need to wait for release or expiry before it
+can acquire a higher fence. Recompile new native graphs after implementation changes. For historical
 execution use a compatible retained verifier; inspecting stored bytes never
 upgrades the executable identity.
+
+### Submit an answer or decision
 
 Input waits expose addressed requests with topic, request artifact, response type,
 deadline, and trusted authority/version. The topic helps routing. The frozen
@@ -426,8 +447,9 @@ use the same policy hooks. A run does not gain access merely by inspecting itsel
    its recorded dispatch stage; an accepted wait retains the `accepted` status.
 4. Use `read_history` for bounded event summaries at the snapshot's committed upper
    bound. Full headers, definitions, records, raw journal writes and embedded values
-   require `read_content(..., ContentKind::Payload, max_bytes)`. Artifact bytes use
-   `ContentKind::ArtifactValue`. Content permission is independent of structure.
+    require `read_content(..., ContentKind::Payload, max_bytes)`. For a decoded
+    artifact use `ContentKind::ArtifactValue`; for exact stored bytes use
+    `read_original_artifact`. Content permission is independent of structure.
 5. Follow `Page::next` even when `items` is empty. A query cursor is valid only for
    its original store, pin and selectors; start a new query after `refresh_snapshot`.
    Refresh returns a new snapshot and leaves the old one intact. A metadata limit
@@ -495,7 +517,8 @@ capabilities. It is separate from recovery, which can resume work.
 
 `cancel_run` commits descendant stops and a receipt; it preserves prior terminal
 outcomes. Terminal cancellation records an idempotent no-op. `engine.shutdown()`
-stops local supervision and preserves durable state; it does not cancel the run.
+acknowledges a local stop request; it does not cancel the run. Use
+`shutdown_and_confirm()` to wait for local workers to terminate.
 Cross-process forwarding of active commands belongs to the embedding application.
 After stopping execution, await native adapter shutdown to acknowledge transport cleanup.
 

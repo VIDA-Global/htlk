@@ -36,8 +36,12 @@ default for intentional store-wide hosting. Attachment grants no authority and
 resets no deadlines or usage. `max_attached_runs` bounds lifetime selection;
 `max_runs` independently bounds concurrent coordination.
 
-Only one engine may attach to a runtime at a time. Shutdown stops supervision while
-preserving durable state; cancellation is a separate authenticated operation.
+Only one engine may attach to a runtime at a time. `shutdown()` acknowledges
+a stop request; await `shutdown_and_confirm()` for local worker termination.
+Durable leases can outlive local workers. Cancellation is a separate authenticated operation.
+Use `reconcile_reply` or `reconcile_approval` to check exact retained receipts
+without an engine. For active-work accounting install `Runtime::with_processing_budget`
+before launch and keep `pure_batch_steps` at one.
 Historical identical commands return immutable receipts, not repeated effects.
 Native hard external token/cost budgets are unsupported and rejected before affected
 work starts. Cross-process active-command forwarding belongs to the host.
@@ -110,6 +114,13 @@ checkpoint/storage invariants; `docs/testing.md` maps contracts to regression su
 
 ## Read-only historical inspection
 
+To inspect from a workflow, opt in with `Runtime::with_inspection_policy`.
+The policy must implement `workflow_labels` with a conservative nonempty
+classification for each permitted query. The default denies workflow reads.
+`inspect.open_snapshot(caller)` pins the executing run. Accepted observations
+replay from durable artifacts. See `docs/workflow-inspection.md` for runnable
+examples and `specs/inspection-reference.md` for query ports and selectors.
+
 `Inspector` takes a `Store` and application-supplied `InspectionPolicy`, with no
 engine or native registry. Trusted `InspectionContext` selects active/completed
 runs or the host-established caller run. Current discovery, structure and content
@@ -117,6 +128,8 @@ decisions apply on every operation; encoded references and cursors grant no acce
 Snapshots pin actual committed runtime facts and refresh explicitly. Typed relations
 separate authored possibilities from recorded selections; original identities survive
 reuse, loops and extension. Selected content is separate from structural navigation.
+`read_original_artifact` returns verified stored bytes under current artifact
+content permission; `read_content` can return the decoded value.
 
 Historical headers, records, artifact metadata/tombstones and journal bounds are
 pinned. Mutable MCP adjuncts and source attachment inventories are excluded. Pins

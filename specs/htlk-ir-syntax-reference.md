@@ -238,6 +238,9 @@ Compiler/deployment policy provides finite defaults for time and evaluator limit
 
 ### Native inspection
 
+See the [native inspection reference](inspection-reference.md) for exact
+port types, result fields, selector variants and relation names.
+
 `inspect` is a node operation namespace, never an expression. Only
 `inspect.open_snapshot(caller)` accepts a selector in parentheses; it removes
 the `run_id` port. `inspect.read_content(T)` selects an artifact value and

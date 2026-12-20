@@ -279,6 +279,9 @@ accumulate lists and check results without calling another service.
 - [Compiler guide](../crates/htlk-compiler/README.md): standalone source,
   source bundles, diagnostics, module inspection, and graph joins.
 - [Runtime guide](runtime-guide.md): embedding, execution, and durable state.
+- [Workflow inspection](workflow-inspection.md): use `inspect.open_snapshot(caller)`
+  to read committed history from a workflow with host permission. Start with
+  the [self-inspection example](../examples/inspection/inspect_self.htlk).
 - [IR syntax reference](../specs/htlk-ir-syntax-reference.md): exact syntax and
   available built-in expressions.
 - [Detailed API examples](executable-api.md): executable, compiler, analyzer, and

@@ -1,0 +1,18 @@
+ir_version = "0.1"
+
+type Pin = record { run_id = string, position = record { namespace = string, number = integer } }
+
+graph inspection.typed {
+    inputs = { pin = Pin, reference = bytes }
+    outputs = { result = record { availability = string, data = optional(integer) } }
+    nodes {
+        read = inspect.read_content(integer)
+        size = eval(integer, 9)
+    }
+    edges {
+        edge pin { from = inputs.pin to = read.inputs.snapshot }
+        edge reference { from = inputs.reference to = read.inputs.reference }
+        edge bound { from = size.outputs.value to = read.inputs.max_bytes }
+        edge result { from = read.outputs.value to = outputs.result }
+    }
+}

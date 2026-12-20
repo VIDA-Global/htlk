@@ -6,6 +6,9 @@ select another run in the same store. A pin taken while a run is running
 still shows that state after completion. `inspect.refresh_snapshot()` returns
 another pin and leaves the first one usable.
 
+Use the [native inspection reference](../specs/inspection-reference.md) to look
+up exact input and result types, record families, and directed relations.
+
 ## Run the examples
 
 The [integration host](../tests/runtime_native_inspection.rs) compiles the
@@ -23,6 +26,7 @@ cargo test --locked --test runtime_native_inspection
 | [Diagnose](../examples/inspection/inspect_history.htlk) | Supply a failed `run_id` and small `page_size`. Inspect invocation status and event sequence. |
 | [Trace](../examples/inspection/inspect_relationships.htlk) | Supply an artifact `reference`. Resolve its original pin and follow `provenance` to the producer. |
 | [Artifact](../examples/inspection/inspect_artifact.htlk) | Supply a `pin`, matching artifact `reference` and `max_bytes`. Compare selected content and verified original bytes. |
+| [Typed artifact](../examples/inspection/inspect_typed.htlk) | Supply a `pin` and integer artifact `reference`. Read `result.data` without a JSON round trip, even for integers above 2⁵³. |
 | [Changes](../examples/inspection/inspect_changes.htlk) | Supply `page_size`. Save `page.next` as `after`; reuse `page.position` as `through` for a fixed upper bound. |
 
 ## Configure the host
@@ -48,7 +52,7 @@ cargo test --locked --test runtime_native_inspection
 
 ## Select and page
 
-Use ordinary edges to the [fixed ports](../specs/htlk-ir-syntax-reference.md#native-inspection).
+Use ordinary edges to the [fixed ports](../specs/inspection-reference.md#operations).
 For example, `eval(record { kind = string }, { kind = "run" })` supplies
 `select.inputs.entity`. For an exact runtime record use `kind = "record"`,
 `family` and `id`. Record IDs come from inspection results, not node names.
@@ -63,6 +67,7 @@ Only absent `next` indicates exhaustion. An empty page may still advance.
 Change offsets are separate from query cursors and always return a resumable
 `next`. Restrict changes with `through` to avoid following the observing run's
 own later commits indefinitely.
+At a fixed upper bound, stop when `next` equals the `after` token you supplied.
 
 The default request examines one candidate. The configured store caps pages
 (default inspection ceiling 256), content (default 1 MiB) and codec size.
@@ -77,9 +82,9 @@ and the current processing grant.
 directly, write e.g. `selected = inspect.read_content(integer)` and omit the
 `kind` edge. This form requires `ReadArtifact` operation permission and
 `ArtifactValue` access. The annotation checks the result without converting it.
-`read_original_artifact`
-returns unchanged bytes after expiry, length, storage digest, canonical
-decoding and typed digest checks. The `protection` field carries canonical
+`read_original_artifact` returns unchanged bytes only while retained and
+unexpired, after length, storage digest, canonical decoding and typed digest
+checks. The `protection` field carries canonical
 labels and optional artifact metadata. A snapshot does not extend retention.
 Check `availability` before reading optional fields: `expired`, `not_retained`
 and `too_large` omit data. Reduce page size for oversized pages. Never treat
