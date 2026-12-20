@@ -89,6 +89,12 @@ async fn only_positive_exhaustion_can_terminate_a_waiting_run() {
         slice(&runtime, &meter).await,
         Ok(Progress::Terminal)
     ));
+    let caller = crate::HostContext::new("alice".into(), &runtime.config.limits).unwrap();
+    let receipt = runtime
+        .cancel_run(&caller, meter.lease.run_id(), "late", "after-budget")
+        .await
+        .unwrap();
+    assert_eq!(receipt.status, RunStatus::Failed);
     assert_eq!(
         runtime
             .store
@@ -161,6 +167,12 @@ async fn recovery_settles_once_even_when_ownership_has_changed() {
         .await
         .unwrap();
     assert!(next.fence() > meter.lease.fence());
+    let before = runtime.store.inspection_position().await.unwrap();
+    assert!(matches!(
+        recovery::validate_cancel(&runtime, &meter.lease, &McpCancellation::new()).await,
+        Err(RuntimeError::Storage(StoreError::Fenced))
+    ));
+    assert_eq!(before, runtime.store.inspection_position().await.unwrap());
     assert!(matches!(
         slice(&runtime, &meter).await,
         Err(RuntimeError::Storage(StoreError::Fenced))

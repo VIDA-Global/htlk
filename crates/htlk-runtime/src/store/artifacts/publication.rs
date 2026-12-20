@@ -21,10 +21,19 @@ pub(in crate::store) fn check_artifact_write(
         return Err(StoreError::Corrupt);
     }
 
-    check_staged(tx, &metadata)?;
-    check_producer(tx, run, &metadata, limits)?;
-    check_parents(tx, &metadata)?;
+    check_evidence(tx, run, &metadata, limits)?;
     reserve(tx, run, &metadata)
+}
+
+pub(super) fn check_evidence(
+    tx: &Transaction<'_>,
+    run: &RunId,
+    metadata: &ArtifactMetadata,
+    limits: &Limits,
+) -> Result<(), StoreError> {
+    check_staged(tx, metadata)?;
+    check_producer(tx, run, metadata, limits)?;
+    check_parents(tx, metadata)
 }
 
 fn check_staged(tx: &Transaction<'_>, metadata: &ArtifactMetadata) -> Result<(), StoreError> {
@@ -119,11 +128,7 @@ fn check_parents(tx: &Transaction<'_>, metadata: &ArtifactMetadata) -> Result<()
     Ok(())
 }
 
-fn reserve(
-    tx: &Transaction<'_>,
-    run: &RunId,
-    metadata: &ArtifactMetadata,
-) -> Result<(), StoreError> {
+fn slot(metadata: &ArtifactMetadata) -> Result<(&'static str, String, i64, &str), StoreError> {
     let (kind, producer, extension, port) = match metadata.producer() {
         ArtifactProducer::RunInput {
             run_id,
@@ -139,7 +144,30 @@ fn reserve(
             ("node_output", invocation_id.to_string(), 0, port)
         },
     };
-    let old=tx.query_row("SELECT artifact_id FROM artifact_producers WHERE producer_kind=?1 AND producer_id=?2 AND extension_number=?3 AND port=?4",params![kind,producer,extension,port.as_str()],|r|r.get::<_,String>(0)).optional()?;
+    Ok((kind, producer, extension, port.as_str()))
+}
+
+pub(super) fn verify_slot(
+    tx: &Transaction<'_>,
+    run: &RunId,
+    metadata: &ArtifactMetadata,
+) -> Result<(), StoreError> {
+    let (kind, producer, extension, port) = slot(metadata)?;
+    let valid: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM artifact_producers WHERE producer_kind=?1 AND producer_id=?2 AND extension_number=?3 AND port=?4 AND artifact_id=?5 AND run_id=?6)",
+        params![kind, producer, extension, port, metadata.artifact_id().to_string(), run.as_str()],
+        |r| r.get(0),
+    )?;
+    valid.then_some(()).ok_or(StoreError::Corrupt)
+}
+
+pub(super) fn reserve(
+    tx: &Transaction<'_>,
+    run: &RunId,
+    metadata: &ArtifactMetadata,
+) -> Result<(), StoreError> {
+    let (kind, producer, extension, port) = slot(metadata)?;
+    let old=tx.query_row("SELECT artifact_id FROM artifact_producers WHERE producer_kind=?1 AND producer_id=?2 AND extension_number=?3 AND port=?4",params![kind,producer,extension,port],|r|r.get::<_,String>(0)).optional()?;
     if let Some(old) = old {
         return Err(if old == metadata.artifact_id().to_string() {
             StoreError::Terminal
@@ -147,7 +175,7 @@ fn reserve(
             StoreError::Corrupt
         });
     }
-    tx.execute("INSERT INTO artifact_producers(producer_kind,producer_id,extension_number,port,artifact_id,run_id) VALUES(?1,?2,?3,?4,?5,?6)",params![kind,producer,extension,port.as_str(),metadata.artifact_id().to_string(),run.as_str()])?;
+    tx.execute("INSERT INTO artifact_producers(producer_kind,producer_id,extension_number,port,artifact_id,run_id) VALUES(?1,?2,?3,?4,?5,?6)",params![kind,producer,extension,port,metadata.artifact_id().to_string(),run.as_str()])?;
     Ok(())
 }
 

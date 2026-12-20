@@ -1,4 +1,6 @@
 //! Worked-example execution using pinned scripted external results and actual actors.
+#[path = "support/budget.rs"]
+mod budget;
 mod support;
 use htlk::runtime::{
     Authorization, HostContext, Runtime, RuntimeConfig, RuntimePolicy,
@@ -353,13 +355,15 @@ impl RuntimePolicy for Policy {
 
 struct Clock;
 
-#[test]
-fn approval_generations_are_authenticated_and_old_allow_cannot_authorize_new_request() {
-    actix::System::new().block_on(async {
-        let (compiler, registry) = support::native_compiler_with_timeouts(10000,1000);
-        let result = compiler
-            .compile_source(
-                r#"
+fn approval_graph() -> (
+    htlk::compiler::CompilationSuccess,
+    htlk::runtime::NativeRegistry,
+    Arc<Script>,
+) {
+    let (compiler, registry) = support::native_compiler_with_timeouts(10000, 1000);
+    let result = compiler
+        .compile_source(
+            r#"
             ir_version="0.1"
             graph test.approval {
                 inputs={} outputs={value=json}
@@ -373,29 +377,129 @@ fn approval_generations_are_authenticated_and_old_allow_cannot_authorize_new_req
                 }
             }
         "#,
-                &catalogs(),
+            &catalogs(),
+        )
+        .unwrap();
+    let descriptors = result
+        .canonical_document
+        .fields()
+        .bindings
+        .values()
+        .map(|b| {
+            (
+                b.descriptor(),
+                result.canonical_document.fields().documents[&b.descriptor()].clone(),
             )
+        })
+        .collect();
+    let script = Arc::new(Script {
+        descriptors,
+        calls: AtomicUsize::new(0),
+        reviews: AtomicUsize::new(0),
+        accept_at: 1,
+        pause_discovery: AtomicBool::new(false),
+        waiting_discovery: AtomicBool::new(false),
+    });
+    (result, registry, script)
+}
+
+#[actix::test]
+async fn suspended_approval_can_be_cancelled_without_dispatch() {
+    approval_after_refusal(true).await;
+}
+
+#[actix::test]
+async fn retained_approval_can_resume_with_fresh_capacity() {
+    approval_after_refusal(false).await;
+}
+
+async fn approval_after_refusal(cancel: bool) {
+    let (graph, registry, script) = approval_graph();
+    let store = SqliteStore::in_memory(StoreConfig::default())
+        .await
+        .unwrap();
+    let policy = Arc::new(Policy {
+        approval: true,
+        version: AtomicUsize::new(1),
+    });
+    let meter = Arc::new(budget::Budget::default());
+    let runtime = Arc::new(
+        Runtime::new(
+            store.clone(),
+            Arc::new(registry),
+            policy,
+            RuntimeConfig::default(),
+        )
+        .unwrap()
+        .with_clock(Arc::new(Clock))
+        .with_mcp(script.clone())
+        .with_processing_budget(meter.clone()),
+    );
+    let caller = HostContext::new("alice".into(), &Limits::default()).unwrap();
+    let approver = HostContext::new("approver".into(), &Limits::default()).unwrap();
+    runtime
+        .register_graph(&caller, &graph.executable_bytes, &[])
+        .await
+        .unwrap();
+    let engine = ExecutionEngine::launch(runtime.clone(), ExecutionConfig::default()).unwrap();
+    let run = runtime
+        .start_run(&caller, graph.fingerprint, &BTreeMap::new(), "start", None)
+        .await
+        .unwrap()
+        .run_id;
+    let wait = pending_approval(&runtime, &caller, &run, None).await;
+    let grants = meter.suspend(&runtime, &caller, &run, true).await;
+    let owner = store.run_header(&run).await.unwrap();
+    assert!(owner.owner.is_some());
+    let digest = wait.request_digest.unwrap();
+    let denied = runtime
+        .submit_approval(&approver, wait.wait_id, digest, true, "approve")
+        .await;
+    assert_eq!(
+        denied.unwrap_err().code(),
+        htlk::runtime::failure::FailureCode::Policy
+    );
+    assert_eq!(meter.refused.load(Ordering::SeqCst), 1);
+    if !cancel {
+        meter.set_suspended(false);
+        runtime
+            .submit_approval(&approver, wait.wait_id, digest, true, "approve")
+            .await
             .unwrap();
-        let descriptors = result
-            .canonical_document
-            .fields()
-            .bindings
-            .values()
-            .map(|b| {
-                (
-                    b.descriptor(),
-                    result.canonical_document.fields().documents[&b.descriptor()].clone(),
-                )
-            })
-            .collect();
-        let script = Arc::new(Script {
-            descriptors,
-            calls: AtomicUsize::new(0),
-            reviews: AtomicUsize::new(0),
-            accept_at: 1,
-            pause_discovery: AtomicBool::new(false),
-            waiting_discovery: AtomicBool::new(false),
-        });
+        assert_eq!(
+            terminal(&runtime, &caller, &run).await.header.status,
+            RunStatus::Succeeded
+        );
+        engine.shutdown().await.unwrap();
+        assert_eq!(script.calls.load(Ordering::SeqCst), 1);
+        return;
+    }
+    assert_eq!(
+        runtime
+            .cancel_run(&caller, &run, "stop", "cancel")
+            .await
+            .unwrap()
+            .status,
+        RunStatus::Cancelled
+    );
+    engine.shutdown().await.unwrap();
+    assert_eq!(
+        runtime
+            .reconcile_approval(&approver, wait.wait_id, digest, true, "approve")
+            .await
+            .unwrap(),
+        None
+    );
+    assert_eq!(script.calls.load(Ordering::SeqCst), 0);
+    assert_eq!(store.run_header(&run).await.unwrap().fence, owner.fence);
+    assert_eq!(meter.refused.load(Ordering::SeqCst), 1);
+    meter.assert_idle(grants);
+}
+
+#[test]
+fn approval_generations_are_authenticated_and_old_allow_cannot_authorize_new_request() {
+    actix::System::new().block_on(async {
+        let (result, registry, script) = approval_graph();
         let policy = Arc::new(Policy {
             approval: true,
             version: AtomicUsize::new(1),

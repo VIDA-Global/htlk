@@ -323,6 +323,13 @@ and an error when accounting is uncertain. Install with
 connection and dispatch; expiry prevents further work but cannot preempt
 synchronous code or retract a request already sent.
 
+To suspend execution while allowing cancellation, keep the run in the engine's
+execution scope and authorize `Authorization::CancelRun` independently. A
+budget error blocks ordinary parked wakes, including replies and approvals.
+`cancel_run` checks the parked run's durable evidence under a valid fence and
+stops it without requesting a processing grant. It cannot repair damaged
+history or replace an already committed timeout or budget failure.
+
 Before relinquishing local execution, await `engine.shutdown_and_confirm()`.
 A timeout leaves termination unconfirmed; retry the wait. Close separately
 owned transports and storage separately and check distributed ownership before

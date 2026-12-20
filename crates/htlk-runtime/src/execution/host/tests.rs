@@ -2,6 +2,60 @@ use super::*;
 mod approvals;
 use crate::clock::CoordinatorClock;
 
+#[actix::test]
+async fn corrupt_parked_wait_cannot_be_cancelled_or_receipted() {
+    let (runtime, actor, lease, wait) = step::tests::waiting_run().await;
+    let run = lease.run_id();
+    let record = runtime
+        .store
+        .record(run, &key(RecordFamily::Wait, wait))
+        .await
+        .unwrap();
+    let payload = replace(&record.payload, [("generation", Value::Integer(7))]).unwrap();
+    step::commit(
+        &runtime,
+        &lease,
+        "invalid-wait".into(),
+        vec![update(&record, payload, false)],
+        None,
+    )
+    .await
+    .unwrap();
+    let header = runtime.store.run_header(run).await.unwrap();
+    runtime
+        .store
+        .park_run(&lease, 1000, header.sequence, 1200, false)
+        .await
+        .unwrap()
+        .unwrap();
+    let engine =
+        crate::execution::ExecutionEngine::launch(runtime.clone(), Default::default()).unwrap();
+    let error = runtime
+        .cancel_run(&actor, run, "stop", "cancel")
+        .await
+        .unwrap_err();
+    assert_eq!(error.code(), FailureCode::Digest);
+    engine.shutdown().await.unwrap();
+    let header = runtime.store.run_header(run).await.unwrap();
+    assert_eq!(header.status, RunStatus::Running);
+    assert!(header.owner.is_none());
+    let id = receipt_key(
+        &actor,
+        "cancel_run",
+        run.as_str(),
+        "cancel",
+        &runtime.config.limits,
+    )
+    .unwrap();
+    assert!(matches!(
+        runtime
+            .store
+            .record(run, &key(RecordFamily::Reply, id))
+            .await,
+        Err(StoreError::Missing)
+    ));
+}
+
 fn reply(
     runtime: &Runtime,
     lease: &RunLease,

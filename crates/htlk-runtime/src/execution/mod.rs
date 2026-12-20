@@ -454,18 +454,22 @@ enum CoordinationState {
     Acquiring,
     Recovering(RunLease),
     Ready(RunLease),
+    // Provider state pins the owner even while no processing grant is held.
+    Waiting { lease: RunLease, wake_at: i64 },
 }
 
 impl CoordinationState {
     fn lease(&self) -> Option<&RunLease> {
         match self {
             Self::Acquiring => None,
-            Self::Recovering(lease) | Self::Ready(lease) => Some(lease),
+            Self::Recovering(lease) | Self::Ready(lease) | Self::Waiting { lease, .. } => {
+                Some(lease)
+            },
         }
     }
 
     fn is_recovered(&self) -> bool {
-        matches!(self, Self::Ready(_))
+        matches!(self, Self::Ready(_) | Self::Waiting { .. })
     }
 
     fn mark_recovered(&mut self) {

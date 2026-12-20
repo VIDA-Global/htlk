@@ -1,5 +1,9 @@
 //! Real wait/reply/cancellation transactions through the fenced actor owner.
+#[path = "support/budget.rs"]
+mod budget;
 mod support;
+#[path = "runtime_waits/suspended.rs"]
+mod suspended;
 use htlk::runtime::{
     Authorization, HostContext, Runtime, RuntimeConfig, RuntimePolicy,
     clock::CoordinatorClock,
@@ -66,22 +70,40 @@ async fn setup() -> (
     RunId,
     SqliteStore,
 ) {
+    setup_with(
+        SqliteStore::in_memory(StoreConfig::default())
+            .await
+            .unwrap(),
+        None,
+    )
+    .await
+}
+
+async fn setup_with(
+    store: SqliteStore,
+    budget: Option<Arc<dyn htlk::runtime::execution::ProcessingBudget>>,
+) -> (
+    Arc<Runtime>,
+    ExecutionEngine,
+    Arc<Clock>,
+    RunId,
+    SqliteStore,
+) {
     let (compiler, registry) = native_compiler();
     let result=compiler.compile_source(r#"ir_version="0.1" graph test.wait{inputs={request=json} outputs={value=string}nodes{review=wait(string){topic="review" timeout_ms=500}}edges{edge request{from=inputs.request to=review.inputs.request} edge reply{from=review.outputs.value to=outputs.value}}}"#,&catalogs()).unwrap();
     let clock = Arc::new(Clock(AtomicI64::new(1000)));
-    let store = SqliteStore::in_memory(StoreConfig::default())
-        .await
-        .unwrap();
-    let runtime = Arc::new(
-        Runtime::new(
-            store.clone(),
-            Arc::new(registry),
-            Arc::new(Policy),
-            RuntimeConfig::default(),
-        )
-        .unwrap()
-        .with_clock(clock.clone()),
-    );
+    let runtime = Runtime::new(
+        store.clone(),
+        Arc::new(registry),
+        Arc::new(Policy),
+        RuntimeConfig::default(),
+    )
+    .unwrap()
+    .with_clock(clock.clone());
+    let runtime = Arc::new(match budget {
+        Some(budget) => runtime.with_processing_budget(budget),
+        None => runtime,
+    });
     runtime
         .register_graph(&context("alice"), &result.executable_bytes, &[])
         .await
@@ -349,6 +371,14 @@ fn cancellation_closes_waits_and_expiry_is_not_an_approval_or_success() {
         open(&runtime, &run).await;
         clock.0.store(1500, Ordering::SeqCst);
         assert_eq!(terminal(&runtime, &run).await, RunStatus::Failed);
+        assert_eq!(
+            runtime
+                .cancel_run(&context("alice"), &run, "late", "after-expiry")
+                .await
+                .unwrap()
+                .status,
+            RunStatus::Failed
+        );
         engine.shutdown().await.unwrap();
     })
 }

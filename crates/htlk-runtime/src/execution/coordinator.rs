@@ -182,6 +182,12 @@ impl Handler<Pulse> for Coordinator {
         if self.busy {
             return;
         }
+        if let CoordinationState::Waiting { lease, wake_at } = &self.state {
+            if self.runtime.clock.now_ms().is_ok_and(|now| now < *wake_at) {
+                return;
+            }
+            self.state = CoordinationState::Ready(lease.clone());
+        }
         let Some(lease) = self.state.lease().cloned() else {
             return;
         };
@@ -260,7 +266,14 @@ impl Coordinator {
                 )
             }
             .into_actor(self)
-            .map(|result, _, ctx| match result {
+            .map(move |result, actor, ctx| match result {
+                Ok(None) if actor.runtime.processing.is_some() => {
+                    // A prepared MCP attempt keeps the fence. Do not spend grants
+                    // polling a stable external wait before its next deadline.
+                    if let Some(lease) = actor.state.lease().cloned() {
+                        actor.state = CoordinationState::Waiting { lease, wake_at };
+                    }
+                },
                 Ok(Some(_))
                 | Err(RuntimeError::Storage(StoreError::Fenced | StoreError::CommitUnknown)) => {
                     ctx.stop()

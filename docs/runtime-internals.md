@@ -371,6 +371,13 @@ reply before this transaction makes the parking proposal stale. A reply after
 parking claims a new fence, validates the checkpoint and commits the command,
 then makes the run eligible for normal scheduling. Failed handoffs recover by
 lease expiry. Provider attempts retain their existing owner and recovery rules.
+With processing metering, a coordinator that must retain a provider fence
+holds a quiescent wait locally until its wake time or a host command. It
+continues lease and deadline checks without polling the graph for grants.
+Both forms of parked wake require metered validation for ordinary commands.
+Cancellation alone verifies the same durable evidence under the current fence,
+checking producer slots without rebuilding them, then commits the stop and
+receipt together.
 The supervisor reconciles eligible IDs in bounded pages, with local wake hints
 following admission, host commands and slot release.
 

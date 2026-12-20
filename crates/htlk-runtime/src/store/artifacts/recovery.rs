@@ -2,6 +2,12 @@
 use super::*;
 use crate::store::db::Transaction;
 
+#[derive(Clone, Copy)]
+enum Slots {
+    Verify,
+    Restore(Option<std::time::Instant>),
+}
+
 impl SqliteStore {
     pub(crate) async fn recover_artifacts(
         &self,
@@ -9,6 +15,27 @@ impl SqliteStore {
         referenced: Vec<ArtifactId>,
         observed: i64,
         deadline: Option<std::time::Instant>,
+    ) -> Result<(), StoreError> {
+        self.check_artifacts(lease, referenced, observed, Slots::Restore(deadline))
+            .await
+    }
+
+    pub(crate) async fn verify_artifacts(
+        &self,
+        lease: &RunLease,
+        referenced: Vec<ArtifactId>,
+        observed: i64,
+    ) -> Result<(), StoreError> {
+        self.check_artifacts(lease, referenced, observed, Slots::Verify)
+            .await
+    }
+
+    async fn check_artifacts(
+        &self,
+        lease: &RunLease,
+        referenced: Vec<ArtifactId>,
+        observed: i64,
+        slots: Slots,
     ) -> Result<(), StoreError> {
         let limits = self.config.limits.clone();
         cbor::encode(
@@ -21,36 +48,48 @@ impl SqliteStore {
             &limits,
         )?;
         let lease = lease.clone();
-        self.connection
-            .call(move |db| -> Result<(), StoreError> {
-                let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                let header = load_header(&tx, lease.run_id())?;
-                check_authority(&header, &lease, observed.max(header.last_time_ms))?;
-                if header.status.is_terminal() {
-                    return Err(StoreError::Terminal);
-                }
-
-                let ids = recovery_ids(&tx, lease.run_id(), referenced)?;
-                restore_slots(&tx, ids, &limits, deadline)?;
-                tx.commit()?;
-                Ok(())
-            })
-            .await
-            .map_err(StoreError::from_worker)
+        let check = move |db: &mut rusqlite::Connection| -> Result<(), StoreError> {
+            let tx = match slots {
+                Slots::Verify => db.transaction()?,
+                Slots::Restore(_) => {
+                    db.transaction_with_behavior(TransactionBehavior::Immediate)?
+                },
+            };
+            check_slots(&tx, &lease, observed, referenced, &limits, slots)?;
+            tx.commit()?;
+            Ok(())
+        };
+        match slots {
+            Slots::Verify => self.connection.read(check).await,
+            Slots::Restore(_) => self.connection.call(check).await,
+        }
+        .map_err(StoreError::from_worker)
     }
 }
 
 // Producer-slot indexes are derived, never a substitute for canonical
 // accepted metadata and the final producer/output crosslinks.
-fn restore_slots(
+fn check_slots(
     tx: &Transaction<'_>,
-    ids: std::collections::BTreeSet<ArtifactId>,
+    lease: &RunLease,
+    observed: i64,
+    referenced: Vec<ArtifactId>,
     limits: &Limits,
-    deadline: Option<std::time::Instant>,
+    slots: Slots,
 ) -> Result<(), StoreError> {
+    let header = load_header(tx, lease.run_id())?;
+    check_authority(&header, lease, observed.max(header.last_time_ms))?;
+    if header.status.is_terminal() {
+        return Err(StoreError::Terminal);
+    }
+    let ids = recovery_ids(tx, lease.run_id(), referenced)?;
+    let deadline = match slots {
+        Slots::Verify => None,
+        Slots::Restore(deadline) => deadline,
+    };
     for id in ids {
         transitions::check_processing(deadline)?;
-        restore(tx, id, limits)?;
+        check_slot(tx, id, limits, slots)?;
     }
     transitions::check_processing(deadline)
 }
@@ -73,7 +112,12 @@ fn recovery_ids(
     Ok(ids)
 }
 
-fn restore(tx: &Transaction<'_>, id: ArtifactId, limits: &Limits) -> Result<(), StoreError> {
+fn check_slot(
+    tx: &Transaction<'_>,
+    id: ArtifactId,
+    limits: &Limits,
+    slots: Slots,
+) -> Result<(), StoreError> {
     let (run, value) = record(tx, id, limits)?;
     let metadata = ArtifactMetadata::from_value(&value, limits).map_err(StoreError::corrupt)?;
     if metadata.artifact_id() != id {
@@ -83,25 +127,15 @@ fn restore(tx: &Transaction<'_>, id: ArtifactId, limits: &Limits) -> Result<(), 
         return Err(StoreError::Expired);
     }
     verify_blob(tx, &metadata, limits)?;
+    publication::check_evidence(tx, &run, &metadata, limits)?;
+    if matches!(slots, Slots::Verify) {
+        return publication::verify_slot(tx, &run, &metadata);
+    }
     tx.execute(
         "DELETE FROM artifact_producers WHERE artifact_id=?1",
         [id.to_string()],
     )?;
-    check_artifact_write(
-        tx,
-        &run,
-        &RecordWrite {
-            key: RecordKey {
-                family: RecordFamily::Artifact,
-                id: id.to_string(),
-            },
-            expected_revision: None,
-            final_record: true,
-            payload: value,
-        },
-        limits,
-    )?;
-    Ok(())
+    publication::reserve(tx, &run, &metadata)
 }
 
 fn record(

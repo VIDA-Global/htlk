@@ -106,45 +106,71 @@ struct Recovery<'a> {
 }
 
 pub(super) async fn validate(runtime: &Arc<Runtime>, lease: &RunLease) -> Result<(), RuntimeError> {
-    let header = runtime.store.run_header(lease.run_id()).await?;
-    if header.status.is_terminal() {
+    let Some((artifacts, now)) = evidence(runtime, lease).await? else {
         return Ok(());
-    }
-    runtime.admitted(header.fingerprint).await?;
-    let mut recovery = Recovery::load(runtime, lease, header.fence, header.root_scope).await?;
-    super::processing::check()?;
-    let artifacts = recovery.validate_origins().await?;
-    recovery.producers().await?;
-    recovery.attempts().await?;
-    recovery.waits().await?;
-    reconcile(runtime, lease, artifacts).await
-}
-
-async fn reconcile(
-    runtime: &Arc<Runtime>,
-    lease: &RunLease,
-    artifacts: BTreeSet<ArtifactId>,
-) -> Result<(), RuntimeError> {
-    usage(runtime, lease).await?;
+    };
     runtime
         .store
-        .validate_run_mcp_interactions(lease.run_id())
+        .recover_artifacts(lease, artifacts, now, super::processing::deadline())
         .await?;
+    Ok(())
+}
+
+// Control authority permits checking history, never repairing it or driving a step.
+pub(super) async fn validate_cancel(
+    runtime: &Arc<Runtime>,
+    lease: &RunLease,
+    stop: &crate::mcp::McpCancellation,
+) -> Result<(), RuntimeError> {
+    if stop.is_cancelled() {
+        return Err(StoreError::Fenced.into());
+    }
+    if let Some((artifacts, now)) = evidence(runtime, lease).await? {
+        runtime
+            .store
+            .verify_artifacts(lease, artifacts, now)
+            .await?;
+    }
+    if stop.is_cancelled() {
+        return Err(StoreError::Fenced.into());
+    }
+    Ok(())
+}
+
+async fn evidence(
+    runtime: &Arc<Runtime>,
+    lease: &RunLease,
+) -> Result<Option<(Vec<ArtifactId>, i64)>, RuntimeError> {
+    let header = runtime.store.run_header(lease.run_id()).await?;
+    if header.status.is_terminal() {
+        return Ok(None);
+    }
+    runtime.admitted(header.fingerprint).await?;
+    let recovery = Recovery::load(runtime, lease, header.fence, header.root_scope).await?;
+    let artifacts = recovery.validate_history().await?;
     let now = runtime
         .store
         .coordinator_time(runtime.clock.now_ms()?)
         .await?;
     super::processing::check()?;
-    runtime
-        .store
-        .recover_artifacts(
-            lease,
-            artifacts.into_iter().collect(),
-            now,
-            super::processing::deadline(),
-        )
-        .await?;
-    Ok(())
+    Ok(Some((artifacts, now)))
+}
+
+impl Recovery<'_> {
+    async fn validate_history(mut self) -> Result<Vec<ArtifactId>, RuntimeError> {
+        super::processing::check()?;
+        let artifacts = self.validate_origins().await?;
+        self.producers().await?;
+        self.attempts().await?;
+        self.waits().await?;
+        let Self { runtime, lease, .. } = self;
+        usage(runtime, lease).await?;
+        runtime
+            .store
+            .validate_run_mcp_interactions(lease.run_id())
+            .await?;
+        Ok(artifacts.into_iter().collect())
+    }
 }
 
 impl<'a> Recovery<'a> {
