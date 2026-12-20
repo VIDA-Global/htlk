@@ -162,6 +162,10 @@ async fn recovery_and_point_reads_require_final_metadata_under_its_exact_identit
         .call(|db| db.execute("DELETE FROM artifact_producers", []))
         .await
         .unwrap();
+    assert_eq!(
+        store.verify_artifacts(&lease, vec![], 1).await,
+        Err(StoreError::Corrupt)
+    );
     let id = artifact.metadata().artifact_id();
     let other = Digest::from_bytes([7; 32])
         .to_string()

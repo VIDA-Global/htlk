@@ -4,6 +4,8 @@ use super::*;
 impl Runtime {
     /// Cancels future work/acceptance through the current fenced owner. Cancellation
     /// does not undo already sent effects or replace committed terminal outcomes.
+    /// A parked run is validated and stopped without reserving a processing grant.
+    /// The host must authorize cancellation independently of execution capacity.
     ///
     /// # Errors
     /// Returns authorization, conflicting key or unavailable current owner.

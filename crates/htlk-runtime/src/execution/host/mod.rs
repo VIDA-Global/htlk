@@ -5,8 +5,8 @@ mod reply;
 #[cfg(all(test, feature = "sqlite"))]
 mod tests;
 mod wake;
-use super::{Coordinator, Supervisor, control, model::*, step};
-use crate::store::StoredRecord;
+use super::{CoordinationState, Coordinator, Supervisor, control, model::*, step};
+use crate::store::{StoreError, StoredRecord};
 use crate::{
     Authorization, HostContext, Runtime, RuntimeError,
     failure::FailureCode,
@@ -103,15 +103,36 @@ impl Handler<Command> for Coordinator {
         }
         let runtime = self.runtime.clone();
         let lease = self.state.lease().cloned();
+        let waiting = matches!(self.state, CoordinationState::Waiting { .. });
+        let cancel = matches!(msg.operation, Operation::Cancel { .. });
+        let stop = self.stop.clone();
         AtomicResponse::new(Box::pin(
-            async move { apply(runtime, lease.ok_or_else(err)?, msg).await }
-                .into_actor(self)
-                .map(|result, _, ctx| {
-                    if result.is_ok() {
-                        ctx.notify(super::Pulse);
+            async move {
+                let lease = lease.ok_or_else(err)?;
+                if waiting {
+                    wake::validate_and_apply(runtime, lease, msg, &stop).await
+                } else {
+                    apply(runtime, lease, msg).await
+                }
+            }
+            .into_actor(self)
+            .map(move |result, actor, ctx| {
+                let lost = matches!(
+                    result,
+                    Err(RuntimeError::Storage(
+                        StoreError::Fenced | StoreError::CommitUnknown | StoreError::Terminal
+                    ))
+                );
+                if (cancel && result.is_ok()) || (waiting && lost) {
+                    ctx.stop();
+                } else if result.is_ok() {
+                    if let CoordinationState::Waiting { lease, .. } = &actor.state {
+                        actor.state = CoordinationState::Ready(lease.clone());
                     }
-                    result
-                }),
+                    ctx.notify(super::Pulse);
+                }
+                result
+            }),
         ))
     }
 }
@@ -166,7 +187,7 @@ pub(super) async fn recorded(
             }
             Ok(Some(field(&record.payload, "response")?.clone()))
         },
-        Err(crate::store::StoreError::Missing) => Ok(None),
+        Err(StoreError::Missing) => Ok(None),
         Err(error) => Err(error.into()),
     }
 }

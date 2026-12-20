@@ -233,6 +233,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Fixed
 
+- Allow authorized cancellation of parked runs under a fenced lease when the
+  host refuses ordinary processing reservations, without resuming execution.
+
 - Preserve quoted literals when translating PostgreSQL aggregate queries and
   cast each complete sum without rescanning generated SQL.
 - Retain protected late MCP replies when a runtime caller times out after
