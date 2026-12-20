@@ -6,6 +6,20 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ## [Unreleased]
 
+### Fixed
+
+- Authorized cancellation of parked runs verifies durable evidence under a
+  fenced lease without reserving processing time or resuming execution.
+  Metered waits with provider state retain their fence without polling for
+  grants. Recompile new admissions for the changed native profile.
+
+## [0.3.0] - 2026-12-20
+
+Upgrading from 0.1.0 requires new native executables and compatible storage
+(SQLite layout 20 or PostgreSQL layout 7). Intermediate layouts below describe
+development history. Preserve old stores and matching implementations for
+existing runs. The source and executable format labels remain `0.1`.
+
 ### Security
 
 - Reject nonfinal or contradictory stored host receipts before replay.
@@ -140,35 +154,38 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Changed
 
+- **Breaking:** Exhaustive matches on `htlk_executable::Operation` must handle
+  `Inspect(InspectionQuery)`. Workflow inspection requires explicit host opt-in.
+
 - Pin `mime` to 0.3.18 for compatibility with hosts requiring that patch.
 
 - Consume input labels directly in the security-label merge loop, preserving
   canonical order and charging shared labels only once.
 - Distribute mutation testing across CI jobs and verify every planned candidate
   exactly once before applying the workspace mutation score.
-- **Breaking (0.2.0):** `McpReceivedTaskLimits::new` takes `McpReceivedTaskTiming`.
+- **Breaking:** `McpReceivedTaskLimits::new` takes `McpReceivedTaskTiming`.
   Receiver creation, listing, acceptance delivery and input updates take
   `McpReceiverSession` after the owner.
-- **Breaking (0.2.0):** Remote task claims, acceptance, updates and error records
+- **Breaking:** Remote task claims, acceptance, updates and error records
   take `McpRemoteTaskAddress` after the owner. `SqliteStore::claim_mcp_remote_task`
   also takes `McpRemoteTaskIntent` followed by the observed time.
-- **Breaking (0.2.0):** `SqliteStore::track_mcp_url_callback` takes `McpUrlCallback`,
+- **Breaking:** `SqliteStore::track_mcp_url_callback` takes `McpUrlCallback`,
   `record_mcp_url_required_error` takes `McpUrlFailure`, and
   `submit_mcp_url_consent` takes `McpUrlAddress` and `McpUrlSubmission`.
-- **Breaking (0.2.0):** `SqliteStore::restore_mcp_subscription` takes
+- **Breaking:** `SqliteStore::restore_mcp_subscription` takes
   `McpSubscriptionRestore` for the subscription and both session identities.
-- **Breaking (0.2.0):** `SqliteStore::complete_mcp_work` and `submit_mcp_reply`
+- **Breaking:** `SqliteStore::complete_mcp_work` and `submit_mcp_reply`
   take `McpReplySubmission`; `retain_mcp_late_reply` takes `McpLateEvidence`.
-- **Breaking (0.2.0):** `SqliteStore::receive_mcp_interaction` and
+- **Breaking:** `SqliteStore::receive_mcp_interaction` and
   `receive_run_mcp_interaction` now take `McpInteractionIngress` after the
   owner and, for run callbacks, the operation origin.
-- **Breaking (0.2.0):** `McpInteractionHost::respond` and `respond_url` now take
+- **Breaking:** `McpInteractionHost::respond` and `respond_url` now take
   `McpInteractionResponse` in place of the final three arguments: request digest,
   result document and idempotency key.
-- **Breaking (0.2.0):** `Runtime::start_run_not_after` and
+- **Breaking:** `Runtime::start_run_not_after` and
   `Runtime::reconcile_run_start` take `RunStartRequest` followed by the deadline.
   The deadline remains mandatory for absolute starts and optional for reconciliation.
-- **Breaking (0.2.0):** `htlk_analyzer::verify_scope_graph` takes a
+- **Breaking:** `htlk_analyzer::verify_scope_graph` takes a
   `ScopeGraphRequest` instead of seven positional arguments. The request
   names the scope, role, termination expression, libraries, templates,
   schemas, and limits.
@@ -227,14 +244,10 @@ User-visible changes and compatibility boundaries are recorded here, following
   Native implementation identities and executable fingerprints change.
 - The facade forwards `sqlite` (default) and `postgres` Cargo features; PostgreSQL-only
   builds omit bundled SQLite. Pure evaluators can be built without either backend.
-- Coverage baselines are advisory recommendations in CI. Invalid or missing
-  measurements and absent branch instrumentation still fail validation; complete
-  instrumented test suites and report artifacts remain required.
+- CI enforces per-crate coverage thresholds. Suggested baseline adjustments
+  are advisory; complete instrumented suites and report artifacts are required.
 
 ### Fixed
-
-- Allow authorized cancellation of parked runs under a fenced lease when the
-  host refuses ordinary processing reservations, without resuming execution.
 
 - Preserve quoted literals when translating PostgreSQL aggregate queries and
   cast each complete sum without rescanning generated SQL.
@@ -285,7 +298,7 @@ User-visible changes and compatibility boundaries are recorded here, following
 - MCP recovery validates admitted interaction history incrementally instead of
   rejecting a valid run whose lifetime history exceeds one document's byte ceiling.
 
-### Added
+### Added — storage and MCP
 
 - Read-only `Inspector` supports active, completed and host-established caller runs
   without an engine or native registry: pinned snapshots, typed authored/recorded
@@ -386,6 +399,10 @@ User-visible changes and compatibility boundaries are recorded here, following
   host/run owner identities, callback context, and protected structured RPC errors.
   These types form the bidirectional client foundation; native transport integration
   and durable callback execution are tracked in the MCP conformance inventory.
+
+## [0.1.0] - 2026-11-02
+
+### Added
 
 - HTLK IR Draft 0.1 compilation from standalone source, exact source bundles, and
   canonical documents; module interface inspection and public-port graph joins.
