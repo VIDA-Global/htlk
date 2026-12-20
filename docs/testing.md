@@ -335,6 +335,8 @@ Test-source references describe coverage; CI artifacts establish results for a c
 | Current policy, labels, protected projection/absence, lazy unused reads | `tests/runtime_boundaries.rs`, `tests/runtime_influence.rs`, `tests/runtime_reply_labels.rs`. |
 | Independent registration, exact profile, producer trust, immutable artifacts | `tests/runtime_registration.rs`, `tests/runtime_artifacts.rs`; crate verified/type tests and independent identity fixtures. |
 | Duplicate replies, terminal no-op receipts, atomic denial and commit-time expiry | `tests/runtime_waits.rs`, `tests/runtime_alignment.rs`, `tests/runtime_deadlines.rs`. |
+| Parked input and approval cancellation without a grant, restored capacity and terminal precedence | [Suspended waits](../tests/runtime_waits/suspended.rs), [approval scenarios](../tests/runtime_mcp.rs), [grant tests](../crates/htlk-runtime/src/execution/processing/tests.rs). |
+| Local shutdown acknowledgement while a worker remains live; repeatable confirmation | [Execution lifecycle tests](../crates/htlk-runtime/src/execution/discovery/tests.rs). |
 | Old approval generations, exact arguments and stable deduplication keys | `tests/runtime_mcp.rs`, `tests/runtime_delivery.rs`, native approvals in `tests/deep_e2e.rs`. |
 | All MCP operation categories, strict hostile ingress, transport/session ownership | `tests/deep_e2e.rs`, `tests/mcp_wire_results.rs`, `tests/runtime_mcp_sessions.rs`, crate transport tests. |
 | Extraction, independent assessments, protected errors, no-call inference, explicit adoption | `tests/runtime_mcp_results.rs`, `tests/runtime_mcp_data.rs`, `tests/mcp_content_library.rs`; crate extraction/normalization/inference tests. |
@@ -431,15 +433,33 @@ acknowledgment loss. It also kills a graph worker after the host commits the
 correlated reply but before the native response checkpoint, then checks successor
 recovery, exact output and provider-call count, and late/rejected evidence.
 
-## Native identity and fixtures
+## Workflow inspection and host commands
 
-Run `cargo test --locked --test host_input_wait` to exercise the public
+Run the [native inspection scenarios](../tests/runtime_native_inspection.rs)
+and host command suites on SQLite, then repeat against the disposable
+PostgreSQL service from [local setup](#running-locally):
+
+```console
+cargo test --locked --test runtime_native_inspection --test host_input_wait --test runtime_waits --test runtime_mcp
+HTLK_TEST_BACKEND=postgres cargo test --locked --all-features --test runtime_native_inspection --test host_input_wait --test runtime_waits --test runtime_mcp
+```
+
+The inspection host compiles the [workflow examples](workflow-inspection.md#run-the-examples),
+checks pinned results and current grants, then exercises reopen and replay
+without fresh inspection authority. Count accepted artifacts rather than
+policy calls: an uncommitted observation can repeat after fence loss.
+The [compiler tests](../crates/htlk-compiler/src/tests/observations.rs)
+and [executable tests](../crates/htlk-executable/tests/inspection.rs)
+cover source and wire admission separately.
+
+The `host_input_wait` suite exercises the public
 provider-free typed wait across store reopen, including exact original bytes,
-accounting and receipt lookup without a running engine. Repeat with
-`HTLK_TEST_BACKEND=postgres`, the disposable URL above and `--all-features`.
+accounting and receipt lookup without a running engine.
 The [contract](../tests/host_input_wait/contract.rs) imports only `htlk` and
 Actix; a standalone host can supply the compiled graph, linked registry and
 independently opened stores to `start`, `finish` and `reconcile`.
+
+## Native identity and fixtures
 
 For standard library changes, run `cargo test -p htlk --test standard_library --locked`
 and `cargo test -p htlk-runtime --test standard --locked`. Regenerate the signature
@@ -463,8 +483,10 @@ golden just to conceal an unexplained mismatch.
 
 Inspection implementation contributions include the `store/inspection/` modules,
 their SQL schema, and the `inspection/` implementation modules in
-the same order in both source lists. Test-only source modules are not implementation
-contributions. A changed native profile changes compiled executable fingerprints;
+the same order in both source lists. Check the explicit lists even for tests:
+`store/tests.rs`, `store/postgres/tests.rs` and `store/artifacts/tests.rs`
+are hashed. Including a file does not automatically include its submodules.
+A changed native profile changes compiled executable fingerprints;
 source package/module pins depend on source bytes and do not change merely because
 the compiler's selected native profile changed.
 

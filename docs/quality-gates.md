@@ -91,8 +91,9 @@ node tools/quality/mutation.mjs target/quality.patch
   of each other.
 - Tracked files must be regular UTF-8 files with portable names, LF endings,
   no trailing whitespace or conflict markers and one final newline if nonempty.
-  Review files over 1 MiB. Generated third-party notices and the pinned MCP
-  schema retain their exact bytes. JSON duplicate keys and invalid TOML fail.
+  Files over 1 MiB fail. The generated third-party notices and pinned MCP
+  schema are exempt from the size and text-content checks to retain their
+  exact bytes. JSON duplicate keys and invalid TOML otherwise fail.
   Ruff checks Python, ShellCheck checks shell scripts and Node parses JS modules.
 - Adding Rust `allow`, `ignore` or broad suppression attributes fails the
   comparison against the base. See [exception review](../CONTRIBUTING.md#style-and-review).
