@@ -629,8 +629,12 @@ An optional trusted processing provider MUST reserve durable capacity for
 the exact run, owner and fence before each worker recovery or execution step.
 This includes parked wakes for replies, approvals and extensions. Read-only
 receipt reconciliation and cancellation-only control MUST NOT reserve or
-settle execution grants. Metered launches require a single pure step per slice. A parked wait holds
-no grant. A successor or resumed run MUST obtain a fresh reservation. The
+settle execution grants. A local execution step MAY group up to the configured
+one to eight pure decisions within a single scope and physical commit. One
+grant covers that entire batch. Check its monotonic deadline before each
+decision and before publication. Expiry MUST discard the unpublished draft.
+Flush before external effects and control operations. Preserve each logical
+journal decision. The default remains one decision. A parked wait holds no grant. A successor or resumed run MUST obtain a fresh reservation. The
 provider owns atomic ownership checks, idempotent accounting and recovery
 of missing or uncertain settlements. Refusal with no grant confirms exhaustion;
 an error stops local progression without asserting exhaustion.

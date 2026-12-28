@@ -327,8 +327,11 @@ durable host, reserve atomically against current ownership and settle once by
 grant ID and original lease, including any overrun. Recover unsettled grants
 before granting further capacity. Return `Ok(None)` only for known exhaustion,
 and an error when accounting is uncertain. Install with
-`runtime.with_processing_budget(meter)` before sharing the runtime. Keep
-`pure_batch_steps` at one. Dormant waits hold no grant. Active time includes
+`runtime.with_processing_budget(meter)` before sharing the runtime.
+With `pure_batch_steps` above one, each bounded pure batch spends one grant.
+The engine checks the same deadline before each decision and publication.
+It settles elapsed time once for the batch, including discarded speculation.
+Recovery and external work remain separate. Dormant waits hold no grant. Active time includes
 connection and dispatch; expiry prevents further work but cannot preempt
 synchronous code or retract a request already sent.
 

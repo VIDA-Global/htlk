@@ -8,6 +8,10 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Changed
 
+- Allow metered execution to opt into batches of up to eight pure decisions
+  under one processing grant. The default remains one. Recompile new
+  admissions against the updated source-pinned native identity.
+
 - Clarified processing callback execution contexts. The rustdoc correction
   changes the source-pinned native identity; recompile new admissions.
 

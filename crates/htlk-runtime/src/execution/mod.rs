@@ -78,6 +78,7 @@ pub struct ExecutionConfig {
     /// Maximum ready local decisions committed together within a scope.
     /// Includes sibling guards, admission, skips and pure eval completion.
     /// One preserves independently pinnable transitions; two through eight opt in.
+    /// With processing accounting, one grant covers one bounded local batch.
     pub pure_batch_steps: usize,
 }
 
@@ -173,10 +174,7 @@ impl ExecutionEngine {
         config: ExecutionConfig,
         options: ExecutionOptions,
     ) -> Result<Self, RuntimeError> {
-        if System::try_current().is_none()
-            || !config.valid(&options)
-            || (runtime.processing.is_some() && config.pure_batch_steps != 1)
-        {
+        if System::try_current().is_none() || !config.valid(&options) {
             return Err(RuntimeError::failure(FailureCode::Profile));
         }
         // Reserve routing before starting any workers. Concurrent launches must
@@ -286,16 +284,14 @@ impl Handler<Work> for Worker {
             return MessageResult((Ok(step::Progress::Blocked), None));
         }
         let cell = std::cell::RefCell::new(msg.working);
-        let mut run = Box::pin(working::WORKING.scope(
-            cell,
-            processing::drive(
-                msg.runtime,
-                msg.lease,
-                msg.recovering,
-                msg.pure_batch_steps,
-                msg.stop,
-            ),
+        let work = Box::pin(processing::drive(
+            msg.runtime,
+            msg.lease,
+            msg.recovering,
+            msg.pure_batch_steps,
+            msg.stop,
         ));
+        let mut run = std::pin::pin!(working::WORKING.scope(cell, work));
         let result = System::new().block_on(run.as_mut());
         let cache = run
             .as_mut()
