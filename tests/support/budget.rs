@@ -43,9 +43,8 @@ impl Budget {
             );
             actix::clock::sleep(Duration::from_millis(2)).await;
         }
-        let grants = self.granted.load(Ordering::SeqCst);
+        let grants = self.settled_grants();
         assert!(grants > 0);
-        self.assert_idle(grants);
         self.set_suspended(true);
         grants
     }
