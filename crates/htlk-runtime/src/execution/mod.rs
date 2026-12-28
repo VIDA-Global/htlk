@@ -284,7 +284,7 @@ impl Handler<Work> for Worker {
             return MessageResult((Ok(step::Progress::Blocked), None));
         }
         let cell = std::cell::RefCell::new(msg.working);
-        let mut run = Box::pin(working::WORKING.scope(
+        let mut run = std::pin::pin!(working::WORKING.scope(
             cell,
             processing::drive(
                 msg.runtime,
