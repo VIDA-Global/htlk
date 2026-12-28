@@ -1316,7 +1316,11 @@ fn live_receiver_tasks_progress_on_one_worker_over_stdio_http_json_and_post_sse(
                     let config = McpClientConfig::new(
                         McpClientLimits {
                             callbacks: 1,
-                            pending_requests: if scenario == "saturated" { 2 } else { 64 },
+                            pending_requests: if scenario == "saturated" {
+                                2
+                            } else {
+                                64
+                            },
                             frame_bytes: 65536,
                             retained_bytes: if scenario == "saturated" {
                                 12 * 65536

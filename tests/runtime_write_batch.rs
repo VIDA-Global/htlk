@@ -1,5 +1,8 @@
 //! Observable write and inspection contracts of opt-in local batches.
-#[allow(dead_code)]
+#[expect(
+    dead_code,
+    reason = "Only the recording budget is needed by the batch tests"
+)]
 #[path = "support/budget.rs"]
 mod budget;
 #[allow(dead_code)]
