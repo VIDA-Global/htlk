@@ -284,16 +284,14 @@ impl Handler<Work> for Worker {
             return MessageResult((Ok(step::Progress::Blocked), None));
         }
         let cell = std::cell::RefCell::new(msg.working);
-        let mut run = std::pin::pin!(working::WORKING.scope(
-            cell,
-            processing::drive(
-                msg.runtime,
-                msg.lease,
-                msg.recovering,
-                msg.pure_batch_steps,
-                msg.stop,
-            ),
+        let work = Box::pin(processing::drive(
+            msg.runtime,
+            msg.lease,
+            msg.recovering,
+            msg.pure_batch_steps,
+            msg.stop,
         ));
+        let mut run = std::pin::pin!(working::WORKING.scope(cell, work));
         let result = System::new().block_on(run.as_mut());
         let cache = run
             .as_mut()

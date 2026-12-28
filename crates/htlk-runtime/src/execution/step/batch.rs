@@ -9,16 +9,14 @@ impl Tick<'_> {
         scope: &ScopeState,
         first: usize,
     ) -> Result<Option<bool>, RuntimeError> {
-        let mut plan = std::pin::pin!(
-            PURE_DRAFT.scope(
-                PureDraft {
-                    max_bytes: self.runtime.options.max_draft_bytes,
-                    ..Default::default()
-                }
-                .into(),
-                self.plan(scope, first),
-            )
-        );
+        // Keep the nested planner off the enclosing wake future. Inlining
+        // its full layout exceeds the compiler depth limit with PostgreSQL.
+        let planner = Box::pin(self.plan(scope, first));
+        let draft = PureDraft {
+            max_bytes: self.runtime.options.max_draft_bytes,
+            ..Default::default()
+        };
+        let mut plan = std::pin::pin!(PURE_DRAFT.scope(draft.into(), planner));
         let result = plan.as_mut().await;
         let draft = plan.as_mut().take_value().ok_or_else(err)?.into_inner();
         if draft.oversize {
