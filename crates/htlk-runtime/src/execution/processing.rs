@@ -46,8 +46,8 @@ pub trait ProcessingBudget: Send + Sync {
 }
 
 impl Runtime {
-    /// Install trusted active-work accounting before engine launch. Requires
-    /// `pure_batch_steps == 1`. Each recovery or graph step reserves separately;
+    /// Install trusted active-work accounting before engine launch. Each recovery,
+    /// bounded local batch or individual graph step reserves separately;
     /// external waits hold no grant. Limits dispatch and progress cooperatively,
     /// not by preempting synchronous work. No storage access occurs here.
     #[must_use]
@@ -98,7 +98,7 @@ pub(super) async fn drive(
     let Some(budget) = &runtime.processing else {
         return recovery::drive(runtime, lease, recovering, batch).await;
     };
-    let result = metered(&runtime, &lease, recovering, budget.as_ref(), &stop).await?;
+    let result = metered(&runtime, &lease, recovering, batch, budget.as_ref(), &stop).await?;
     recovery::finish(runtime, lease, result).await
 }
 
@@ -110,7 +110,7 @@ pub(super) async fn validate_wake(
     let Some(budget) = &runtime.processing else {
         return recovery::validate(runtime, lease).await;
     };
-    match metered(runtime, lease, true, budget.as_ref(), stop).await? {
+    match metered(runtime, lease, true, 1, budget.as_ref(), stop).await? {
         Ok(Progress::Changed) => Ok(()),
         Ok(_) => Err(crate::store::StoreError::Fenced.into()),
         Err(error) if error.code() == FailureCode::Budget => {
@@ -127,6 +127,7 @@ async fn metered(
     runtime: &Arc<Runtime>,
     lease: &RunLease,
     recovering: bool,
+    batch: usize,
     budget: &dyn ProcessingBudget,
     stop: &McpCancellation,
 ) -> Result<Result<Progress, RuntimeError>, RuntimeError> {
@@ -149,7 +150,7 @@ async fn metered(
         return Ok(Ok(Progress::Blocked));
     }
     let result = DEADLINE
-        .scope(end, active(runtime, lease, recovering))
+        .scope(end, active(runtime, lease, recovering, batch))
         .await;
     let settlement = budget.settle(lease, grant, start.elapsed()).await;
     if settlement.is_err()
@@ -170,9 +171,10 @@ async fn active(
     runtime: &Arc<Runtime>,
     lease: &RunLease,
     recovering: bool,
+    batch: usize,
 ) -> Result<Progress, RuntimeError> {
     check()?;
-    let progress = recovery::work(runtime, lease, recovering, 1).await?;
+    let progress = recovery::work(runtime, lease, recovering, batch).await?;
     if !matches!(progress, Progress::Terminal) {
         check()?;
     }

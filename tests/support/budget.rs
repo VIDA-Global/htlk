@@ -50,6 +50,12 @@ impl Budget {
         grants
     }
 
+    pub fn settled_grants(&self) -> i64 {
+        let grants = self.granted.load(Ordering::SeqCst);
+        self.assert_idle(grants);
+        grants
+    }
+
     pub fn set_suspended(&self, suspended: bool) {
         self.suspended.store(suspended, Ordering::SeqCst);
     }

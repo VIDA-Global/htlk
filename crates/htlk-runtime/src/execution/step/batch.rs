@@ -74,6 +74,9 @@ impl Tick<'_> {
         let nodes = &original.definition.fields().nodes;
         let mut scope = original.clone();
         for step in 0..self.pure_batch_steps {
+            // Do not start another speculative decision on an expired grant.
+            // Publication rechecks the same deadline after planning.
+            processing::check()?;
             // The unbatched reducer starts its scan again after each decision.
             // Later guards must observe an earlier sibling's proposed disposition.
             let candidates = if step == 0 {

@@ -78,6 +78,7 @@ pub struct ExecutionConfig {
     /// Maximum ready local decisions committed together within a scope.
     /// Includes sibling guards, admission, skips and pure eval completion.
     /// One preserves independently pinnable transitions; two through eight opt in.
+    /// With processing accounting, one grant covers one bounded local batch.
     pub pure_batch_steps: usize,
 }
 
@@ -173,10 +174,7 @@ impl ExecutionEngine {
         config: ExecutionConfig,
         options: ExecutionOptions,
     ) -> Result<Self, RuntimeError> {
-        if System::try_current().is_none()
-            || !config.valid(&options)
-            || (runtime.processing.is_some() && config.pure_batch_steps != 1)
-        {
+        if System::try_current().is_none() || !config.valid(&options) {
             return Err(RuntimeError::failure(FailureCode::Profile));
         }
         // Reserve routing before starting any workers. Concurrent launches must
