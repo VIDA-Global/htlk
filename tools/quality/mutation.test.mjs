@@ -39,9 +39,11 @@ test('missing, duplicated, timed out and inconsistent shard evidence fails close
 });
 
 test('round-robin assignments span the patch within the Actions matrix limit', () => {
-  for (const size of [0, 1, 64, 65, 9796, 20000]) {
+  for (const size of [0, 1, 12, 13, 64, 3072, 3073, 20000]) {
     const matrix = shards(size);
     assert.ok(matrix.length <= 256);
+    if (matrix.length < 256) assert.ok(size <= matrix.length * 12);
+    if (matrix.length > 0) assert.ok((matrix.length - 1) * 12 < size);
     const assigned = new Set();
     for (const { index, total } of matrix) {
       assert.equal(total, matrix.length);

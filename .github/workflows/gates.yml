@@ -99,6 +99,7 @@ jobs:
     if: needs.mutation-plan.outputs.matrix != '[]'
     strategy:
       fail-fast: false
+      max-parallel: 8
       matrix:
         include: ${{ fromJSON(needs.mutation-plan.outputs.matrix) }}
     runs-on: ubuntu-latest
