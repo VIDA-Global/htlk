@@ -292,10 +292,14 @@ Tests never regenerate golden fixtures automatically.
 ## CI and releases
 
 The reusable [`coverage.yml`](../.github/workflows/coverage.yml) runs both complete
-coverage suites in parallel on **every PR and main push**, and during release
-validation. Every E2E, subprocess crash and bounded stress campaign runs in these
-jobs; none is ignored or deferred to a schedule. Reports upload even after a test
-failure. Release publishing depends on both ordinary validation and coverage.
+coverage suites on **every PR and main push**, and during release validation.
+Each mode runs SQLite and PostgreSQL in parallel, including all E2E, subprocess
+crash and bounded stress campaigns. CI compares the built target lists and merges
+the two indexed LLVM profiles before checking thresholds. Both backends use the
+same build flags, so only SQLite uploads the coverage maps. Intermediate evidence
+expires after one day. Reports upload even after a test failure when both sets
+of evidence are available. Release publishing depends on both ordinary validation
+and coverage.
 
 Coverage validation rejects missing/malformed/duplicate core measurements, new
 unconfigured production crates, invalid baseline configuration and absent branch

@@ -8,7 +8,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Changed
 
-- CI targets 12 mutants per shard and runs up to eight shards concurrently.
+- CI runs quality checks and coverage backends in parallel. Mutation testing
+  targets 12 mutants per shard and runs up to eight shards concurrently.
 - Clarified processing callback execution contexts. The rustdoc correction
   changes the source-pinned native identity; recompile new admissions.
 
