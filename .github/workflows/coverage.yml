@@ -2,6 +2,10 @@ name: Coverage and deep tests
 
 on:
   workflow_call:
+    inputs:
+      retention-days:
+        type: number
+        default: 30
   workflow_dispatch:
 
 permissions:
@@ -64,6 +68,7 @@ jobs:
         with:
           key: coverage-${{ matrix.mode }}
           cache-targets: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install coverage collector
         uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2
@@ -114,4 +119,4 @@ jobs:
           name: coverage-${{ matrix.mode }}-${{ github.sha }}
           path: target/coverage/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: ${{ inputs.retention-days || 30 }}

@@ -91,6 +91,7 @@ jobs:
         with:
           name: mutation-plan
           path: plan.json
+          retention-days: 1
           if-no-files-found: error
           overwrite: true
 
@@ -138,6 +139,7 @@ jobs:
         with:
           name: mutation-${{ matrix.index }}
           path: mutants.out/outcomes.json
+          retention-days: 1
           if-no-files-found: error
           overwrite: true
 

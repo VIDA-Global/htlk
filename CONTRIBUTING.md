@@ -128,8 +128,10 @@ installation command together.
 Pull requests and pushes to `main` build all workspace API docs with warnings
 treated as errors. Download the `rustdoc-<commit SHA>` artifact from the CI run;
 after extracting it, open `htlk/index.html` or `htlk_executable/index.html`.
-CI artifacts are retained for 30 days. CI also checks workflow syntax and the
-tracked Draft 0.1 specifications.
+PR docs and coverage reports are retained for 7 days. On `main`, CI keeps
+docs for 30 days and coverage for 14 days. Intermediate mutation evidence
+expires after one day; rerun the entire workflow if it has expired.
+CI also checks workflow syntax and the tracked Draft 0.1 specifications.
 
 The reusable coverage workflow uploads `coverage-line-<SHA>` and
 `coverage-branch-<SHA>` artifacts containing annotated HTML, JSON and LCOV reports.

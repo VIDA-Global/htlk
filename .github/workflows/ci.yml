@@ -36,6 +36,8 @@ jobs:
   coverage:
     name: Coverage and deep tests
     uses: ./.github/workflows/coverage.yml
+    with:
+      retention-days: ${{ github.ref == 'refs/heads/main' && 14 || 7 }}
 
   postgres:
     name: PostgreSQL qualification
@@ -101,7 +103,8 @@ jobs:
       - name: Cache Cargo data
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          key: line-tables
+          shared-key: line-tables-quality
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
@@ -140,7 +143,7 @@ jobs:
           name: rustdoc-${{ github.sha }}
           path: target/doc/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: ${{ github.ref == 'refs/heads/main' && 30 || 7 }}
 
       - name: Verify workspace packages
         run: cargo package --workspace --all-features --locked --target-dir "$RUNNER_TEMP/htlk-package-$GITHUB_SHA"

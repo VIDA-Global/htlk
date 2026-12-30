@@ -50,7 +50,9 @@ jobs:
       - name: Cache Cargo data
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          key: postgres-${{ matrix.version }}-line-tables
+          # Both server versions use the same Rust build as the CI test job.
+          shared-key: line-tables-quality
+          save-if: false
 
       - name: Execute complete PostgreSQL compiler/runtime, crash and stress suites
         run: cargo test --workspace --all-features --locked
