@@ -1313,16 +1313,17 @@ fn live_receiver_tasks_progress_on_one_worker_over_stdio_http_json_and_post_sse(
                         calls: AtomicU64::new(0),
                         controls_observed: tokio::sync::Notify::new(),
                     });
+                    let (pending_requests, retained_bytes) = if scenario == "saturated" {
+                        (2, 12 * 65536)
+                    } else {
+                        (64, 1024 * 1024)
+                    };
                     let config = McpClientConfig::new(
                         McpClientLimits {
                             callbacks: 1,
-                            pending_requests: if scenario == "saturated" { 2 } else { 64 },
+                            pending_requests,
                             frame_bytes: 65536,
-                            retained_bytes: if scenario == "saturated" {
-                                12 * 65536
-                            } else {
-                                1024 * 1024
-                            },
+                            retained_bytes,
                             timeout_ms: test_store::io_budget_ms(10_000),
                             ..Default::default()
                         },
