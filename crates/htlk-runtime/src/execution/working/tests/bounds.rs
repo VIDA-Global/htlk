@@ -11,6 +11,66 @@ fn write(family: RecordFamily, id: &str, payload: Value) -> RecordWrite {
 }
 
 #[test]
+fn batch_installs_committed_changes_in_order_and_drops_all_hints_on_gaps() {
+    let limits = Limits::default();
+    let mut set = WorkingSet::default();
+    set.reset(4);
+    let first = write(RecordFamily::Invocation, "producer", Value::Null);
+    let mut second = first.clone();
+    second.expected_revision = Some(2);
+    second.final_record = true;
+    let guard = write(RecordFamily::Guard, "guard", Value::Bool(true));
+    set.defer("waiting", "producer");
+    set.note_missing_guard(&guard.key, &limits);
+    set.note_missing_guard(&first.key, &limits);
+    assert!(set.missing_guard(&guard.key));
+    assert!(!set.missing_guard(&first.key));
+    set.committed_batch(
+        4,
+        6,
+        vec![vec![first], vec![second.clone(), guard.clone()]],
+        &limits,
+    );
+    assert_eq!(set.sequence, 6);
+    assert!(!set.waiting("waiting"));
+    assert!(!set.missing_guard(&guard.key));
+    assert!(set.get(&guard.key).is_some());
+    assert_eq!(set.get(&second.key).unwrap().revision, 3);
+    assert!(set.get(&second.key).unwrap().final_record);
+    set.committed_batch(7, 8, vec![vec![]], &limits);
+    assert!(set.get(&second.key).is_none());
+    set.reset(4);
+    set.note_missing_guard(&guard.key, &limits);
+    set.committed_batch(4, 6, vec![vec![]], &limits);
+    assert!(!set.missing_guard(&guard.key));
+}
+
+#[test]
+fn negative_guard_entries_obey_both_budgets_and_never_hide_an_oversize_commit() {
+    let limits = Limits::default();
+    let guard = write(RecordFamily::Guard, "guard", Value::Bool(true));
+    let other = write(RecordFamily::Guard, "other", Value::Null);
+    let mut set = WorkingSet::new(WorkingLimits {
+        waiting: 0,
+        records: 1,
+        bytes: 69,
+    });
+    set.note_missing_guard(&guard.key, &limits);
+    set.note_missing_guard(&guard.key, &limits);
+    set.note_missing_guard(&other.key, &limits);
+    assert!(set.missing_guard(&guard.key));
+    assert!(!set.missing_guard(&other.key));
+    assert_eq!(set.bytes, 69);
+    set.committed(1, vec![guard.clone()], &limits);
+    assert_eq!(set.bytes, 0);
+    assert!(!set.missing_guard(&guard.key));
+    assert!(set.get(&guard.key).is_none());
+    set.budget.bytes = 0;
+    set.note_missing_guard(&other.key, &limits);
+    assert!(!set.missing_guard(&other.key));
+}
+
+#[test]
 fn coordinator_reset_preserves_independent_cache_budgets() {
     let mut small = WorkingSet::new(WorkingLimits {
         waiting: 1,

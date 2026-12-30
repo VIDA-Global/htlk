@@ -48,8 +48,8 @@ impl WorkerArtifactResolver {
     }
 }
 
-// This bridge can poll only artifact-read futures backed by SQLite's independent
-// worker. Its API cannot be used to block on network or reactor/timer work.
+// Only the independent store worker can complete this read. The evaluating
+// thread must never wait here for its own reactor, timer or scheduler.
 fn read_on_worker(
     reader: &ArtifactReader,
     context: &HostContext,
@@ -66,7 +66,12 @@ fn read_on_worker(
     }
     let waker = Waker::from(Arc::new(Thread(std::thread::current())));
     let mut task = Context::from_waker(&waker);
-    let mut future = std::pin::pin!(reader.read(context, id));
+    // Tokio channels can defer a wake until the current task yields when its
+    // cooperative budget runs out. This synchronous bridge parks that very
+    // thread, so the deferred wake would never run. Exempt just this bounded
+    // read from cooperative scheduling. Store and execution limits still apply.
+    let read = tokio::task::coop::unconstrained(reader.read(context, id));
+    let mut future = std::pin::pin!(read);
     loop {
         match future.as_mut().poll(&mut task) {
             Poll::Ready(value) => return value,

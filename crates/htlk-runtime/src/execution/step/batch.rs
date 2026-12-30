@@ -48,8 +48,9 @@ impl Tick<'_> {
             .iter()
             .filter_map(|step| control::earliest(&step.writes))
             .min();
+        let retained = working::with(|_| draft.steps.iter().map(scheduling_writes).collect());
         processing::check()?;
-        runtime
+        let end = runtime
             .store
             .commit_pure_batch(
                 lease,
@@ -62,15 +63,22 @@ impl Tick<'_> {
                 },
             )
             .await?;
-        working::with(|set| set.note_deadline(hint));
-        // Reload if another operation changed the run after the batch began. The
-        // durable sequence is also checked by every later scheduling observation.
+        // Only install after successful fenced publication. A concurrent
+        // external write still forces a reload at the next scheduling page.
+        working::with(|set| {
+            if let Some(writes) = retained {
+                set.committed_batch(sequence, end, writes, &runtime.config.limits);
+            }
+            set.note_deadline(hint);
+        });
         Ok(())
     }
 
     async fn plan(&self, original: &ScopeState, first: usize) -> Result<(), RuntimeError> {
         let nodes = &original.definition.fields().nodes;
-        let mut scope = original.clone();
+        // Most probes stop on a blocked input or flush an active evaluation.
+        // Copy the invocation map only if a proposal changes a later probe.
+        let mut scope = std::borrow::Cow::Borrowed(original);
         for step in 0..self.pure_batch_steps {
             // Do not start another speculative decision on an expired grant.
             // Publication rechecks the same deadline after planning.
@@ -91,7 +99,7 @@ impl Tick<'_> {
 
     async fn draft_one(
         &self,
-        scope: &mut ScopeState,
+        scope: &mut std::borrow::Cow<'_, ScopeState>,
         candidates: &[Node],
     ) -> Result<bool, RuntimeError> {
         for node in candidates {
@@ -111,9 +119,9 @@ impl Tick<'_> {
             }
             if admit(self.runtime, self.lease, scope, node, record).await? {
                 let proposed = PURE_DRAFT.with(|draft| draft.borrow().record(&record.key));
-                scope
-                    .nodes
-                    .extend(proposed.map(|record| (node.id().clone(), record)));
+                if let Some(record) = proposed {
+                    scope.to_mut().nodes.insert(node.id().clone(), record);
+                }
                 return Ok(true);
             }
         }

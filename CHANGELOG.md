@@ -6,7 +6,18 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ## [Unreleased]
 
+### Added
+
+- Historical inspection can return the stable page ordinal with an exact record.
+  Hosts can publish a selected output while the ordered history scan continues.
+
 ### Changed
+
+- Keep bounded scheduling records across confirmed pure batches. Drop cached
+  records and guard misses on a sequence gap. Recovery verifies accepted values
+  in read snapshots and repairs only missing or stale producer slots.
+  PostgreSQL uses fewer round trips for cursor reads and live artifact checks.
+  Recompile new admissions against the updated source-pinned native identity.
 
 - Allow metered execution to opt into batches of up to eight pure decisions
   under one processing grant. The default remains one. Recompile new
@@ -16,6 +27,10 @@ User-visible changes and compatibility boundaries are recorded here, following
   changes the source-pinned native identity; recompile new admissions.
 
 ### Fixed
+
+- Prevent a lazy artifact read from parking an execution worker indefinitely
+  when its Tokio cooperative scheduling budget runs out. The processing
+  grant, access policy and database deadlines are unchanged.
 
 - Authorized cancellation of parked runs verifies durable evidence under a
   fenced lease without reserving processing time or resuming execution.

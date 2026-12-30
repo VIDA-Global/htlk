@@ -298,12 +298,31 @@ impl Store {
         snapshot: &InspectionSnapshot,
         key: &RecordKey,
     ) -> Result<StoredRecord, StoreError> {
+        Ok(self
+            .inspection_record_with_cursor(snapshot, key)
+            .await?
+            .record)
+    }
+
+    /// Selects one historical record with the ordinal used by
+    /// [`Self::inspection_record_page`]. This lets a reader process a known key
+    /// ahead of a scan without changing that scan's continuation position.
+    /// No artifact value is read.
+    ///
+    /// # Errors
+    /// Returns missing historical record, invalid pin/key, corruption or database failure.
+    pub async fn inspection_record_with_cursor(
+        &self,
+        snapshot: &InspectionSnapshot,
+        key: &RecordKey,
+    ) -> Result<HistoricalRecord, StoreError> {
         self.check_text(&key.id)?;
         let (snapshot, key, limits) = (snapshot.clone(), key.clone(), self.config.limits.clone());
         self.connection.read(move |db| {
             checked_position(db,Some(&snapshot.position))?;
             let number = db.query_row("SELECT record_number FROM inspection_record_keys WHERE run_id=?1 AND family=?2 AND record_id=?3",params![snapshot.header.run_id.as_str(),key.family.as_str(),key.id],|row| row.get(0))?;
-            historical_record(db,number,key,snapshot.position.position,&limits)
+            let record = historical_record(db,number,key,snapshot.position.position,&limits)?;
+            Ok(HistoricalRecord { cursor: number, record })
         }).await.map_err(StoreError::from_worker)
     }
 

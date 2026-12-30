@@ -51,15 +51,12 @@ async fn check_entry(
         security_labels,
     } = entry
     {
-        let metadata = runtime.store.artifact_metadata(*artifact_id).await?;
-        if metadata.content_digest() != *content_digest
-            || metadata.security_labels() != security_labels
-        {
-            return Err(corrupt());
-        }
-        let bytes = runtime
+        let (metadata, bytes) = runtime
             .store
-            .artifact_bytes(*artifact_id, metadata.storage_reference())
+            .recovery_artifact(
+                *artifact_id,
+                Some((*content_digest, security_labels.clone())),
+            )
             .await?;
         let value = metadata.verify_value(&bytes, &runtime.config.limits)?;
         crate::validate_typed_value(

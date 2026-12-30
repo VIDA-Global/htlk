@@ -148,6 +148,51 @@ async fn stored_bytes_distinguish_missing_content_over_budget_and_inspection_tru
 }
 
 #[actix::test]
+async fn recovery_keeps_valid_slots_and_checks_manifest_before_materializing_values() {
+    let (store, artifact, lease) = setup().await;
+    store.stage_artifact(&artifact).await.unwrap();
+    store
+        .commit(&lease, transition("accept", vec![write(&artifact)]))
+        .await
+        .unwrap();
+    let id = artifact.metadata().artifact_id();
+    let digest = artifact.metadata().content_digest();
+    let labels = artifact.metadata().security_labels().clone();
+    let (metadata, bytes) = store
+        .recovery_artifact(id, Some((digest, labels.clone())))
+        .await
+        .unwrap();
+    assert_eq!(&metadata, artifact.metadata());
+    assert_eq!(bytes, artifact.bytes());
+
+    store.connection.call(|db| db.execute_batch(
+        "CREATE TRIGGER no_slot_churn BEFORE DELETE ON artifact_producers BEGIN SELECT RAISE(ABORT, 'replaced valid slot'); END;"
+    )).await.unwrap();
+    store
+        .recover_artifacts(&lease, vec![id], 1, None)
+        .await
+        .unwrap();
+
+    // Make content unavailable in this isolated memory database. A label
+    // mismatch must still be reported before any content lookup is attempted.
+    store
+        .connection
+        .call(|db| db.execute_batch("ALTER TABLE value_blobs RENAME TO offline_blobs"))
+        .await
+        .unwrap();
+    assert!(matches!(
+        store
+            .recovery_artifact(id, Some((digest, SecurityLabels::default())))
+            .await,
+        Err(StoreError::Corrupt)
+    ));
+    assert!(matches!(
+        store.recovery_artifact(id, Some((digest, labels))).await,
+        Err(StoreError::Database)
+    ));
+}
+
+#[actix::test]
 async fn recovery_and_point_reads_require_final_metadata_under_its_exact_identity() {
     let (store, artifact, lease) = setup().await;
     store.stage_artifact(&artifact).await.unwrap();

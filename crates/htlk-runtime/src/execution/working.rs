@@ -37,6 +37,7 @@ pub(super) struct WorkingSet {
     pub scopes_complete: bool,
     pub deadline_hint: Option<i64>,
     records: BTreeMap<RecordKey, (StoredRecord, usize)>,
+    missing_guards: BTreeSet<String>,
     bytes: usize,
     waiting: BTreeSet<String>,
     dependents: BTreeMap<String, Vec<String>>,
@@ -70,6 +71,23 @@ impl WorkingSet {
         self.waiting.contains(id)
     }
 
+    pub fn missing_guard(&self, key: &RecordKey) -> bool {
+        key.family == RecordFamily::Guard && self.missing_guards.contains(&key.id)
+    }
+
+    // Only the absence of a durable guard is remembered. The expression
+    // itself must still be evaluated against the current inputs on every probe.
+    pub fn note_missing_guard(&mut self, key: &RecordKey, limits: &Limits) {
+        let size = key.id.len().saturating_add(64);
+        if key.family == RecordFamily::Guard
+            && self.records.len() + self.missing_guards.len() < self.budget.records
+            && self.bytes.saturating_add(size) <= limits.max_document_bytes.min(self.budget.bytes)
+            && self.missing_guards.insert(key.id.clone())
+        {
+            self.bytes += size;
+        }
+    }
+
     pub fn defer(&mut self, dependent: &str, producer: &str) {
         if self.waiting.len() < self.budget.waiting && self.waiting.insert(dependent.to_owned()) {
             self.dependents
@@ -88,7 +106,13 @@ impl WorkingSet {
     }
 
     pub fn retain(&mut self, record: StoredRecord, limits: &Limits) -> bool {
-        if self.records.len() >= self.budget.records && !self.records.contains_key(&record.key) {
+        // Invalidate a miss even if the committed record is too large to cache.
+        if record.key.family == RecordFamily::Guard && self.missing_guards.remove(&record.key.id) {
+            self.bytes -= record.key.id.len() + 64;
+        }
+        if self.records.len() + self.missing_guards.len() >= self.budget.records
+            && !self.records.contains_key(&record.key)
+        {
             return false;
         }
         let key = record.key.clone();
@@ -108,6 +132,22 @@ impl WorkingSet {
             true
         } else {
             false
+        }
+    }
+
+    pub fn committed_batch(
+        &mut self,
+        start: i64,
+        end: i64,
+        steps: Vec<Vec<RecordWrite>>,
+        limits: &Limits,
+    ) {
+        if self.sequence != start || start.checked_add(steps.len() as i64) != Some(end) {
+            self.reset(0);
+            return;
+        }
+        for (index, writes) in steps.into_iter().enumerate() {
+            self.committed(start + index as i64 + 1, writes, limits);
         }
     }
 

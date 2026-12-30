@@ -28,6 +28,16 @@ pub(super) fn expired(
     id: ArtifactId,
     limits: &Limits,
 ) -> Result<Option<i64>, StoreError> {
+    // Most references are live. Avoid a server cursor for a negative probe.
+    // Positive probes still require the full digest and uniqueness checks.
+    let present: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM records WHERE family='tombstone' AND record_id=?1)",
+        [id.to_string()],
+        |row| row.get(0),
+    )?;
+    if !present {
+        return Ok(None);
+    }
     let mut statement =
         db.prepare("SELECT final,payload,payload_digest FROM records WHERE family='tombstone' AND record_id=?1")?;
     let mut rows = statement.query([id.to_string()])?;

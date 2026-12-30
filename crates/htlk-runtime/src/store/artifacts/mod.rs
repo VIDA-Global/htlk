@@ -41,17 +41,47 @@ impl SqliteStore {
     ) -> Result<ArtifactMetadata, StoreError> {
         let limits = self.config.limits.clone();
         self.connection
-            .call(move |db| -> Result<ArtifactMetadata, StoreError> {
-                let mut statement = db.prepare(
-                    "SELECT payload,final FROM records WHERE family='artifact' AND record_id=?1",
-                )?;
-                let mut rows = statement.query([id.to_string()])?;
-                let row = rows.next()?.ok_or(StoreError::Missing)?;
-                if !row.get::<_, bool>(1)? {
+            .read(move |db| accepted_metadata(db, id, &limits))
+            .await
+            .map_err(StoreError::from_worker)
+    }
+
+    // Internal evidence validation only. Host reads must still authorize the
+    // metadata before materializing any content. Never reuse across snapshots.
+    pub(crate) async fn recovery_artifact(
+        &self,
+        id: ArtifactId,
+        expected: Option<(crate::identity::ValueDigest, crate::records::SecurityLabels)>,
+    ) -> Result<(ArtifactMetadata, Vec<u8>), StoreError> {
+        let limits = self.config.limits.clone();
+        self.connection
+            .read(move |db| -> Result<_, StoreError> {
+                let tx = db.transaction()?;
+                let metadata = accepted_metadata(&tx, id, &limits)?;
+                // Preserve manifest validation order. A mismatched digest or
+                // label set must fail before consulting retention or value bytes.
+                if let Some((digest, labels)) = expected
+                    && (metadata.content_digest() != digest
+                        || metadata.security_labels() != &labels)
+                {
                     return Err(StoreError::Corrupt);
                 }
-                let bytes = row.get_ref(0)?.as_blob().map_err(StoreError::corrupt)?;
-                decode_metadata(bytes, id, &limits)
+                let bytes = retained_blob(
+                    &tx,
+                    id,
+                    metadata.storage_reference(),
+                    limits.max_document_bytes,
+                    &limits,
+                )
+                .map_err(|e| {
+                    if e == StoreError::Missing {
+                        StoreError::Corrupt
+                    } else {
+                        e
+                    }
+                })?
+                .ok_or(StoreError::Invalid)?;
+                Ok((metadata, bytes))
             })
             .await
             .map_err(StoreError::from_worker)
@@ -84,23 +114,53 @@ impl SqliteStore {
     ) -> Result<Option<Vec<u8>>, StoreError> {
         let limits = self.config.limits.clone();
         self.connection
-            .call(move |db| -> Result<Option<Vec<u8>>, StoreError> {
+            .read(move |db| -> Result<Option<Vec<u8>>, StoreError> {
                 let tx = db.transaction_with_behavior(TransactionBehavior::Deferred)?;
-                if retention::expired(&tx, id, &limits)?.is_some() {
-                    return Err(StoreError::Expired);
-                }
-                let length = blob_length(&tx, reference)?;
-                if length > limits.max_document_bytes {
-                    return Err(StoreError::Invalid);
-                }
-                if length > max_bytes {
-                    return Ok(None);
-                }
-                read_blob(&tx, reference, &limits).map(Some)
+                retained_blob(&tx, id, reference, max_bytes, &limits)
             })
             .await
             .map_err(StoreError::from_worker)
     }
+}
+
+fn accepted_metadata(
+    db: &rusqlite::Connection,
+    id: ArtifactId,
+    limits: &Limits,
+) -> Result<ArtifactMetadata, StoreError> {
+    // accepted_artifact_identity guarantees at most one head across all runs.
+    let (bytes, finalized): (Vec<u8>, bool) = db
+        .query_row(
+            "SELECT payload,final FROM records WHERE family='artifact' AND record_id=?1",
+            [id.to_string()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?
+        .ok_or(StoreError::Missing)?;
+    if !finalized {
+        return Err(StoreError::Corrupt);
+    }
+    decode_metadata(&bytes, id, limits)
+}
+
+fn retained_blob(
+    tx: &rusqlite::Transaction<'_>,
+    id: ArtifactId,
+    reference: Digest,
+    max_bytes: usize,
+    limits: &Limits,
+) -> Result<Option<Vec<u8>>, StoreError> {
+    if retention::expired(tx, id, limits)?.is_some() {
+        return Err(StoreError::Expired);
+    }
+    let length = blob_length(tx, reference)?;
+    if length > limits.max_document_bytes {
+        return Err(StoreError::Invalid);
+    }
+    if length > max_bytes {
+        return Ok(None);
+    }
+    read_blob(tx, reference, limits).map(Some)
 }
 
 fn decode_metadata(
@@ -135,17 +195,21 @@ fn read_blob(
     reference: Digest,
     limits: &Limits,
 ) -> Result<Vec<u8>, StoreError> {
-    let mut statement = tx.prepare("SELECT value_bytes FROM value_blobs WHERE blob_digest=?1")?;
-    let mut rows = statement.query([reference.to_string()])?;
-    let row = rows.next()?.ok_or(StoreError::Corrupt)?;
-    let bytes = row.get_ref(0)?.as_blob().map_err(StoreError::corrupt)?;
+    let bytes: Vec<u8> = tx
+        .query_row(
+            "SELECT value_bytes FROM value_blobs WHERE blob_digest=?1",
+            [reference.to_string()],
+            |row| row.get(0),
+        )
+        .optional()?
+        .ok_or(StoreError::Corrupt)?;
     if bytes.len() > limits.max_document_bytes {
         return Err(StoreError::Invalid);
     }
-    if htlk_executable::digest::hash_bytes(bytes) != reference {
+    if htlk_executable::digest::hash_bytes(&bytes) != reference {
         return Err(StoreError::Corrupt);
     }
-    Ok(bytes.to_vec())
+    Ok(bytes)
 }
 
 /// Verify proposals before admitting database work. All accepting writers take

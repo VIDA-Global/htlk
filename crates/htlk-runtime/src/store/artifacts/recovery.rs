@@ -128,8 +128,11 @@ fn check_slot(
     }
     verify_blob(tx, &metadata, limits)?;
     publication::check_evidence(tx, &run, &metadata, limits)?;
-    if matches!(slots, Slots::Verify) {
-        return publication::verify_slot(tx, &run, &metadata);
+    // Both artifact_id and the producer slot are unique. A matching row is
+    // already canonical. Never turn a failed database read into a repair.
+    match publication::verify_slot(tx, &run, &metadata) {
+        Err(StoreError::Corrupt) if matches!(slots, Slots::Restore(_)) => {},
+        result => return result,
     }
     tx.execute(
         "DELETE FROM artifact_producers WHERE artifact_id=?1",

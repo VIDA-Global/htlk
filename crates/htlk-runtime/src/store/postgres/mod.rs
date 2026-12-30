@@ -490,15 +490,15 @@ impl Database {
         let name = format!("htlk_cursor_{next}");
         let mut client = self.client.borrow_mut();
         let query = self.prepare(&mut client, &sql)?;
-        let statement = client
-            .prepare_typed(
-                &format!("DECLARE {name} NO SCROLL CURSOR FOR {sql}"),
-                query.params(),
-            )
+        let params = parameters(query.params(), values)?;
+        let refs: Vec<_> = params
+            .iter()
+            .map(|v| &**v)
+            .zip(query.params().iter().cloned())
+            .collect();
+        client
+            .query_typed(&format!("DECLARE {name} NO SCROLL CURSOR FOR {sql}"), &refs)
             .map_err(pg_error)?;
-        let params = parameters(statement.params(), values)?;
-        let refs: Vec<&(dyn ToSql + Sync)> = params.iter().map(|v| &**v).collect();
-        client.execute(&statement, &refs).map_err(pg_error)?;
         Ok(Cursor {
             db: self,
             name,
@@ -517,7 +517,7 @@ pub(crate) struct Cursor<'a> {
 
 impl Cursor<'_> {
     pub(crate) fn next(&mut self) -> store_db::Result<Option<Vec<Value>>> {
-        if self.done {
+        if self.done && self.buffered.is_empty() {
             return Ok(None);
         }
         self.db.deadline()?;
@@ -526,7 +526,7 @@ impl Cursor<'_> {
                 self.db
                     .client
                     .borrow_mut()
-                    .query(
+                    .query_typed(
                         &format!(
                             "FETCH FORWARD {} FROM {}",
                             self.db.settings.options.fetch_rows, self.name
@@ -535,6 +535,8 @@ impl Cursor<'_> {
                     )
                     .map_err(pg_error)?,
             );
+            // A short forward fetch has reached the end of this cursor.
+            self.done = self.buffered.len() < self.db.settings.options.fetch_rows;
         }
         let Some(row) = self.buffered.pop_front() else {
             self.done = true;

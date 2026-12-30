@@ -170,25 +170,27 @@ impl PureDraft {
     }
 }
 
+fn scheduling_writes(transition: &Transition) -> Vec<RecordWrite> {
+    transition
+        .writes
+        .iter()
+        .filter(|write| {
+            matches!(
+                write.key.family,
+                RecordFamily::Invocation | RecordFamily::Guard | RecordFamily::Scope
+            )
+        })
+        .cloned()
+        .collect()
+}
+
 async fn commit_one(
     runtime: &Runtime,
     lease: &RunLease,
     transition: Transition,
     blobs: Vec<PreparedArtifact>,
 ) -> Result<(), RuntimeError> {
-    let retained = working::with(|_| {
-        transition
-            .writes
-            .iter()
-            .filter(|write| {
-                matches!(
-                    write.key.family,
-                    RecordFamily::Invocation | RecordFamily::Guard | RecordFamily::Scope
-                )
-            })
-            .cloned()
-            .collect::<Vec<_>>()
-    });
+    let retained = working::with(|_| scheduling_writes(&transition));
     let sequence = working::with(|set| set.sequence).filter(|sequence| *sequence > 0);
     let hint = super::control::earliest(&transition.writes);
     processing::check()?;
@@ -216,7 +218,16 @@ async fn scheduling_record(
     if let Some(record) = working::with(|set| set.get(key)).flatten() {
         return Ok(record);
     }
-    let record = runtime.store.record(lease.run_id(), key).await?;
+    if working::with(|set| set.missing_guard(key)) == Some(true) {
+        return Err(StoreError::Missing);
+    }
+    let record = match runtime.store.record(lease.run_id(), key).await {
+        Err(StoreError::Missing) => {
+            working::with(|set| set.note_missing_guard(key, &runtime.config.limits));
+            return Err(StoreError::Missing);
+        },
+        result => result?,
+    };
     working::with(|set| set.retain(record.clone(), &runtime.config.limits));
     Ok(record)
 }
