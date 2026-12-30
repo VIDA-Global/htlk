@@ -564,14 +564,25 @@ fn append_journal(
     limits: &Limits,
     pure_receipt: bool,
 ) -> Result<(), StoreError> {
-    // Journal rows are private records. Bound the complete logical row before it
-    // becomes authoritative, including the opaque already-bounded payload bytes.
-    let representation = event_value(run, sequence, &event, payload);
+    check_journal_row(run, sequence, &event, payload, limits)?;
+    tx.execute("INSERT INTO journal(run_id,sequence,event_type,record_version,actor,timestamp_ms,causation,command_id,payload,pure_receipt) VALUES(?1,?2,?3,'0.1',?4,?5,?6,?7,?8,?9)", params![run,sequence,event.kind,event.actor,event.timestamp,event.causation,event.command,payload,pure_receipt])?;
+    inspection::project(tx, run, event.kind, payload, limits)?;
+    Ok(())
+}
+
+fn check_journal_row(
+    run: &str,
+    sequence: i64,
+    event: &EventMeta<'_>,
+    payload: &[u8],
+    limits: &Limits,
+) -> Result<(), StoreError> {
+    // Bound the complete logical row, including the opaque payload bytes,
+    // before either the single-row or ordered bulk insert.
+    let representation = event_value(run, sequence, event, payload);
     htlk_executable::record_accounting::RecordAccounting::new(limits)?
         .value(&representation, 0)
         .map_err(StoreError::invalid)?;
-    tx.execute("INSERT INTO journal(run_id,sequence,event_type,record_version,actor,timestamp_ms,causation,command_id,payload,pure_receipt) VALUES(?1,?2,?3,'0.1',?4,?5,?6,?7,?8,?9)", params![run,sequence,event.kind,event.actor,event.timestamp,event.causation,event.command,payload,pure_receipt])?;
-    inspection::project(tx, run, event.kind, payload, limits)?;
     Ok(())
 }
 

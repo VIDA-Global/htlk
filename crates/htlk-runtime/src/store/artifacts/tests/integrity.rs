@@ -169,7 +169,7 @@ async fn recovery_keeps_valid_slots_and_checks_manifest_before_materializing_val
         "CREATE TRIGGER no_slot_churn BEFORE DELETE ON artifact_producers BEGIN SELECT RAISE(ABORT, 'replaced valid slot'); END;"
     )).await.unwrap();
     store
-        .recover_artifacts(&lease, vec![id], 1, None)
+        .recover_artifacts(&lease, vec![id], 1, None, Default::default())
         .await
         .unwrap();
 
@@ -228,7 +228,9 @@ async fn recovery_and_point_reads_require_final_metadata_under_its_exact_identit
             .await
             .unwrap();
         let read = store.artifact_metadata(key).await;
-        let recovered = store.recover_artifacts(&lease, vec![], 1, None).await;
+        let recovered = store
+            .recover_artifacts(&lease, vec![], 1, None, Default::default())
+            .await;
         if key == id && final_record {
             assert_eq!(&read.unwrap(), artifact.metadata());
             recovered.unwrap();

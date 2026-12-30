@@ -106,17 +106,32 @@ impl Handler<Command> for Coordinator {
         let waiting = matches!(self.state, CoordinationState::Waiting { .. });
         let cancel = matches!(msg.operation, Operation::Cancel { .. });
         let stop = self.stop.clone();
+        let mut inputs = std::mem::take(&mut self.verified_inputs);
+        let capacity = self
+            .options
+            .working
+            .records
+            .min(self.options.working.bytes / 256);
         AtomicResponse::new(Box::pin(
             async move {
-                let lease = lease.ok_or_else(err)?;
-                if waiting {
-                    wake::validate_and_apply(runtime, lease, msg, &stop).await
-                } else {
-                    apply(runtime, lease, msg).await
-                }
+                let result = match lease {
+                    None => Err(err()),
+                    Some(lease) if waiting && !cancel => {
+                        let work = wake::validate_and_apply(runtime, lease.clone(), msg, &stop);
+                        inputs.resume(lease, capacity, work).await
+                    },
+                    Some(lease) if waiting => {
+                        wake::validate_and_apply(runtime, lease, msg, &stop).await
+                    },
+                    Some(lease) => apply(runtime, lease, msg).await,
+                };
+                (result, inputs)
             }
             .into_actor(self)
-            .map(move |result, actor, ctx| {
+            .map(move |(result, inputs), actor, ctx| {
+                if result.is_ok() {
+                    actor.verified_inputs = inputs;
+                }
                 let lost = matches!(
                     result,
                     Err(RuntimeError::Storage(

@@ -149,3 +149,84 @@ async fn oversized_output_falls_back_to_one_decision_without_publishing_the_draf
     assert_eq!(header().await.unwrap().status, RunStatus::Succeeded);
     assert_replay(&runtime, &lease).await;
 }
+
+fn dependent_chain() -> Scope {
+    let limits = &Limits::default();
+    let mut fields = ScopeFields {
+        inputs: ports("request", BuiltinType::Json),
+        outputs: ports("result", BuiltinType::Boolean),
+        ..ScopeFields::default()
+    };
+    let mut source = None;
+    for n in 0..7 {
+        let id: Identifier = format!("step{n}").parse().unwrap();
+        let mut node = if let Some(output) = source {
+            fields.edges.push(Edge::new(
+                format!("input{n}").parse().unwrap(),
+                output,
+                EdgeDestination::Input {
+                    node: id.clone(),
+                    port: "answer".parse().unwrap(),
+                },
+            ));
+            let (_, mut node) = review_nodes(limits);
+            node.id = id.clone();
+            node
+        } else {
+            NodeFields::new(
+                id.clone(),
+                Operation::Eval(Expression::literal(ScalarLiteral::Boolean(true))),
+            )
+        };
+        node.outputs = ports("value", BuiltinType::Boolean);
+        fields.nodes.push(Node::new(node, limits).unwrap());
+        source = Some(EdgeSource::Output {
+            node: id,
+            port: "value".parse().unwrap(),
+        });
+    }
+    fields.edges.push(Edge::new(
+        "result".parse().unwrap(),
+        source.unwrap(),
+        EdgeDestination::Output("result".parse().unwrap()),
+    ));
+    Scope::new(fields, limits).unwrap()
+}
+
+#[actix::test]
+async fn dependent_draft_publishes_one_snapshot_with_independent_notices_and_replay() {
+    let (runtime, context, lease) = start_scope(dependent_chain(), 65536).await;
+    let store = &runtime.store;
+    let run = lease.run_id();
+    tick(runtime.clone(), lease.clone(), 1).await.unwrap();
+    let before = store.run_header(run).await.unwrap().sequence;
+    tick(runtime.clone(), lease.clone(), 64).await.unwrap();
+    let last = store.run_header(run).await.unwrap().sequence;
+    assert!(last > before + 8 && last <= before + 64);
+    let scope = root_state(&runtime, &lease).await;
+    let mut previous = None;
+    for n in 0..7 {
+        let id: Identifier = format!("step{n}").parse().unwrap();
+        let output = &scope.nodes[&id].payload;
+        assert_eq!(string(output, "status").unwrap(), "succeeded");
+        let artifact = entry(field(field(output, "outputs").unwrap(), "value").unwrap())
+            .unwrap()
+            .unwrap();
+        let value = runtime.read_artifact(&context, artifact).await.unwrap();
+        assert_eq!(value.value, Value::Bool(true));
+        assert_eq!(value.metadata.input_artifact_ids(), previous.as_slice());
+        previous = Some(artifact);
+    }
+    // Restart at the batch boundary. Each logical notice remains independently
+    // acknowledgeable even when the physical transaction exceeds eight rows.
+    recovery::validate(&runtime, &lease).await.unwrap();
+    for seq in 1..=last {
+        let notices = store.pending_outbox(1).await.unwrap();
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].sequence, seq);
+        store.acknowledge(&notices[0]).await.unwrap();
+        store.acknowledge(&notices[0]).await.unwrap();
+    }
+    assert!(store.pending_outbox(1).await.unwrap().is_empty());
+    assert_replay(&runtime, &lease).await;
+}

@@ -222,6 +222,13 @@ impl From<PostgresStore> for Store {
     }
 }
 
+pub(crate) struct PureRow<'a> {
+    pub actor: &'a [u8],
+    pub causation: &'a [u8],
+    pub command: &'a [u8],
+    pub payload: &'a [u8],
+}
+
 pub(crate) struct Database {
     client: RefCell<Client>,
     settings: PostgresConfig,
@@ -369,6 +376,70 @@ impl Database {
                 .set(self.affected_rows.get().saturating_add(count));
             usize::try_from(count).map_err(|_| Error::Invalid)
         }
+    }
+
+    /// All run writers hold the same transactional fence. A positive probe
+    /// falls back to exact, ordered receipt and request-digest validation.
+    pub(crate) fn has_receipts(&self, run: &str, commands: &[&[u8]]) -> store_db::Result<bool> {
+        const PROBE: &str = "SELECT EXISTS (
+          SELECT 1 FROM unnest($2::bytea[]) AS w(id)
+          WHERE EXISTS (SELECT FROM commands c WHERE c.run_key=sha256($1::bytea)
+              AND c.run_id=$1 AND c.command_key=sha256(w.id) AND c.command_id=w.id)
+             OR EXISTS (SELECT FROM journal j WHERE j.pure_receipt=1 AND j.run_key=sha256($1)
+              AND j.run_id=$1 AND sha256(j.command_id)=sha256(w.id) AND j.command_id=w.id)
+        )";
+        self.deadline()?;
+        let mut client = self.client.borrow_mut();
+        let statement = self.prepare(&mut client, PROBE)?;
+        self.statements_issued
+            .set(self.statements_issued.get().wrapping_add(1));
+        let row = client
+            .query_one(&statement, &[&run.as_bytes(), &commands])
+            .map_err(pg_error)?;
+        row.try_get(0).map_err(pg_error)
+    }
+
+    pub(crate) fn insert_pure_journal(
+        &self,
+        run: &str,
+        before: i64,
+        now: i64,
+        rows: &[PureRow<'_>],
+    ) -> store_db::Result<()> {
+        const SQL: &str = "
+          INSERT INTO journal(run_id,sequence,event_type,record_version,actor,timestamp_ms,causation,command_id,payload,pure_receipt)
+          SELECT $1, $2::bigint + ordinal, 'records_committed','0.1',actor,$3,causation,command_id,payload,1
+          FROM unnest($4::bytea[], $5::bytea[], $6::bytea[], $7::bytea[]) WITH ORDINALITY
+             AS events(actor,causation,command_id,payload,ordinal) ORDER BY ordinal";
+        let actors: Vec<_> = rows.iter().map(|r| r.actor).collect();
+        let causes: Vec<_> = rows.iter().map(|r| r.causation).collect();
+        let commands: Vec<_> = rows.iter().map(|r| r.command).collect();
+        let payloads: Vec<_> = rows.iter().map(|r| r.payload).collect();
+        self.deadline()?;
+        let mut client = self.client.borrow_mut();
+        let statement = self.prepare(&mut client, SQL)?;
+        self.statements_issued
+            .set(self.statements_issued.get().wrapping_add(1));
+        let n = client
+            .execute(
+                &statement,
+                &[
+                    &run.as_bytes(),
+                    &before,
+                    &now,
+                    &actors,
+                    &causes,
+                    &commands,
+                    &payloads,
+                ],
+            )
+            .map_err(pg_error)?;
+        if n != rows.len() as u64 {
+            return Err(Error::Database);
+        }
+        self.affected_rows
+            .set(self.affected_rows.get().saturating_add(n));
+        Ok(())
     }
 
     pub(crate) fn affected_rows(&self) -> u64 {

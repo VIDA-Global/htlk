@@ -10,10 +10,20 @@ pub(crate) struct PureBatch {
 }
 
 impl SqliteStore {
+    #[cfg(test)]
     pub(crate) async fn commit_pure_batch(
         &self,
         lease: &RunLease,
         batch: PureBatch,
+    ) -> Result<i64, StoreError> {
+        self.commit_metered_batch(lease, batch, None).await
+    }
+
+    pub(crate) async fn commit_metered_batch(
+        &self,
+        lease: &RunLease,
+        batch: PureBatch,
+        deadline: Option<std::time::Instant>,
     ) -> Result<i64, StoreError> {
         let limits = self.config.limits.clone();
         let prepared = batch.prepare(lease, &limits)?;
@@ -21,7 +31,9 @@ impl SqliteStore {
         self.connection
             .write_run(lease.run_id().to_string(), move |db| {
                 let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                check_processing(deadline)?;
                 let sequence = prepared.apply(&tx, &lease, &limits)?;
+                check_processing(deadline)?;
                 tx.commit()?;
                 Ok(sequence)
             })
@@ -48,7 +60,7 @@ impl PureBatch {
             mut blobs,
         } = self;
         timestamp(observed)?;
-        if !(1..=8).contains(&steps.len())
+        if !(1..=crate::execution::MAX_PURE_STEPS).contains(&steps.len())
             || steps
                 .iter()
                 .any(|step| step.next_status.is_some() || step.root.is_some())
@@ -109,6 +121,13 @@ impl PreparedBatch {
         header: &RunHeader,
         now: i64,
     ) -> Result<i64, StoreError> {
+        #[cfg(feature = "postgres")]
+        if self.steps.len() > 1
+            && let Some(pg) = tx.postgres()
+            && let Some(end) = self.append_new(pg, tx, lease, limits, header, now)?
+        {
+            return Ok(end);
+        }
         let mut sequence = self.sequence;
         for transition in &self.steps {
             if transition.receipt(tx, lease, limits)?.is_some() {
@@ -128,6 +147,49 @@ impl PreparedBatch {
         }
         Ok(sequence)
     }
+
+    #[cfg(feature = "postgres")]
+    fn append_new(
+        &self,
+        pg: &postgres::Database,
+        tx: &rusqlite::Transaction<'_>,
+        lease: &RunLease,
+        limits: &Limits,
+        header: &RunHeader,
+        now: i64,
+    ) -> Result<Option<i64>, StoreError> {
+        let run = lease.run_id().as_str();
+        let commands: Vec<_> = self
+            .steps
+            .iter()
+            .map(|s| s.command_id().as_bytes())
+            .collect();
+        // Conflicts (including within this proposal) retain their exact error
+        // ordering and rollback behavior on the single-event path.
+        if commands.iter().collect::<BTreeSet<_>>().len() != commands.len()
+            || pg.has_receipts(run, &commands)?
+        {
+            return Ok(None);
+        }
+        let mut rows = Vec::with_capacity(self.steps.len());
+        let mut sequence = self.sequence;
+        for step in &self.steps {
+            step.check_header(header)?;
+            step.apply_records(tx, lease, now, limits)?;
+            sequence = sequence.checked_add(1).ok_or(StoreError::Invalid)?;
+            let event = step.event(now);
+            check_journal_row(run, sequence, &event, &step.event_payload, limits)?;
+            rows.push(postgres::PureRow {
+                actor: event.actor.as_bytes(),
+                causation: event.causation.as_bytes(),
+                command: step.command_id().as_bytes(),
+                payload: &step.event_payload,
+            });
+            inspection::project(tx, run, event.kind, &step.event_payload, limits)?;
+        }
+        pg.insert_pure_journal(run, self.sequence, now, &rows)?;
+        Ok(Some(sequence))
+    }
 }
 
 fn publish(
@@ -143,12 +205,20 @@ fn publish(
         "UPDATE runs SET sequence=?2,last_time_ms=?3 WHERE run_id=?1",
         params![lease.run_id().as_str(), sequence, now],
     )?;
-    if tx.execute(
-        "INSERT INTO outbox(run_id,sequence,span,pending) VALUES(?1,?2,?3,?4)",
-        params![lease.run_id().as_str(), sequence, span, (1_i64 << span) - 1],
-    )? != 1
-    {
-        return Err(StoreError::Database);
+    // Each outbox row covers at most eight logical notices in both store
+    // layouts. All rows belong to this one transaction and inspection pin.
+    let mut remaining = span;
+    while remaining > 0 {
+        let count = remaining.min(8);
+        remaining -= count;
+        let end = sequence - i64::try_from(remaining).map_err(StoreError::invalid)?;
+        if tx.execute(
+            "INSERT INTO outbox(run_id,sequence,span,pending) VALUES(?1,?2,?3,?4)",
+            params![lease.run_id().as_str(), end, count, (1_i64 << count) - 1],
+        )? != 1
+        {
+            return Err(StoreError::Database);
+        }
     }
     Ok(())
 }

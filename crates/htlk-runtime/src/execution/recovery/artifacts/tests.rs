@@ -165,3 +165,45 @@ async fn altered_frozen_digest_or_protection_never_adds_a_retention_root() {
         .unwrap();
     assert_eq!(roots, BTreeSet::from([*artifact_id]));
 }
+
+#[actix::test]
+async fn warm_input_check_revalidates_metadata_and_forgets_on_handoff() {
+    let (runtime, _, lease, _) = step::tests::waiting_run().await;
+    let mut memo = VerifiedInputs::default();
+    memo.resume(lease.clone(), 32, validate(&runtime, &lease))
+        .await
+        .unwrap();
+    assert!(!memo.entries.is_empty());
+    let header = runtime.store.run_header(lease.run_id()).await.unwrap();
+    memo.resume(lease.clone(), 32, async {
+        let mut recovery = Recovery::load(&runtime, &lease, header.fence, header.root_scope)
+            .await
+            .unwrap();
+        let ids = recovery.validate_origins().await.unwrap();
+        let checked = expected();
+        assert!(!checked.is_empty());
+        assert!(checked.keys().all(|id| ids.contains(id)));
+    })
+    .await;
+    // A stale memo cannot vouch for changed metadata. Fail closed at the
+    // same authority boundary as a cold recovery, before applying any reply.
+    for digest in memo.entries.values_mut() {
+        *digest = Digest::from_bytes([0; 32]);
+    }
+    assert!(matches!(
+        memo.resume(lease.clone(), 32, validate(&runtime, &lease))
+            .await,
+        Err(RuntimeError::Storage(StoreError::Corrupt))
+    ));
+    // Use the original store to issue a different authority generation.
+    let renewed = runtime
+        .store
+        .acquire(lease.run_id(), "new-owner".to_string(), 11000, 12000)
+        .await
+        .unwrap();
+    assert_ne!(lease.fence(), renewed.fence());
+    memo.resume(renewed, 32, async {
+        CHECKS.with(|state| assert!(state.borrow().entries.is_empty()));
+    })
+    .await;
+}

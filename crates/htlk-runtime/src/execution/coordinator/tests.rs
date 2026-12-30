@@ -29,6 +29,7 @@ async fn coordinator() -> Coordinator {
         deadlines: None,
         deadline_wake: None,
         deadline_hint: None,
+        verified_inputs: Default::default(),
         working: None,
     }
 }

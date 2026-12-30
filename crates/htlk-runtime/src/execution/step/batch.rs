@@ -52,7 +52,7 @@ impl Tick<'_> {
         processing::check()?;
         let end = runtime
             .store
-            .commit_pure_batch(
+            .commit_metered_batch(
                 lease,
                 crate::store::PureBatch {
                     sequence,
@@ -61,6 +61,7 @@ impl Tick<'_> {
                     steps: draft.steps,
                     blobs: draft.blobs,
                 },
+                processing::deadline(),
             )
             .await?;
         // Only install after successful fenced publication. A concurrent
@@ -76,7 +77,7 @@ impl Tick<'_> {
 
     async fn plan(&self, original: &ScopeState, first: usize) -> Result<(), RuntimeError> {
         let nodes = &original.definition.fields().nodes;
-        // Most probes stop on a blocked input or flush an active evaluation.
+        // Most probes stop on a blocked input.
         // Copy the invocation map only if a proposal changes a later probe.
         let mut scope = std::borrow::Cow::Borrowed(original);
         for step in 0..self.pure_batch_steps {
@@ -114,30 +115,25 @@ impl Tick<'_> {
             // index only before the first decision (checked by the caller).
             let pending =
                 InvocationCheckpoint::parse(record, &self.runtime.config.limits)?.is_pending();
-            if !pending {
-                return self.flush_active(scope, node, record).await;
-            }
-            if admit(self.runtime, self.lease, scope, node, record).await? {
+            let changed = if pending {
+                admit(self.runtime, self.lease, scope, node, record).await?
+            } else if matches!(node.fields().operation, Operation::Eval(_)) {
+                // No observation, dispatch, control operation or wait is
+                // permitted here. A blocked eval must end this draft too.
+                if !operate(self.runtime, self.lease, scope, node, record).await? {
+                    return Ok(false);
+                }
+                true
+            } else {
+                return Ok(false);
+            };
+            if changed {
                 let proposed = PURE_DRAFT.with(|draft| draft.borrow().record(&record.key));
                 if let Some(record) = proposed {
                     scope.to_mut().nodes.insert(node.id().clone(), record);
                 }
                 return Ok(true);
             }
-        }
-        Ok(false)
-    }
-
-    async fn flush_active(
-        &self,
-        scope: &ScopeState,
-        node: &Node,
-        record: &StoredRecord,
-    ) -> Result<bool, RuntimeError> {
-        // Flush before any external/control operation and before
-        // another decision could read newly produced artifact bytes.
-        if matches!(node.fields().operation, Operation::Eval(_)) {
-            operate(self.runtime, self.lease, scope, node, record).await?;
         }
         Ok(false)
     }

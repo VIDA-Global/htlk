@@ -226,7 +226,7 @@ fn recovery_rebuilds_producer_slots_from_canonical_metadata_and_rejects_bad_byte
             .unwrap();
         let before = store.run_header(lease.run_id()).await.unwrap();
         store
-            .recover_artifacts(&lease, vec![], 1, None)
+            .recover_artifacts(&lease, vec![], 1, None, Default::default())
             .await
             .unwrap();
         let port = store
@@ -250,7 +250,9 @@ fn recovery_rebuilds_producer_slots_from_canonical_metadata_and_rejects_bad_byte
             .await
             .unwrap();
         assert_eq!(
-            store.recover_artifacts(&lease, vec![], 1, None).await,
+            store
+                .recover_artifacts(&lease, vec![], 1, None, Default::default())
+                .await,
             Err(StoreError::Corrupt)
         );
     })

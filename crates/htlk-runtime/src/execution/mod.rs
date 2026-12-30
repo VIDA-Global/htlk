@@ -58,6 +58,8 @@ pub enum ExecutionScope {
     Attached,
 }
 
+pub(crate) const MAX_PURE_STEPS: usize = 64;
+
 /// Finite worker, mailbox, ownership and polling settings.
 #[derive(Clone, Debug)]
 pub struct ExecutionConfig {
@@ -77,7 +79,7 @@ pub struct ExecutionConfig {
     pub poll_interval: Duration,
     /// Maximum ready local decisions committed together within a scope.
     /// Includes sibling guards, admission, skips and pure eval completion.
-    /// One preserves independently pinnable transitions; two through eight opt in.
+    /// One preserves independently pinnable transitions; two through 64 opt in.
     /// With processing accounting, one grant covers one bounded local batch.
     pub pure_batch_steps: usize,
 }
@@ -150,7 +152,7 @@ impl ExecutionConfig {
             && Instant::now()
                 .checked_add(self.poll_interval.max(options.reconciliation_interval))
                 .is_some()
-            && (1..=8).contains(&self.pure_batch_steps)
+            && (1..=MAX_PURE_STEPS).contains(&self.pure_batch_steps)
     }
 }
 
@@ -442,6 +444,7 @@ struct Coordinator {
     deadlines: Option<DeadlineObservation>,
     deadline_wake: Option<(Instant, SpawnHandle)>,
     deadline_hint: Option<i64>,
+    verified_inputs: recovery::VerifiedInputs,
     working: working::Slot,
     _lifetime: tokio::sync::watch::Sender<()>,
 }

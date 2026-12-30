@@ -125,6 +125,26 @@ struct PureDraft {
 
 tokio::task_local! { static PURE_DRAFT: std::cell::RefCell<PureDraft>; }
 
+/// Restrict speculative reads to the worker evaluating this one local draft.
+pub(super) fn proposed(
+    reader: &crate::artifact::access::ArtifactReader,
+    context: &HostContext,
+    id: ArtifactId,
+) -> Option<Result<crate::artifact::AuthorizedValue, RuntimeError>> {
+    PURE_DRAFT
+        .try_with(|draft| {
+            draft
+                .borrow()
+                .blobs
+                .iter()
+                .rev()
+                .find(|a| a.metadata().artifact_id() == id)
+                .map(|a| reader.proposed(context, a))
+        })
+        .ok()
+        .flatten()
+}
+
 impl PureDraft {
     fn charge(&mut self, bytes: usize) -> Result<(), RuntimeError> {
         self.bytes = self.bytes.saturating_add(bytes);

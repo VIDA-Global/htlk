@@ -19,9 +19,11 @@ User-visible changes and compatibility boundaries are recorded here, following
   PostgreSQL uses fewer round trips for cursor reads and live artifact checks.
   Recompile new admissions against the updated source-pinned native identity.
 
-- Allow metered execution to opt into batches of up to eight pure decisions
-  under one processing grant. The default remains one. Recompile new
-  admissions against the updated source-pinned native identity.
+- Allow metered execution to opt into batches of up to 64 pure decisions,
+  including dependent calculations, under one grant. The default remains one.
+  PostgreSQL can insert the journal entries together. Warm replies can reuse
+  input type checks within one lease. Recompile new admissions against the
+  updated source-pinned native identity.
 
 - Clarified processing callback execution contexts. The rustdoc correction
   changes the source-pinned native identity; recompile new admissions.

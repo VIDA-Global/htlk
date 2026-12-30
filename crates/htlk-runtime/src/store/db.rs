@@ -627,6 +627,15 @@ impl Connection {
     }
 
     #[cfg(feature = "postgres")]
+    pub(crate) fn postgres(&self) -> Option<&super::postgres::Database> {
+        match self {
+            Self::Postgres(db) => Some(db),
+            #[cfg(feature = "sqlite")]
+            Self::Sqlite(_) => None,
+        }
+    }
+
+    #[cfg(feature = "postgres")]
     pub(crate) fn publication_clock(&self) -> Option<(std::time::Instant, u64)> {
         match self {
             Self::Postgres(db) => Some((std::time::Instant::now(), db.statements_issued())),

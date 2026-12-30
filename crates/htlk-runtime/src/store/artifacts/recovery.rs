@@ -1,6 +1,7 @@
 //! Verify accepted bytes and rebuild producer slots under the lease.
 use super::*;
 use crate::store::db::Transaction;
+use std::collections::BTreeMap;
 
 #[derive(Clone, Copy)]
 enum Slots {
@@ -15,9 +16,16 @@ impl SqliteStore {
         referenced: Vec<ArtifactId>,
         observed: i64,
         deadline: Option<std::time::Instant>,
+        expected: BTreeMap<ArtifactId, Digest>,
     ) -> Result<(), StoreError> {
-        self.check_artifacts(lease, referenced, observed, Slots::Restore(deadline))
-            .await
+        self.check_artifacts(
+            lease,
+            referenced,
+            observed,
+            Slots::Restore(deadline),
+            expected,
+        )
+        .await
     }
 
     pub(crate) async fn verify_artifacts(
@@ -26,7 +34,7 @@ impl SqliteStore {
         referenced: Vec<ArtifactId>,
         observed: i64,
     ) -> Result<(), StoreError> {
-        self.check_artifacts(lease, referenced, observed, Slots::Verify)
+        self.check_artifacts(lease, referenced, observed, Slots::Verify, BTreeMap::new())
             .await
     }
 
@@ -36,6 +44,7 @@ impl SqliteStore {
         referenced: Vec<ArtifactId>,
         observed: i64,
         slots: Slots,
+        expected: BTreeMap<ArtifactId, Digest>,
     ) -> Result<(), StoreError> {
         let limits = self.config.limits.clone();
         cbor::encode(
@@ -55,7 +64,7 @@ impl SqliteStore {
                     db.transaction_with_behavior(TransactionBehavior::Immediate)?
                 },
             };
-            check_slots(&tx, &lease, observed, referenced, &limits, slots)?;
+            check_slots(&tx, &lease, observed, referenced, &limits, slots, expected)?;
             tx.commit()?;
             Ok(())
         };
@@ -76,6 +85,7 @@ fn check_slots(
     referenced: Vec<ArtifactId>,
     limits: &Limits,
     slots: Slots,
+    mut expected: BTreeMap<ArtifactId, Digest>,
 ) -> Result<(), StoreError> {
     let header = load_header(tx, lease.run_id())?;
     check_authority(&header, lease, observed.max(header.last_time_ms))?;
@@ -89,7 +99,10 @@ fn check_slots(
     };
     for id in ids {
         transitions::check_processing(deadline)?;
-        check_slot(tx, id, limits, slots)?;
+        check_slot(tx, id, limits, slots, expected.remove(&id))?;
+    }
+    if !expected.is_empty() {
+        return Err(StoreError::Corrupt);
     }
     transitions::check_processing(deadline)
 }
@@ -117,8 +130,9 @@ fn check_slot(
     id: ArtifactId,
     limits: &Limits,
     slots: Slots,
+    expected: Option<Digest>,
 ) -> Result<(), StoreError> {
-    let (run, value) = record(tx, id, limits)?;
+    let (run, value) = record(tx, id, limits, expected)?;
     let metadata = ArtifactMetadata::from_value(&value, limits).map_err(StoreError::corrupt)?;
     if metadata.artifact_id() != id {
         return Err(StoreError::Corrupt);
@@ -145,6 +159,7 @@ fn record(
     tx: &Transaction<'_>,
     id: ArtifactId,
     limits: &Limits,
+    expected: Option<Digest>,
 ) -> Result<(RunId, Value), StoreError> {
     let (run, final_record, raw): (String, bool, Vec<u8>) = tx
         .query_row(
@@ -154,7 +169,11 @@ fn record(
         )
         .optional()?
         .ok_or(StoreError::Corrupt)?;
-    if !final_record {
+    // A prior input check may cover the same immutable value only if the
+    // complete canonical metadata still matches, including labels and profile.
+    if !final_record
+        || expected.is_some_and(|digest| htlk_executable::digest::hash_bytes(&raw) != digest)
+    {
         return Err(StoreError::Corrupt);
     }
     let run = RunId::new(run, limits).map_err(StoreError::corrupt)?;

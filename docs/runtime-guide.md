@@ -103,11 +103,20 @@ by independent processes. With the default configuration, idle discovery checks
 for otherwise unannounced work every 250 ms. Deadline checks and lease renewal
 can run while execution workers are busy.
 
-Set `ExecutionConfig::pure_batch_steps` to 2–8 to combine ready guard, admission,
+Set `ExecutionConfig::pure_batch_steps` to 2–64 to combine ready guard, admission,
 skip, and pure `eval` decisions within a scope into bounded commits. The default
 is 1. Each logical decision remains in the journal; inspection pins represent
 the final state of each physical commit. Consumers that need to pin individual
 intermediate `eval` states should leave batching disabled.
+
+A dependent calculation can read a proposed value inside its own batch. The
+runtime checks read authority and integrity there too. Proposed values remain
+private until the commit succeeds. External calls and waits require a durable
+boundary. Every journal entry keeps its own notification and acknowledgment.
+
+While a coordinator holds the same lease, a reply can reuse bounded input
+type checks for unchanged evidence. Recovery still verifies retained bytes,
+metadata and access. A handoff or failed recovery discards these checks.
 
 SQLite is enabled by default. `SqliteStore` is the compatible name for the shared
 store handle's `open`/`in_memory` constructors. To enable PostgreSQL through the
