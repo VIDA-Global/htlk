@@ -10,6 +10,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 - Clarified processing callback execution contexts. The rustdoc correction
   changes the source-pinned native identity; recompile new admissions.
+- Updated worker and batch future pinning for Rust 1.101. These source changes
+  update the native identity; recompile new admissions.
 
 ### Fixed
 
