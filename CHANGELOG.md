@@ -11,6 +11,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 - CI targets 12 mutants per shard and runs up to eight shards concurrently.
 - Clarified processing callback execution contexts. The rustdoc correction
   changes the source-pinned native identity; recompile new admissions.
+- Worker execution and local batch planning now pin futures locally. These
+  source changes update the native identity; recompile new admissions.
 
 ### Fixed
 
