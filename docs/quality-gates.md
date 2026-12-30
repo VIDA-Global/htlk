@@ -1,7 +1,9 @@
 # Quality gates
 
-`HTLK Quality Gate` requires success from all six [CI](../.github/workflows/ci.yml)
-jobs it depends on. Check the failed job's summary and logs for details. The
+`HTLK Quality Gate` requires success from every [CI](../.github/workflows/ci.yml)
+job it depends on. Workspace and SQLite tests run alongside the Quality matrix
+(static checks, lint, rustdoc and packaging). Check the failed job's summary
+and logs for details. The
 [library workflow](../.github/workflows/gates.yml) also runs before publication.
 PR comparisons use the candidate merge against the PR base; merge queues use
 the group base. Other library runs, including manual CI, compare with the first
