@@ -1,4 +1,6 @@
 //! Run callbacks charge every actual ancestor and remain live with one graph worker.
+#[path = "support/inspection.rs"]
+mod inspection_poll;
 #[allow(dead_code)]
 mod support;
 use htlk::{
@@ -342,9 +344,11 @@ fn runtime_timeout_keeps_a_late_native_reply_after_its_caller_future_is_dropped(
         runtime.register_graph(&actor, &compiled.executable_bytes, &[]).await.unwrap();
         let engine = ExecutionEngine::launch(runtime.clone(), ExecutionConfig { workers:1, poll_interval:Duration::from_millis(1), ..Default::default() }).unwrap();
         let run = runtime.start_run(&actor, compiled.fingerprint, &BTreeMap::new(), "start", None).await.unwrap();
-        tokio::time::timeout(Duration::from_millis(support::store::io_budget_ms(8000)), async {
+        let budget = Duration::from_millis(support::store::io_budget_ms(8000));
+        let deadline = std::time::Instant::now() + budget;
+        tokio::time::timeout(budget, async {
             loop {
-                let view = runtime.inspect_run(&actor, &run.run_id).await.unwrap();
+                let view = inspection_poll::inspect_when_stable(&runtime, &actor, &run.run_id, deadline).await;
                 if view.header.status.is_terminal() { assert_eq!(view.header.status, RunStatus::Failed); break; }
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
