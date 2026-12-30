@@ -13,13 +13,14 @@ permissions:
 
 jobs:
   coverage:
-    name: ${{ matrix.mode }} coverage and complete suite
+    name: ${{ matrix.mode }} coverage (${{ matrix.backend }})
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
       # Coverage maps do not require the much larger type-level debug data.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
+      HTLK_TEST_BACKEND: ${{ matrix.backend }}
       HTLK_TEST_POSTGRES_URL: host=127.0.0.1 port=5432 user=postgres password=htlk-test dbname=htlk_test sslmode=disable
     services:
       postgres:
@@ -37,7 +38,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
+        mode: [line, branch]
+        backend: [sqlite, postgres]
+        include: &modes
           - mode: line
             toolchain: 1.98.0
             flags: ''
@@ -49,8 +52,6 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 0
 
       - name: Install Rust and LLVM tools
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
@@ -68,30 +69,70 @@ jobs:
         with:
           key: coverage-${{ matrix.mode }}
           cache-targets: false
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.backend == 'sqlite' }}
 
       - name: Install coverage collector
         uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2
         with:
           tool: cargo-llvm-cov@0.9.1
 
-      - name: Check coverage report integrity and baseline tooling
-        run: node --test tools/coverage.test.mjs
-
-      - name: Clean coverage artifacts before accumulating backend runs
+      - name: Clean coverage artifacts
         run: cargo +${{ matrix.toolchain }} llvm-cov clean --workspace
 
       - name: Execute all unit, integration, native E2E, crash and stress tests
         run: cargo +${{ matrix.toolchain }} llvm-cov --workspace --all-features --all-targets --locked ${{ matrix.flags }} --no-report
 
-      - name: Accumulate complete PostgreSQL backend coverage
-        env:
-          HTLK_TEST_BACKEND: postgres
-        # --no-report already preserves profiles for the final combined report.
-        run: cargo +${{ matrix.toolchain }} llvm-cov --workspace --all-features --all-targets --locked ${{ matrix.flags }} --no-report
+      - name: Compact coverage evidence
+        if: ${{ !cancelled() }}
+        id: pack
+        run: bash tools/coverage-evidence.sh pack "${{ matrix.toolchain }}"
+
+      - name: Upload backend evidence
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: profiles-${{ matrix.mode }}-${{ matrix.backend }}
+          path: target/evidence/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  report:
+    name: ${{ matrix.mode }} coverage report
+    needs: coverage
+    # Keep diagnostic reports for failed tests; the suite jobs still fail CI.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include: *modes
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: ${{ matrix.toolchain }}
+          components: llvm-tools-preview
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2
+        with:
+          tool: cargo-llvm-cov@0.9.1
+      - name: Check coverage report integrity and baseline tooling
+        run: node --test tools/coverage.test.mjs
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: profiles-${{ matrix.mode }}-*
+          path: target/evidence
+          merge-multiple: true
+      - name: Combine SQLite and PostgreSQL profiles
+        run: bash tools/coverage-evidence.sh merge "${{ matrix.toolchain }}"
 
       - name: Export coverage evidence
-        if: always()
         run: |
           mkdir -p target/coverage
           cargo +${{ matrix.toolchain }} llvm-cov report --workspace --json --output-path target/coverage/coverage.json
@@ -117,6 +158,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: coverage-${{ matrix.mode }}-${{ github.sha }}
+          overwrite: true
           path: target/coverage/
           if-no-files-found: error
           retention-days: ${{ inputs.retention-days || 30 }}
