@@ -11,18 +11,22 @@ pack() {
     mkdir -p "$evidence"
     "$llvm/llvm-profdata" merge -sparse "$target"/*.profraw -o "$evidence/$backend.profdata"
 
-    # Preserve the executable names cargo-llvm-cov uses to select workspace targets.
+    # Stable uses deps/; the pinned nightly uses build/<crate>/<hash>/out/.
+    # Keep test and example executables, not build scripts or native build tools.
     cd "$target"
-    find debug/deps debug/examples -type f -perm -111 ! -name '*.*' |
+    find debug -type f -perm -111 ! -name '*.*' \
+        \( -path 'debug/deps/*' -o -path 'debug/examples/*' \
+           -o -path 'debug/build/*/*/out/*-????????????????' \) |
         LC_ALL=C sort > "../evidence/$backend.targets"
     test -s "../evidence/$backend.targets"
     if [[ $backend == sqlite ]]; then
-        # llvm-cov only reads coverage maps and profile names from the ELF files.
-        mkdir -p maps/debug/{deps,examples}
+        # Keep the executable names but place maps outside debug/build, which
+        # cargo-llvm-cov skips without Cargo's corresponding fingerprint files.
+        mkdir -p maps/debug/deps
         while read -r binary; do
             "$llvm/llvm-objcopy" --strip-all --only-section=__llvm_covmap \
                 --only-section=__llvm_covfun --only-section=__llvm_prf_names \
-                "$binary" "maps/$binary"
+                "$binary" "maps/debug/deps/${binary##*/}"
         done < ../evidence/sqlite.targets
         tar -C maps -czf ../evidence/maps.tar.gz debug
     fi
