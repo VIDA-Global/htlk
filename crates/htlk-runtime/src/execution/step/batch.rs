@@ -16,7 +16,8 @@ impl Tick<'_> {
                     ..Default::default()
                 }
                 .into(),
-                self.plan(scope, first),
+                // Keep the planner out of the enclosing wake future's layout.
+                Box::pin(self.plan(scope, first)),
             )
         );
         let result = plan.as_mut().await;
