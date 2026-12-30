@@ -34,7 +34,7 @@ export function inventory({ status, stdout, stderr, error }) {
 
 export function shards(count) {
   // GitHub Actions allows at most 256 jobs in one matrix.
-  const total = Math.min(256, Math.ceil(count / 64));
+  const total = Math.min(256, Math.ceil(count / 12));
   return Array.from({ length: total }, (_, index) => ({ index, total }));
 }
 

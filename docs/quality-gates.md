@@ -1,7 +1,9 @@
 # Quality gates
 
-`HTLK Quality Gate` requires success from all six [CI](../.github/workflows/ci.yml)
-jobs it depends on. Check the failed job's summary and logs for details. The
+`HTLK Quality Gate` requires success from every [CI](../.github/workflows/ci.yml)
+job it depends on. Workspace and SQLite tests run alongside the Quality matrix
+(static checks, lint, rustdoc and packaging). Check the failed job's summary
+and logs for details. The
 [library workflow](../.github/workflows/gates.yml) also runs before publication.
 PR comparisons use the candidate merge against the PR base; merge queues use
 the group base. Other library runs, including manual CI, compare with the first
@@ -67,8 +69,9 @@ node tools/quality/mutation.mjs target/quality.patch
   containing only declarations. Unmapped lines don't count toward the percentage.
 - Mutation testing runs all-feature workspace library tests for candidates found
   in the diff. Catch at least 85% of viable mutants; timeouts and incomplete runs
-  fail. CI distributes the full candidate list round-robin across up to 256 jobs
-  and verifies each planned mutation appears exactly once in the results.
+  fail. CI distributes candidates round-robin, targeting 12 per job with up to
+  256 jobs and eight running concurrently. It verifies each planned mutation
+  appears exactly once in the results.
   The gate uses one score across all viable candidates. The local command above
   runs the same checks in one process. To reproduce a single CI job, pass its
   zero-based index and count, for example `node tools/quality/mutation.mjs shard
