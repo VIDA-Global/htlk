@@ -8,7 +8,7 @@ use crate::{
 use htlk_executable::{CanonicalDocument, Identifier, JsonPointer};
 use std::sync::Arc;
 
-struct Policy;
+pub(super) struct Policy;
 
 impl RuntimePolicy for Policy {
     fn authorize(&self, _: &HostContext, _: Authorization<'_>) -> Result<(), RuntimeFailure> {
