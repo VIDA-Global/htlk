@@ -8,6 +8,11 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- `Runtime::inspect_mcp_binding` resolves a single invocation's historical binding
+  under current node and graph permissions. Split runtimes can reuse local
+  verification for an identical management envelope while pinning it durably
+  before execution. Both forms of verification share the configured cache bound.
+
 - `DataStore` opens a dedicated SQLite or PostgreSQL management database, separate from
   execution journals, artifacts and ownership.
 - `ExecutionStore` binds one SQLite database to a runtime and its management

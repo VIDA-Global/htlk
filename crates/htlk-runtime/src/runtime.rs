@@ -437,7 +437,7 @@ pub struct Runtime {
     pub(crate) config: RuntimeConfig,
     pub(crate) options: RuntimeOptions,
     pub(crate) clock: Arc<dyn CoordinatorClock>,
-    cache: Mutex<BTreeMap<Digest, Arc<VerifiedExecutable<'static>>>>,
+    cache: Mutex<BTreeMap<Digest, CachedExecutable>>,
     pub(crate) execution: Mutex<Option<actix::WeakAddr<crate::execution::Supervisor>>>,
     pub(crate) processing: Option<Arc<dyn crate::execution::ProcessingBudget>>,
     pub(crate) boundaries: Option<tokio::sync::mpsc::Sender<crate::execution::ExecutionBoundary>>,
@@ -447,6 +447,13 @@ pub struct Runtime {
     // Rebuildable scheduler observation: valid only at this exact journal sequence
     // and before the earliest timer. Never serialized or used to execute work.
     pub(crate) quiescent: Mutex<BTreeMap<crate::identity::RunId, (i64, i64)>>,
+}
+
+struct CachedExecutable {
+    graph: Arc<VerifiedExecutable<'static>>,
+    // A verified management registration cannot serve execution or recovery
+    // until its exact envelope has been durably pinned in the execution store.
+    awaiting_pin: Option<Vec<u8>>,
 }
 
 impl RuntimeConfig {
@@ -613,6 +620,8 @@ impl Runtime {
             .await?;
         if self.store.binding.is_none() {
             self.cache(admitted)?;
+        } else if self.config.max_cached_executables > 0 {
+            self.remember(admitted, Some(bytes.to_vec()))?;
         }
         Ok(result)
     }
@@ -647,7 +656,23 @@ impl Runtime {
             .graph_bytes(fingerprint)
             .await
             .map_err(graph_error)?;
-        self.verify_graph(fingerprint, &bytes)
+        self.verify_registration(fingerprint, &bytes)
+    }
+
+    fn verify_registration(
+        &self,
+        fingerprint: Digest,
+        bytes: &[u8],
+    ) -> Result<Arc<VerifiedExecutable<'static>>, RuntimeError> {
+        {
+            let cache = self.cache.lock().map_err(RuntimeError::invariant)?;
+            if let Some(entry) = cache.get(&fingerprint)
+                && entry.awaiting_pin.as_deref() == Some(bytes)
+            {
+                return Ok(entry.graph.clone());
+            }
+        }
+        self.verify_graph(fingerprint, bytes)
     }
 
     pub(crate) async fn pin_start(
@@ -675,7 +700,7 @@ impl Runtime {
             .graph_bytes(fingerprint)
             .await
             .map_err(graph_error)?;
-        let graph = self.verify_graph(fingerprint, &bytes)?;
+        let graph = self.verify_registration(fingerprint, &bytes)?;
         self.store
             .pin_graph(
                 fingerprint,
@@ -696,7 +721,8 @@ impl Runtime {
             .lock()
             .map_err(RuntimeError::invariant)?
             .get(&fingerprint)
-            .cloned())
+            .filter(|entry| entry.awaiting_pin.is_none())
+            .map(|entry| entry.graph.clone()))
     }
 
     pub(crate) async fn admitted(
@@ -755,6 +781,14 @@ impl Runtime {
     }
 
     fn cache(&self, executable: Arc<VerifiedExecutable<'static>>) -> Result<(), RuntimeError> {
+        self.remember(executable, None)
+    }
+
+    fn remember(
+        &self,
+        executable: Arc<VerifiedExecutable<'static>>,
+        awaiting_pin: Option<Vec<u8>>,
+    ) -> Result<(), RuntimeError> {
         if self.config.max_cached_executables == 0 {
             return Ok(());
         }
@@ -764,7 +798,20 @@ impl Runtime {
         {
             cache.pop_first();
         }
-        cache.insert(executable.fingerprint(), executable);
+        if awaiting_pin.is_some()
+            && cache
+                .get(&executable.fingerprint())
+                .is_some_and(|e| e.awaiting_pin.is_none())
+        {
+            return Ok(());
+        }
+        cache.insert(
+            executable.fingerprint(),
+            CachedExecutable {
+                graph: executable,
+                awaiting_pin,
+            },
+        );
         Ok(())
     }
 
