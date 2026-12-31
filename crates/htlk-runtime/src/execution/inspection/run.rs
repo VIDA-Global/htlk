@@ -12,7 +12,7 @@ impl Runtime {
         context: &HostContext,
         run: &RunId,
     ) -> Result<RunView, RuntimeError> {
-        for _ in 0..8 {
+        for _ in 0..self.tuning.inspection_attempts {
             let view = self.inspect_run_snapshot(context, run).await?;
             if self.store.run_header(run).await?.sequence == view.header.sequence {
                 return Ok(view);

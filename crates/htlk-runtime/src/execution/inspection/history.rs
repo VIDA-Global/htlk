@@ -15,7 +15,7 @@ impl Runtime {
         after: i64,
         page_size: usize,
     ) -> Result<HistoryPage, RuntimeError> {
-        for _ in 0..8 {
+        for _ in 0..self.tuning.inspection_attempts {
             let header = self.store.run_header(run).await?;
             let labels = self.store.record_protection(run).await?;
             self.policy.authorize(

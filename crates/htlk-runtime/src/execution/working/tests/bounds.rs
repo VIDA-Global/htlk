@@ -29,7 +29,11 @@ fn coordinator_reset_preserves_independent_cache_budgets() {
 
 #[test]
 fn at_capacity_replacements_still_wake_dependents_and_new_work_remains_runnable() {
-    let mut set = WorkingSet::default();
+    let mut set = WorkingSet::new(WorkingLimits {
+        waiting: 4096,
+        records: 4096,
+        ..Default::default()
+    });
     let limits = Limits::default();
     for index in 0..4096 {
         let id = index.to_string();

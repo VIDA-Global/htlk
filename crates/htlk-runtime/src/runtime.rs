@@ -397,9 +397,9 @@ pub struct RuntimeOptions {
 impl Default for RuntimeOptions {
     fn default() -> Self {
         Self {
-            cache_ceiling: 1024,
-            max_quiescent_runs: 4096,
-            max_draft_bytes: 1024 * 1024,
+            cache_ceiling: 4096,
+            max_quiescent_runs: 65_536,
+            max_draft_bytes: 32 * 1024 * 1024,
         }
     }
 }
@@ -408,11 +408,41 @@ impl Default for RuntimeConfig {
     fn default() -> Self {
         Self {
             limits: Limits::default(),
-            max_cached_executables: 16,
+            max_cached_executables: 256,
             execution_limits: htlk_executable::ExecutionLimits::new(),
             idempotency_retention_ms: 24 * 60 * 60 * 1000,
             audit_retention_ms: 24 * 60 * 60 * 1000,
             cancellation_grace_ms: 100,
+        }
+    }
+}
+
+/// Local scheduling and optimistic consistency budgets for one runtime.
+/// These limits never authorize another external attempt.
+#[derive(Clone, Debug)]
+pub struct RuntimeTuning {
+    /// Positive deployment ceiling for `ExecutionConfig::pure_batch_steps`.
+    /// One outbox record can represent at most eight decisions.
+    pub max_pure_batch_steps: usize,
+    /// Elapsed time checked between pure decisions. Zero yields after one.
+    pub batch_slice: std::time::Duration,
+    /// Guard presence index allowance within the draft and codec budgets.
+    /// An index that does not fit falls back to single-step execution.
+    pub max_guard_index_bytes: usize,
+    /// Positive total attempts to inspect a stable run, node or history page.
+    pub inspection_attempts: usize,
+    /// Positive total installation attempts when the journal advances concurrently.
+    pub extension_attempts: usize,
+}
+
+impl Default for RuntimeTuning {
+    fn default() -> Self {
+        Self {
+            max_pure_batch_steps: crate::store::MAX_OUTBOX_SPAN,
+            batch_slice: std::time::Duration::from_millis(250),
+            max_guard_index_bytes: 8 * 1024 * 1024,
+            inspection_attempts: 64,
+            extension_attempts: 64,
         }
     }
 }
@@ -436,6 +466,7 @@ pub struct Runtime {
     pub(crate) policy: Arc<dyn RuntimePolicy>,
     pub(crate) config: RuntimeConfig,
     pub(crate) options: RuntimeOptions,
+    pub(crate) tuning: RuntimeTuning,
     pub(crate) clock: Arc<dyn CoordinatorClock>,
     cache: Mutex<BTreeMap<Digest, Arc<VerifiedExecutable<'static>>>>,
     pub(crate) execution: Mutex<Option<actix::WeakAddr<crate::execution::Supervisor>>>,
@@ -508,6 +539,7 @@ impl Runtime {
         config.validate(&options)?;
         Ok(Self {
             options,
+            tuning: RuntimeTuning::default(),
             store: store.into(),
             data: None,
             registry,
@@ -522,6 +554,21 @@ impl Runtime {
             mcp_control: Default::default(),
             quiescent: Mutex::new(BTreeMap::new()),
         })
+    }
+
+    /// Select scheduling and consistency budgets before sharing this runtime.
+    ///
+    /// # Errors
+    /// Rejects zero attempt counts or a batch ceiling outside 1 through 8.
+    pub fn with_tuning(mut self, tuning: RuntimeTuning) -> Result<Self, RuntimeError> {
+        if tuning.inspection_attempts == 0
+            || tuning.extension_attempts == 0
+            || !(1..=crate::store::MAX_OUTBOX_SPAN).contains(&tuning.max_pure_batch_steps)
+        {
+            return Err(RuntimeError::failure(FailureCode::Profile));
+        }
+        self.tuning = tuning;
+        Ok(self)
     }
 
     /// Attach the registration and routing database bound to this execution

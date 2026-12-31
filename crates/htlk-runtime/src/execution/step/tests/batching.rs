@@ -139,7 +139,7 @@ async fn expired_scope_and_unaffordable_guard_index_leave_the_run_unchanged() {
             FailureCode::Timeout
         )))
     ));
-    let guards = runtime
+    let (guards, charged) = runtime
         .store
         .guard_keys(lease.run_id(), 65536)
         .await
@@ -147,7 +147,19 @@ async fn expired_scope_and_unaffordable_guard_index_leave_the_run_unchanged() {
         .unwrap();
     let size = guards.iter().map(|g| g.len() + 96).sum::<usize>();
     assert!(size > 0);
-    Arc::get_mut(&mut runtime).unwrap().options.max_draft_bytes = 4 * size - 1;
+    assert_eq!(charged, size);
+    assert!(
+        runtime
+            .store
+            .guard_keys(lease.run_id(), size)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    Arc::get_mut(&mut runtime)
+        .unwrap()
+        .tuning
+        .max_guard_index_bytes = size - 1;
     let reducer = Tick {
         runtime: &runtime,
         lease: &lease,
@@ -299,6 +311,18 @@ async fn producer_and_dependent_eval_finish_without_storage_or_public_visibility
 }
 
 #[actix::test]
+async fn zero_time_slice_yields_after_one_decision_even_for_a_resident_chain() {
+    let (mut runtime, _, lease) = start_scope(chain(), 65536).await;
+    tick(runtime.clone(), lease.clone(), 1).await.unwrap();
+    Arc::get_mut(&mut runtime).unwrap().tuning.batch_slice = Duration::ZERO;
+    let before = runtime.store.run_header(lease.run_id()).await.unwrap();
+    tick(runtime.clone(), lease.clone(), 7).await.unwrap();
+    let after = runtime.store.run_header(lease.run_id()).await.unwrap();
+    assert_eq!(after.sequence, before.sequence + 1);
+    assert_replay(&runtime, &lease).await;
+}
+
+#[actix::test]
 async fn dependent_outputs_share_one_physical_position_and_replay_individually() {
     let (runtime, _, lease) = start_scope(chain(), 65536).await;
     tick(runtime.clone(), lease.clone(), 1).await.unwrap();
@@ -368,7 +392,7 @@ async fn resident_guard_and_admission_do_not_need_a_live_connection() {
     tick(runtime.clone(), lease.clone(), 1).await.unwrap();
     let scope = root_state(&runtime, &lease).await;
     let header = runtime.store.run_header(lease.run_id()).await.unwrap();
-    let guards = runtime
+    let (guards, _) = runtime
         .store
         .guard_keys(lease.run_id(), 4096)
         .await
@@ -515,7 +539,8 @@ fn large_output() -> Scope {
 
 #[actix::test]
 async fn oversized_output_falls_back_to_one_decision_without_publishing_the_draft() {
-    let (runtime, _, lease) = start_scope(large_output(), 8 * 1024 * 1024).await;
+    let (mut runtime, _, lease) = start_scope(large_output(), 8 * 1024 * 1024).await;
+    Arc::get_mut(&mut runtime).unwrap().options.max_draft_bytes = 1024 * 1024;
     assert!(matches!(
         tick(runtime.clone(), lease.clone(), 1).await.unwrap(),
         Progress::Changed

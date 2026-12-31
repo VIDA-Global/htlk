@@ -206,7 +206,11 @@ struct OutboxRange {
 }
 
 fn outbox_range(end: i64, span: i64, pending: i64) -> Result<OutboxRange, StoreError> {
-    if !(1..=8).contains(&span) || end < span || pending < 0 || pending >= 1 << span {
+    if !(1..=MAX_OUTBOX_SPAN as i64).contains(&span)
+        || end < span
+        || pending < 0
+        || pending >= 1 << span
+    {
         return Err(StoreError::Corrupt);
     }
     Ok(OutboxRange {

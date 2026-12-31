@@ -8,6 +8,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- `Runtime::with_tuning` sets inspection and extension attempt counts, the
+  batch step ceiling, scheduling slice and guard index allowance.
 - Split execution and management stores accept independent `StoreOptions`
   on initialization and reopen. `SqliteOptions` controls prepared statement reuse.
   Both execution backends support an explicit MCP callback ancestry budget.
@@ -22,6 +24,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Changed
 
+- Raised runtime cache and scheduler defaults, including 32 MiB working
+  and draft budgets. Single-step publication remains the default.
 - Store queues and read pages default to 4096 entries, with up to 64 MiB of
   inspection content within codec limits. Recompile for the new native identity.
 - Opt-in pure batches can now consume dependent results in a bounded

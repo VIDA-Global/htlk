@@ -70,7 +70,7 @@ impl PureBatch {
 // Nothing may follow a terminal decision. Root replacement, cancellation and
 // external work have independent publication barriers.
 fn check_boundaries(steps: &[Transition]) -> Result<(), StoreError> {
-    if !(1..=8).contains(&steps.len()) {
+    if !(1..=MAX_OUTBOX_SPAN).contains(&steps.len()) {
         return Err(StoreError::Invalid);
     }
     for (index, step) in steps.iter().enumerate() {
