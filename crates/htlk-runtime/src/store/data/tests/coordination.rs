@@ -84,6 +84,12 @@ async fn reporting_drains_committed_positions_and_rejects_inconsistent_history()
     }
     let changes = local.inspection_changes(0, None, 256).await.unwrap();
     assert!(changes.len() > 2);
+    // Verify the bounded handoff before letting the background task drain
+    // the remainder. It must resume after the first header and record.
+    assert_eq!(data.publish_changes(&local, 2).await.unwrap(), 2);
+    let first = data.summaries(None, 2).await.unwrap();
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].run_id, changes[0].run_id);
     drain(&data, &local).await;
     let limit = data.config().max_page_size;
     assert_eq!(data.summaries(None, 0).await, Err(StoreError::Invalid));
