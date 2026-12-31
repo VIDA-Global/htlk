@@ -24,6 +24,10 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Changed
 
+- Raised default compiler, codec, regex, extraction, inference and native MCP
+  client budgets. New default extraction and inference policies have new
+  identities. Recompile new admissions; existing histories need their original
+  compatible native implementations.
 - Raised runtime cache and scheduler defaults, including 32 MiB working
   and draft budgets. Single-step publication remains the default.
 - Store queues and read pages default to 4096 entries, with up to 64 MiB of

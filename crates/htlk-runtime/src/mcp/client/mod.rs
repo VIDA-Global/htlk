@@ -488,9 +488,9 @@ impl Default for McpClientOptions {
         Self {
             timing: Default::default(),
             initialization_messages: 1024,
-            graph_catalog_pages: 1024,
-            graph_task_requests: 1024,
-            graph_task_items: 1024,
+            graph_catalog_pages: 4096,
+            graph_task_requests: 65_536,
+            graph_task_items: 65_536,
             graph_task_poll_ms: 10,
             channel_ceiling: 65_536,
             host_threads: 4,
@@ -506,18 +506,20 @@ impl Default for McpClientOptions {
 impl Default for McpClientLimits {
     fn default() -> Self {
         Self {
-            owner_identities: 4096,
-            pending_requests: 64,
-            callbacks: 8,
-            events: 128,
-            frame_bytes: 2 * 1024 * 1024,
-            retained_bytes: 16 * 1024 * 1024,
-            requests_per_session: 4096,
-            messages_per_session: 65_536,
-            callback_depth: 8,
-            catalog_pages: 128,
-            catalog_items: 4096,
-            timeout_ms: 30_000,
+            owner_identities: 65_536,
+            pending_requests: 1024,
+            callbacks: 64,
+            events: 4096,
+            frame_bytes: 64 * 1024 * 1024,
+            // Reservations for an outer RPC and nested callbacks overlap.
+            // This counts permits, not a preallocated byte buffer.
+            retained_bytes: (1024 * 1024 * 1024).min(tokio::sync::Semaphore::MAX_PERMITS),
+            requests_per_session: 65_536,
+            messages_per_session: 1_048_576,
+            callback_depth: 64,
+            catalog_pages: 4096,
+            catalog_items: 65_536,
+            timeout_ms: 300_000,
             cancellation_grace_ms: 100,
         }
     }
@@ -592,7 +594,7 @@ impl McpClientLimits {
                 .frame_bytes
                 .checked_mul(3)
                 .is_none_or(|minimum| self.retained_bytes < minimum)
-            || self.retained_bytes > u32::MAX as usize
+            || self.retained_bytes > (u32::MAX as usize).min(tokio::sync::Semaphore::MAX_PERMITS)
             || self.requests_per_session < self.pending_requests
             || self.callbacks > self.requests_per_session
             || self.cancellation_grace_ms > self.timeout_ms

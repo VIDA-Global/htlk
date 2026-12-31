@@ -130,9 +130,9 @@ provenance/authorization mechanisms; inference is not producer authentication.
 
 ## Extraction profile `htlk.json-extraction/1`
 
-The default positive ceilings are 1 MiB inspected text, 64 distinct candidates,
-depth 32, 8 MiB work units, 2 MiB cumulative parsed candidate bytes, 16 MiB charged
-derived allocation, 4 MiB extracted representation, and 64 KiB detailed diagnostics.
+The default positive ceilings are 64 MiB inspected text, 4096 distinct candidates,
+depth 64, 512 MiB work units, 128 MiB cumulative parsed candidate bytes, 1 GiB charged
+derived allocation, 128 MiB extracted representation, and 1 MiB detailed diagnostics.
 Trusted hosts can tighten/raise supported limits explicitly. Codec, evaluator,
 response-storage, and whole-executable limits remain independent upper bounds.
 Every scan byte, parse attempt byte, and retained representation contributes to a
@@ -242,8 +242,8 @@ parsing, using complete pinned manifests and existing native registry mechanisms
 ## Inference profile `htlk.schema-inference/1`
 
 Inputs are bounded explicit sample bundles or host-selected eligible runtime/
-historical artifacts. Defaults: 256 samples, depth 32, 1 MiB cumulative canonical
-sample bytes, 65,536 visited nodes, 4 MiB charged derived allocation, and 1 MiB
+historical artifacts. Defaults: 4096 samples, depth 64, 64 MiB cumulative canonical
+sample bytes, 4,194,304 visited nodes, 512 MiB charged derived allocation, and 64 MiB
 schema/evidence output. Bounds count both merge work and serialization.
 
 Sort immutable sample references/digests for stable evidence; count each explicitly

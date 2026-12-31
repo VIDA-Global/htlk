@@ -44,7 +44,7 @@ and exact template slot/parameter bindings for focused compiler/runtime admissio
 Literal regex syntax is compiled and checked during analysis, including lazy
 branches. `check_expression_with_options` accepts `ExpressionAnalysisOptions` with
 immutable schemas and explicit `RegexOptions`; other focused entry points use
-finite defaults (64 KiB pattern bytes, 2 MiB compiled representation). Whole-document
+finite defaults (1 MiB pattern bytes, 32 MiB compiled representation). Whole-document
 analysis uses its policy's exact regex ceilings. Runtime uses the same construction
 rules with independent evaluation metering. Final retained expression metadata is
 bounded in both focused and composed APIs.

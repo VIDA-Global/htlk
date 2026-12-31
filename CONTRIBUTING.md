@@ -60,6 +60,9 @@ and an entry under the `Unreleased` section of `CHANGELOG.md`.
   authorization callbacks, thread startup and network dispatch at explicit boundaries.
 - Give helpers the narrow capabilities they need. Introduce traits for genuine
   implementation variation rather than for every extracted function or module.
+- Expose operational limits through typed host settings with generous, finite
+  defaults. Test tighter overrides and avoid allocating the ceiling up front.
+  Explain fixed bounds required by wire formats, storage or accounting rules.
 - Share domain rules such as canonical child ordering and checkpoint interpretation.
   Retain independent checks at compiler/runtime and transactional trust boundaries.
 - Preserve lazy evaluation: unused branches and unselected candidates must not read

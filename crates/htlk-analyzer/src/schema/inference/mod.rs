@@ -159,12 +159,12 @@ pub struct InferenceLimits {
 impl Default for InferenceLimits {
     fn default() -> Self {
         Self {
-            samples: 256,
-            depth: 32,
-            sample_bytes: 1024 * 1024,
-            nodes: 65_536,
-            allocation_bytes: 4 * 1024 * 1024,
-            output_bytes: 1024 * 1024,
+            samples: 4096,
+            depth: 64,
+            sample_bytes: 64 * 1024 * 1024,
+            nodes: 4_194_304,
+            allocation_bytes: 512 * 1024 * 1024,
+            output_bytes: 64 * 1024 * 1024,
         }
     }
 }

@@ -22,7 +22,7 @@ pub struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            max_document_bytes: 16 * 1024 * 1024,
+            max_document_bytes: 256 * 1024 * 1024,
             max_depth: DEFAULT_DEPTH,
         }
     }

@@ -35,14 +35,14 @@ pub struct FrontendLimits {
 impl Default for FrontendLimits {
     fn default() -> Self {
         Self {
-            max_source_bytes: 16 * 1024 * 1024,
-            max_packages: 1024,
-            max_modules: 4096,
+            max_source_bytes: 256 * 1024 * 1024,
+            max_packages: 16_384,
+            max_modules: 65_536,
             max_depth: 64,
-            max_tokens: 1_000_000,
-            max_report_bytes: 16 * 1024 * 1024,
-            max_work: 10_000_000,
-            max_intermediate_bytes: 128 * 1024 * 1024,
+            max_tokens: 10_000_000,
+            max_report_bytes: 256 * 1024 * 1024,
+            max_work: 100_000_000,
+            max_intermediate_bytes: 1024 * 1024 * 1024,
         }
     }
 }
