@@ -17,6 +17,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Changed
 
+- Historical inspection reuses one checked executable and up to 64 authored
+  identities per inspector after comparing the exact current envelope bytes.
+  Snapshot records and permissions remain live checks.
 - Coalesce ordinary PostgreSQL checkpoint writes within a local commit.
   A bounded local batch can continue after a child closes while preserving
   separate visible opening and settlement. Warm recovery can reuse validated

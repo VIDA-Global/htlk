@@ -222,16 +222,35 @@ impl Inspector {
         };
         // Canonical identity verification is independent of native implementations.
         let doc = self.document(executable).await?;
+        if let Some(hit) = doc
+            .identities
+            .lock()
+            .map_err(|_| InspectionError::Corrupt)?
+            .get(&entity)
+        {
+            if hit.digest != Some(id) {
+                return Err(InspectionError::Corrupt);
+            }
+            return Ok(hit.clone());
+        }
         let (_, actual) = self.definition_value(&doc, &entity)?;
         if actual != Some(id) {
             return Err(InspectionError::Corrupt);
         }
-        Ok(DefinitionIdentity {
+        let identity = DefinitionIdentity {
             executable,
             digest: Some(id),
             canonical_path: self.canonical_path(&doc, &entity)?,
             definition: entity,
-        })
+        };
+        let mut entries = doc
+            .identities
+            .lock()
+            .map_err(|_| InspectionError::Corrupt)?;
+        if entries.len() < 64 {
+            entries.insert(identity.definition.clone(), identity.clone());
+        }
+        Ok(identity)
     }
 
     async fn invocation_definition(

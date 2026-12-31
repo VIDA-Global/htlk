@@ -91,7 +91,7 @@ impl SqliteStore {
     pub(crate) async fn graph_bytes(&self, fingerprint: Digest) -> Result<Vec<u8>, StoreError> {
         let limits = self.config.limits.clone();
         self.connection
-            .call(move |db| -> Result<Vec<u8>, StoreError> {
+            .read(move |db| -> Result<Vec<u8>, StoreError> {
                 let mut statement =
                     db.prepare("SELECT envelope FROM graphs WHERE fingerprint=?1")?;
                 let mut rows = statement.query([fingerprint.to_string()])?;

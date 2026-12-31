@@ -597,6 +597,24 @@ pub struct Inspector {
     store: Store,
     policy: Arc<dyn InspectionPolicy>,
     original_bytes: usize,
+    document: Arc<std::sync::Mutex<Option<Arc<CheckedDocument>>>>,
+}
+
+// A feed page can revisit the same scope and creator many times. Only
+// immutable authored identities may be shared. Records, parent links,
+// permissions, grants and labels are still selected at the requested pin.
+struct CheckedDocument {
+    executable: Digest,
+    bytes: Vec<u8>,
+    canonical: CanonicalDocument,
+    identities: std::sync::Mutex<std::collections::BTreeMap<EntityId, DefinitionIdentity>>,
+}
+
+impl std::ops::Deref for CheckedDocument {
+    type Target = CanonicalDocument;
+    fn deref(&self) -> &Self::Target {
+        &self.canonical
+    }
 }
 
 struct Selected {
@@ -633,6 +651,7 @@ impl Inspector {
             store,
             policy,
             original_bytes,
+            document: Arc::default(),
         }
     }
 
@@ -922,15 +941,36 @@ impl Inspector {
         }
     }
 
-    async fn document(&self, fingerprint: Digest) -> Result<CanonicalDocument> {
+    async fn document(&self, fingerprint: Digest) -> Result<Arc<CheckedDocument>> {
         let bytes = self.store.graph_bytes(fingerprint).await?;
+        if let Some(hit) = self
+            .document
+            .lock()
+            .map_err(|_| InspectionError::Corrupt)?
+            .as_ref()
+            && hit.executable == fingerprint
+            && hit.bytes == bytes
+        {
+            return Ok(Arc::clone(hit));
+        }
         let envelope = ExecutableEnvelope::decode(&bytes, self.limits())
             .map_err(|_| InspectionError::Corrupt)?;
         if envelope.fingerprint() != fingerprint {
             return Err(InspectionError::Corrupt);
         }
-        CanonicalDocument::from_envelope(&envelope, self.limits())
-            .map_err(|_| InspectionError::Corrupt)
+        let canonical = CanonicalDocument::from_envelope(&envelope, self.limits())
+            .map_err(|_| InspectionError::Corrupt)?;
+        let checked = Arc::new(CheckedDocument {
+            executable: fingerprint,
+            bytes,
+            canonical,
+            identities: Default::default(),
+        });
+        if checked.bytes.len() <= 1024 * 1024 {
+            *self.document.lock().map_err(|_| InspectionError::Corrupt)? =
+                Some(Arc::clone(&checked));
+        }
+        Ok(checked)
     }
 }
 

@@ -511,6 +511,10 @@ Use `read_changes` with your own `ChangeCursor` to maintain an application index
 For an index on one run and family, use `read_record_changes` with a dedicated
 cursor. The scan limit still counts unrelated and denied entries. Only matching
 entries require historical snapshots, discovery and structural authorization.
+An inspector and its clones can retain one checked canonical document for
+envelopes up to 1 MiB and up to 64 authored identities. Every lookup compares
+the current stored envelope bytes and checks the instance digest. Permissions,
+links and historical records are always selected again.
 Each call captures a fresh upper bound unless you supply `through`; persist the
 returned cursor even if no entries were visible. Consumers do not acknowledge or
 consume each other's changes, and outbox delivery does not affect this feed. Your
