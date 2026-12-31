@@ -83,6 +83,36 @@ async fn checkpoint_group_limits(store: &Store) {
     assert!(split > full + 1);
 }
 
+async fn reject_conflicting_payload(store: &Store, lease: &RunLease, batch: PureBatch) {
+    let before = store.run_header(lease.run_id()).await.unwrap();
+    let position = store.inspection_position().await.unwrap();
+    let write = &batch.steps[1].writes[0];
+    let bytes = cbor::encode(&write.payload, &Limits::default()).unwrap();
+    let digest = htlk_executable::digest::hash_bytes(&bytes).to_string();
+    let replace = async |payload: Vec<u8>| {
+        let key = digest.clone();
+        let changed = store
+            .connection
+            .call(move |db| {
+                db.execute(
+                    "UPDATE checkpoint_payloads SET payload=?2 WHERE payload_digest=?1",
+                    params![key, payload],
+                )
+            })
+            .await
+            .unwrap();
+        assert_eq!(changed, 1);
+    };
+    replace(vec![0]).await;
+    assert_eq!(
+        store.commit_pure_batch(lease, batch).await,
+        Err(StoreError::Corrupt)
+    );
+    assert_eq!(store.run_header(lease.run_id()).await.unwrap(), before);
+    assert_eq!(store.inspection_position().await.unwrap(), position);
+    replace(bytes).await;
+}
+
 async fn checkpoint_groups(store: &Store) {
     let run = seed("bulk-checkpoints");
     store.create_run(run.clone()).await.unwrap();
@@ -116,6 +146,7 @@ async fn checkpoint_groups(store: &Store) {
         .await
         .unwrap();
     assert_eq!(end, before + 2);
+    reject_conflicting_payload(store, &lease, proposal(end, Some(2), false)).await;
     assert_eq!(
         store
             .commit_pure_batch(&lease, proposal(end, Some(1), false))

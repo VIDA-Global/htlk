@@ -83,6 +83,16 @@ fn draft_checks_preserve_usage_and_reject_mismatches() {
         let cheap = EvaluatorLimits { max_steps: 64, ..policy };
         let mut low = EvaluationMeter::new(&cheap, &limits).unwrap();
         assert!(compile_regex_for_match("abc", "", &mut low).is_err());
+        // The raw string fits the tighter codec, but its JSON escapes do not.
+        // A successful earlier check must not authorize that representation.
+        let escaped = Value::Text("\n".repeat(600));
+        validate_typed_value(&escaped, &ty, None, &limits, &policy).unwrap();
+        let tight = Limits {
+            max_document_bytes: 1024,
+            ..limits.clone()
+        };
+        assert!(cbor::encode(&escaped, &tight).is_ok());
+        assert!(validate_typed_value(&escaped, &ty, None, &tight, &policy).is_err());
     });
     assert!(with_checks(|_| ()).is_none());
 }
