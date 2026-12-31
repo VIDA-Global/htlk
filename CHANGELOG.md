@@ -6,6 +6,10 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ## [Unreleased]
 
+- Validate accepted PostgreSQL artifacts in bounded pages under the existing
+  recovery fence. Missing evidence takes the original per-artifact check.
+  Only recovery can restore missing derived producer slots.
+
 - Expose an authorized run outcome for callers that need root results without
   building historical decision views. Verify the same labels and wait permissions.
   Reuse immutable analysis inputs and the exact envelope within compilation.

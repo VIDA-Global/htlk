@@ -372,3 +372,65 @@ async fn ordered_group_checks_parent_at_each_prefix_and_rolls_back_on_miss() {
     store.commit_pure_batch(&lease, batch(steps)).await.unwrap();
     store.verify_artifacts(&lease, vec![], 1).await.unwrap();
 }
+
+#[cfg(feature = "postgres")]
+#[actix::test]
+async fn postgres_artifact_evidence_validates_the_last_page_and_binds_the_accepted_metadata() {
+    let mut config = PostgresConfig::new(std::env::var("HTLK_TEST_POSTGRES_URL").unwrap());
+    config.schema = format!("htlk_paged_{}", std::process::id());
+    let store = PostgresStore::initialize(config, Default::default())
+        .await
+        .unwrap();
+    let (store, [input], lease) = setup_on(store.into()).await;
+    store.stage_artifact(&input).await.unwrap();
+    store
+        .commit(&lease, transition("input", vec![write(&input)]))
+        .await
+        .unwrap();
+    let mut ids = vec![input.metadata().artifact_id()];
+    for i in 0..=RECOVERY_PAGE {
+        let name = format!("output_{i}");
+        let id = invocation(&lease, &name);
+        let output = node_output(&input, id, "value");
+        store.stage_artifact(&output).await.unwrap();
+        store
+            .commit(
+                &lease,
+                transition(
+                    &name,
+                    vec![node(id, success_payload(&output)), write(&output)],
+                ),
+            )
+            .await
+            .unwrap();
+        ids.push(output.metadata().artifact_id());
+    }
+    store.verify_artifacts(&lease, vec![], 1).await.unwrap();
+    let last = *ids.iter().max().unwrap();
+    let wrong = htlk_executable::digest::hash_bytes(b"another metadata record");
+    assert_eq!(
+        store
+            .recover_artifacts(&lease, vec![], 1, None, [(last, wrong)].into())
+            .await,
+        Err(StoreError::Corrupt)
+    );
+    store
+        .connection
+        .call(move |db| {
+            db.execute(
+                "DELETE FROM artifact_producers WHERE artifact_id=?1",
+                [last.to_string()],
+            )
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        store.verify_artifacts(&lease, vec![], 1).await,
+        Err(StoreError::Corrupt)
+    );
+    store
+        .recover_artifacts(&lease, vec![], 1, None, Default::default())
+        .await
+        .unwrap();
+    store.verify_artifacts(&lease, ids, 1).await.unwrap();
+}

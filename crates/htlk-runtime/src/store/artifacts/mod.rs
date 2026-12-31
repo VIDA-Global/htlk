@@ -10,6 +10,8 @@ mod publication;
 pub(super) use ordered::OutputGroup;
 mod recovery;
 pub(super) use publication::{check_artifact_write, check_output_publication};
+#[cfg(feature = "postgres")]
+pub(super) use recovery::RECOVERY_PAGE;
 
 impl SqliteStore {
     /// Stages a type-checked proposal's immutable canonical bytes under their raw

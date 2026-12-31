@@ -47,6 +47,17 @@ pub(super) fn projected_evidence(
     else {
         return Ok(false);
     };
+    check_projection(run, metadata, limits, recovery, evidence)
+}
+
+#[cfg(feature = "postgres")]
+pub(super) fn check_projection(
+    run: &RunId,
+    metadata: &ArtifactMetadata,
+    limits: &Limits,
+    recovery: bool,
+    evidence: postgres::ArtifactEvidence,
+) -> Result<bool, StoreError> {
     if recovery {
         metadata
             .verify_value(
@@ -173,7 +184,9 @@ fn check_parents(tx: &Transaction<'_>, metadata: &ArtifactMetadata) -> Result<()
     Ok(())
 }
 
-fn slot(metadata: &ArtifactMetadata) -> Result<(&'static str, String, i64, &str), StoreError> {
+pub(super) fn slot(
+    metadata: &ArtifactMetadata,
+) -> Result<(&'static str, String, i64, &str), StoreError> {
     let (kind, producer, extension, port) = match metadata.producer() {
         ArtifactProducer::RunInput {
             run_id,

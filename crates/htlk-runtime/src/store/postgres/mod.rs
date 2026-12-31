@@ -2,6 +2,7 @@
 
 mod checkpoints;
 mod client;
+pub(super) mod recovery;
 mod schema;
 mod sql;
 mod values;

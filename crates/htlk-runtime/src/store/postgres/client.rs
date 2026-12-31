@@ -172,6 +172,14 @@ impl Client {
         self.drive(self.inner.query_typed(sql, params))
     }
 
+    pub(super) fn query_page(
+        &self,
+        statement: &Statement,
+        params: &[&(dyn ToSql + Sync)],
+    ) -> Result<Vec<Row>, Error> {
+        self.drive(self.inner.query(statement, params))
+    }
+
     pub(crate) fn query_one<T: ToStatement + ?Sized>(
         &self,
         sql: &T,

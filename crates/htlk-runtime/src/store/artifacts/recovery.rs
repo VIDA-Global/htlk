@@ -3,6 +3,8 @@ use super::*;
 use crate::store::db::Transaction;
 use std::collections::BTreeMap;
 
+pub(in crate::store) const RECOVERY_PAGE: usize = 16;
+
 #[derive(Clone, Copy)]
 enum Slots {
     Verify,
@@ -97,9 +99,22 @@ fn check_slots(
         Slots::Verify => None,
         Slots::Restore(deadline) => deadline,
     };
-    for id in ids {
+    let ids: Vec<_> = ids.into_iter().collect();
+    for page in ids.chunks(RECOVERY_PAGE) {
         transitions::check_processing(deadline)?;
-        check_slot(tx, id, limits, slots, expected.remove(&id))?;
+        #[cfg(feature = "postgres")]
+        if let Some(pg) = tx.postgres()
+            && checked_page(pg, page, limits, deadline, &expected)?
+        {
+            for id in page {
+                expected.remove(id);
+            }
+            continue;
+        }
+        for &id in page {
+            transitions::check_processing(deadline)?;
+            check_slot(tx, id, limits, slots, expected.remove(&id))?;
+        }
     }
     if !expected.is_empty() {
         return Err(StoreError::Corrupt);
@@ -202,4 +217,61 @@ fn verify_blob(
         .verify_value(&bytes, limits)
         .map_err(StoreError::corrupt)?;
     Ok(())
+}
+
+#[cfg(feature = "postgres")]
+fn checked_page(
+    pg: &postgres::Database,
+    ids: &[ArtifactId],
+    limits: &Limits,
+    deadline: Option<std::time::Instant>,
+    expected: &BTreeMap<ArtifactId, Digest>,
+) -> Result<bool, StoreError> {
+    let rows = pg.recovery_records(ids)?;
+    if rows.len() != ids.len() {
+        return Ok(false);
+    }
+    let mut dependencies = postgres::recovery::Dependencies::default();
+    let mut accepted = Vec::with_capacity(ids.len());
+    for (&id, (run, raw)) in ids.iter().zip(rows) {
+        transitions::check_processing(deadline)?;
+        if expected
+            .get(&id)
+            .is_some_and(|digest| &htlk_executable::digest::hash_bytes(&raw) != digest)
+        {
+            return Ok(false);
+        }
+        let Ok(run) = RunId::new(run, limits) else {
+            return Ok(false);
+        };
+        let Ok(value) = cbor::decode(&raw, limits) else {
+            return Ok(false);
+        };
+        let Ok(metadata) = ArtifactMetadata::from_value(&value, limits) else {
+            return Ok(false);
+        };
+        if metadata.artifact_id() != id {
+            return Ok(false);
+        }
+        let Ok(slot) = publication::slot(&metadata) else {
+            return Ok(false);
+        };
+        dependencies.add(&run, &metadata, slot);
+        accepted.push((run, metadata));
+    }
+    transitions::check_processing(deadline)?;
+    let rows = pg.recovery_evidence(&dependencies)?;
+    if rows.len() != ids.len() {
+        return Ok(false);
+    }
+    for ((run, metadata), evidence) in accepted.into_iter().zip(rows) {
+        transitions::check_processing(deadline)?;
+        if !matches!(
+            publication::check_projection(&run, &metadata, limits, true, evidence),
+            Ok(true)
+        ) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
