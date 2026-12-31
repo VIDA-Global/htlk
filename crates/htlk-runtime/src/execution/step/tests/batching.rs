@@ -70,6 +70,7 @@ async fn expired_scope_and_unaffordable_guard_index_leave_the_run_unchanged() {
         lease: &lease,
         now: deadline,
         sequence: before.sequence,
+        root: before.root_scope,
         pure_batch_steps: 8,
     };
     assert!(matches!(
@@ -92,6 +93,7 @@ async fn expired_scope_and_unaffordable_guard_index_leave_the_run_unchanged() {
         lease: &lease,
         now: deadline,
         sequence: before.sequence,
+        root: before.root_scope,
         pure_batch_steps: 8,
     };
     assert_eq!(reducer.batch_local(&scope, 0).await.unwrap(), None);
@@ -146,6 +148,7 @@ async fn stopped_workers_and_metered_grants_cannot_publish_a_speculative_slice()
         lease: &lease,
         now: 1000,
         sequence: before.sequence,
+        root: before.root_scope,
         pure_batch_steps: 8,
     };
     let stop = Arc::new(crate::mcp::McpCancellation::new());
@@ -203,6 +206,7 @@ async fn producer_and_dependent_eval_finish_without_storage_or_public_visibility
         lease: &lease,
         now: 1000,
         sequence: header.sequence,
+        root: header.root_scope,
         pure_batch_steps: 8,
     };
     let draft = PureDraft {
@@ -240,13 +244,62 @@ async fn dependent_outputs_share_one_physical_position_and_replay_individually()
     tick(runtime.clone(), lease.clone(), 1).await.unwrap();
     let before = runtime.store.run_header(lease.run_id()).await.unwrap();
     let writes = runtime.store.write_metrics().operations;
-    tick(runtime.clone(), lease.clone(), 8).await.unwrap();
+    tick(runtime.clone(), lease.clone(), 7).await.unwrap();
     assert_eq!(runtime.store.write_metrics().operations, writes + 1);
     let scope = root_state(&runtime, &lease).await;
     assert!(scope.nodes.values().all(|record| record.final_record));
     let after = runtime.store.run_header(lease.run_id()).await.unwrap();
     assert_eq!(after.sequence, before.sequence + 7);
     assert_replay(&runtime, &lease).await;
+}
+
+fn echo() -> Scope {
+    let limits = Limits::default();
+    let mut fields = review_scope(&limits).fields().clone();
+    let (mut node, _) = review_nodes(&limits);
+    node.operation = Operation::Eval(
+        Expression::new(
+            ExpressionKind::Ref {
+                source: ValueReference::Input("request".parse().unwrap()),
+                path: vec![],
+            },
+            &limits,
+        )
+        .unwrap(),
+    );
+    node.outputs = ports("value", BuiltinType::Json);
+    fields.outputs = ports("result", BuiltinType::Json);
+    fields.nodes = vec![Node::new(node, &limits).unwrap()];
+    fields
+        .edges
+        .retain(|edge| matches!(edge.source(), EdgeSource::Input(_)));
+    fields.edges.push(Edge::new(
+        "result".parse().unwrap(),
+        EdgeSource::Output {
+            node: "review".parse().unwrap(),
+            port: "value".parse().unwrap(),
+        },
+        EdgeDestination::Output("result".parse().unwrap()),
+    ));
+    Scope::new(fields, &limits).unwrap()
+}
+
+#[actix::test]
+async fn cold_input_splits_two_publications_with_the_same_logical_history_as_single_steps() {
+    for (steps, expected) in [(1, 7), (8, 2)] {
+        let (rt, _, lease) = start_graph(echo(), vec![], Value::Integer(73), 65536).await;
+        let run = lease.run_id();
+        let position = || rt.store.inspection_position();
+        let before = position().await.unwrap().number();
+        for _ in 0..expected {
+            tick(rt.clone(), lease.clone(), steps).await.unwrap();
+        }
+        let header = rt.store.run_header(run).await.unwrap();
+        assert_eq!(header.status, RunStatus::Succeeded);
+        assert_eq!(header.sequence, 10);
+        assert_eq!(position().await.unwrap().number() - before, expected);
+        assert_replay(&rt, &lease).await;
+    }
 }
 
 #[actix::test]
@@ -267,6 +320,7 @@ async fn resident_guard_and_admission_do_not_need_a_live_connection() {
         lease: &lease,
         now: 1000,
         sequence: header.sequence,
+        root: header.root_scope,
         pure_batch_steps: 2,
     };
     let draft = PureDraft {
@@ -349,6 +403,7 @@ async fn blocked_consumers_and_due_waits_never_publish_speculative_progress() {
         lease: &lease,
         now: 1000,
         sequence: before.sequence,
+        root: before.root_scope,
         pure_batch_steps: 8,
     };
     for name in ["consume", "review"] {
@@ -413,6 +468,7 @@ async fn oversized_output_falls_back_to_one_decision_without_publishing_the_draf
         lease: &lease,
         now: 1000,
         sequence: before.sequence,
+        root: before.root_scope,
         pure_batch_steps: 8,
     };
     assert_eq!(

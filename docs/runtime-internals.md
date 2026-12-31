@@ -91,7 +91,11 @@ Bounded pure decision batches can include pending guards, admissions, skips,
 eval completions and dependent decisions. Only calculation code can see
 proposed records and outputs; selected values still require current authorization
 and byte verification. A cold dependency after a proposed decision ends the
-slice. Limits on steps, elapsed time and charged bytes bound speculation;
+slice. The first selected input may be retained within the byte budget and
+is reauthorized on reuse. A batch can start with scope instantiation and
+end with a terminal scope result, but never moves past that result, changes
+the root, closes a loop iteration or dispatches an operation.
+Limits on steps, elapsed time and charged bytes bound speculation;
 metered processing remains single-step. Batches apply each logical decision against earlier writes in the same
 transaction, publish the run header once, and insert the per-command receipts and
 per-sequence outbox hints as bounded groups. Pure command receipts reconstruct the

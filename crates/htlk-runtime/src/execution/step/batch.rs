@@ -9,6 +9,13 @@ use std::time::{Duration, Instant};
 const SLICE: Duration = Duration::from_millis(100);
 
 impl Tick<'_> {
+    pub(super) async fn lifecycle_batch(&self, scope: &ScopeState) -> Result<bool, RuntimeError> {
+        if self.pure_batch_steps <= 1 {
+            return Ok(false);
+        }
+        Ok(self.batch_local(scope, 0).await? == Some(true))
+    }
+
     pub(super) async fn batch_local(
         &self,
         scope: &ScopeState,
@@ -55,6 +62,8 @@ impl Tick<'_> {
         };
         let index_bytes = guards.iter().map(|id| id.len() + 96).sum::<usize>();
         Ok(Some(PureDraft {
+            // The publication checks this header's sequence under the lease.
+            root: Some(self.root),
             observed: self.now,
             guards,
             max_bytes: budget - index_bytes,
@@ -109,6 +118,12 @@ impl Tick<'_> {
             if !self.within_slice(&scope, step, start).await? {
                 break;
             }
+            if let Some(changed) = self.lifecycle(&mut scope).await? {
+                if changed {
+                    continue;
+                }
+                break;
+            }
             // The unbatched reducer starts its scan again after each decision.
             // Later guards must observe an earlier sibling's proposed disposition.
             let candidates = if step == 0 {
@@ -121,6 +136,36 @@ impl Tick<'_> {
             }
         }
         Ok(())
+    }
+
+    async fn lifecycle(&self, scope: &mut ScopeState) -> Result<Option<bool>, RuntimeError> {
+        if PURE_DRAFT.with(|d| d.borrow().root.is_none()) {
+            return Ok(None);
+        }
+        if !instantiated(scope)? {
+            self.instantiate(scope).await?;
+            instantiate_private(scope)?;
+            return Ok(Some(true));
+        }
+        if scope.nodes.values().all(|node| node.final_record) {
+            return self.settle(scope).await.map(Some);
+        }
+        Ok(None)
+    }
+
+    async fn settle(&self, scope: &ScopeState) -> Result<bool, RuntimeError> {
+        // Loop closure can open another scope. Keep it outside the draft.
+        if map(&scope.record.payload)?.get("loop_invocation").is_some() {
+            return Ok(false);
+        }
+        let changed = close_scope(self.runtime, self.lease, scope).await?;
+        // Guard settlement may require another pass; a final write ends it.
+        Ok(changed
+            && PURE_DRAFT.with(|d| {
+                d.borrow()
+                    .record(&scope.record.key)
+                    .is_none_or(|r| !r.final_record)
+            }))
     }
 
     async fn within_slice(
@@ -188,4 +233,25 @@ impl Tick<'_> {
         }
         Ok(None)
     }
+}
+
+fn instantiated(scope: &ScopeState) -> Result<bool, RuntimeError> {
+    Ok(map(&scope.record.payload)?.get("children_instantiated") == Some(&Value::Bool(true)))
+}
+
+fn instantiate_private(scope: &mut ScopeState) -> Result<(), RuntimeError> {
+    PURE_DRAFT.with(|cell| {
+        let draft = cell.borrow();
+        scope.record = draft.record(&scope.record.key).ok_or_else(err)?;
+        for write in &draft.steps.last().ok_or_else(err)?.writes {
+            if write.key.family == RecordFamily::Invocation {
+                let record = draft.record(&write.key).ok_or_else(err)?;
+                let id = string(&record.payload, "local_id")?
+                    .parse()
+                    .map_err(RuntimeError::invariant)?;
+                scope.nodes.insert(id, record);
+            }
+        }
+        Ok(())
+    })
 }

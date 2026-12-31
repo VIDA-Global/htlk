@@ -35,6 +35,7 @@ async fn retries_use_the_earliest_future_nonterminal_deadline_across_pages() {
             runtime: &runtime,
             lease: &lease,
             sequence: header.sequence,
+            root: header.root_scope,
             now,
             pure_batch_steps: 1,
         };
@@ -57,6 +58,7 @@ async fn refreshing_a_full_quiescence_cache_does_not_evict_an_unrelated_run() {
         runtime: &runtime,
         lease: &lease,
         sequence: header.sequence,
+        root: header.root_scope,
         now: 1000,
         pure_batch_steps: 1,
     };

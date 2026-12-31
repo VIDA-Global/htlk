@@ -178,12 +178,12 @@ async fn publish(
     payload: Value,
     mut boundary_writes: Vec<RecordWrite>,
 ) -> Result<bool, RuntimeError> {
-    let root = runtime.store.run_header(lease.run_id()).await?.root_scope == scope.id;
-    let fresh = runtime
-        .store
-        .coordinator_time(runtime.clock.now_ms()?)
-        .await?;
+    let root = is_root(runtime, lease, scope).await?;
+    let fresh = decision_time(runtime).await?;
     if due(&scope.record.payload, fresh)? {
+        if PURE_DRAFT.try_with(|_| ()).is_ok() {
+            return Err(StoreError::Deadline(FailureCode::Timeout).into());
+        }
         stop_scope(runtime, lease, scope, FailureCode::Timeout).await?;
         return Ok(true);
     }

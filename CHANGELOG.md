@@ -21,6 +21,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 - Opt-in pure batches can now consume dependent results in a bounded
   private working set before atomic publication.
+- Pure scope setup and completion may share a publication with local
+  decisions. A terminal result is always the last decision in its batch.
 - Metered execution advertises a blocked wait only after the coordinator
   has arranged wake-up checks or parked the run.
 - CI runs quality checks and coverage backends in parallel. Mutation testing

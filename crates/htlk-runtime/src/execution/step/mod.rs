@@ -119,6 +119,8 @@ async fn commit_with_blobs(
 
 #[derive(Default)]
 struct PureDraft {
+    root: Option<ScopeInstanceId>,
+    inputs: BTreeMap<ArtifactId, (crate::artifact::ArtifactMetadata, Vec<u8>)>,
     max_bytes: usize,
     // Points into steps, so overlay lookup never duplicates a payload.
     latest: BTreeMap<crate::store::RecordKey, (usize, usize)>,
@@ -135,6 +137,34 @@ struct PureDraft {
 tokio::task_local! { static PURE_DRAFT: std::cell::RefCell<PureDraft>; }
 
 impl PureDraft {
+    // Only retain values explicitly selected and authorized before the first
+    // private decision. A miss still forces publication before another read.
+    fn retain_input(&mut self, value: &crate::artifact::AuthorizedValue, limits: &cbor::Limits) {
+        if self.root.is_none() || !self.steps.is_empty() {
+            return;
+        }
+        let Ok(bytes) = cbor::encode(&value.value, limits) else {
+            return;
+        };
+        let Ok(metadata) = value.metadata.to_value(limits) else {
+            return;
+        };
+        let Ok(encoded) = cbor::encode(&metadata, limits) else {
+            return;
+        };
+        let cost = bytes
+            .len()
+            .saturating_add(encoded.len())
+            .saturating_add(256);
+        if cost <= self.max_bytes.saturating_sub(self.bytes) {
+            self.bytes += cost;
+            self.inputs.insert(
+                value.metadata.artifact_id(),
+                (value.metadata.clone(), bytes),
+            );
+        }
+    }
+
     fn charge(&mut self, bytes: usize) -> Result<(), RuntimeError> {
         if bytes > self.max_bytes.saturating_sub(self.bytes) {
             self.oversize = true;
@@ -203,6 +233,14 @@ pub(super) fn selected(
     context: &HostContext,
     id: ArtifactId,
 ) -> Option<Result<crate::artifact::AuthorizedValue, RuntimeError>> {
+    if let Ok(Some((metadata, bytes))) =
+        PURE_DRAFT.try_with(|d| d.borrow().inputs.get(&id).cloned())
+    {
+        return Some(reader.authorize(context, &metadata).and_then(|()| {
+            let value = metadata.verify_value(&bytes, reader.limits())?;
+            Ok(crate::artifact::AuthorizedValue { metadata, value })
+        }));
+    }
     let proposal = PURE_DRAFT
         .try_with(|cell| {
             let mut draft = cell.borrow_mut();
@@ -237,7 +275,9 @@ pub(super) async fn selected_value(
     if let Some(value) = selected(&reader, context, id) {
         return value;
     }
-    reader.read(context, id).await
+    let value = reader.read(context, id).await?;
+    let _ = PURE_DRAFT.try_with(|cell| cell.borrow_mut().retain_input(&value, reader.limits()));
+    Ok(value)
 }
 
 async fn commit_one(
@@ -360,6 +400,17 @@ pub(super) async fn finish_node(
     .await
 }
 
+async fn is_root(
+    runtime: &Runtime,
+    lease: &RunLease,
+    scope: &ScopeState,
+) -> Result<bool, RuntimeError> {
+    if let Ok(root) = PURE_DRAFT.try_with(|cell| cell.borrow().root) {
+        return Ok(root.ok_or_else(err)? == scope.id);
+    }
+    Ok(runtime.store.run_header(lease.run_id()).await?.root_scope == scope.id)
+}
+
 pub(super) async fn scope_failure_with(
     runtime: &Runtime,
     lease: &RunLease,
@@ -384,7 +435,7 @@ pub(super) async fn scope_failure_with(
             ),
         ],
     )?;
-    let root = runtime.store.run_header(lease.run_id()).await?.root_scope == scope.id;
+    let root = is_root(runtime, lease, scope).await?;
     writes.push(update(&scope.record, payload, true));
     commit(
         runtime,
