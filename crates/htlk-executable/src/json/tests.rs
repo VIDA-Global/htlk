@@ -1,6 +1,29 @@
 use super::*;
 
 #[test]
+fn measured_native_values_match_normalized_json_and_limits() {
+    let limits = Limits::default();
+    let nested = JsonDocument::new(br#"{"a":[1,0.125,"line\n",null]}"#, &limits).unwrap();
+    for value in [
+        nested.value().clone(),
+        Value::Integer(i64::MAX),
+        Value::Bytes(vec![0]),
+        Value::Float(FiniteFloat::new(-2.0).unwrap()),
+    ] {
+        for max_document_bytes in [1, 23, 100] {
+            let limits = Limits {
+                max_document_bytes,
+                ..Limits::default()
+            };
+            assert_eq!(
+                JsonDocument::encoded_len(&value, &limits),
+                JsonDocument::from_value(&value, &limits).map(|v| v.as_bytes().len())
+            );
+        }
+    }
+}
+
+#[test]
 fn pointer_escape_errors_use_absolute_utf8_byte_offsets() {
     let limits = Limits::default();
     assert_eq!(

@@ -9,7 +9,7 @@ mod limits;
 mod value;
 
 pub use decode::decode;
-pub use encode::encode;
+pub use encode::{encode, encoded_len};
 pub use error::{Error, ErrorKind, LimitKind};
 pub use limits::Limits;
 pub use value::{FiniteFloat, Map, Value};

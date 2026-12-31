@@ -297,9 +297,9 @@ impl<'a> Session<'a> {
             DeclKind::Task(_) | DeclKind::Graph(_) => {
                 let id = self.scope_decl(module, &d.name)?;
                 let doc = self.document("compiler.validation", id)?;
-                let out =
-                    self.compiler
-                        .compile_checked(doc, self.catalogs, Some(&mut self.analysis))?;
+                let out = self
+                    .compiler
+                    .compile_lowered(doc, self.catalogs, &mut self.analysis)?;
                 self.collect_diagnostics(out.diagnostics)
             },
         }
@@ -461,7 +461,7 @@ impl<'a> Session<'a> {
         let doc = self.document(&graphs[0].name, root)?;
         let mut success = self
             .compiler
-            .compile_checked(doc, self.catalogs, Some(&mut self.analysis))
+            .compile_lowered(doc, self.catalogs, &mut self.analysis)
             .map_err(|e| self.source_error(e))?;
         for d in &mut success.diagnostics {
             self.remap_diagnostic(d);

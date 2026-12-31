@@ -21,20 +21,38 @@ use cbor2::core::{Encoder as HeaderEncoder, Header, simple};
 /// ```
 pub fn encode(value: &Value, limits: &Limits) -> Result<Vec<u8>, Error> {
     limits.validate()?;
-    let mut encoder = Encoder {
+    let mut encoder = Encoder::<true> {
         output: Vec::new(),
+        size: 0,
         limits,
     };
     encoder.value(value, 0)?;
     Ok(encoder.output)
 }
 
-struct Encoder<'a> {
+/// Counts exactly the bytes that the canonical encoder would emit. Uses the
+/// same header, depth, key and width rules without allocating output.
+///
+/// # Errors
+/// Returns the same configuration and limit errors as [`encode`].
+pub fn encoded_len(value: &Value, limits: &Limits) -> Result<usize, Error> {
+    limits.validate()?;
+    let mut encoder = Encoder::<false> {
+        output: Vec::new(),
+        size: 0,
+        limits,
+    };
+    encoder.value(value, 0)?;
+    Ok(encoder.size)
+}
+
+struct Encoder<'a, const EMIT: bool> {
     output: Vec<u8>,
+    size: usize,
     limits: &'a Limits,
 }
 
-impl Encoder<'_> {
+impl<const EMIT: bool> Encoder<'_, EMIT> {
     fn value(&mut self, value: &Value, depth: usize) -> Result<(), Error> {
         check(depth, self.limits.max_depth, LimitKind::Depth)?;
         match value {
@@ -119,9 +137,13 @@ impl Encoder<'_> {
 
     fn append(&mut self, parts: &[&[u8]]) -> Result<(), Error> {
         let maximum = self.limits.max_document_bytes;
-        let mut needed = self.output.len();
+        let mut needed = self.size;
         for part in parts {
             needed = add(needed, part.len(), maximum, LimitKind::DocumentBytes)?;
+        }
+        if !EMIT {
+            self.size = needed;
+            return Ok(());
         }
         if needed > self.output.capacity() {
             // Amortized growth, with every requested capacity bounded by the
@@ -134,6 +156,7 @@ impl Encoder<'_> {
         for part in parts {
             self.output.extend_from_slice(part);
         }
+        self.size = needed;
         Ok(())
     }
 }
@@ -185,11 +208,43 @@ mod tests {
             max_document_bytes: 2,
             ..Limits::default()
         };
-        let mut encoder = Encoder {
+        let mut encoder = Encoder::<true> {
             output: Vec::new(),
+            size: 0,
             limits: &limits,
         };
         assert!(encoder.string(b"abc", true).is_err());
         assert_eq!(encoder.output.capacity(), 0);
+    }
+
+    #[test]
+    fn count_matches_real_encoding_at_size_and_depth_boundaries() {
+        let value = Value::Map(
+            Map::try_from_entries(vec![(
+                "π".into(),
+                Value::Array(vec![
+                    Value::Text("x".repeat(24)),
+                    Value::Bytes(vec![1; 256]),
+                    Value::Integer(i64::MIN),
+                    Value::Float(crate::cbor::FiniteFloat::new(1.5).unwrap()),
+                    Value::Bool(true),
+                    Value::Null,
+                ]),
+            )])
+            .unwrap(),
+        );
+        let n = encode(&value, &Limits::default()).unwrap().len();
+        for max_depth in [1, 2, 3] {
+            for max_document_bytes in [n - 1, n, n + 1] {
+                let limits = Limits {
+                    max_document_bytes,
+                    max_depth,
+                };
+                assert_eq!(
+                    encoded_len(&value, &limits),
+                    encode(&value, &limits).map(|b| b.len())
+                );
+            }
+        }
     }
 }

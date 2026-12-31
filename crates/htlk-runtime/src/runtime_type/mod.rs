@@ -209,10 +209,15 @@ fn matches_json(value: &Value, meter: &mut EvaluationMeter<'_>) -> Result<bool, 
         meter.charge(bytes as u64)?;
         return Ok(true);
     }
-    let Some(document) = json_value(value, meter)? else {
-        return Ok(false);
+    inspect_collections(value, meter)?;
+    let bytes = match JsonDocument::encoded_len(value, meter.program_limits()) {
+        Ok(bytes) => bytes,
+        Err(JsonError::UnsafeNumber | JsonError::UnsupportedValue) => return Ok(false),
+        Err(JsonError::Codec(e)) => return Err(e.into()),
+        Err(JsonError::LimitExceeded { .. }) => return Err(Error::Limit("JSON value")),
+        Err(_) => return Err(Error::OperandType),
     };
-    let bytes = document.as_bytes().len();
+    meter.charge(bytes as u64)?;
     if bytes <= 64 * 1024 {
         with_checks(|cache| {
             // Large state and small operands alternate during a guard.

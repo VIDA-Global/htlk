@@ -279,23 +279,27 @@ impl Compiler {
         document: CanonicalDocument,
         catalogs: &MCPCatalogInputs,
     ) -> Result<CompilationSuccess> {
-        self.compile_checked(document, catalogs, None)
-    }
-
-    pub(crate) fn compile_checked(
-        &self,
-        document: CanonicalDocument,
-        catalogs: &MCPCatalogInputs,
-        session: Option<&mut AnalysisSession>,
-    ) -> Result<CompilationSuccess> {
         let l = &self.config.limits;
         catalogs.check_limits(l)?;
         document
             .to_value(l)
             .map_err(crate::diagnostic::serialization)?;
-        let f = document.fields();
-        self.admit(f, catalogs)?;
-        self.compile_admitted(document, session)
+        self.admit(document.fields(), catalogs)?;
+        self.compile_admitted(document, None)
+    }
+
+    // Only for Session::document, which just constructed and bounded the
+    // canonical representation under this compiler's own limits. External
+    // documents always enter through compile_document above.
+    pub(crate) fn compile_lowered(
+        &self,
+        document: CanonicalDocument,
+        catalogs: &MCPCatalogInputs,
+        session: &mut AnalysisSession,
+    ) -> Result<CompilationSuccess> {
+        catalogs.check_limits(&self.config.limits)?;
+        self.admit(document.fields(), catalogs)?;
+        self.compile_admitted(document, Some(session))
     }
 
     fn compile_admitted(

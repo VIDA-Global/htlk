@@ -13,6 +13,24 @@ fn ty(kind: K) -> T {
 }
 
 #[test]
+fn composite_sizes_remain_exact_after_reuse_and_eviction() {
+    let limits = Limits::default();
+    let mut sizes = SignatureSizes::default();
+    for n in (0..12).chain(0..12) {
+        let port = Port::new(T::builtin(P::String), true);
+        let record = ty(K::Record(vec![("x".repeat(n + 1), port)]));
+        let expected = record
+            .encode(TypeContext::Signature, &limits)
+            .unwrap()
+            .len();
+        for _ in 0..2 {
+            assert_eq!(sizes.measure(&record, &limits).unwrap(), expected);
+        }
+        assert!(sizes.recent.len() <= 8);
+    }
+}
+
+#[test]
 fn field_lookup_accounts_for_utf8_keys_and_tree_height_before_returning_a_port() {
     let env = ExpressionTypeEnvironment::default();
     let port = Port::new(T::builtin(P::String), true);

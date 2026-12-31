@@ -29,7 +29,7 @@ impl Runtime {
         let view = self.inspect_node(context, run, invocation).await?;
         let fingerprint = view.origin_executable;
         self.policy
-            .authorize(context, crate::Authorization::InspectGraph { fingerprint })?;
+            .authorize(context, Authorization::InspectGraph { fingerprint })?;
         // Read the current management registration even with a pinned execution
         // copy. Only the decode of byte-identical envelopes can be shared.
         let bytes = self.registrations()?.graph_bytes(fingerprint).await?;

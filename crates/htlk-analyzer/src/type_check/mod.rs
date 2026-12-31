@@ -499,21 +499,36 @@ enum OperationConstraint {
     Length(Vec<usize>, T),
 }
 
-// Repeated inference of the same built-in type must pay its full wire
+// Repeated inference of the same type must pay its full wire
 // size each time. Within an immutable limits context we can measure it once.
 #[derive(Default)]
-struct SignatureSizes(BTreeMap<&'static str, usize>);
+struct SignatureSizes {
+    builtins: BTreeMap<&'static str, usize>,
+    recent: Vec<(T, usize)>,
+}
 
 impl SignatureSizes {
     fn measure(&mut self, ty: &T, limits: &Limits) -> Result<usize, ExpressionTypeError> {
         let K::Builtin(kind) = ty.kind() else {
-            return Ok(ty.encode(TypeContext::Signature, limits)?.len());
+            if let Some((_, size)) = self.recent.iter().rev().find(|(prior, _)| prior == ty) {
+                return Ok(*size);
+            }
+            let size = ty.encode(TypeContext::Signature, limits)?.len();
+            // Bound both linear search and retained type trees. Larger types
+            // use the ordinary encoder without retaining a duplicate.
+            if size <= 1024 {
+                if self.recent.len() == 8 {
+                    self.recent.remove(0);
+                }
+                self.recent.push((ty.clone(), size));
+            }
+            return Ok(size);
         };
-        if let Some(&size) = self.0.get(kind.as_str()) {
+        if let Some(&size) = self.builtins.get(kind.as_str()) {
             return Ok(size);
         }
         let size = ty.encode(TypeContext::Signature, limits)?.len();
-        self.0.insert(kind.as_str(), size);
+        self.builtins.insert(kind.as_str(), size);
         Ok(size)
     }
 }

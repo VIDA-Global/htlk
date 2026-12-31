@@ -73,6 +73,15 @@ impl JsonDocument {
         Self::decode(&bytes, limits)
     }
 
+    /// Validates a native value and measures its canonical JSON representation.
+    /// Use [`Self::from_value`] when the normalized value itself is required.
+    ///
+    /// # Errors
+    /// Rejects unsupported values, unsafe numbers and resource failures.
+    pub fn encoded_len(value: &Value, limits: &Limits) -> Result<usize, JsonError> {
+        Ok(encode_json(value, limits)?.len())
+    }
+
     /// Borrows exact canonical JSON bytes.
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes

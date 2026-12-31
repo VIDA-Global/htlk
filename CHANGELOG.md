@@ -8,6 +8,11 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- `cbor::encoded_len` and `JsonDocument::encoded_len` measure canonical
+  representations for evaluation accounting without building a throwaway CBOR
+  output or parsing JSON solely to discard it. Lowering shares immutable tables
+  and reuses bounded type sizes without reducing work or byte charges.
+
 - `Runtime::inspect_mcp_binding` resolves a single invocation's historical binding
   under current node and graph permissions. Split runtimes can reuse local
   verification for an identical management envelope while pinning it durably

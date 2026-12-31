@@ -503,9 +503,9 @@ impl<'a> EvaluationMeter<'a> {
     }
 
     pub(crate) fn inspect(&mut self, value: &Value) -> Result<usize, EvaluationError> {
-        // The codec enforces max_value_bytes during encoding, before allocation
-        // can exceed the per-value allowance.
-        let size = htlk_cbor::encode(value, &self.codec)?.len();
+        // Count with the canonical encoder. Never allocate a second copy just
+        // to charge the full value on every visit.
+        let size = htlk_cbor::encoded_len(value, &self.codec)?;
         self.usage.value_bytes = self
             .usage
             .value_bytes

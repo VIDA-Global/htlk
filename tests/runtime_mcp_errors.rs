@@ -29,7 +29,9 @@ impl RuntimePolicy for Policy {
         context: &HostContext,
         action: Authorization<'_>,
     ) -> Result<(), RuntimeFailure> {
-        if context.principal() == "node-only" && matches!(action, Authorization::InspectGraph { .. }) {
+        if context.principal() == "node-only"
+            && matches!(action, Authorization::InspectGraph { .. })
+        {
             return Err(RuntimeFailure::new(FailureCode::Policy));
         }
         if context.principal() == "viewer"

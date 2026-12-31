@@ -7,7 +7,7 @@ use crate::{
     EnvelopeError, ExecutableEnvelope, ExecutionProfile, GraphRecordError, Identifier,
     JsonDocument, JsonError, Library, McpBinding, MetadataError, PromptTemplate, Scope, TypeError,
 };
-use std::{collections::BTreeMap, fmt};
+use std::{collections::BTreeMap, fmt, sync::Arc};
 
 /// Authored canonical tables. Keys assert record identities and are never rekeyed.
 #[derive(Clone, Debug, PartialEq)]
@@ -54,7 +54,8 @@ impl DocumentFields {
 /// are checked by the analyzer and runtime, rather than by this model.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CanonicalDocument {
-    fields: Box<DocumentFields>,
+    // Compiler diagnostics and analysis retain the same immutable tables.
+    fields: Arc<DocumentFields>,
 }
 
 impl CanonicalDocument {
@@ -64,7 +65,7 @@ impl CanonicalDocument {
     /// # Errors
     /// Returns malformed representation, identity, or resource failures.
     pub fn new(fields: DocumentFields, limits: &Limits) -> Result<Self, DocumentError> {
-        let result = Self { fields: Box::new(fields) };
+        let result = Self { fields: Arc::new(fields) };
         result.to_value(limits)?;
         result.validate_keys(limits)?;
         Ok(result)
