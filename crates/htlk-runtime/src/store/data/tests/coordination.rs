@@ -27,7 +27,13 @@ async fn routing_requires_an_exact_scope_and_never_reassigns_a_retry() {
     request.method = "start_run".into();
     assert_eq!(data.assign(&request, "").await, Err(StoreError::Invalid));
     assert_eq!(lookup().await.unwrap(), None);
+    let before = data.write_metrics();
     data.assign(&request, &owner).await.unwrap();
+    let assigned = data.write_metrics();
+    assert_eq!(assigned.operations, before.operations + 1);
+    assert_eq!(assigned.rows, before.rows + 1);
+    data.assign(&request, &owner).await.unwrap();
+    assert_eq!(data.write_metrics(), assigned);
     request.digest = Digest::from_bytes([2; 32]);
     assert_eq!(
         data.assign(&request, &"b".repeat(32)).await,

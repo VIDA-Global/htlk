@@ -60,6 +60,66 @@ async fn cold_inputs_and_existing_guards_stop_a_private_slice_before_another_com
 }
 
 #[actix::test]
+async fn selected_inputs_consume_the_draft_budget_and_recheck_integrity_on_reuse() {
+    let (runtime, context, lease, _) = waiting_run().await;
+    let id = crate::execution::control::all(&runtime, &lease, RecordFamily::Artifact)
+        .await
+        .unwrap()[0]
+        .key
+        .id
+        .parse()
+        .unwrap();
+    let value = selected_value(&runtime, &context, id).await.unwrap();
+    let root = runtime
+        .store
+        .run_header(lease.run_id())
+        .await
+        .unwrap()
+        .root_scope;
+    let limits = &runtime.config.limits;
+    let mut draft = PureDraft {
+        root: Some(root),
+        max_bytes: 65536,
+        ..Default::default()
+    };
+    draft.retain_input(&value, limits);
+    let charged = draft.bytes;
+    assert!(charged >= cbor::encode(&value.value, limits).unwrap().len());
+    assert!(draft.charge(65537 - charged).is_err());
+    for (root, budget) in [(None, 65536), (Some(root), charged - 1)] {
+        let mut small = PureDraft {
+            root,
+            max_bytes: budget,
+            ..Default::default()
+        };
+        small.retain_input(&value, limits);
+        assert_eq!(small.bytes, 0);
+        assert!(small.inputs.is_empty());
+    }
+    let mut exact = PureDraft {
+        root: Some(root),
+        max_bytes: charged,
+        ..Default::default()
+    };
+    exact.retain_input(&value, limits);
+    runtime.store.clone().close().await.unwrap();
+    PURE_DRAFT
+        .scope(exact.into(), async {
+            assert_eq!(
+                selected_value(&runtime, &context, id).await.unwrap().value,
+                value.value
+            );
+            PURE_DRAFT.with(|d| d.borrow_mut().inputs.get_mut(&id).unwrap().1.clear());
+            assert!(
+                selected(&runtime.artifact_reader(), &context, id)
+                    .unwrap()
+                    .is_err()
+            );
+        })
+        .await;
+}
+
+#[actix::test]
 async fn expired_scope_and_unaffordable_guard_index_leave_the_run_unchanged() {
     let (mut runtime, _, lease, _) = waiting_run().await;
     let scope = root_state(&runtime, &lease).await;
