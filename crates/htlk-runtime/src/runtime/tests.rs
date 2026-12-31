@@ -80,6 +80,7 @@ fn public_failure_codes_distinguish_inference_capacity_and_document_integrity() 
 
 // The execution fixtures build fully admitted native graphs. Expose the
 // post-pin hint to those fixtures without adding a production setter.
+#[cfg(feature = "sqlite")]
 impl Runtime {
     pub(crate) fn remember_for_inspection(
         &self,

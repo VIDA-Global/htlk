@@ -24,7 +24,7 @@ pub(crate) struct RecoveryChecks {
 }
 
 impl RecoveryChecks {
-    #[cfg(test)]
+    #[cfg(all(test, feature = "sqlite"))]
     pub(crate) fn verified_count(&self) -> usize {
         self.verified.len()
     }

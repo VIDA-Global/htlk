@@ -926,10 +926,11 @@ fn sqlite_value(value: Value) -> rusqlite::types::Value {
 fn execution_plans_survive_record_family_changes() {
     let db = Connection::open(":memory:").unwrap();
     db.stable_execution_plans().unwrap();
-    let inner = match &db {
-        Connection::Sqlite(db) => db,
-        #[cfg(feature = "postgres")]
-        Connection::Postgres(_) => unreachable!(),
+    #[cfg(not(feature = "postgres"))]
+    let Connection::Sqlite(inner) = &db;
+    #[cfg(feature = "postgres")]
+    let Connection::Sqlite(inner) = &db else {
+        unreachable!()
     };
     inner.execute_batch(super::SCHEMA).unwrap();
     inner.execute_batch(super::ARTIFACT_SCHEMA).unwrap();
