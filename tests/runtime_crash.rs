@@ -12,7 +12,7 @@ use htlk::{
         failure::{FailureCode, RuntimeFailure},
         mcp::{McpEndpoint, NativeMcpAdapter},
         records::RunStatus,
-        store::{RecordFamily, StoreConfig},
+        store::{DataStore, ExecutionStore, RecordFamily, Store, StoreConfig},
         *,
     },
 };
@@ -28,7 +28,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use support::store::TestStore as SqliteStore;
+use support::store::TestStore;
 
 struct Worker(Child);
 
@@ -101,6 +101,53 @@ fn source(mode: &str) -> String {
     }
 }
 
+async fn worker_storage(path: &Path) -> (Store, Option<DataStore>) {
+    let data = match std::env::var("HTLK_CRASH_PROFILE").unwrap().as_str() {
+        "combined" => {
+            return (
+                TestStore::open(path, Default::default())
+                    .await
+                    .unwrap()
+                    .into(),
+                None,
+            );
+        },
+        "sqlite" => DataStore::open_sqlite(path.with_file_name("data.sqlite"), Default::default())
+            .await
+            .unwrap(),
+        #[cfg(feature = "postgres")]
+        "postgres" => {
+            let mut settings =
+                store::PostgresConfig::new(std::env::var("HTLK_TEST_POSTGRES_URL").unwrap());
+            settings.schema = format!("htlk_crash_split_{}", std::process::id());
+            DataStore::initialize_postgres(settings, Default::default())
+                .await
+                .unwrap()
+        },
+        other => panic!("unknown profile {other}"),
+    };
+    let local = ExecutionStore::initialize(path, Default::default(), &data)
+        .await
+        .unwrap();
+    (local.into(), Some(data))
+}
+
+async fn recovery_storage(path: &Path, profile: &str) -> Store {
+    if profile == "combined" {
+        return TestStore::open(path, StoreConfig::default())
+            .await
+            .unwrap()
+            .into();
+    }
+    #[cfg(feature = "sqlite")]
+    return ExecutionStore::open(path, Default::default())
+        .await
+        .unwrap()
+        .into();
+    #[cfg(not(feature = "sqlite"))]
+    unreachable!()
+}
+
 #[test]
 fn subprocess_worker() {
     let Some(path) = std::env::var_os("HTLK_CRASH_DATABASE") else {
@@ -114,9 +161,7 @@ fn subprocess_worker() {
         let graph = compiler
             .compile_source(&source(&mode), &e2e::catalogs("streamable_http"))
             .unwrap();
-        let store = SqliteStore::open(path, StoreConfig::default())
-            .await
-            .unwrap();
+        let (store, data) = worker_storage(Path::new(&path)).await;
         let adapter = NativeMcpAdapter::new(
             BTreeMap::from([(
                 "test".into(),
@@ -128,16 +173,18 @@ fn subprocess_worker() {
             5000,
         )
         .unwrap();
-        let runtime = Arc::new(
-            Runtime::new(
-                store,
-                Arc::new(registry),
-                Arc::new(e2e::Policy),
-                RuntimeConfig::default(),
-            )
-            .unwrap()
-            .with_mcp(Arc::new(adapter)),
-        );
+        let service = Runtime::new(
+            store,
+            Arc::new(registry),
+            Arc::new(e2e::Policy),
+            RuntimeConfig::default(),
+        )
+        .unwrap()
+        .with_mcp(Arc::new(adapter));
+        let runtime = Arc::new(match data {
+            Some(data) => service.with_data_store(data).unwrap(),
+            None => service,
+        });
         runtime
             .register_graph(&e2e::caller(), &graph.executable_bytes, &[])
             .await
@@ -146,6 +193,11 @@ fn subprocess_worker() {
             runtime.clone(),
             ExecutionConfig {
                 lease_ms: support::store::lease_ms(100),
+                pure_batch_steps: if std::env::var("HTLK_CRASH_PROFILE").unwrap() == "combined" {
+                    1
+                } else {
+                    8
+                },
                 poll_interval: Duration::from_millis(2),
                 ..Default::default()
             },
@@ -203,7 +255,7 @@ fn subprocess_worker() {
     });
 }
 
-fn launch(path: &Path, marker: &Path, mode: &str, peer: &e2e::Peer) -> Worker {
+fn launch(path: &Path, marker: &Path, mode: &str, peer: &e2e::Peer, profile: &str) -> Worker {
     let McpEndpoint::Http { url, .. } = &peer.endpoint else {
         unreachable!()
     };
@@ -218,6 +270,7 @@ fn launch(path: &Path, marker: &Path, mode: &str, peer: &e2e::Peer) -> Worker {
             .env("HTLK_CRASH_DATABASE", path)
             .env("HTLK_CRASH_MARKER", marker)
             .env("HTLK_CRASH_MODE", mode)
+            .env("HTLK_CRASH_PROFILE", profile)
             .env("HTLK_CRASH_URL", url)
             .stdout(Stdio::null())
             .stderr(Stdio::inherit())
@@ -228,15 +281,27 @@ fn launch(path: &Path, marker: &Path, mode: &str, peer: &e2e::Peer) -> Worker {
 
 #[test]
 fn killed_workers_resume_real_response_intent_wait_and_loop_checkpoints_without_redispatch() {
+    recover("combined");
+}
+
+#[cfg(feature = "sqlite")]
+#[test]
+fn split_workers_recover_all_checkpoints_without_management_or_redispatch() {
+    recover("sqlite");
+    #[cfg(feature = "postgres")]
+    recover("postgres");
+}
+
+fn recover(profile: &str) {
     actix::System::new().block_on(async {
         for mode in ["response","intent","wait","loop"]{
             let directory=e2e::TempDir::new();let path=directory.path().join("runtime.sqlite");let marker=directory.path().join("postcondition-ready");let peer=e2e::Peer::new("http",if mode=="intent"{"hold"}else{"success"});
-            let mut worker=launch(&path,&marker,mode,&peer);
+            let mut worker=launch(&path,&marker,mode,&peer,profile);
             let deadline=Instant::now()+Duration::from_secs(30);
             // Open only after the worker has initialized the database, so the
             // parent never wins concurrent schema initialization by accident.
             while !marker.with_extension("started").exists(){assert!(worker.0.try_wait().unwrap().is_none(),"worker exited during startup");assert!(Instant::now()<deadline);actix::clock::sleep(Duration::from_millis(2)).await;}
-            let store=SqliteStore::open(&path,StoreConfig::default()).await.unwrap();
+            let store=recovery_storage(&path,profile).await;
             let run=loop{
                 assert!(worker.0.try_wait().unwrap().is_none(),"{mode} worker exited before checkpoint");assert!(Instant::now()<deadline,"{mode} checkpoint not reached; requests={:?}",peer.requests());
                 let runs=store.running_runs(None,10).await.unwrap();

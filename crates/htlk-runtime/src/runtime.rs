@@ -648,6 +648,19 @@ impl Runtime {
         self.verify_graph(fingerprint, &bytes)
     }
 
+    pub(crate) async fn pin_start(
+        &self,
+        fingerprint: Digest,
+    ) -> Result<Arc<VerifiedExecutable<'static>>, RuntimeError> {
+        // A new start still has to commit its management assignment. An
+        // extension has no such step, so it always calls pin directly.
+        self.registrations()?;
+        if let Some(graph) = self.cached(fingerprint)? {
+            return Ok(graph);
+        }
+        self.pin(fingerprint).await
+    }
+
     pub(crate) async fn pin(
         &self,
         fingerprint: Digest,
@@ -655,9 +668,6 @@ impl Runtime {
         let registry = self.registrations()?;
         if self.store.binding.is_none() {
             return self.admitted(fingerprint).await;
-        }
-        if let Some(graph) = self.cached(fingerprint)? {
-            return Ok(graph);
         }
         let bytes = registry
             .graph_bytes(fingerprint)

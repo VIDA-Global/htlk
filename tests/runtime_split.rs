@@ -6,10 +6,13 @@
 )]
 #[path = "support/e2e.rs"]
 mod e2e;
+#[path = "runtime_split/extension.rs"]
+mod extension;
 mod support;
 use htlk::runtime::{
-    NativeRegistry, Runtime, RuntimeConfig,
+    NativeRegistry, RunStartRequest, Runtime, RuntimeConfig,
     execution::ExecutionEngine,
+    failure::FailureCode,
     store::{DataStore, ExecutionStore, Store, StoreError},
 };
 use htlk_executable::cbor::Value;
@@ -117,19 +120,38 @@ async fn sqlite_registration_is_shared_and_cold_recovery_is_local() {
 #[actix::test]
 async fn competing_runtimes_route_exact_retries_to_one_receipt() {
     let root = Root::new("race");
+    race(&root, root.data("shared").await, root.data("shared").await).await;
+}
+
+#[cfg(feature = "postgres")]
+#[actix::test]
+async fn postgres_connections_agree_on_one_stable_owner() {
+    let root = Root::new("pg-race");
+    let mut settings =
+        htlk::runtime::store::PostgresConfig::new(std::env::var("HTLK_TEST_POSTGRES_URL").unwrap());
+    settings.schema = format!("htlk_race_{}", std::process::id());
+    let data = DataStore::initialize_postgres(settings.clone(), Default::default())
+        .await
+        .unwrap();
+    let peer = DataStore::open_postgres(settings, Default::default())
+        .await
+        .unwrap();
+    race(&root, data, peer).await;
+}
+
+async fn race(root: &Root, data: DataStore, peer: DataStore) {
     let (compiler, registry) = support::native_compiler();
     let registry = Arc::new(registry);
     let graph = compiler
         .compile_source(SOURCE, &support::catalogs())
         .unwrap();
-    let data = root.data("shared").await;
     let first = root.local("first", &data).await;
     let second = root.local("second", &data).await;
     let left = runtime(&first, &registry)
         .with_data_store(data.clone())
         .unwrap();
     let right = runtime(&second, &registry)
-        .with_data_store(root.data("shared").await)
+        .with_data_store(peer.clone())
         .unwrap();
     let caller = e2e::caller();
     left.register_graph(&caller, &graph.executable_bytes, &[])
@@ -138,6 +160,13 @@ async fn competing_runtimes_route_exact_retries_to_one_receipt() {
     let input = Default::default();
     let fp = graph.fingerprint;
     let key = "request\0one";
+    let request = RunStartRequest {
+        context: &caller,
+        fingerprint: fp,
+        inputs: &input,
+        idempotency_key: key,
+        limits: None,
+    };
     assert_eq!(data.start_owner(&caller, fp, key).await.unwrap(), None);
     let (a, b) = tokio::join!(
         left.start_run(&caller, fp, &input, key, None),
@@ -148,7 +177,7 @@ async fn competing_runtimes_route_exact_retries_to_one_receipt() {
         (Err(e), Ok(run)) => (&right, &first, &second, run, e),
         other => panic!("expected a single admission: {other:?}"),
     };
-    assert_eq!(error.code(), htlk::runtime::failure::FailureCode::Fenced);
+    assert_eq!(error.code(), FailureCode::Fenced);
     assert_eq!(
         data.start_owner(&caller, fp, key).await.unwrap().as_deref(),
         Some(file.owner())
@@ -164,16 +193,161 @@ async fn competing_runtimes_route_exact_retries_to_one_receipt() {
             .unwrap()
             .is_empty()
     );
-    assert_eq!(
-        winner
-            .start_run(&caller, fp, &input, key, None)
-            .await
-            .unwrap(),
-        run
-    );
+    check_retry(winner, request, run).await;
+    let interrupted = RunStartRequest {
+        idempotency_key: "interrupted",
+        ..request
+    };
+    rejected_start(&data, interrupted, &left, &right, first.owner()).await;
+    peer.close().await.unwrap();
     first.close().await.unwrap();
     second.close().await.unwrap();
     data.close().await.unwrap();
+}
+
+async fn check_retry(
+    winner: &Runtime,
+    request: RunStartRequest<'_>,
+    run: htlk::runtime::RunStarted,
+) {
+    let RunStartRequest {
+        context,
+        fingerprint,
+        inputs,
+        idempotency_key,
+        ..
+    } = request;
+    let start = |limits| winner.start_run(context, fingerprint, inputs, idempotency_key, limits);
+    assert_eq!(start(None).await.unwrap(), run);
+    let changed = htlk_executable::ExecutionLimits::new()
+        .with_timeout_ms(100)
+        .unwrap();
+    assert_eq!(
+        start(Some(&changed)).await.unwrap_err().code(),
+        FailureCode::IdempotencyConflict
+    );
+}
+
+async fn rejected_start(
+    data: &DataStore,
+    request: RunStartRequest<'_>,
+    left: &Runtime,
+    right: &Runtime,
+    owner: &str,
+) {
+    // The assignment commits before the local transaction samples the clock.
+    assert_eq!(
+        left.start_run_not_after(request, 0)
+            .await
+            .unwrap_err()
+            .code(),
+        FailureCode::Timeout
+    );
+    assert_eq!(
+        left.reconcile_run_start(request, Some(0)).await.unwrap(),
+        None
+    );
+    assert_eq!(
+        data.start_owner(
+            request.context,
+            request.fingerprint,
+            request.idempotency_key
+        )
+        .await
+        .unwrap()
+        .as_deref(),
+        Some(owner)
+    );
+    assert_eq!(
+        right
+            .start_run_not_after(request, i64::MAX)
+            .await
+            .unwrap_err()
+            .code(),
+        FailureCode::Fenced
+    );
+    let accepted = left.start_run_not_after(request, i64::MAX).await.unwrap();
+    assert_eq!(
+        left.reconcile_run_start(request, Some(i64::MAX))
+            .await
+            .unwrap(),
+        Some(accepted)
+    );
+}
+
+#[actix::test]
+async fn management_cannot_supply_a_pin_too_large_to_reopen_locally() {
+    let root = Root::new("limit");
+    let data = root.data("data").await;
+    let (compiler, registry) = support::native_compiler();
+    let graph = compiler
+        .compile_source(SOURCE, &support::catalogs())
+        .unwrap();
+    let mut config = htlk::runtime::store::StoreConfig::default();
+    config.limits.max_document_bytes = graph.executable_bytes.len() - 1;
+    let local = ExecutionStore::initialize(root.0.join("small"), config, &data)
+        .await
+        .unwrap();
+    let host = runtime(&local, &Arc::new(registry))
+        .with_data_store(data.clone())
+        .unwrap();
+    let caller = e2e::caller();
+    host.register_graph(&caller, &graph.executable_bytes, &[])
+        .await
+        .unwrap();
+    let result = host
+        .start_run(
+            &caller,
+            graph.fingerprint,
+            &Default::default(),
+            "large",
+            None,
+        )
+        .await;
+    assert_eq!(result.unwrap_err().code(), FailureCode::Budget);
+    assert_eq!(
+        data.start_owner(&caller, graph.fingerprint, "large")
+            .await
+            .unwrap(),
+        None
+    );
+    assert_eq!(local.inspection_position().await.unwrap().number(), 0);
+    local.close().await.unwrap();
+    data.close().await.unwrap();
+}
+
+#[actix::test]
+async fn warm_graph_cannot_admit_new_work_during_management_outage() {
+    let root = Root::new("warm");
+    let data = root.data("data").await;
+    let local = root.local("owner", &data).await;
+    let (compiler, registry) = support::native_compiler();
+    let graph = compiler
+        .compile_source(SOURCE, &support::catalogs())
+        .unwrap();
+    let runtime = Runtime::new(
+        local.clone(),
+        Arc::new(registry),
+        Arc::new(e2e::Policy),
+        Default::default(),
+    )
+    .unwrap()
+    .with_data_store(data.clone())
+    .unwrap();
+    let caller = e2e::caller();
+    runtime
+        .register_graph(&caller, &graph.executable_bytes, &[])
+        .await
+        .unwrap();
+    let input = Default::default();
+    let start = |key| runtime.start_run(&caller, graph.fingerprint, &input, key, None);
+    let accepted = start("original").await.unwrap();
+    let before = local.inspection_position().await.unwrap();
+    data.close().await.unwrap();
+    assert_eq!(start("original").await.unwrap(), accepted);
+    assert!(start("second").await.is_err());
+    assert_eq!(local.inspection_position().await.unwrap(), before);
+    local.close().await.unwrap();
 }
 
 #[cfg(feature = "postgres")]
@@ -201,9 +375,10 @@ async fn cold_recovery(root: &Root, data: DataStore) -> ExecutionStore {
         .unwrap();
     let publisher = root.local("publisher", &data).await;
     let caller = e2e::caller();
-    runtime(&publisher, &registry)
+    let editor = runtime(&publisher, &registry)
         .with_data_store(data.clone())
-        .unwrap()
+        .unwrap();
+    editor
         .register_graph(&caller, &graph.executable_bytes, &[])
         .await
         .unwrap();
@@ -213,6 +388,7 @@ async fn cold_recovery(root: &Root, data: DataStore) -> ExecutionStore {
     let online = runtime(&local, &registry)
         .with_data_store(data.clone())
         .unwrap();
+    shared_evidence(&editor, &online, graph.fingerprint).await;
     let run = online
         .start_run(&caller, graph.fingerprint, &Default::default(), "key", None)
         .await
@@ -231,21 +407,32 @@ async fn cold_recovery(root: &Root, data: DataStore) -> ExecutionStore {
     data.close().await.unwrap();
     local.close().await.unwrap();
     drop(online);
+    recover_local(root, &registry, owner, run, graph.fingerprint).await
+}
+
+async fn recover_local(
+    root: &Root,
+    registry: &Arc<NativeRegistry>,
+    owner: String,
+    run: htlk::runtime::RunStarted,
+    fp: htlk_executable::digest::Digest,
+) -> ExecutionStore {
+    let caller = e2e::caller();
     let file = ExecutionStore::open(root.0.join("executor"), Default::default())
         .await
         .unwrap();
     assert_eq!(file.owner(), owner);
-    let offline = Arc::new(runtime(&file, &registry));
+    let offline = Arc::new(runtime(&file, registry));
     assert_eq!(
         offline
-            .start_run(&caller, graph.fingerprint, &Default::default(), "key", None)
+            .start_run(&caller, fp, &Default::default(), "key", None)
             .await
             .unwrap(),
         run
     );
     assert!(
         offline
-            .start_run(&caller, graph.fingerprint, &Default::default(), "new", None)
+            .start_run(&caller, fp, &Default::default(), "new", None)
             .await
             .is_err()
     );
@@ -264,6 +451,33 @@ async fn cold_recovery(root: &Root, data: DataStore) -> ExecutionStore {
     engine.shutdown_and_confirm().await;
     e2e::assert_replay(&file, &run.run_id).await;
     file
+}
+
+async fn shared_evidence(editor: &Runtime, reader: &Runtime, fp: htlk_executable::digest::Digest) {
+    use htlk::runtime::source::{SourceEntry, SourceOrigin, SourceSidecar};
+    let sidecar = SourceSidecar {
+        provenance: htlk_executable::digest::hash_bytes(SOURCE.as_bytes()),
+        entries: vec![SourceEntry {
+            canonical_path: htlk_executable::JsonPointer::new("/scopes", &Default::default())
+                .unwrap(),
+            origin: SourceOrigin::Synthetic {
+                reason: "generated test scope".into(),
+            },
+            span: None,
+            declaration_name: None,
+            description: None,
+        }],
+    };
+    let caller = e2e::caller();
+    let id = editor.attach_source(&caller, fp, &sidecar).await.unwrap();
+    let sources = reader
+        .inspect_sources(&caller, fp, None, 8)
+        .await
+        .unwrap()
+        .sources;
+    assert_eq!(sources.len(), 1);
+    assert_eq!(sources[0].id, id);
+    assert_eq!(sources[0].sidecar, sidecar);
 }
 
 async fn verify_reporting(file: &ExecutionStore, data: DataStore) {

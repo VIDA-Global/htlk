@@ -19,7 +19,7 @@ use htlk_executable::{
     digest::Digest,
 };
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
-use support::store::TestStore as SqliteStore;
+use support::store::{TestStore as SqliteStore, io_budget_ms};
 
 struct Policy;
 
@@ -59,7 +59,7 @@ impl RuntimePolicy for Policy {
 fn url_required_error_is_inspectable_after_shutdown_without_an_adapter_or_recall() {
     actix::System::new().block_on(async {
         let limits = Limits::default();
-        let (compiler, registry) = support::native_compiler_with_timeouts(10000, 1000);
+        let (compiler, registry) = support::native_compiler_with_timeouts(io_budget_ms(10000), io_budget_ms(1000));
         let catalogs = MCPCatalogInputs::from_json(br#"{
             "tools":{"catalog_version":"0.1","mcp_protocol_version":"2025-11-25","servers":{"server":{"deployment_id":"test","transport":"stdio","implementation_name":"peer","implementation_version":"1"}},"schema_documents":{},"tools":[{"server":"server","descriptor":{"name":"tool","inputSchema":{"type":"object"}}}]},
             "resources":{"catalog_version":"0.1","mcp_protocol_version":"2025-11-25","servers":{},"schema_documents":{},"resources":[],"templates":[]},
@@ -80,7 +80,7 @@ fn url_required_error_is_inspectable_after_shutdown_without_an_adapter_or_recall
         "#;
         let adapter = Arc::new(NativeMcpAdapter::new(BTreeMap::from([("test".into(), McpEndpoint::Stdio {
             program: "node".into(), arguments: vec!["--input-type=module".into(), "-e".into(), script.into()], environment: BTreeMap::new(),
-        })]), 1000).unwrap());
+        })]), io_budget_ms(1000)).unwrap());
         let store = SqliteStore::in_memory(StoreConfig::default()).await.unwrap();
         let registry = Arc::new(registry);
         let runtime = Arc::new(Runtime::new(store.clone(), registry.clone(), Arc::new(Policy), RuntimeConfig::default()).unwrap().with_mcp(adapter.clone()));
@@ -88,12 +88,13 @@ fn url_required_error_is_inspectable_after_shutdown_without_an_adapter_or_recall
         runtime.register_graph(&caller, &compiled.executable_bytes, &[]).await.unwrap();
         let engine = ExecutionEngine::launch(runtime.clone(), ExecutionConfig { poll_interval: Duration::from_millis(1), ..Default::default() }).unwrap();
         let run = runtime.start_run(&caller, compiled.fingerprint, &BTreeMap::new(), "start", None).await.unwrap();
-        let view = tokio::time::timeout(Duration::from_secs(10), async {
-            loop {
-                if let Ok(view) = runtime.inspect_run(&caller, &run.run_id).await && view.header.status.is_terminal() { break view }
-                tokio::time::sleep(Duration::from_millis(2)).await;
+        // Leave the worker available for the attempt's durable writes.
+        tokio::time::timeout(Duration::from_millis(io_budget_ms(10000)), async {
+            while !store.run_header(&run.run_id).await.unwrap().status.is_terminal() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
             }
         }).await.unwrap();
+        let view = runtime.inspect_run(&caller, &run.run_id).await.unwrap();
         assert_eq!(view.header.status, RunStatus::Failed);
         assert!(view.outputs.is_none());
         assert!(!format!("{:?}", view.failure).contains("private-message"));
@@ -102,7 +103,7 @@ fn url_required_error_is_inspectable_after_shutdown_without_an_adapter_or_recall
         let invocation = InvocationId::new(view.header.root_scope, &"work".parse().unwrap(), &limits).unwrap();
         let attempt = AttemptId::new(invocation, 1, &limits).unwrap();
         let evidence = recovered.inspect_mcp_evidence(&caller, &run.run_id, invocation, attempt, 4096).await.unwrap();
-        assert_eq!(evidence.payload_kind, Some(McpEvidencePayload::ProtocolError));
+        assert_eq!(evidence.payload_kind, Some(McpEvidencePayload::ProtocolError), "recorded failure: {:?}", evidence.failure_code);
         assert!(evidence.response_received); assert!(evidence.normalized.is_none());
         assert_eq!(evidence.failure_code, Some(FailureCode::McpProtocol));
         let raw = evidence.raw_response.unwrap();

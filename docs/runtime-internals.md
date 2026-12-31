@@ -7,8 +7,29 @@ records are not an additional supported wire format.
 
 ## Storage compatibility
 
-The SQLite application ID is `0x48544c4b`; the private schema version is **20**.
-An empty database initializes in one immediate transaction. Earlier and later schema
+The storage roles have distinct application and schema identities:
+
+| Role | SQLite application ID / version | PostgreSQL application / version |
+| --- | --- | --- |
+| Runtime execution | `0x48544c52` / 20 | — |
+| Management | `0x48544c44` / 1 | `htlk.data.postgres` / 1 |
+| Combined compatibility | `0x48544c4b` / 20 | `htlk.runtime.postgres` / 7 |
+
+`execution_binding` pairs the owner in `runtime_identity` with the namespace
+in management's `data_identity`. The execution `graphs` table retains exact
+verified pins; only management has `graph_provenance` in a split deployment.
+`start_assignments` indexes the canonical request scope by digest and compares
+its exact bytes on lookup. Assignment commits before local acceptance. The two
+transactions can leave a pin or assignment without a receipt. Neither indicates
+success. Only a local receipt can resolve an uncertain start.
+
+`report_offsets` records the last consumed inspection change per owner.
+The publisher reads bounded pages and uses each header's committed position.
+It rechecks the cursor and updates `run_summaries` and that cursor in one
+management transaction. Older observations cannot replace a higher sequence.
+
+`ExecutionStore::open` requires an existing bound SQLite file. Provisioning
+initializes an empty database in one immediate transaction. Earlier and later schema
 versions, foreign application IDs, and nonempty unrecognized databases fail without
 relabeling or deletion. There is no automatic migration or legacy binding decoder.
 Matching `0.1` format labels do not permit changed interpretation of saved effects.

@@ -76,7 +76,7 @@ pub struct ExecutionConfig {
     /// interval, whichever is longer.
     pub poll_interval: Duration,
     /// Maximum ready local decisions committed together within a scope.
-    /// Includes sibling guards, admission, skips and pure eval completion.
+    /// Includes scope setup and settlement, guards, admission, skips and pure eval completion.
     /// One preserves independently pinnable transitions; two through eight opt in.
     pub pure_batch_steps: usize,
 }

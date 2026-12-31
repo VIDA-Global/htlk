@@ -30,6 +30,7 @@ impl DataStore {
         source: &ExecutionStore,
         limit: usize,
     ) -> Result<usize, StoreError> {
+        self.registry.page_size(limit)?;
         let owner = self.check_source(source)?;
         let reader = owner.clone();
         let after = self
@@ -137,21 +138,59 @@ impl DataStore {
         after: Option<&RunId>,
         limit: usize,
     ) -> Result<Vec<RunSummary>, StoreError> {
-        if limit == 0 || limit > self.config().max_page_size {
-            return Err(StoreError::Invalid);
-        }
+        let limit = self.registry.page_size(limit)?;
         let after = after.map_or_else(String::new, ToString::to_string);
         let limits = self.config().limits.clone();
-        self.registry.connection.read(move |db| {
-            let mut stmt=db.prepare("SELECT owner,run_id,sequence,status FROM run_summaries WHERE run_id>?1 ORDER BY run_id LIMIT ?2")?;
-            let mut rows=stmt.query(params![after,limit as i64])?;
-            let mut page=Vec::new();
-            while let Some(row)=rows.next()? {
-                page.push(RunSummary::decode(row,&limits)?);
-            }
-            Ok(page)
-        }).await.map_err(StoreError::from_worker)
+        self.registry
+            .connection
+            .read(move |db| {
+                let mut stmt = db.prepare(
+                    "SELECT owner,run_id,sequence,status FROM run_summaries
+                     WHERE run_id>?1 ORDER BY run_id LIMIT ?2",
+                )?;
+                let mut rows = stmt.query(params![after, limit])?;
+                let mut page = Vec::new();
+                while let Some(row) = rows.next()? {
+                    page.push(RunSummary::decode(row, &limits)?);
+                }
+                Ok(page)
+            })
+            .await
+            .map_err(StoreError::from_worker)
     }
+}
+
+#[cfg(all(test, feature = "sqlite"))]
+#[tokio::test]
+async fn failed_cursor_advance_rolls_back_the_summary_and_permits_retry() {
+    let path = std::env::temp_dir().join(format!("htlk-report-{}.sqlite", std::process::id()));
+    let data = DataStore::open_sqlite(&path, Default::default())
+        .await
+        .unwrap();
+    let owner = "a".repeat(32);
+    let summary = RunSummary {
+        run_id: RunId::new(format!("run:{owner}:1"), &data.config().limits).unwrap(),
+        owner: owner.clone(),
+        sequence: 2,
+        status: RunStatus::Running,
+    };
+    let send = || data.deliver(owner.clone(), 0, 1, vec![summary.clone()]);
+    {
+        let db = ::rusqlite::Connection::open(&path).unwrap();
+        db.execute_batch(
+            "CREATE TRIGGER fail BEFORE INSERT ON report_offsets
+            BEGIN SELECT RAISE(ABORT,'test'); END;",
+        )
+        .unwrap();
+        assert_eq!(send().await, Err(StoreError::Database));
+        assert!(data.summaries(None, 1).await.unwrap().is_empty());
+        db.execute_batch("DROP TRIGGER fail").unwrap();
+    }
+    send().await.unwrap();
+    send().await.unwrap();
+    assert_eq!(data.summaries(None, 1).await.unwrap(), [summary]);
+    data.close().await.unwrap();
+    std::fs::remove_file(path).unwrap();
 }
 
 fn offset(db: &db::Connection, owner: &str) -> Result<i64, StoreError> {
