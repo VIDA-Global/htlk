@@ -102,6 +102,68 @@ async fn sqlite_registration_is_shared_and_cold_recovery_is_local() {
     cold_recovery(&root, root.data("data").await).await;
 }
 
+#[actix::test]
+async fn competing_runtimes_route_exact_retries_to_one_receipt() {
+    let root = Root::new("race");
+    let (compiler, registry) = support::native_compiler();
+    let registry = Arc::new(registry);
+    let graph = compiler
+        .compile_source(SOURCE, &support::catalogs())
+        .unwrap();
+    let data = root.data("shared").await;
+    let first = root.local("first", &data).await;
+    let second = root.local("second", &data).await;
+    let left = runtime(&first, &registry)
+        .with_data_store(data.clone())
+        .unwrap();
+    let right = runtime(&second, &registry)
+        .with_data_store(root.data("shared").await)
+        .unwrap();
+    let caller = e2e::caller();
+    left.register_graph(&caller, &graph.executable_bytes, &[])
+        .await
+        .unwrap();
+    let input = Default::default();
+    let fp = graph.fingerprint;
+    let key = "request\0one";
+    assert_eq!(data.start_owner(&caller, fp, key).await.unwrap(), None);
+    let (a, b) = tokio::join!(
+        left.start_run(&caller, fp, &input, key, None),
+        right.start_run(&caller, fp, &input, key, None)
+    );
+    let (winner, loser, file, run, error) = match (a, b) {
+        (Ok(run), Err(e)) => (&left, &second, &first, run, e),
+        (Err(e), Ok(run)) => (&right, &first, &second, run, e),
+        other => panic!("expected a single admission: {other:?}"),
+    };
+    assert_eq!(error.code(), htlk::runtime::failure::FailureCode::Fenced);
+    assert_eq!(
+        data.start_owner(&caller, fp, key).await.unwrap().as_deref(),
+        Some(file.owner())
+    );
+    assert_eq!(
+        data.start_owner(&caller, fp, "request").await.unwrap(),
+        None
+    );
+    assert!(
+        loser
+            .inspection_changes(0, None, 1)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        winner
+            .start_run(&caller, fp, &input, key, None)
+            .await
+            .unwrap(),
+        run
+    );
+    first.close().await.unwrap();
+    second.close().await.unwrap();
+    data.close().await.unwrap();
+}
+
 #[cfg(feature = "postgres")]
 #[actix::test]
 async fn postgres_registration_is_shared_and_cold_recovery_is_local() {
@@ -139,6 +201,12 @@ async fn cold_recovery(root: &Root, data: DataStore) {
         .start_run(&caller, graph.fingerprint, &Default::default(), "key", None)
         .await
         .unwrap();
+    assert_eq!(
+        data.start_owner(&caller, graph.fingerprint, "key")
+            .await
+            .unwrap(),
+        Some(owner.clone())
+    );
     assert_eq!(
         publisher.run_header(&run.run_id).await,
         Err(StoreError::Missing)

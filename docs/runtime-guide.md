@@ -43,6 +43,13 @@ output artifacts, MCP evidence, waits, ownership and inspection history.
 Keep interacting runs, artifact references and joint MCP accounting on the
 same owner. Separate databases cannot enforce one combined quota.
 
+Route a retry with `data.start_owner(&context, fingerprint, key)`. The first
+assignment wins, even if its local admission later fails. A concurrent start
+at another owner is fenced. Retry at the assigned owner with the original
+arguments. Only the local receipt confirms acceptance. Assignments outlive
+receipt expiry; use a fresh key for new work. Keep the original management
+namespace and its assignments intact. Do not fail over from a missing owner.
+
 On restart use `ExecutionStore::open(path, config)` so a missing file cannot
 silently create another owner. Pass that handle to `Runtime::new`. Accepted
 work can recover without attaching management; new admissions and registration

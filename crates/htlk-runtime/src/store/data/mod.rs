@@ -1,6 +1,7 @@
 //! Management data. Reuse the relational worker and registration transactions
 //! privately; this handle deliberately cannot be converted into a run store.
 use super::*;
+mod routing;
 
 const APPLICATION: i64 = 0x48544c44;
 const VERSION: i64 = 1;

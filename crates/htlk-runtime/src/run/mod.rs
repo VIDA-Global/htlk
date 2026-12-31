@@ -205,6 +205,12 @@ impl Runtime {
             now,
         };
         let prepared = admission.prepare(requested).await?;
+        // Never hold a management transaction across local acceptance.
+        // Concurrent requests at the winning owner still race on its receipt.
+        if let Some(binding) = &self.store.binding {
+            let data = self.data.as_ref().ok_or(StoreError::Closed)?;
+            data.assign(&request, &binding.owner).await?;
+        }
         self.initialize(prepared, request, now, not_after_ms).await
     }
 
