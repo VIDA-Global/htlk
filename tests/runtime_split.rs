@@ -49,6 +49,16 @@ impl Drop for Root {
     }
 }
 
+// Reopening with an empty cache must not consume the fixture's one-second
+// execution budget on instrumented builds. The host polling watchdog is real.
+struct FixedTime;
+
+impl htlk::runtime::clock::CoordinatorClock for FixedTime {
+    fn now_ms(&self) -> Result<i64, htlk::runtime::failure::RuntimeFailure> {
+        Ok(1000)
+    }
+}
+
 fn runtime(store: &ExecutionStore, registry: &Arc<NativeRegistry>) -> Runtime {
     Runtime::new(
         store.clone(),
@@ -60,6 +70,7 @@ fn runtime(store: &ExecutionStore, registry: &Arc<NativeRegistry>) -> Runtime {
         },
     )
     .unwrap()
+    .with_clock(Arc::new(FixedTime))
 }
 
 #[actix::test]
@@ -167,6 +178,12 @@ async fn cold_recovery(root: &Root, data: DataStore) {
     );
     let engine = ExecutionEngine::launch(offline.clone(), Default::default()).unwrap();
     let view = e2e::terminal(&offline, &run.run_id).await;
+    assert_eq!(
+        view.header.status,
+        htlk::runtime::records::RunStatus::Succeeded,
+        "{:?}",
+        view.failure
+    );
     assert_eq!(
         e2e::output(&offline, &view, "value").await,
         Value::Integer(42)
