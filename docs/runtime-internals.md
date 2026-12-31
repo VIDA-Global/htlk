@@ -18,6 +18,8 @@ A private dedicated thread owns each SQLite connection. Cloned store handles sha
 its FIFO operation queue. Dropping a caller future does not cancel queued storage
 work; explicit close drains earlier operations and closes all clones. Independent
 connections continue to arbitrate authority through immediate SQLite transactions.
+Each SQLite connection reuses up to 128 prepared statements. Bindings are
+cleared on return; the cache stores neither query results nor policy decisions.
 
 For an intentionally disposable development store: stop its owners, reconcile any
 test-owned external resources from retained evidence, identify the exact database

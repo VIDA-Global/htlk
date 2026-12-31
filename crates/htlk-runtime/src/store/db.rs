@@ -274,6 +274,9 @@ pub(crate) struct SqliteConnection {
 #[cfg(feature = "sqlite")]
 impl SqliteConnection {
     fn new(inner: rusqlite::Connection) -> Self {
+        // Keep the recurring checkpoint, journal and inspection statements
+        // resident across transactions. rusqlite clears bindings on return.
+        inner.set_prepared_statement_cache_capacity(128);
         Self {
             inner,
             max_field_bytes: usize::MAX,
@@ -469,10 +472,9 @@ impl Connection {
         let values = params.values()?;
         match self {
             #[cfg(feature = "sqlite")]
-            Self::Sqlite(db) => Ok(db.execute(
-                sql,
-                rusqlite::params_from_iter(values.into_iter().map(sqlite_value)),
-            )?),
+            Self::Sqlite(db) => Ok(db.prepare_cached(sql)?.execute(rusqlite::params_from_iter(
+                values.into_iter().map(sqlite_value),
+            ))?),
             #[cfg(feature = "postgres")]
             Self::Postgres(db) => db.execute(sql, values),
             #[cfg(not(any(feature = "sqlite", feature = "postgres")))]
@@ -486,7 +488,10 @@ impl Connection {
     pub(crate) fn prepare(&self, sql: &str) -> Result<Statement<'_>> {
         match self {
             #[cfg(feature = "sqlite")]
-            Self::Sqlite(db) => Ok(Statement::Sqlite(db.prepare(sql)?, db.max_field_bytes)),
+            Self::Sqlite(db) => Ok(Statement::Sqlite(
+                db.prepare_cached(sql)?,
+                db.max_field_bytes,
+            )),
             #[cfg(feature = "postgres")]
             Self::Postgres(db) => Ok(Statement::Postgres { db, sql: sql.into() }),
             #[cfg(not(any(feature = "sqlite", feature = "postgres")))]
@@ -737,7 +742,7 @@ impl Drop for Transaction<'_> {
 
 pub(crate) enum Statement<'a> {
     #[cfg(feature = "sqlite")]
-    Sqlite(rusqlite::Statement<'a>, usize),
+    Sqlite(rusqlite::CachedStatement<'a>, usize),
     #[cfg(feature = "postgres")]
     Postgres {
         db: &'a super::postgres::Database,
