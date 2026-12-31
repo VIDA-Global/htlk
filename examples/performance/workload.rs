@@ -21,12 +21,12 @@ impl Workload {
     pub fn new(shape: &str, nodes: usize, payload: usize, delay_ms: u64) -> Result<Self> {
         if !matches!(
             shape,
-            "chain" | "wide" | "loop" | "wait" | "stdio" | "http" | "sse"
+            "chain" | "guards" | "wide" | "loop" | "wait" | "stdio" | "http" | "sse"
         ) || !(1..=64).contains(&nodes)
             || (shape == "loop" && nodes > 30)
             || !(8..=32_768).contains(&payload)
             || delay_ms > 2_000
-            || (!matches!(shape, "chain" | "wide" | "loop") && nodes != 1)
+            || (!matches!(shape, "chain" | "guards" | "wide" | "loop") && nodes != 1)
             || (!matches!(shape, "stdio" | "http" | "sse") && delay_ms != 0)
         {
             return Err("invalid graph shape, node count (1–64, up to 30 for loop), payload size (8–32768), or peer delay (0–2000 ms)".into());
@@ -138,9 +138,15 @@ impl Workload {
         );
         let mut edges = String::new();
         for i in 0..self.nodes {
+            let guard = if self.shape == "guards" {
+                writeln!(source, "skip{i}=eval(boolean,false){{when=false}}").unwrap();
+                format!(" when=status(@skip{i})==\"skipped\"")
+            } else {
+                String::new()
+            };
             writeln!(
                 source,
-                "n{i}=eval(string,inputs.seed){{inputs={{seed=string}}}}"
+                "n{i}=eval(string,inputs.seed){{inputs={{seed=string}}{guard}}}"
             )
             .unwrap();
             let from = if i == 0 || wide {
