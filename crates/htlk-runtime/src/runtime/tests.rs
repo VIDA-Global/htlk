@@ -30,11 +30,11 @@ fn audit_retention_covers_the_idempotency_window_and_both_fit_the_store_clock() 
         .validate(&Default::default())
         .map_err(|error| error.code())
     };
-    profile(1024, max, max, 1).unwrap();
+    profile(4096, max, max, 1).unwrap();
     profile(0, 1, 2, 1).unwrap();
     for (cache, receipts, audit, grace) in [
-        (1025, 1, 1, 1),
-        (1026, 1, 1, 1),
+        (4097, 1, 1, 1),
+        (4098, 1, 1, 1),
         (1, 0, 1, 1),
         (1, 2, 1, 1),
         (1, 1, max + 1, 1),

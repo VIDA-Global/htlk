@@ -2,11 +2,7 @@
 use super::schedule::Tick;
 use super::*;
 use crate::execution::control;
-use std::time::{Duration, Instant};
-
-// Yield between decisions even on a fully resident graph. Never interrupt an
-// individual pure evaluation; its own evaluator budgets remain authoritative.
-const SLICE: Duration = Duration::from_millis(100);
+use std::time::Instant;
 
 impl Tick<'_> {
     pub(super) async fn lifecycle_batch(&self, scope: &ScopeState) -> Result<bool, RuntimeError> {
@@ -52,15 +48,15 @@ impl Tick<'_> {
             .options
             .max_draft_bytes
             .min(self.runtime.config.limits.max_document_bytes);
-        let Some(guards) = self
+        let index_budget = self.runtime.tuning.max_guard_index_bytes.min(budget);
+        let Some((guards, index_bytes)) = self
             .runtime
             .store
-            .guard_keys(self.lease.run_id(), budget / 4)
+            .guard_keys(self.lease.run_id(), index_budget)
             .await?
         else {
             return Ok(None);
         };
-        let index_bytes = guards.iter().map(|id| id.len() + 96).sum::<usize>();
         Ok(Some(PureDraft {
             // The publication checks this header's sequence under the lease.
             root: Some(self.root),
@@ -114,7 +110,7 @@ impl Tick<'_> {
         let nodes = &original.definition.fields().nodes;
         let mut scope = original.clone();
         let start = Instant::now();
-        for step in 0..self.pure_batch_steps.min(8) {
+        for step in 0..self.pure_batch_steps {
             if !self.within_slice(&scope, step, start).await? {
                 break;
             }
@@ -175,7 +171,8 @@ impl Tick<'_> {
         start: Instant,
     ) -> Result<bool, RuntimeError> {
         processing::check_proposal()?;
-        if step > 0 && start.elapsed() >= SLICE {
+        // Yield between decisions; each evaluation still has its own budgets.
+        if step > 0 && start.elapsed() >= self.runtime.tuning.batch_slice {
             return Ok(false);
         }
         let now = decision_time(self.runtime).await?;

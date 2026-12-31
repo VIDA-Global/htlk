@@ -21,6 +21,8 @@ use worker::{Connection, Error as WorkerError};
 mod ownership;
 mod schema;
 const SCHEMA_VERSION: i64 = 20;
+// Both outbox schemas encode one pending bit per decision, with span <= 8.
+pub(crate) const MAX_OUTBOX_SPAN: usize = 8;
 const APPLICATION_ID: i64 = 0x48544c4b;
 const SCHEMA: &str = include_str!("../store.sql");
 const REGISTRATION_SCHEMA: &str = include_str!("../store_registration.sql");

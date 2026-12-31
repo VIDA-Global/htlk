@@ -141,7 +141,9 @@ fn quota(records: usize, active: usize) -> McpReceivedTaskLimits {
 }
 
 fn settings(records: usize, active: usize) -> McpTaskReceiverSettings {
-    receiver_settings(records, active, 500)
+    // Result polling waits on a real second connection, independently of the
+    // fixture's logical task TTL. Budget both the poll and client timeouts.
+    receiver_settings(records, active, test_store::io_budget_ms(500))
 }
 
 fn receiver_settings(records: usize, active: usize, wait_ms: u64) -> McpTaskReceiverSettings {
@@ -162,7 +164,7 @@ fn config(store: SqliteStore, clock: Arc<Clock>) -> McpClientConfig {
             callbacks: 32,
             frame_bytes: 64 * 1024,
             retained_bytes: 1024 * 1024,
-            timeout_ms: 1000,
+            timeout_ms: test_store::io_budget_ms(1000),
             ..Default::default()
         },
         BTreeMap::from([
@@ -449,12 +451,12 @@ fn result_polling_reads_saved_sampling_elicitation_and_error_payloads_without_re
             });
             let reply = reply.unwrap().unwrap();
             assert_eq!(field(&reply, "id"), &Value::Text("result-request".into()));
+            if error { assert_eq!(error_code(&reply), -32050, "expected the saved error for {method}"); }
             let payload = field(&reply, if error { "error" } else { "result" });
             let Value::Map(payload) = payload else { panic!() };
             let Some(Value::Map(meta)) = payload.get("_meta") else { panic!() };
             let Some(Value::Map(related)) = meta.get("io.modelcontextprotocol/related-task") else { panic!() };
             assert_eq!(related.get("taskId"), Some(&Value::Text(task.task_id().into())));
-            if error { assert_eq!(error_code(&reply), -32050); }
             let saved = f.second.mcp_interaction(&f.owner,record.id).await.unwrap();
             assert_eq!(saved.reply.unwrap(), underlying, "original bytes must stay separate from task projection");
             let current = f.second.mcp_received_task(&f.owner,f.session.id,f.session.server,task.task_id(),20).await.unwrap();

@@ -149,7 +149,7 @@ impl ExecutionConfig {
             && Instant::now()
                 .checked_add(self.poll_interval.max(options.reconciliation_interval))
                 .is_some()
-            && (1..=8).contains(&self.pure_batch_steps)
+            && self.pure_batch_steps > 0
     }
 }
 
@@ -175,6 +175,7 @@ impl ExecutionEngine {
     ) -> Result<Self, RuntimeError> {
         if System::try_current().is_none()
             || !config.valid(&options)
+            || config.pure_batch_steps > runtime.tuning.max_pure_batch_steps
             || (runtime.processing.is_some() && config.pure_batch_steps != 1)
         {
             return Err(RuntimeError::failure(FailureCode::Profile));

@@ -15,7 +15,7 @@ impl SqliteStore {
         &self,
         run: &RunId,
         budget: usize,
-    ) -> Result<Option<std::collections::BTreeSet<String>>, StoreError> {
+    ) -> Result<Option<(std::collections::BTreeSet<String>, usize)>, StoreError> {
         let run = run.clone();
         self.connection.read(move |db| {
             let mut stmt=db.prepare("SELECT record_id FROM records WHERE run_id=?1 AND family='guard' ORDER BY record_id")?;
@@ -28,7 +28,7 @@ impl SqliteStore {
                 remaining=left;
                 keys.insert(id);
             }
-            Ok(Some(keys))
+            Ok(Some((keys, budget - remaining)))
         }).await.map_err(StoreError::from_worker)
     }
 

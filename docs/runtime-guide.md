@@ -145,6 +145,16 @@ checks `ExecutionConfig` against the worker, run, attachment, lease and polling
 ceilings in `ExecutionOptions`. Its `working`
 budgets limit rebuildable records, dependencies and bytes per coordinator.
 Idle reconciliation uses the longer of the active poll and reconciliation intervals.
+By default a runtime caches up to 256 verified executables (deployment ceiling
+4096) and 65536 quiescent runs. A coordinator can retain up to 65536 records
+and 65536 waiting entries. The working byte budget and speculative draft
+budget each default to 32 MiB, also bounded by the codec. These are ceilings,
+not reservations; size them with concurrent runs in mind.
+
+Before sharing a runtime, call `Runtime::with_tuning` to supply `RuntimeTuning`.
+The default `inspection_attempts` and `extension_attempts` each allow 64 total
+attempts when the journal changes concurrently. One disables retries. These
+limits do not cause an external call to be repeated.
 
 Storage checks `StoreConfig::max_page_size` against `StoreOptions::page_ceiling` and SQLite's
 `busy_timeout` against `max_busy_timeout`. `checkpoint_group_size` limits grouped
@@ -191,6 +201,11 @@ bounded commits. The default is 1. Metered execution stays single-step.
 Each logical decision remains in the journal; inspection pins represent
 the final state of each physical commit. Consumers that need to pin individual
 intermediate `eval` states should leave batching disabled.
+`RuntimeTuning::max_pure_batch_steps` can further restrict the eight-step
+outbox format limit. `batch_slice` defaults to 250 ms and is checked between
+decisions, never inside an evaluation. `max_guard_index_bytes` defaults to
+8 MiB **within** the draft budget. When the index cannot fit, the runtime
+falls back to single decisions.
 
 SQLite is enabled by default. To add PostgreSQL management through the
 facade, select its Cargo feature:
