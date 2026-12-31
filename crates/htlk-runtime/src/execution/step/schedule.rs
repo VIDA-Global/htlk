@@ -158,13 +158,8 @@ impl Tick<'_> {
         let executable = runtime
             .admitted(digest(&record.payload, "origin_executable")?)
             .await?;
-        let definition = executable
-            .document()
-            .fields()
-            .scopes
-            .get(&digest(&record.payload, "definition_digest")?)
-            .ok_or_else(err)?
-            .clone();
+        let definition =
+            ScopeDefinition::pinned(&executable, digest(&record.payload, "definition_digest")?)?;
         let site = use_site(&record.payload)?;
         let context = HostContext::new(
             string(&record.payload, "principal")?,

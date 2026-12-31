@@ -55,11 +55,57 @@ pub(super) mod tests;
 pub(super) struct ScopeState {
     pub record: StoredRecord,
     pub executable: Arc<crate::VerifiedExecutable<'static>>,
-    pub definition: Scope,
+    pub definition: ScopeDefinition,
     pub site: ScopeUse,
     pub id: ScopeInstanceId,
     pub context: HostContext,
     pub nodes: BTreeMap<Identifier, StoredRecord>,
+}
+
+// A tick holds the immutable, admitted document for its entire lifetime.
+// Copying its expression tree on every visit scales with graph size even
+// when the only change is one invocation. Live checkpoints stay separate.
+#[derive(Clone)]
+pub(super) struct ScopeDefinition(Definition);
+
+#[derive(Clone)]
+enum Definition {
+    Pinned(
+        Arc<crate::VerifiedExecutable<'static>>,
+        htlk_executable::digest::Digest,
+    ),
+    Owned(Arc<Scope>),
+}
+
+impl ScopeDefinition {
+    fn pinned(
+        executable: &Arc<crate::VerifiedExecutable<'static>>,
+        id: htlk_executable::digest::Digest,
+    ) -> Result<Self, RuntimeError> {
+        if !executable.document().fields().scopes.contains_key(&id) {
+            return Err(err());
+        }
+        Ok(Self(Definition::Pinned(Arc::clone(executable), id)))
+    }
+}
+
+impl From<Scope> for ScopeDefinition {
+    fn from(scope: Scope) -> Self {
+        Self(Definition::Owned(Arc::new(scope)))
+    }
+}
+
+impl std::ops::Deref for ScopeDefinition {
+    type Target = Scope;
+
+    fn deref(&self) -> &Scope {
+        match &self.0 {
+            // Only pinned() constructs this pair, after checking membership
+            // in this exact immutable document.
+            Definition::Pinned(executable, id) => &executable.document().fields().scopes[id],
+            Definition::Owned(scope) => scope,
+        }
+    }
 }
 
 #[derive(Debug)]

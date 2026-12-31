@@ -292,10 +292,14 @@ pub fn native_profile(
 ) -> Result<ExecutionProfile, NativeRegistryError> {
     PolicyDocument::decode(policy.document().as_bytes(), limits)?;
 
-    let executable = htlk_executable::implementation_digest();
-    let analyzer = htlk_analyzer::implementation_digest();
-    let dependencies: [&[u8]; 2] = [executable.as_bytes(), analyzer.as_bytes()];
-    let core = identity(dependencies.into_iter().chain(CORE.iter().copied()));
+    // Only the embedded implementation contributions are process constants.
+    // Profile construction still checks each policy and the caller's limits.
+    static CORE_ID: std::sync::LazyLock<Digest> = std::sync::LazyLock::new(|| {
+        let executable = htlk_executable::implementation_digest();
+        let analyzer = htlk_analyzer::implementation_digest();
+        let dependencies: [&[u8]; 2] = [executable.as_bytes(), analyzer.as_bytes()];
+        identity(dependencies.into_iter().chain(CORE.iter().copied()))
+    });
     let regex = EngineIdentity::new(
         "htlk.native-regex".into(),
         "1.13.2/automata-0.4.19/syntax-0.8.12/adapter-0.1".into(),
@@ -307,7 +311,7 @@ pub fn native_profile(
             include_bytes!("../evaluate/call.rs"),
             include_bytes!("../evaluate/collection.rs"),
             include_bytes!("../evaluate/projection.rs"),
-            analyzer.as_bytes(),
+            htlk_analyzer::implementation_digest().as_bytes(),
         ]),
         limits,
     )?;
@@ -318,12 +322,12 @@ pub fn native_profile(
         engine_identity(&[
             include_bytes!("mod.rs"),
             include_bytes!("../uri_template.rs"),
-            executable.as_bytes(),
+            htlk_executable::implementation_digest().as_bytes(),
         ]),
         limits,
     )?;
     Ok(ExecutionProfile::new(
-        core,
+        *CORE_ID,
         regex,
         NativeSchemas::identity(limits)?,
         uri,

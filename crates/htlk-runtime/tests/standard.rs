@@ -6,6 +6,26 @@ use htlk_runtime::{
 };
 
 #[test]
+fn warm_standard_bindings_cannot_expand_another_registrys_limits_or_selection() {
+    let mut full = NativeRegistry::new(&Limits::default()).unwrap();
+    let standard = full.link_all_standard_libraries().unwrap();
+    let mut other = NativeRegistry::new(&Limits::default()).unwrap();
+    let empty = other.link_standard(StandardLibrarySelection::None).unwrap();
+    assert_eq!(empty.iter().len(), 0);
+    let (_, first) = standard.iter().next().unwrap();
+    assert!(other.verify_library(first).is_err());
+    let limits = Limits {
+        max_document_bytes: 64,
+        ..Limits::default()
+    };
+    let mut small = NativeRegistry::new(&limits).unwrap();
+    assert!(small.link_all_standard_libraries().is_err());
+    assert!(small.verify_library(first).is_err());
+    let again = other.link_all_standard_libraries().unwrap();
+    assert!(again.by_digest().eq(standard.by_digest()));
+}
+
+#[test]
 fn selective_then_all_is_idempotent_and_matches_compiler_discovery() {
     let limits = Limits::default();
     let mut registry = NativeRegistry::new(&limits).unwrap();

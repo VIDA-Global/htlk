@@ -17,6 +17,11 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Changed
 
+- Reuse fixed analyzer and core source contributions and the shipped standard
+  bindings at default limits. Registry conflicts, budgets, linked policies and
+  executable admission are checked independently for each caller.
+- Scheduler visits share immutable scope definitions and skip copying completed
+  scope payloads. Final results remain available to parents and inspection.
 - Use indexed probes for bounded PostgreSQL checkpoint and projection groups.
   Read-only operations release the snapshot with a confirmed rollback. Writers
   still use the separate commit fence. A historical record lookup retrieves

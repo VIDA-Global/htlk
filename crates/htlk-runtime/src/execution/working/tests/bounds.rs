@@ -11,6 +11,20 @@ fn write(family: RecordFamily, id: &str, payload: Value) -> RecordWrite {
 }
 
 #[test]
+fn finished_scopes_leave_the_schedule_but_remain_readable_by_their_parents() {
+    let mut set = WorkingSet::default();
+    let mut child = write(RecordFamily::Scope, "child", Value::Bool(true));
+    child.final_record = true;
+    let key = child.key.clone();
+    let parent = write(RecordFamily::Scope, "parent", Value::Null);
+    set.committed(1, vec![parent, child], &Limits::default());
+    let pending = set.scopes();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].key.id, "parent");
+    assert_eq!(set.get(&key).unwrap().payload, Value::Bool(true));
+}
+
+#[test]
 fn batch_installs_committed_changes_in_order_and_drops_all_hints_on_gaps() {
     let limits = Limits::default();
     let mut set = WorkingSet::default();

@@ -106,9 +106,11 @@ impl WorkingSet {
     }
 
     pub fn scopes(&self) -> Vec<StoredRecord> {
+        // The tick ignores terminal scopes. Keep their records addressable
+        // for parents, without cloning their payload on every scheduler pass.
         self.records
             .values()
-            .filter(|(r, _)| r.key.family == RecordFamily::Scope)
+            .filter(|(r, _)| r.key.family == RecordFamily::Scope && !r.final_record)
             .map(|(r, _)| r.clone())
             .collect()
     }

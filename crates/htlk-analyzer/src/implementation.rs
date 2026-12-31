@@ -5,6 +5,11 @@ use sha2::{Digest as _, Sha256};
 /// Hashes this package's semantic/backend sources and pinned protocol data.
 /// Callers compose this contribution into host-linked native identities.
 pub fn implementation_digest() -> Digest {
+    static ANALYZER: std::sync::LazyLock<Digest> = std::sync::LazyLock::new(hash_sources);
+    *ANALYZER
+}
+
+fn hash_sources() -> Digest {
     let model = htlk_executable::implementation_digest();
     let sources:&[&[u8]]=&[
         model.as_bytes(),

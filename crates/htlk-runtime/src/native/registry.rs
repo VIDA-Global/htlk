@@ -52,11 +52,49 @@ impl NativeFunction {
     }
 }
 
+#[derive(Clone)]
 struct LinkedLibrary {
     standard: bool,
     bytes: usize,
     manifest: Library,
     functions: BTreeMap<Identifier, NativeFunction>,
+}
+
+#[derive(Clone)]
+struct StandardBindings {
+    manifests: BTreeMap<StandardLibrary, Library>,
+    libraries: BTreeMap<Digest, LinkedLibrary>,
+}
+
+impl StandardBindings {
+    fn stage(
+        selection: StandardLibrarySelection,
+        limits: &Limits,
+    ) -> Result<Self, NativeRegistryError> {
+        // Only shipped implementations at the exact default bounds can
+        // populate this one entry. Never cache a caller's registry or policy.
+        static ALL: std::sync::OnceLock<StandardBindings> = std::sync::OnceLock::new();
+        let &Limits {
+            max_document_bytes,
+            max_depth,
+        } = limits;
+        let default = Limits::default();
+        let share = matches!(selection, StandardLibrarySelection::All)
+            && max_document_bytes == default.max_document_bytes
+            && max_depth == default.max_depth;
+        if share && let Some(bindings) = ALL.get() {
+            return Ok(bindings.clone());
+        }
+        let (catalog, staged) = StandardLibraryCatalog::stage(selection, limits)?;
+        let bindings = Self {
+            manifests: catalog.0,
+            libraries: staged.libraries,
+        };
+        if share {
+            let _ = ALL.set(bindings.clone());
+        }
+        Ok(bindings)
+    }
 }
 
 /// Bounded host-owned registry. Unreferenced linked libraries are permitted;
@@ -178,7 +216,7 @@ impl NativeRegistry {
         &mut self,
         selection: StandardLibrarySelection,
     ) -> Result<StandardLibraryCatalog, NativeRegistryError> {
-        let (catalog, staged) = StandardLibraryCatalog::stage(selection, &self.limits)?;
+        let staged = StandardBindings::stage(selection, &self.limits)?;
         let mut additions = BTreeMap::new();
         let mut bytes = self.bytes;
         for (id, mut incoming) in staged.libraries {
@@ -197,7 +235,7 @@ impl NativeRegistry {
         }
         self.libraries.append(&mut additions);
         self.bytes = bytes;
-        Ok(catalog)
+        Ok(StandardLibraryCatalog(staged.manifests))
     }
 
     /// Link one category and return its compiler manifest.
