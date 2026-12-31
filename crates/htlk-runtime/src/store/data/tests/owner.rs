@@ -74,7 +74,11 @@ async fn execution_binding_is_checked_before_serving_a_reopened_file() {
 #[tokio::test]
 async fn only_runtime_admission_can_pin_and_start_a_registered_graph() {
     let path = std::env::temp_dir().join(format!("htlk-admit-{}.sqlite", std::process::id()));
-    let data = DataStore::open_sqlite(path.with_extension("data"), Default::default())
+    let config = StoreConfig {
+        max_page_size: 2,
+        ..Default::default()
+    };
+    let data = DataStore::open_sqlite(path.with_extension("data"), config)
         .await
         .unwrap();
     let local = ExecutionStore::initialize(&path, Default::default(), &data)
@@ -144,6 +148,9 @@ async fn source_checks(host: &Runtime, caller: &HostContext, doc: &CanonicalDocu
     assert!(host.attach_source(caller, fp, &source).await.is_err());
     source.entries[0].canonical_path = JsonPointer::new("/scopes", &limits).unwrap();
     host.attach_source(caller, fp, &source).await.unwrap();
+    let mut second = source.clone();
+    second.entries[0].description = Some("alternate description".into());
+    host.attach_source(caller, fp, &second).await.unwrap();
     let mut fields = doc.fields().clone();
     fields.graph_id = "test.alternate".into();
     let bytes = CanonicalDocument::new(fields, &limits)
@@ -158,8 +165,51 @@ async fn source_checks(host: &Runtime, caller: &HostContext, doc: &CanonicalDocu
         .unwrap()
         .fingerprint;
     let ids = host.inherit_sources(caller, fp, other).await.unwrap();
-    assert_eq!(ids.len(), 1);
-    let page = host.inspect_sources(caller, other, None, 16).await.unwrap();
-    assert_eq!(page.sources[0].id, ids[0]);
-    assert_eq!(page.sources[0].sidecar, source);
+    assert_eq!(ids.len(), 2);
+    let first = host.inspect_sources(caller, other, None, 2).await.unwrap();
+    let last = host
+        .inspect_sources(caller, other, first.next, 2)
+        .await
+        .unwrap();
+    let sources: Vec<_> = first.sources.into_iter().chain(last.sources).collect();
+    assert_eq!(sources.len(), 2);
+    for expected in [source, second] {
+        assert!(
+            sources
+                .iter()
+                .any(|s| ids.contains(&s.id) && s.sidecar == expected)
+        );
+    }
+}
+
+#[tokio::test]
+async fn only_recoverable_envelopes_can_be_pinned_at_the_exact_local_limit() {
+    let path = std::env::temp_dir().join(format!("htlk-ceiling-{}.sqlite", std::process::id()));
+    let data = DataStore::open_sqlite(path.with_extension("data"), Default::default())
+        .await
+        .unwrap();
+    let (graph, bytes) = registration::tests::executable();
+    let fp = graph.fingerprint();
+    let mut config = StoreConfig::default();
+    config.limits.max_document_bytes = bytes.len() - 1;
+    let local = ExecutionStore::initialize(&path, config.clone(), &data)
+        .await
+        .unwrap();
+    let id = graph.document().fields().graph_id.clone();
+    assert_eq!(
+        local.pin_graph(fp, id.clone(), bytes.clone()).await,
+        Err(StoreError::Budget)
+    );
+    assert_eq!(local.graph_bytes(fp).await, Err(StoreError::Missing));
+    local.close().await.unwrap();
+    config.limits.max_document_bytes = bytes.len();
+    let local = ExecutionStore::open(&path, config.clone()).await.unwrap();
+    local.pin_graph(fp, id, bytes.clone()).await.unwrap();
+    local.close().await.unwrap();
+    data.close().await.unwrap();
+    let local = ExecutionStore::open(&path, config).await.unwrap();
+    assert_eq!(local.graph_bytes(fp).await.unwrap(), bytes);
+    local.close().await.unwrap();
+    std::fs::remove_file(path.with_extension("data")).unwrap();
+    std::fs::remove_file(path).unwrap();
 }

@@ -182,9 +182,10 @@ impl Runtime {
         let mut after = None;
         let mut ids = Vec::new();
         let mut accounting = RecordAccounting::new(&self.config.limits)?;
+        let page_size = self.registrations()?.config().max_page_size;
         loop {
             let page = self
-                .inspect_sources(context, from, after, self.store.config().max_page_size)
+                .inspect_sources(context, from, after, page_size)
                 .await?;
             for attachment in page.sources {
                 let mut sidecar = attachment.sidecar;

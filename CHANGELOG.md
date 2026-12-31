@@ -37,6 +37,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Fixed
 
+- Source inheritance follows the registration database's page limit when
+  management and execution use different bounds.
 - Authorized cancellation of parked runs verifies durable evidence under a
   fenced lease without reserving processing time or resuming execution.
   Metered waits with provider state retain their fence without polling for
