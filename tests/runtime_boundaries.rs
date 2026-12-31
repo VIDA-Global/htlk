@@ -31,7 +31,7 @@ fn service_and_worker_configuration_rejects_each_invalid_boundary() {
         for case in 0..8 {
             let mut config = RuntimeConfig::default();
             match case {
-                0 => config.max_cached_executables = 1025,
+                0 => config.max_cached_executables = 4097,
                 1 => config.idempotency_retention_ms = 0,
                 2 => config.idempotency_retention_ms = u64::MAX,
                 3 => config.audit_retention_ms = 1,
@@ -83,7 +83,53 @@ fn service_and_worker_configuration_rejects_each_invalid_boundary() {
                 FailureCode::Profile
             );
         }
-        assert_eq!(runtime.config().max_cached_executables, 16);
+        assert_eq!(runtime.config().max_cached_executables, 256);
+        store.close().await.unwrap();
+    });
+}
+
+#[test]
+fn runtime_tuning_bounds_optimistic_attempts_and_opt_in_batching() {
+    actix::System::new().block_on(async {
+        let store = SqliteStore::in_memory(StoreConfig::default())
+            .await
+            .unwrap();
+        let (_, registry) = support::native_compiler();
+        let registry = Arc::new(registry);
+        let configure = |steps, inspection_attempts, extension_attempts| {
+            Runtime::new(
+                store.clone(),
+                registry.clone(),
+                Arc::new(e2e::Policy),
+                Default::default(),
+            )
+            .unwrap()
+            .with_tuning(RuntimeTuning {
+                max_pure_batch_steps: steps,
+                inspection_attempts,
+                extension_attempts,
+                ..Default::default()
+            })
+        };
+        configure(64, 1, 1).unwrap();
+        for (steps, reads, installs) in [(0, 1, 1), (65, 1, 1), (1, 0, 1), (1, 1, 0)] {
+            assert_eq!(
+                configure(steps, reads, installs).err().unwrap().code(),
+                FailureCode::Profile
+            );
+        }
+        let runtime = Arc::new(configure(2, 1, 1).unwrap());
+        let launch = |pure_batch_steps| {
+            ExecutionEngine::launch(
+                runtime.clone(),
+                ExecutionConfig {
+                    pure_batch_steps,
+                    ..Default::default()
+                },
+            )
+        };
+        assert_eq!(launch(3).err().unwrap().code(), FailureCode::Profile);
+        launch(2).unwrap().shutdown_and_confirm().await;
         store.close().await.unwrap();
     });
 }

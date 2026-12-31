@@ -166,6 +166,17 @@ let scheduling = ExecutionOptions {
 ```
 
 Pass `StoreOptions` to `Store::open_with_options` or `Store::in_memory_with_options`.
+For split stores pass independent `StoreOptions` to `ExecutionStore::initialize_with_options`
+and `ExecutionStore::open_with_options`, and to `DataStore::open_sqlite_with_options`,
+`initialize_postgres_with_options` or `open_postgres_with_options`. Supply them again
+on reopen. SQLite split constructors also accept `SqliteOptions` to set the
+prepared statement cache (256 per connection; zero disables reuse). For combined
+stores use `Store::open_with_sqlite_options` or `Store::in_memory_with_sqlite_options`.
+`SqliteOptions::max_mcp_ancestry` and `PostgresConfig::with_max_mcp_ancestry` allow
+4096 invocation/scope pairs per callback ancestry check by default. Include the
+originating invocation. Keep enough capacity on reopen to validate and release
+outstanding reservations; zero rejects operations requiring this walk.
+
 Use `Runtime::with_options` to supply `RuntimeOptions` for the cache ceiling,
 quiescent observations and speculative batch bytes. `RuntimeConfig` retains
 cache size, retention and cancellation settings. `ExecutionEngine::launch_with_options`
@@ -173,6 +184,16 @@ checks `ExecutionConfig` against the worker, run, attachment, lease and polling
 ceilings in `ExecutionOptions`. Its `working`
 budgets limit rebuildable records, dependencies and bytes per coordinator.
 Idle reconciliation uses the longer of the active poll and reconciliation intervals.
+By default a runtime caches up to 256 verified executables (deployment ceiling
+4096) and 65536 quiescent runs. A coordinator can retain up to 65536 records
+and 65536 waiting entries. The working byte budget and speculative draft
+budget each default to 32 MiB, also bounded by the codec. These are ceilings,
+not reservations; size them with concurrent runs in mind.
+
+Before sharing a runtime, call `Runtime::with_tuning` to supply `RuntimeTuning`.
+The default `inspection_attempts` and `extension_attempts` each allow 64 total
+attempts when the journal changes concurrently. One disables retries. These
+limits do not cause an external call to be repeated.
 
 Storage checks `StoreConfig::max_page_size` against `StoreOptions::page_ceiling` and SQLite's
 `busy_timeout` against `max_busy_timeout`. `checkpoint_group_size` limits grouped
@@ -182,6 +203,12 @@ Use `StorePartitions::with_limit` for a custom partition count.
 
 Compiler `FrontendLimits`, native schema and regex options, `InferenceLimits`,
 codec `Limits`, evaluator policy and `ExtractionLimits` are independent budgets.
+The codec defaults to 256 MiB per document. Frontend defaults allow 256 MiB
+each for aggregate source and reports, 16384 packages, 65536 modules, 10 million
+tokens, 100 million work units and 1 GiB of cumulative intermediate data.
+Both default nesting depths are 64. Explicit evaluator and execution policies
+still govern the work a graph can perform. Extraction and inference limits
+are recorded in their respective policies; changing them changes policy identity.
 `Compiler::new` uses one attempt. Use `Compiler::with_default_mcp_retry` to override it.
 A custom `RetryPolicy` is emitted only where source omits `retry`; it changes
 the compiled fingerprint. Runtime admission checks the emitted policy independently.
@@ -218,6 +245,12 @@ skip, and pure `eval` decisions into bounded commits. One is the default. With p
 accounting, one grant covers one bounded local batch. Each logical decision remains in the journal. Inspection pins represent
 the final state of each physical commit. Consumers that need to pin individual
 intermediate `eval` states should leave batching disabled.
+`RuntimeTuning::max_pure_batch_steps` can further restrict the 64-decision
+ceiling. Each outbox row holds up to eight notices; larger batches use
+multiple rows in the same commit. `batch_slice` defaults to 250 ms and is checked between
+decisions, never inside an evaluation. `max_guard_index_bytes` defaults to
+8 MiB **within** the draft budget. The runtime charges guard lookups as
+they occur and falls back to single decisions if they exceed the allowance.
 
 A batch can instantiate local nodes, open a child, settle a previously opened
 child or select scope output guards. With a complete, current working set, a
@@ -281,7 +314,7 @@ trusted clock as well.
 The checked PostgreSQL construction helper is in the
 [runtime crate README](../crates/htlk-runtime/README.md#storage-backends).
 Clones share one connection worker. `StoreOptions::queue_capacity` limits waiting
-operations to 256 by default. Independently opened handles use separate connections
+operations to 4096 by default. Independently opened handles use separate connections
 and arbitrate through database transactions. On PostgreSQL a read-only worker
 operation uses a repeatable snapshot and waits for rollback before returning.
 It publishes no receipt. Writes retain the ordered commit protocol. Small
@@ -491,8 +524,9 @@ for settlement after a confirmed local batch. Atomically settle the original
 grant and reserve a fresh grant under the live fence and caps. Returning no
 future retains separate settlement and scheduling. An error after submission
 stops processing and requires host reconciliation. No ambiguous handoff is
-retried. A worker yields after four slices or when a check between slices
-finds that 250 ms have passed. Each grant retains its own deadline.
+retried. A worker yields after four grants or when a check between grants
+finds that `batch_slice` (default 250 ms) has elapsed since the first grant.
+Each grant retains its own deadline.
 
 Reserve at least one millisecond per recovery or step. Bound both accounting
 calls independently and avoid blocking: a parked command can await them inside
@@ -634,8 +668,9 @@ checks the producing run. Keep original protection when presenting selected cont
 `ContentResult::Unavailable` distinguishes `Expired`, `NotRetained` and `TooLarge`.
 An old pin does not hold bytes: current expiry still applies, and content is never
 truncated or regenerated. A policy refusal is `InspectionError::Denied`, not missing
-content. `StoreOptions::inspection_page_size` defaults to 256 entries and
-`inspection_content_bytes` to 1 MiB, subject to the store page and codec ceilings.
+content. `StoreOptions::inspection_page_size` and `StoreConfig::max_page_size` default
+to 4096 entries, with a deployment ceiling of 65535. `inspection_content_bytes`
+defaults to 64 MiB, subject to the store codec ceiling.
 Token conversion defaults to 16 KiB within caller limits. Use `encode_with_limits`
 and `decode_with_limits` with an explicit token codec budget to override that cap.
 

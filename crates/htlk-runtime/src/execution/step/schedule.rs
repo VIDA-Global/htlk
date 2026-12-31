@@ -10,6 +10,7 @@ pub(super) struct Tick<'a> {
     pub now: i64,
     pub sequence: i64,
     pub pure_batch_steps: usize,
+    pub started: std::time::Instant,
 }
 
 pub(in crate::execution) async fn tick(
@@ -50,6 +51,7 @@ pub(super) async fn tick_observed(
         now: page.now,
         sequence: header.sequence,
         pure_batch_steps,
+        started: std::time::Instant::now(),
     };
     let scopes = tick.scopes(cached_sequence, page.scopes).await?;
     let mut wake_at = i64::MAX;

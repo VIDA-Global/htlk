@@ -1,6 +1,59 @@
 use super::*;
 
 #[actix::test]
+async fn tuning_rejects_empty_budgets_and_launch_honors_the_host_ceiling() {
+    use crate::RuntimeTuning;
+
+    for invalid in [
+        RuntimeTuning {
+            inspection_attempts: 0,
+            ..Default::default()
+        },
+        RuntimeTuning {
+            extension_attempts: 0,
+            ..Default::default()
+        },
+        RuntimeTuning {
+            max_pure_batch_steps: 0,
+            ..Default::default()
+        },
+        RuntimeTuning {
+            max_pure_batch_steps: usize::MAX,
+            ..Default::default()
+        },
+    ] {
+        let (runtime, _, _, _) = step::tests::waiting_run().await;
+        let result = Arc::into_inner(runtime).unwrap().with_tuning(invalid);
+        assert_eq!(result.err().unwrap().code(), FailureCode::Profile);
+    }
+
+    let (runtime, _, _, _) = step::tests::waiting_run().await;
+    let runtime = Arc::new(
+        Arc::into_inner(runtime)
+            .unwrap()
+            .with_tuning(RuntimeTuning {
+                max_pure_batch_steps: 3,
+                ..Default::default()
+            })
+            .unwrap(),
+    );
+    let launch = |pure_batch_steps| {
+        ExecutionEngine::launch(
+            runtime.clone(),
+            ExecutionConfig {
+                pure_batch_steps,
+                scope: ExecutionScope::Attached,
+                ..Default::default()
+            },
+        )
+    };
+    for steps in [0, 4] {
+        assert_eq!(launch(steps).err().unwrap().code(), FailureCode::Profile);
+    }
+    launch(3).unwrap().shutdown_and_confirm().await;
+}
+
+#[actix::test]
 async fn rejected_scheduler_settings_leave_the_runtime_available_for_launch() {
     let (runtime, _, _, _) = step::tests::waiting_run().await;
     let config = ExecutionConfig::default();

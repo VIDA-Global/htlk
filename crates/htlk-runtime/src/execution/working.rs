@@ -49,9 +49,9 @@ pub struct WorkingLimits {
 impl Default for WorkingLimits {
     fn default() -> Self {
         Self {
-            waiting: 4096,
-            records: 4096,
-            bytes: 1024 * 1024,
+            waiting: 65_536,
+            records: 65_536,
+            bytes: 32 * 1024 * 1024,
         }
     }
 }

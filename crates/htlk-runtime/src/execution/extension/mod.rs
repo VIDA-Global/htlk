@@ -222,7 +222,7 @@ pub(super) async fn install(
     request: &ExtensionRequest,
 ) -> Result<Value, RuntimeError> {
     let mut header = runtime.store.run_header(lease.run_id()).await?;
-    for _ in 0..8 {
+    for _ in 0..runtime.tuning.extension_attempts {
         match install_at(runtime, lease, command, request, &header).await {
             Err(RuntimeError::Storage(StoreError::Conflict)) => {
                 let current = runtime.store.run_header(lease.run_id()).await?;

@@ -207,8 +207,14 @@ async fn metered(
         let (result, published) =
             metered_tick(runtime, lease, recovering, batch, end, (budget, stop)).await;
         let elapsed = start.elapsed();
-        if may_rotate(published, recovering, &result, remaining, stop, burst)
-            && let Some(rotate) = budget.settle_and_reserve(lease, grant, elapsed)
+        if may_rotate(
+            published,
+            recovering,
+            &result,
+            remaining,
+            stop,
+            burst.elapsed() < runtime.tuning.batch_slice,
+        ) && let Some(rotate) = budget.settle_and_reserve(lease, grant, elapsed)
         {
             let Some(next) = rotate.await? else {
                 return Ok(Err(exhausted()));
@@ -227,14 +233,14 @@ fn may_rotate(
     result: &Result<Progress, RuntimeError>,
     remaining: usize,
     stop: &McpCancellation,
-    burst: Instant,
+    within_slice: bool,
 ) -> bool {
     published
         && !recovering
         && matches!(result, Ok(Progress::Changed))
         && remaining > 0
         && !stop.is_cancelled()
-        && burst.elapsed() < Duration::from_millis(250)
+        && within_slice
 }
 
 fn settle_tick(

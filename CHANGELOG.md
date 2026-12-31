@@ -28,6 +28,17 @@ User-visible changes and compatibility boundaries are recorded here, following
   verification for an identical management envelope while pinning it durably
   before execution. Both forms of verification share the configured cache bound.
 
+- Inspect one open wait at an expected sequence and project authorized
+  historical changes for one run and record family using a feed cursor.
+- Hosts can implement `ProcessingBudget::settle_and_reserve` to account for
+  consecutive local batches under one atomic handoff.
+- Historical inspection can return the stable page ordinal with an exact record.
+  Hosts can publish a selected output while the ordered history scan continues.
+- `Runtime::with_tuning` sets inspection and extension attempt counts, the
+  batch step ceiling, scheduling slice and guard index allowance.
+- Split execution and management stores accept independent `StoreOptions`
+  on initialization and reopen. `SqliteOptions` controls prepared statement reuse.
+  Both execution backends support an explicit MCP callback ancestry budget.
 - `DataStore` opens a dedicated SQLite or PostgreSQL management database, separate from
   execution journals, artifacts and ownership.
 - `ExecutionStore` binds one SQLite database to a runtime and its management
@@ -39,12 +50,23 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Changed
 
+- Hosts can opt into up to 64 local decisions per batch, subject to the
+  configured ceiling and scheduling slice. Larger commits split notices across
+  outbox rows of at most eight. Guard lookup costs count toward the draft budget.
 - Resident SQLite recovery reuses checks of byte-identical artifact metadata
   and values within one lease. Every recovery still reads and hashes the
   stored bytes and validates authority, expiry, evidence and producer slots.
 - Authorized MCP evidence reconstruction can borrow a live verified graph
   after reading the exact local pin under the same registry and limits.
   The hint cannot admit, dispatch or restart an execution.
+- Raised default compiler, codec, regex, extraction, inference and native MCP
+  client budgets. New default extraction and inference policies have new
+  identities. Recompile new admissions; existing histories need their original
+  compatible native implementations.
+- Raised runtime cache and scheduler defaults, including 32 MiB working
+  and draft budgets. Single-step publication remains the default.
+- Store queues and read pages default to 4096 entries, with up to 64 MiB of
+  inspection content within codec limits. Recompile for the new native identity.
 - Opt-in pure batches can now consume dependent results in a bounded
   private working set before atomic publication.
 - Pure scope setup and completion may share a publication with local
@@ -69,7 +91,9 @@ User-visible changes and compatibility boundaries are recorded here, following
   building historical decision views. Verify the same labels and wait permissions.
   Reuse immutable analysis inputs and the exact envelope within compilation.
 
-- PostgreSQL layout 8 stores a generated digest of the exact graph envelope for bounded inspection. Existing layouts require their matching runtime. No upgrades in place. Repeated record and run identifiers use static trigger lookups with the same original-byte conflict check.
+- Combined PostgreSQL layout 8 stores a generated digest of the exact graph
+  envelope for bounded inspection. Existing layouts require their matching
+  runtime. No upgrades in place. The split management layout remains at 1.
 
 - Carry bounded scheduling metadata across a confirmed adjacent tool response
   or resident customer reply. Keep the projection unavailable during external
@@ -100,17 +124,6 @@ User-visible changes and compatibility boundaries are recorded here, following
   scope states separately inspectable. Reduce PostgreSQL round trips for
   point reads and retained content. Reuse shipped library bindings at one
   additional exact host codec configuration.
-
-### Added
-
-- Inspect one open wait at an expected sequence and project authorized
-  historical changes for one run and record family using a feed cursor.
-- Hosts can implement `ProcessingBudget::settle_and_reserve` to account for
-  consecutive local batches under one atomic handoff.
-- Historical inspection can return the stable page ordinal with an exact record.
-  Hosts can publish a selected output while the ordered history scan continues.
-
-### Changed
 
 - Reuse fixed analyzer and core source contributions and the shipped standard
   bindings at default limits. Registry conflicts, budgets, linked policies and

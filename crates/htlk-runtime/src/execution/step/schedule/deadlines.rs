@@ -37,6 +37,7 @@ async fn retries_use_the_earliest_future_nonterminal_deadline_across_pages() {
             sequence: header.sequence,
             now,
             pure_batch_steps: 1,
+            started: std::time::Instant::now(),
         };
         let mut wake = initial;
         let blocked = tick.retries(&mut wake).await.unwrap();
@@ -51,7 +52,11 @@ async fn retries_use_the_earliest_future_nonterminal_deadline_across_pages() {
 
 #[actix::test]
 async fn refreshing_a_full_quiescence_cache_does_not_evict_an_unrelated_run() {
-    let (runtime, _, lease, _) = tests::waiting_run().await;
+    let (mut runtime, _, lease, _) = tests::waiting_run().await;
+    Arc::get_mut(&mut runtime)
+        .unwrap()
+        .options
+        .max_quiescent_runs = 4096;
     let header = runtime.store.run_header(lease.run_id()).await.unwrap();
     let tick = Tick {
         runtime: &runtime,
@@ -59,6 +64,7 @@ async fn refreshing_a_full_quiescence_cache_does_not_evict_an_unrelated_run() {
         sequence: header.sequence,
         now: 1000,
         pure_batch_steps: 1,
+        started: std::time::Instant::now(),
     };
     let limits = &runtime.config.limits;
     let oldest = RunId::new("cached-0000".into(), limits).unwrap();

@@ -320,6 +320,62 @@ async fn input_metadata_is_final_and_bound_to_the_exact_run_and_storage_identity
 
 #[cfg(feature = "postgres")]
 #[actix::test]
+async fn ordered_publication_requires_unique_final_claims_from_the_exact_producer() {
+    let (_, input, lease) = setup().await;
+    let owner = invocation(&lease, "owner");
+    let other = invocation(&lease, "other");
+    let output = node_output(&input, owner, "value");
+    let wrong_port = node_output(&input, owner, "another");
+    let success = node(owner, success_payload(&output));
+    let metadata = write(&output);
+    let mut provisional = metadata.clone();
+    provisional.final_record = false;
+    let mut replacement = metadata.clone();
+    replacement.expected_revision = Some(1);
+    let mut rekeyed = metadata.clone();
+    rekeyed.key = write(&wrong_port).key;
+    let malformed = Value::Map(
+        Map::try_from_entries([
+            ("status".into(), Value::Text("succeeded".into())),
+            ("outputs".into(), Value::Null),
+        ])
+        .unwrap(),
+    );
+    let limits = Limits::default();
+    for writes in [
+        vec![success.clone()],
+        vec![success.clone(), provisional],
+        vec![success.clone(), replacement],
+        vec![node(owner, Value::Null), metadata.clone()],
+        vec![node(owner, malformed)],
+        vec![node(owner, success_payload(&input)), write(&input)],
+        vec![node(other, success_payload(&output)), metadata.clone()],
+        vec![
+            node(owner, success_payload(&wrong_port)),
+            write(&wrong_port),
+        ],
+        vec![
+            success.clone(),
+            node(other, success_payload(&output)),
+            metadata.clone(),
+        ],
+        vec![node(owner, success_payload(&wrong_port)), rekeyed],
+    ] {
+        assert!(OutputGroup::default().add(&writes, &limits).is_none());
+    }
+    let mut group = OutputGroup::default();
+    let pair = [success, metadata];
+    group.add(&pair, &limits).unwrap();
+    assert!(group.add(&pair, &limits).is_none());
+    assert_eq!(group.outputs.len(), 1);
+    assert_eq!(
+        group.outputs[0].id,
+        output.metadata().artifact_id().to_string()
+    );
+}
+
+#[cfg(feature = "postgres")]
+#[actix::test]
 async fn ordered_group_checks_parent_at_each_prefix_and_rolls_back_on_miss() {
     let mut config = PostgresConfig::new(std::env::var("HTLK_TEST_POSTGRES_URL").unwrap());
     config.schema = format!("htlk_group_{}", std::process::id());

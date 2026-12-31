@@ -238,7 +238,7 @@ result and usage. The original callback timeout/cancellation reply remains uncha
 Inspection authorizes evidence and its protection from one consistent store snapshot.
 
 Retired transports release native client session slots. Highest owner generations
-remain in a separate bounded `McpClientLimits::owner_identities` inventory (4096 by
+remain in a separate bounded `McpClientLimits::owner_identities` inventory (65536 by
 default) for the client's lifetime. A full inventory refuses new owner identities;
 it never forgets a fence to make room. Broken run sessions remain sticky until their
 original execution lifetime ends.
@@ -497,11 +497,19 @@ Configure receiver result capacity at least `store.max_document_bytes / 8 + 256`
 control response capacity at least another 256 bytes larger, and client `frame_bytes`
 large enough for that response. Retained row quotas reserve payload capacity plus
 `StoreOptions::task_row_bytes` per identity (1 KiB by default). Match this value
-when using `McpReceivedTaskLimits::with_capacity`. For the default 16 MiB store limit, a 4 MiB client frame and
-32 MiB client retained-byte budget can admit a full callback and bounded controls;
+when using `McpReceivedTaskLimits::with_capacity`. For the default 256 MiB store
+limit, the default 64 MiB client frame and 1 GiB retained-byte budget (bounded
+by platform semaphore capacity) can admit a full callback and bounded controls;
 choose task row/retained quotas independently. Expired identities remain bounded
 deduplication tombstones and continue counting toward those quotas. Expiry does not
 prove that external work stopped.
+
+The native client's `McpClientLimits` defaults allow 65536 requests and
+1048576 messages per session, 4096 pages and 65536 items per catalog,
+and five minutes per request. The retained-byte budget counts concurrent
+reservations, not preallocated buffers. Allow up to three frame sizes for
+each overlapping request or callback, plus queued events and control capacity.
+Smaller response, codec and workflow deadlines still apply.
 
 Pass `McpClientOptions` to `McpClientConfig::with_options`. Set `timing` to control session
 shutdown, transport cleanup, ownership checks and cancellation polling.

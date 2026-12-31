@@ -94,6 +94,68 @@ fn draft_checks_preserve_usage_and_reject_mismatches() {
 }
 
 #[test]
+fn draft_cache_eviction_preserves_metering_and_stricter_codec_checks() {
+    use crate::{
+        EvaluationMeter, EvaluatorLimits, ValueType, evaluate::compile_regex_for_match,
+        validate_typed_value,
+    };
+    let limits = Limits::default();
+    let policy = EvaluatorLimits {
+        max_expression_depth: 64,
+        max_value_bytes: 256 * 1024,
+        max_collection_visits: 10000,
+        max_regex_bytes: 128 * 1024,
+        max_regex_compiled_bytes: 65536,
+        max_output_bytes: 256 * 1024,
+        max_steps: 100_000_000,
+    };
+    let ty = ValueType::builtin(BuiltinType::Json);
+    let check = |v: &Value, bounds: &Limits| validate_typed_value(v, &ty, None, bounds, &policy);
+    let large = Value::Text("x".repeat(40000));
+    let cold = check(&large, &limits).unwrap();
+    PURE_DRAFT.sync_scope(Default::default(), || {
+        for i in 0..17 {
+            check(&Value::Integer(i), &limits).unwrap();
+            let mut meter = EvaluationMeter::new(&policy, &limits).unwrap();
+            let pattern = format!("^{i}$");
+            assert!(
+                compile_regex_for_match(&pattern, "", &mut meter)
+                    .unwrap()
+                    .is_match(&i.to_string())
+            );
+        }
+        with_checks(|cache| {
+            assert_eq!(cache.json.len(), 8);
+            assert_eq!(cache.regex.len(), 16);
+        })
+        .unwrap();
+        for value in [&large, &Value::Text("y".repeat(40000)), &large] {
+            assert_eq!(check(value, &limits).unwrap(), cold);
+        }
+        let mut strict = limits.clone();
+        strict.max_depth -= 1;
+        assert_eq!(check(&large, &strict).unwrap(), cold);
+        strict.max_document_bytes = 1024;
+        assert!(check(&large, &strict).is_err());
+        check(&Value::Text("z".repeat(65536)), &limits).unwrap();
+        assert_eq!(with_checks(|c| c.json.len()), Some(1));
+        for bound in [16, 11, 17] {
+            let high = EvaluatorLimits {
+                max_regex_compiled_bytes: bound * 1024 * 1024,
+                ..policy
+            };
+            let mut meter = EvaluationMeter::new(&high, &limits).unwrap();
+            assert!(
+                compile_regex_for_match("^1$", "", &mut meter)
+                    .unwrap()
+                    .is_match("1")
+            );
+            assert_eq!(with_checks(|c| c.regex.len()), Some(1));
+        }
+    });
+}
+
+#[test]
 fn cumulative_draft_budget_accepts_the_last_byte_then_selects_fallback() {
     let mut draft = PureDraft {
         max_bytes: 10,
@@ -151,6 +213,7 @@ async fn blocked_consumers_and_due_waits_never_publish_speculative_progress() {
         now: 1000,
         sequence: before.sequence,
         pure_batch_steps: 8,
+        started: std::time::Instant::now(),
     };
     for name in ["consume", "review"] {
         assert_eq!(
@@ -201,7 +264,8 @@ fn large_output() -> Scope {
 
 #[actix::test]
 async fn oversized_output_falls_back_to_one_decision_without_publishing_the_draft() {
-    let (runtime, _, lease) = start_scope(large_output(), 8 * 1024 * 1024).await;
+    let (mut runtime, _, lease) = start_scope(large_output(), 8 * 1024 * 1024).await;
+    Arc::get_mut(&mut runtime).unwrap().options.max_draft_bytes = 1024 * 1024;
     assert!(matches!(
         tick(runtime.clone(), lease.clone(), 1).await.unwrap(),
         Progress::Changed
@@ -215,6 +279,7 @@ async fn oversized_output_falls_back_to_one_decision_without_publishing_the_draf
         now: 1000,
         sequence: before.sequence,
         pure_batch_steps: 8,
+        started: std::time::Instant::now(),
     };
     assert_eq!(
         reducer
@@ -283,6 +348,24 @@ fn dependent_chain() -> Scope {
         EdgeDestination::Output("result".parse().unwrap()),
     ));
     Scope::new(fields, limits).unwrap()
+}
+
+#[actix::test]
+async fn zero_time_or_guard_budget_yields_after_one_decision_and_preserves_replay() {
+    for guard_limited in [false, true] {
+        let (mut runtime, _, lease) = start_scope(dependent_chain(), 65536).await;
+        let tuning = &mut Arc::get_mut(&mut runtime).unwrap().tuning;
+        if guard_limited {
+            tuning.max_guard_index_bytes = 0;
+        } else {
+            tuning.batch_slice = Duration::ZERO;
+        }
+        let before = runtime.store.run_header(lease.run_id()).await.unwrap();
+        tick(runtime.clone(), lease.clone(), 64).await.unwrap();
+        let after = runtime.store.run_header(lease.run_id()).await.unwrap();
+        assert_eq!(after.sequence, before.sequence + 1);
+        assert_replay(&runtime, &lease).await;
+    }
 }
 
 #[actix::test]
@@ -434,6 +517,58 @@ async fn dependent_read_requires_the_same_permission_in_a_draft() {
 }
 
 #[actix::test]
+async fn incomplete_or_unaffordable_response_tails_cannot_publish_partial_releases() {
+    let (mut runtime, _, lease, _) = waiting_run().await;
+    let scope = root_state(&runtime, &lease).await;
+    let before = runtime.store.run_header(lease.run_id()).await.unwrap();
+    let sequence = before.sequence;
+    for commands in [
+        &["release:x"][..],
+        &["release:x", "succeed:x", "normalize:x"],
+    ] {
+        let tail = async {
+            for command in commands {
+                commit(&runtime, &lease, (*command).into(), vec![], None).await?;
+            }
+            Ok(true)
+        };
+        assert!(
+            !fold_response(&runtime, &lease, &scope, sequence, tail)
+                .await
+                .unwrap()
+        );
+    }
+    assert!(matches!(
+        fold_response(&runtime, &lease, &scope, sequence, async {
+            Err(StoreError::Fenced.into())
+        })
+        .await,
+        Err(RuntimeError::Storage(StoreError::Fenced))
+    ));
+    Arc::get_mut(&mut runtime).unwrap().options.max_draft_bytes = 1;
+    let tail = async {
+        commit(&runtime, &lease, "release:x".into(), vec![], None).await?;
+        Ok(true)
+    };
+    assert!(
+        !fold_response(&runtime, &lease, &scope, sequence, tail)
+            .await
+            .unwrap()
+    );
+    Arc::get_mut(&mut runtime).unwrap().tuning.batch_slice = Duration::ZERO;
+    let tail = async { panic!("an expired slice must not evaluate the response") };
+    assert!(
+        !fold_response(&runtime, &lease, &scope, sequence, tail)
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        runtime.store.run_header(lease.run_id()).await.unwrap(),
+        before
+    );
+}
+
+#[actix::test]
 async fn uncertain_rotation_never_settles_twice_or_replays_the_committed_batch() {
     let (runtime, _, lease) = start_scope(dependent_chain(), 65536).await;
     tick(runtime.clone(), lease.clone(), 1).await.unwrap();
@@ -470,6 +605,88 @@ async fn uncertain_rotation_never_settles_twice_or_replays_the_committed_batch()
     );
 }
 
+struct Rotation {
+    settled: std::sync::Mutex<Vec<i64>>,
+    stop: Arc<McpCancellation>,
+    cancel_on_rotation: bool,
+}
+
+impl ProcessingBudget for Rotation {
+    fn reserve<'a>(&'a self, _: &'a RunLease) -> McpFuture<'a, Option<ProcessingGrant>> {
+        Box::pin(async {
+            Ok(Some(ProcessingGrant {
+                id: 1,
+                allowance: Duration::from_secs(10),
+            }))
+        })
+    }
+
+    fn settle<'a>(
+        &'a self,
+        _: &'a RunLease,
+        grant: ProcessingGrant,
+        elapsed: Duration,
+    ) -> McpFuture<'a, ()> {
+        if self.cancel_on_rotation {
+            assert_eq!(elapsed, Duration::ZERO);
+        }
+        self.settled.lock().unwrap().push(grant.id);
+        Box::pin(async { Ok(()) })
+    }
+
+    fn settle_and_reserve<'a>(
+        &'a self,
+        _: &'a RunLease,
+        grant: ProcessingGrant,
+        _: Duration,
+    ) -> Option<McpFuture<'a, Option<ProcessingGrant>>> {
+        self.settled.lock().unwrap().push(grant.id);
+        if self.cancel_on_rotation {
+            self.stop.cancel();
+        }
+        Some(Box::pin(async move {
+            Ok(Some(ProcessingGrant {
+                id: grant.id + 1,
+                ..grant
+            }))
+        }))
+    }
+}
+
+#[actix::test]
+async fn grant_rotation_yields_at_the_burst_limit_and_settles_unused_successors() {
+    for (slice, cancel, grants, decisions) in [
+        (Duration::from_secs(10), false, 4, 8),
+        (Duration::from_secs(10), true, 2, 2),
+        (Duration::ZERO, false, 1, 1),
+    ] {
+        let (mut runtime, _, lease) = start_scope(dependent_chain(), 65536).await;
+        tick(runtime.clone(), lease.clone(), 1).await.unwrap();
+        Arc::get_mut(&mut runtime).unwrap().tuning.batch_slice = slice;
+        let meter = Arc::new(Rotation {
+            settled: Default::default(),
+            stop: Arc::new(McpCancellation::new()),
+            cancel_on_rotation: cancel,
+        });
+        let runtime = Arc::new(
+            Arc::into_inner(runtime)
+                .unwrap()
+                .with_processing_budget(meter.clone()),
+        );
+        let header = || runtime.store.run_header(lease.run_id());
+        let start = header().await.unwrap().sequence;
+        processing::drive(runtime.clone(), lease.clone(), false, 2, meter.stop.clone())
+            .await
+            .unwrap();
+        assert_eq!(
+            *meter.settled.lock().unwrap(),
+            (1..=grants).collect::<Vec<_>>()
+        );
+        assert_eq!(header().await.unwrap().sequence, start + decisions);
+        assert_replay(&runtime, &lease).await;
+    }
+}
+
 #[actix::test]
 async fn stopped_workers_and_expired_grants_cannot_publish_a_speculative_slice() {
     let (runtime, _, lease) = start_scope(dependent_chain(), 65536).await;
@@ -482,6 +699,7 @@ async fn stopped_workers_and_expired_grants_cannot_publish_a_speculative_slice()
         now: 1000,
         sequence: before.sequence,
         pure_batch_steps: 64,
+        started: std::time::Instant::now(),
     };
     let stop = Arc::new(McpCancellation::new());
     stop.cancel();

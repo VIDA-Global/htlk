@@ -119,7 +119,7 @@ async fn requests(inspector: &Inspector, host: &InspectionContext, snapshot: &Sn
     );
     assert_eq!(
         inspector
-            .list_entities(host, snapshot, EntityKind::Events, PageRequest::new(257))
+            .list_entities(host, snapshot, EntityKind::Events, PageRequest::new(4097))
             .await
             .unwrap_err(),
         InspectionError::InvalidRequest

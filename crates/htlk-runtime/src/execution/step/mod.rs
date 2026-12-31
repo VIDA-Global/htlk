@@ -166,6 +166,7 @@ struct PureDraft {
     checks: LocalChecks,
     guard_frame: Option<Box<selection::GuardFrame>>,
     max_bytes: usize,
+    guard_bytes: usize,
     scope_deadline: Option<i64>,
     needs_visibility: bool,
     steps: Vec<Transition>,
@@ -217,6 +218,28 @@ pub(super) fn proposed(
 }
 
 impl PureDraft {
+    fn new(runtime: &Runtime) -> Self {
+        Self {
+            max_bytes: runtime
+                .options
+                .max_draft_bytes
+                .min(runtime.config.limits.max_document_bytes),
+            ..Default::default()
+        }
+    }
+
+    // Pay for the keys actually probed, without scanning unrelated guard
+    // records. Repeated probes conservatively consume the same allowance.
+    fn charge_guard(&mut self, id: &str, ceiling: usize) -> Result<(), RuntimeError> {
+        let size = id.len().saturating_add(96);
+        self.guard_bytes = self.guard_bytes.saturating_add(size);
+        if self.guard_bytes > ceiling {
+            self.oversize = true;
+            return Err(StoreError::Invalid.into());
+        }
+        self.charge(size)
+    }
+
     fn opens(&self, key: &crate::store::RecordKey) -> bool {
         self.steps.iter().any(|step| {
             step.context.command_id.starts_with("open-scope:")
@@ -234,10 +257,18 @@ impl PureDraft {
     }
 
     fn push(&mut self, transition: Transition, limits: &cbor::Limits) -> Result<(), RuntimeError> {
+        self.charge(
+            transition
+                .context
+                .command_id
+                .len()
+                .saturating_add(transition.context.actor.len())
+                .saturating_add(transition.context.causation.len())
+                .saturating_add(128),
+        )?;
         for write in &transition.writes {
             self.charge(
-                cbor::encode(&write.payload, limits)?
-                    .len()
+                cbor::encoded_len(&write.payload, limits)?
                     .saturating_add(write.key.id.len())
                     .saturating_add(128),
             )?;

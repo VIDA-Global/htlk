@@ -321,14 +321,14 @@ fn usage_keys(
         &origin.invocation_id.to_string(),
         limits,
     )?;
-    for _ in 0..1024 {
+    for _ in 0..db.max_mcp_ancestry() {
         let scope = usage_scope(db, &origin.run_id, &node, &mut keys, limits)?;
         let Some(next) = parent(db, &origin.run_id, &scope, limits)? else {
             return Ok(keys);
         };
         node = next;
     }
-    Err(StoreError::Corrupt)
+    Err(StoreError::Budget)
 }
 
 fn usage_scope(

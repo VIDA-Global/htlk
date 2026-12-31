@@ -20,7 +20,7 @@ async fn pinned_headers_and_definitions_are_distinct_payloads_with_exact_encoded
     };
     for (kind, maximum) in [
         (ContentKind::Payload, 0),
-        (ContentKind::Payload, 1_048_577),
+        (ContentKind::Payload, 64 * 1024 * 1024 + 1),
         (ContentKind::ArtifactValue, 1024),
     ] {
         assert!(matches!(

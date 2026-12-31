@@ -41,7 +41,7 @@ impl Runtime {
         run: &RunId,
         id: InvocationId,
     ) -> Result<NodeView, RuntimeError> {
-        for _ in 0..8 {
+        for _ in 0..self.tuning.inspection_attempts {
             let sequence = self.store.run_header(run).await?.sequence;
             let view = self.inspect_node_snapshot(context, run, id).await?;
             if self.store.run_header(run).await?.sequence == sequence {

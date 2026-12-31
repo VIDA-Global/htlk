@@ -359,7 +359,7 @@ fn change_offsets_are_independent_bounded_and_never_subscribe() {
         let next = host.output(&a, "page").await;
         assert_eq!(next, host.output(&b, "page").await);
         assert_ne!(field(&page, "next"), field(&next, "next"));
-        for bound in [0, -1, 257] {
+        for bound in [0, -1, 4097] {
             host.execute(
                 CHANGES,
                 &[("page_size", Value::Integer(bound))],

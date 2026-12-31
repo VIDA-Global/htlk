@@ -21,6 +21,8 @@ use worker::{Connection, Error as WorkerError};
 mod ownership;
 mod schema;
 const SCHEMA_VERSION: i64 = 20;
+// Both outbox schemas encode one pending bit per decision, with span <= 8.
+pub(crate) const MAX_OUTBOX_SPAN: usize = 8;
 const APPLICATION_ID: i64 = 0x48544c4b;
 const SCHEMA: &str = include_str!("../store.sql");
 const REGISTRATION_SCHEMA: &str = include_str!("../store_registration.sql");
@@ -123,10 +125,10 @@ impl Default for StoreOptions {
             received_task_ceiling: 65_536,
             remote_task_ceiling: 65_536,
             max_busy_timeout: Duration::from_secs(60),
-            queue_capacity: 256,
-            page_ceiling: 4096,
-            inspection_content_bytes: 1_048_576,
-            inspection_page_size: 256,
+            queue_capacity: 4096,
+            page_ceiling: u16::MAX as usize,
+            inspection_content_bytes: 64 * 1024 * 1024,
+            inspection_page_size: 4096,
             checkpoint_group_size: 16,
         }
     }
@@ -137,8 +139,38 @@ impl Default for StoreConfig {
         Self {
             limits: Limits::default(),
             busy_timeout: Duration::from_secs(5),
-            max_page_size: 256,
+            max_page_size: 4096,
         }
+    }
+}
+
+const DEFAULT_MCP_ANCESTRY: usize = 4096;
+
+/// Per-connection budgets for any SQLite storage role.
+#[derive(Clone, Debug)]
+pub struct SqliteOptions {
+    /// Shared admission and read budgets.
+    pub store: StoreOptions,
+    /// Prepared statements retained across transactions. Zero disables reuse.
+    pub statement_cache_capacity: usize,
+    /// Invocation/scope pairs per MCP ancestry walk, including the originating
+    /// invocation. Zero rejects work requiring an ancestry walk.
+    pub max_mcp_ancestry: usize,
+}
+
+impl From<StoreOptions> for SqliteOptions {
+    fn from(store: StoreOptions) -> Self {
+        Self {
+            store,
+            statement_cache_capacity: 256,
+            max_mcp_ancestry: DEFAULT_MCP_ANCESTRY,
+        }
+    }
+}
+
+impl Default for SqliteOptions {
+    fn default() -> Self {
+        StoreOptions::default().into()
     }
 }
 
@@ -210,8 +242,20 @@ impl Store {
         config: StoreConfig,
         options: StoreOptions,
     ) -> Result<Self, StoreError> {
-        validate_config(&config, &options)?;
-        let connection = Connection::open(path, options.queue_capacity).await?;
+        Self::open_with_sqlite_options(path, config, options.into()).await
+    }
+
+    /// Opens a combined file with explicit SQLite cache and store budgets.
+    ///
+    /// # Errors
+    /// Returns invalid configuration, schema or database errors.
+    pub async fn open_with_sqlite_options(
+        path: impl AsRef<Path>,
+        config: StoreConfig,
+        options: SqliteOptions,
+    ) -> Result<Self, StoreError> {
+        validate_config(&config, &options.store)?;
+        let connection = Connection::open(path, options.store.queue_capacity).await?;
         Self::initialize(connection, config, options, false).await
     }
 
@@ -232,9 +276,20 @@ impl Store {
         config: StoreConfig,
         options: StoreOptions,
     ) -> Result<Self, StoreError> {
-        validate_config(&config, &options)?;
+        Self::in_memory_with_sqlite_options(config, options.into()).await
+    }
+
+    /// Opens an ephemeral combined store with explicit SQLite cache and store budgets.
+    ///
+    /// # Errors
+    /// Returns invalid configuration or database errors.
+    pub async fn in_memory_with_sqlite_options(
+        config: StoreConfig,
+        options: SqliteOptions,
+    ) -> Result<Self, StoreError> {
+        validate_config(&config, &options.store)?;
         Self::initialize(
-            Connection::open_in_memory(options.queue_capacity).await?,
+            Connection::open_in_memory(options.store.queue_capacity).await?,
             config,
             options,
             true,

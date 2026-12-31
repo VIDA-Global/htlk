@@ -151,6 +151,13 @@ pub(super) async fn guard(
     site: ExpressionSite,
     id: String,
 ) -> Result<(GuardEvaluation, Option<RecordWrite>), RuntimeError> {
+    if let Ok(result) = PURE_DRAFT.try_with(|draft| {
+        draft
+            .borrow_mut()
+            .charge_guard(&id, runtime.tuning.max_guard_index_bytes)
+    }) {
+        result?;
+    }
     let key = key(RecordFamily::Guard, &id);
     let existing = guard_record(runtime, lease, scope, &key).await;
     match existing {

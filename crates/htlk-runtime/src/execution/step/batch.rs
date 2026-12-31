@@ -11,6 +11,10 @@ pub(super) enum Start {
 }
 
 impl Tick<'_> {
+    fn within_slice(&self) -> bool {
+        self.started.elapsed() < self.runtime.tuning.batch_slice
+    }
+
     pub(super) async fn batch_local(
         &self,
         scope: &ScopeState,
@@ -27,10 +31,7 @@ impl Tick<'_> {
         // Keep the nested planner off the enclosing wake future. Inlining
         // its full layout exceeds the compiler depth limit with PostgreSQL.
         let planner = Box::pin(self.plan_local(scope, first));
-        let draft = PureDraft {
-            max_bytes: self.runtime.options.max_draft_bytes,
-            ..Default::default()
-        };
+        let draft = PureDraft::new(self.runtime);
         let mut plan = std::pin::pin!(PURE_DRAFT.scope(draft.into(), planner));
         let result = plan.as_mut().await;
         let draft = plan.as_mut().take_value().ok_or_else(err)?.into_inner();
@@ -87,6 +88,7 @@ impl Tick<'_> {
 
     async fn continuation(&self, end: i64, left: usize) -> Result<Option<Tick<'_>>, RuntimeError> {
         if left == 0
+            || !self.within_slice()
             || !processing::can_continue()
             || working::with(|set| set.scopes_complete && set.sequence == end) != Some(true)
         {
@@ -110,10 +112,7 @@ impl Tick<'_> {
     }
 
     async fn next_prefix(&self) -> Result<Option<PureDraft>, RuntimeError> {
-        let draft = PureDraft {
-            max_bytes: self.runtime.options.max_draft_bytes,
-            ..Default::default()
-        };
+        let draft = PureDraft::new(self.runtime);
         let mut plan = std::pin::pin!(PURE_DRAFT.scope(draft.into(), async {
             if self.resume_draft().await? {
                 self.plan_more().await?;
@@ -219,6 +218,9 @@ impl Tick<'_> {
     }
 
     async fn resume_draft(&self) -> Result<bool, RuntimeError> {
+        if !self.within_slice() {
+            return Ok(false);
+        }
         let Some(mut scopes) = working::with(|set| {
             (set.scopes_complete && set.sequence == self.sequence).then(|| set.active_scopes())
         })
@@ -362,6 +364,9 @@ impl Tick<'_> {
         offset: usize,
     ) -> Result<(), RuntimeError> {
         for step in usize::from(first.is_none())..self.pure_batch_steps.saturating_sub(offset) {
+            if step + offset > 0 && !self.within_slice() {
+                break;
+            }
             // Do not start another speculative decision on an expired grant.
             // Publication rechecks the same deadline after planning.
             processing::check_proposal()?;
@@ -504,22 +509,15 @@ pub(in crate::execution) async fn fold_response(
     sequence: i64,
     tail: impl Future<Output = Result<bool, RuntimeError>>,
 ) -> Result<bool, RuntimeError> {
-    let draft = PureDraft {
-        max_bytes: runtime.options.max_draft_bytes,
-        ..Default::default()
-    };
+    let started = std::time::Instant::now();
+    if runtime.tuning.batch_slice.is_zero() {
+        return Ok(false);
+    }
+    let draft = PureDraft::new(runtime);
     let mut plan = std::pin::pin!(PURE_DRAFT.scope(draft.into(), tail));
     let result = plan.as_mut().await;
     let draft = plan.as_mut().take_value().ok_or_else(err)?.into_inner();
-    if draft.oversize {
-        return Ok(false);
-    }
-    match result {
-        Err(error @ RuntimeError::Storage(_)) => return Err(error),
-        Ok(true) => {},
-        _ => return Ok(false),
-    }
-    if !response_tail(&draft) {
+    if !response_tail(&draft, result)? || started.elapsed() >= runtime.tuning.batch_slice {
         return Ok(false);
     }
     let tick = Tick {
@@ -528,18 +526,32 @@ pub(in crate::execution) async fn fold_response(
         sequence,
         now: runtime.clock.now_ms()?,
         pure_batch_steps: 3,
+        started,
     };
     tick.publish(number(&scope.record.payload, "deadline_ms")?, draft)
         .await?;
     Ok(true)
 }
 
-fn response_tail(draft: &PureDraft) -> bool {
+fn response_tail(
+    draft: &PureDraft,
+    result: Result<bool, RuntimeError>,
+) -> Result<bool, RuntimeError> {
+    // Oversize uses a local storage error to unwind speculation. Only a
+    // genuine storage failure must stop the caller from publishing a release.
+    if draft.oversize {
+        return Ok(false);
+    }
+    match result {
+        Err(error @ RuntimeError::Storage(_)) => return Err(error),
+        Ok(true) => {},
+        _ => return Ok(false),
+    }
     let prefixes = ["release:", "normalize:", "succeed:"];
-    draft.steps.len() == prefixes.len()
+    Ok(draft.steps.len() == prefixes.len()
         && draft
             .steps
             .iter()
             .zip(prefixes)
-            .all(|(step, prefix)| step.context.command_id.starts_with(prefix))
+            .all(|(step, prefix)| step.context.command_id.starts_with(prefix)))
 }

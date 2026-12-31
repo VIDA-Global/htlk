@@ -712,15 +712,21 @@ fn canonical_evidence_rejects_forged_schema_policy_counts_and_presence() {
 }
 
 #[test]
-fn default_sample_ceiling_accepts_realistic_references_and_depth_stops_on_small_stacks() {
-    let samples: Vec<_> = (0..256)
+fn default_accepts_more_than_256_references_and_depth_stops_on_small_stacks() {
+    let samples: Vec<_> = (0..257)
         .map(|index| sample(&format!("artifact:sha256:{index:064x}"), "1"))
         .collect();
     let revision = infer(&samples);
     assert_eq!(
         field(revision.evidence().value(), "sample_count"),
-        &Value::Integer(256)
+        &Value::Integer(257)
     );
+    let mut tight = InferencePolicy::default();
+    tight.limits.samples = 256;
+    assert!(matches!(
+        infer_schema(&samples, context(), &tight, &Limits::default()),
+        Err(E::Limit { resource: "samples", .. })
+    ));
     InferenceRevision::from_documents(
         revision.schema().clone(),
         revision.evidence().clone(),

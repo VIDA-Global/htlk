@@ -245,6 +245,7 @@ async fn cached_manifest_rejects_each_altered_field_and_rechecks_dependency_root
             ("input_hash", Value::Text("wrong".into())),
             ("inputs", Value::Null),
             ("input_checkpoint", Value::Bytes(vec![])),
+            ("input_checkpoint", Value::Null),
         ] {
             let mut changed = scope.clone();
             changed.payload = replace(&changed.payload, [(key, v)]).unwrap();
@@ -258,6 +259,67 @@ async fn cached_manifest_rejects_each_altered_field_and_rechecks_dependency_root
         }
     })
     .await;
+}
+
+#[actix::test]
+async fn manifest_reuse_needs_all_dependencies_and_obeys_a_reduced_allowance() {
+    let (runtime, _, lease, _) = step::tests::waiting_run().await;
+    let header = runtime.store.run_header(lease.run_id()).await.unwrap();
+    let executable = runtime.admitted(header.fingerprint).await.unwrap();
+    let doc = executable.document().fields();
+    let ports = &doc.scopes[&doc.root_scope].fields().inputs;
+    let scope = control::all(&runtime, &lease, RecordFamily::Scope)
+        .await
+        .unwrap()
+        .remove(0);
+    let mut memo = VerifiedInputs::default();
+    let mut roots = BTreeSet::new();
+    memo.resume(
+        lease.clone(),
+        1,
+        manifest(&runtime, &executable, &scope, ports, &mut roots),
+    )
+    .await
+    .unwrap();
+    assert_eq!(roots.len(), 1);
+    let (&key, &digest) = memo.entries.first_key_value().unwrap();
+    let manifest_id = *memo.manifests.entries.first_key_value().unwrap().0;
+    // Dropping a typed check forces cold verification even when the manifest
+    // itself is still present. The same root must be discovered again.
+    memo.entries.clear();
+    let mut recovered = BTreeSet::new();
+    memo.resume(
+        lease.clone(),
+        1,
+        manifest(&runtime, &executable, &scope, ports, &mut recovered),
+    )
+    .await
+    .unwrap();
+    assert_eq!(roots, recovered);
+    assert_eq!(memo.entries[&key], digest);
+    memo.resume(lease.clone(), 2, async {
+        CHECKS.with(|s| {
+            s.borrow_mut()
+                .required
+                .insert(key.0, Digest::from_bytes([0; 32]));
+        });
+        assert!(!reuse(&key));
+        assert_ne!(expected()[&key.0], digest);
+        remember_manifest(manifest_id, vec![key]);
+        CHECKS.with(|s| assert_eq!(s.borrow().manifests.keys, 1));
+    })
+    .await;
+    memo.entries.clear();
+    memo.resume(lease, 0, async {
+        CHECKS.with(|s| assert!(s.borrow().manifests.entries.is_empty()));
+        let mut cold = BTreeSet::new();
+        manifest(&runtime, &executable, &scope, ports, &mut cold)
+            .await
+            .unwrap();
+        assert_eq!(cold, roots);
+    })
+    .await;
+    assert!(memo.entries.is_empty());
 }
 
 #[actix::test]

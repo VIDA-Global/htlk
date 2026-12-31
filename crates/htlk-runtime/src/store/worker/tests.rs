@@ -211,9 +211,7 @@ fn failed_open_and_worker_exit_return_errors_without_hanging() {
 #[test]
 fn a_full_queue_preserves_admitted_calls_and_cancelled_admission_has_no_effect() {
     actix::System::new().block_on(async {
-        let db = Connection::open_in_memory(crate::store::StoreOptions::default().queue_capacity)
-            .await
-            .unwrap();
+        let db = Connection::open_in_memory(256).await.unwrap();
         db.call(|db| db.execute_batch("CREATE TABLE admitted(value INTEGER)"))
             .await
             .unwrap();

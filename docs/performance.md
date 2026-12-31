@@ -447,8 +447,8 @@ receipt-only retries from generating WAL under synchronous replication.
 
 ### Guard-heavy recorded workflow
 
-A paired offline replay of retail Task 104 (ALMA graph revision 060) used the
-same NLT host, Linux amd64 container, recorded provider traffic, and
+A paired offline replay of a guard-heavy workflow used the
+same host, Linux amd64 container, recorded provider traffic, and
 `pure_batch_steps=8` for both builds. The control used HTLK `e6fa8c1`; the
 treatment used `6843653` with sibling batching, inspection-key reuse, and grouped
 run-header, receipt and outbox writes.
@@ -461,7 +461,7 @@ run-header, receipt and outbox writes.
 | Retained guard records | 4,799 | 4,799 |
 | Wall time | 73.10 s | 60.09 s |
 
-Both runs matched 24 model calls, 19 retail calls, 11 customer waits and the
+Both runs matched 24 model calls, 19 tool calls, 11 input waits and the
 final report. WAL traffic fell 26.7%, and inspection positions fell 38.4%.
 The WAL counter measures application writes to the WAL file, excluding database
 checkpoint and device writes. These are single paired trials of one SQLite
@@ -469,9 +469,9 @@ workflow, not a PostgreSQL capacity estimate.
 
 ### Compact runtime rows on SQLite and PostgreSQL
 
-A follow-up replayed the same Task 104 trace with `pure_batch_steps=8` against
+A follow-up replayed the same trace with `pure_batch_steps=8` against
 `3d5e6ef` and `8dd45d6`. The recorded peers, waits, and final-report checks were
-the same on both backends. The PostgreSQL pair used an isolated copy of the NLT
+the same on both backends. The PostgreSQL pair used an isolated copy of the
 host selecting native PostgreSQL 16.15 on a dedicated Docker server. Each run
 used a fresh schema on the direct Docker network and started after a checkpoint.
 PostgreSQL WAL is the insert-LSN delta across the replay, including setup;
@@ -485,7 +485,7 @@ SQLite WAL is the counter described above.
 | Record history plus change-feed rows | 30,465 | 16,622 | 30,860 | 17,251 |
 | Wall time | 57.68 s | 55.34 s | 700.48 s | 1,032.11 s |
 
-All four replays matched 24 model calls, 19 retail calls, 11 customer waits, and
+All four replays matched 24 model calls, 19 tool calls, 11 input waits, and
 the final report. WAL fell 8.2% on SQLite and 1.4% on PostgreSQL. The compact
 PostgreSQL replay took 47% longer in this single pair. These runs had no draining
 outbox consumer; they measure write volume for one workflow and do not establish

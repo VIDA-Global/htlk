@@ -254,12 +254,8 @@ fn combined_multimodal_sampling_uses_one_native_work_claim_and_recovers_after_re
                 ambiguous_stdio: campaign == "ambiguous",
             });
             let config = McpClientConfig::new(
-                McpClientLimits {
-                    // The outer request spans both model calls, a nested callback
-                    // and a lost acknowledgement. Use the normal client deadline.
-                    retained_bytes: 32 * 1024 * 1024,
-                    ..Default::default()
-                },
+                // The default reservation must cover an outer request and nested callback.
+                McpClientLimits::default(),
                 BTreeMap::from([
                     (
                         McpClientService::Sampling,
@@ -283,8 +279,7 @@ fn combined_multimodal_sampling_uses_one_native_work_claim_and_recovers_after_re
             .unwrap()
             .with_persistence(persistence.clone())
             .with_authorizer(Arc::new(Policy));
-            let watchdog = Duration::from_millis(McpClientLimits::default().timeout_ms)
-                + Duration::from_secs(5);
+            let watchdog = Duration::from_secs(35);
             let host = McpInteractionHost::new(config.clone()).unwrap();
             let mut peer = None;
             let endpoint = if mode == "stdio" {

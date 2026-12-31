@@ -56,6 +56,7 @@ pub struct PostgresConfig {
     pub statement_timeout: Duration,
     /// Maximum duration of an admitted storage operation, excluding queue wait.
     pub operation_timeout: Duration,
+    max_mcp_ancestry: usize,
 }
 
 /// Additional deployment budgets for PostgreSQL connections.
@@ -80,6 +81,13 @@ impl Default for PostgresOptions {
 }
 
 impl PostgresConfig {
+    /// Bounds invocation/scope pairs per MCP ancestry walk, including the
+    /// originating invocation. Zero rejects work requiring an ancestry walk.
+    pub fn with_max_mcp_ancestry(mut self, maximum: usize) -> Self {
+        self.max_mcp_ancestry = maximum;
+        self
+    }
+
     /// Selects connection budgets checked by store initialization and opening.
     pub fn with_options(mut self, options: PostgresOptions) -> Self {
         self.options = options;
@@ -97,6 +105,7 @@ impl PostgresConfig {
             lock_timeout: Duration::from_secs(5),
             statement_timeout: Duration::from_secs(30),
             operation_timeout: Duration::from_secs(60),
+            max_mcp_ancestry: super::DEFAULT_MCP_ANCESTRY,
         }
     }
 
@@ -234,7 +243,19 @@ impl super::DataStore {
         settings: PostgresConfig,
         config: StoreConfig,
     ) -> Result<Self, StoreError> {
-        Self::postgres(settings, config, true).await
+        Self::initialize_postgres_with_options(settings, config, StoreOptions::default()).await
+    }
+
+    /// Initializes management using the supplied queue and read budgets.
+    ///
+    /// # Errors
+    /// Returns configuration, layout, connectivity or commit errors.
+    pub async fn initialize_postgres_with_options(
+        settings: PostgresConfig,
+        config: StoreConfig,
+        options: StoreOptions,
+    ) -> Result<Self, StoreError> {
+        Self::postgres(settings, config, options, true).await
     }
 
     /// Connect without creating a missing management schema.
@@ -245,22 +266,29 @@ impl super::DataStore {
         settings: PostgresConfig,
         config: StoreConfig,
     ) -> Result<Self, StoreError> {
-        Self::postgres(settings, config, false).await
+        Self::open_postgres_with_options(settings, config, StoreOptions::default()).await
+    }
+
+    /// Opens existing management state using the supplied queue and read budgets.
+    ///
+    /// # Errors
+    /// Returns configuration, layout, connectivity or commit errors.
+    pub async fn open_postgres_with_options(
+        settings: PostgresConfig,
+        config: StoreConfig,
+        options: StoreOptions,
+    ) -> Result<Self, StoreError> {
+        Self::postgres(settings, config, options, false).await
     }
 
     async fn postgres(
         settings: PostgresConfig,
         config: StoreConfig,
+        options: StoreOptions,
         initialize: bool,
     ) -> Result<Self, StoreError> {
-        let store = PostgresStore::connect(
-            settings,
-            config,
-            StoreOptions::default(),
-            initialize,
-            &MANAGEMENT,
-        )
-        .await?;
+        let store =
+            PostgresStore::connect(settings, config, options, initialize, &MANAGEMENT).await?;
         Self::from_registry(store.0).await
     }
 }
@@ -312,6 +340,10 @@ pub(super) struct ArtifactEvidence {
 }
 
 impl Database {
+    pub(super) fn max_mcp_ancestry(&self) -> usize {
+        self.settings.max_mcp_ancestry
+    }
+
     fn connect(
         settings: PostgresConfig,
         initialize: bool,

@@ -350,7 +350,7 @@ fn publish(
     // layouts. All rows belong to this one transaction and inspection pin.
     let mut remaining = span;
     while remaining > 0 {
-        let count = remaining.min(8);
+        let count = remaining.min(MAX_OUTBOX_SPAN);
         remaining -= count;
         let end = sequence - i64::try_from(remaining).map_err(StoreError::invalid)?;
         if tx.execute(
