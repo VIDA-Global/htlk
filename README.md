@@ -12,10 +12,11 @@ input in a workflow your application can inspect and recover.
 
 You write the workflow in HTLK IR. The compiler checks it and produces a portable
 executable graph. Your Rust application supplies authentication, policy, inputs,
-and service connections; the runtime executes the graph and stores durable progress
-in SQLite by default or in [PostgreSQL](docs/runtime-guide.md#choose-and-provision-storage)
-with the `postgres` feature. A checked graph still needs application-specific verification of its
-real-world results.
+and service connections. For a [split deployment](docs/runtime-guide.md#separate-execution-from-registration),
+each runtime keeps all its executions in one durable SQLite file. Runtimes can
+share registrations, start routing and administrative summaries through a
+separate SQLite or PostgreSQL database. A checked graph still needs
+application-specific verification of its real-world results.
 
 ## Try it
 
