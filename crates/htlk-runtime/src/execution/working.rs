@@ -97,6 +97,14 @@ impl WorkingSet {
         }
     }
 
+    pub fn active_scopes(&self) -> BTreeMap<String, StoredRecord> {
+        self.records
+            .values()
+            .filter(|(r, _)| r.key.family == RecordFamily::Scope && !r.final_record)
+            .map(|(r, _)| (r.key.id.clone(), r.clone()))
+            .collect()
+    }
+
     pub fn scopes(&self) -> Vec<StoredRecord> {
         self.records
             .values()

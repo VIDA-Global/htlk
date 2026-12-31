@@ -104,6 +104,38 @@ impl Inspector {
         through: Option<&StorePosition>,
         limit: usize,
     ) -> Result<ChangePage> {
+        self.scan_changes(context, after, through, limit, None)
+            .await
+    }
+
+    /// Project one run and family from the same bounded physical feed.
+    /// Unrelated candidates advance the cursor without loading their snapshots.
+    /// Matching entries still require all current discovery and structure checks.
+    /// Use an independent cursor for each projection.
+    ///
+    /// # Errors
+    /// Returns foreign cursor/pin, invalid limit, corruption or storage failure.
+    pub async fn read_record_changes(
+        &self,
+        context: &InspectionContext,
+        run: &RunId,
+        family: RecordFamily,
+        after: Option<&ChangeCursor>,
+        through: Option<&StorePosition>,
+        limit: usize,
+    ) -> Result<ChangePage> {
+        self.scan_changes(context, after, through, limit, Some((run, family)))
+            .await
+    }
+
+    async fn scan_changes(
+        &self,
+        context: &InspectionContext,
+        after: Option<&ChangeCursor>,
+        through: Option<&StorePosition>,
+        limit: usize,
+        filter: Option<(&RunId, RecordFamily)>,
+    ) -> Result<ChangePage> {
         self.limit(limit)?;
         let (pin, mut ordinal) = self.change_position(through, after).await?;
         let changes = self
@@ -114,6 +146,11 @@ impl Inspector {
         let mut bytes = 256;
         for change in changes {
             ordinal = change.cursor;
+            if filter.is_some_and(|(run, family)| {
+                run != &change.run_id || change.key.as_ref().is_none_or(|key| key.family != family)
+            }) {
+                continue;
+            }
             if let Some(item) = self.visible_change(context, change, &mut bytes).await? {
                 items.push(item);
             }

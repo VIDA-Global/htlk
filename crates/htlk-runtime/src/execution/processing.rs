@@ -43,6 +43,20 @@ pub trait ProcessingBudget: Send + Sync {
         grant: ProcessingGrant,
         elapsed: Duration,
     ) -> McpFuture<'a, ()>;
+
+    /// Optionally settle a confirmed local publication and reserve one fresh
+    /// grant atomically under the same owner. Returning no future leaves both
+    /// operations to the ordinary scheduler. A submitted future owns settlement
+    /// even on error. Never retry it or refund an indeterminate transaction.
+    /// Only a confirmed settlement and known exhaustion may yield Ok(None).
+    fn settle_and_reserve<'a>(
+        &'a self,
+        _lease: &'a RunLease,
+        _grant: ProcessingGrant,
+        _elapsed: Duration,
+    ) -> Option<McpFuture<'a, Option<ProcessingGrant>>> {
+        None
+    }
 }
 
 impl Runtime {
@@ -59,6 +73,11 @@ impl Runtime {
 
 tokio::task_local! {
     pub(super) static DEADLINE: Instant;
+    static PUBLISHED: std::cell::Cell<bool>;
+}
+
+pub(super) fn published_local() {
+    let _ = PUBLISHED.try_with(|done| done.set(true));
 }
 
 fn exhausted() -> RuntimeError {
@@ -134,37 +153,64 @@ async fn metered(
     if stop.is_cancelled() {
         return Ok(Ok(Progress::Blocked));
     }
-    let Some(grant) = budget.reserve(lease).await? else {
+    let Some(mut grant) = budget.reserve(lease).await? else {
         return Ok(Err(exhausted()));
     };
-    let start = Instant::now();
-    let Some(end) = start
-        .checked_add(grant.allowance)
-        .filter(|_| grant.allowance.as_millis() > 0)
-    else {
-        budget.settle(lease, grant, Duration::ZERO).await?;
-        return Err(RuntimeError::failure(FailureCode::Profile));
-    };
-    if stop.is_cancelled() {
-        budget.settle(lease, grant, Duration::ZERO).await?;
-        return Ok(Ok(Progress::Blocked));
-    }
-    let result = DEADLINE
-        .scope(end, active(runtime, lease, recovering, batch))
-        .await;
-    let settlement = budget.settle(lease, grant, start.elapsed()).await;
-    if settlement.is_err()
-        && matches!(
-            result,
-            Err(RuntimeError::Storage(
-                crate::store::StoreError::Fenced | crate::store::StoreError::CommitUnknown
-            ))
-        )
-    {
+    // Yield between short bursts for fairness. Only confirmed, purely local
+    // publications can request a successor. Every tick has its own deadline.
+    let burst = Instant::now();
+    let mut remaining = 3;
+    loop {
+        let start = Instant::now();
+        let Some(end) = start
+            .checked_add(grant.allowance)
+            .filter(|_| grant.allowance.as_millis() > 0)
+        else {
+            budget.settle(lease, grant, Duration::ZERO).await?;
+            return Err(RuntimeError::failure(FailureCode::Profile));
+        };
+        if stop.is_cancelled() {
+            budget.settle(lease, grant, Duration::ZERO).await?;
+            return Ok(Ok(Progress::Blocked));
+        }
+        let (result, published) = PUBLISHED
+            .scope(std::cell::Cell::new(false), async {
+                let result = DEADLINE
+                    .scope(end, Box::pin(active(runtime, lease, recovering, batch)))
+                    .await;
+                (result, PUBLISHED.with(std::cell::Cell::get))
+            })
+            .await;
+        let elapsed = start.elapsed();
+        if published
+            && !recovering
+            && matches!(result, Ok(Progress::Changed))
+            && remaining > 0
+            && !stop.is_cancelled()
+            && burst.elapsed() < Duration::from_millis(250)
+            && let Some(rotate) = budget.settle_and_reserve(lease, grant, elapsed)
+        {
+            let Some(next) = rotate.await? else {
+                return Ok(Err(exhausted()));
+            };
+            grant = next;
+            remaining -= 1;
+            continue;
+        }
+        let settlement = budget.settle(lease, grant, elapsed).await;
+        if settlement.is_err()
+            && matches!(
+                result,
+                Err(RuntimeError::Storage(
+                    crate::store::StoreError::Fenced | crate::store::StoreError::CommitUnknown
+                ))
+            )
+        {
+            return Ok(result);
+        }
+        settlement?;
         return Ok(result);
     }
-    settlement?;
-    Ok(result)
 }
 
 async fn active(

@@ -630,7 +630,10 @@ the exact run, owner and fence before each worker recovery or execution step.
 This includes parked wakes for replies, approvals and extensions. Read-only
 receipt reconciliation and cancellation-only control MUST NOT reserve or
 settle execution grants. A local execution step MAY group up to the configured
-one to eight pure decisions within a single scope and physical commit. One
+one to 64 pure decisions within a single physical commit. With a complete
+sequence-matched working set, the scheduler MAY continue in canonical order
+after closing a child. A child opening MUST be visible at a separate commit
+before settlement. A root terminal transition MUST remain separate. One
 grant covers that entire batch. Check its monotonic deadline before each
 decision and before publication. Expiry MUST discard the unpublished draft.
 Flush before external effects and control operations. Preserve each logical
@@ -638,6 +641,13 @@ journal decision. The default remains one decision. A parked wait holds no grant
 provider owns atomic ownership checks, idempotent accounting and recovery
 of missing or uncertain settlements. Refusal with no grant confirms exhaustion;
 an error stops local progression without asserting exhaustion.
+
+After a confirmed local batch the provider MAY settle the prior grant and
+reserve its successor in one transaction. It MUST validate current ownership,
+fence and remaining capacity and MUST confirm durability before granting work.
+The host owns reconciliation from submission onward. An unknown outcome MUST
+stop the worker without another settlement, implicit refund or retry.
+Recovery and external waits MUST NOT trigger combined accounting.
 
 An authorized cancellation of a parked run MUST acquire the selected run's
 fenced lease or use its retained coordinator lease, and validate durable

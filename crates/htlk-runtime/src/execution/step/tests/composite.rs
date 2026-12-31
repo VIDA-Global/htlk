@@ -141,6 +141,75 @@ async fn nested(
 }
 
 #[actix::test]
+async fn nested_scheduling_crosses_child_and_iteration_boundaries_with_replay() {
+    let limits = crate::execution::WorkingLimits::default();
+    let set = working::WorkingSet::new(limits);
+    let result = working::WORKING
+        .scope(Some(set).into(), nested(false, true, 2, 64))
+        .await;
+    let (runtime, context, lease) = result;
+    let view = runtime.inspect_run(&context, lease.run_id()).await.unwrap();
+    assert_eq!(view.header.status, RunStatus::Succeeded);
+    let output = entry(field(view.outputs.as_ref().unwrap(), "result").unwrap())
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        runtime.read_artifact(&context, output).await.unwrap().value,
+        Value::Bool(true)
+    );
+    let pin = runtime
+        .store
+        .open_inspection_snapshot(lease.run_id(), None)
+        .await
+        .unwrap();
+    assert!(pin.position().number() < 12, "{:?}", pin.position());
+    let mut active = std::collections::BTreeSet::new();
+    let mut settled = 0;
+    let mut cursor = 0;
+    loop {
+        let changes = runtime
+            .store
+            .inspection_changes(
+                cursor,
+                Some(pin.position()),
+                runtime.store.config().max_page_size,
+            )
+            .await
+            .unwrap();
+        if changes.is_empty() {
+            break;
+        }
+        for change in changes {
+            cursor = change.cursor;
+            let Some(key) = change.key.filter(|key| key.family == RecordFamily::Scope) else {
+                continue;
+            };
+            let snapshot = runtime
+                .store
+                .open_inspection_snapshot(lease.run_id(), Some(&change.position))
+                .await
+                .unwrap();
+            let record = runtime
+                .store
+                .inspection_record(&snapshot, &key)
+                .await
+                .unwrap();
+            if record.final_record {
+                assert!(
+                    active.remove(&key.id),
+                    "scope closed without a visible opening"
+                );
+                settled += 1;
+            } else if string(&record.payload, "status").unwrap() == "active" {
+                active.insert(key.id);
+            }
+        }
+    }
+    assert_eq!(settled, view.scopes.len());
+    assert!(active.is_empty());
+}
+
+#[actix::test]
 async fn loop_opens_distinct_iterations_and_publishes_only_the_last_carried_value() {
     for (seed, count, batch) in [(true, 1, 1), (false, 2, 1), (true, 1, 64), (false, 2, 64)] {
         let (runtime, context, lease) = nested(seed, true, 2, batch).await;

@@ -63,11 +63,10 @@ pub(in crate::execution) async fn close_iteration(
         .await?;
         return Ok(true);
     }
-    if step::drafting()
-        || next
-            .values()
-            .chain(outputs.values())
-            .any(BindingDecision::is_pending)
+    if next
+        .values()
+        .chain(outputs.values())
+        .any(BindingDecision::is_pending)
     {
         return Ok(false);
     }
@@ -264,6 +263,9 @@ impl Iteration<'_> {
             .coordinator_time(runtime.clock.now_ms()?)
             .await?;
         if fresh >= number(&scope.record.payload, "deadline_ms")? {
+            if step::drafting() {
+                return Ok(false);
+            }
             control::stop(
                 runtime,
                 lease,

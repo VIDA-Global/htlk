@@ -171,10 +171,13 @@ impl Acceptance<'_> {
         let value = if let Some(value) = map(value)?.get("value") {
             value.clone()
         } else {
-            runtime
-                .read_artifact(&scope.context, entry(value)?.ok_or_else(err)?)
-                .await?
-                .value
+            let id = entry(value)?.ok_or_else(err)?;
+            let reader = runtime.artifact_reader();
+            match proposed(&reader, &scope.context, id) {
+                Some(value) => value?,
+                None => reader.read(&scope.context, id).await?,
+            }
+            .value
         };
         Ok(value)
     }

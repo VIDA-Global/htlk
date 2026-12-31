@@ -173,9 +173,26 @@ impl PreparedBatch {
         }
         let mut rows = Vec::with_capacity(self.steps.len());
         let mut sequence = self.sequence;
-        for step in &self.steps {
+        let mut staged = 0;
+        for (index, step) in self.steps.iter().enumerate() {
             step.check_header(header)?;
-            step.apply_records(tx, lease, now, limits)?;
+            if staged == 0 {
+                staged = group_checkpoints(pg, run, &self.steps[index..], header, now)?;
+            }
+            if staged == 0 {
+                step.apply_records(tx, lease, now, limits)?;
+            } else {
+                // Neither check reads ordinary heads. Artifact and retention
+                // records cannot change inside a group.
+                retention::check_references(tx, &step.transition.writes, limits)?;
+                artifacts::check_output_publication(
+                    tx,
+                    &lease.run_id,
+                    &step.transition.writes,
+                    limits,
+                )?;
+                staged -= 1;
+            }
             sequence = sequence.checked_add(1).ok_or(StoreError::Invalid)?;
             let event = step.event(now);
             check_journal_row(run, sequence, &event, &step.event_payload, limits)?;
@@ -190,6 +207,61 @@ impl PreparedBatch {
         pg.insert_pure_journal(run, self.sequence, now, &rows)?;
         Ok(Some(sequence))
     }
+}
+
+#[cfg(feature = "postgres")]
+fn group_checkpoints(
+    pg: &postgres::Database,
+    run: &str,
+    steps: &[PreparedTransition],
+    header: &RunHeader,
+    now: i64,
+) -> Result<usize, StoreError> {
+    // Never let a producer check observe the future. In particular, the
+    // artifact it publishes must see exactly its own invocation revision.
+    let mut count = 0;
+    let mut bytes = 0usize;
+    let mut end = 0;
+    for step in steps {
+        if step.transition.writes.len() > 256 - count || step.check_header(header).is_err() {
+            break;
+        }
+        for (w, payload) in step.transition.writes.iter().zip(&step.writes) {
+            bytes = bytes
+                .saturating_add(w.key.id.len())
+                .saturating_add(payload.len());
+        }
+        if bytes > 2 * 1024 * 1024
+            || !step.transition.writes.iter().all(|w| {
+                matches!(
+                    w.key.family,
+                    RecordFamily::Guard
+                        | RecordFamily::Binding
+                        | RecordFamily::Scope
+                        | RecordFamily::Invocation
+                        | RecordFamily::Usage
+                ) && check_acceptance_deadline(w, now).is_ok()
+            })
+        {
+            break;
+        }
+        count += step.transition.writes.len();
+        end += 1;
+    }
+    if count < 2 {
+        return Ok(0);
+    }
+    let writes = steps[..end].iter().flat_map(|s| {
+        s.transition
+            .writes
+            .iter()
+            .zip(s.writes.iter().map(Vec::as_slice))
+    });
+    Ok(if pg.publish_checkpoints(run, writes)? {
+        end
+    } else {
+        0
+    })
 }
 
 fn publish(

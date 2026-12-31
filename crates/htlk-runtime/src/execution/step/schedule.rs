@@ -149,7 +149,7 @@ impl Tick<'_> {
         self.nodes(scope, wake_at).await
     }
 
-    async fn load(
+    pub(super) async fn load(
         &self,
         record: StoredRecord,
         id: ScopeInstanceId,
@@ -438,7 +438,9 @@ async fn scheduling_invocations(
             let invocation = InvocationId::new(scope, node.id(), &runtime.config.limits)
                 .map_err(RuntimeError::invariant)?;
             let key = key(RecordFamily::Invocation, invocation);
-            if let Some(record) = working::with(|set| set.get(&key)).flatten() {
+            if let Ok(Some(record)) = PURE_DRAFT.try_with(|draft| draft.borrow().record(&key)) {
+                records.insert(node.id().clone(), record);
+            } else if let Some(record) = working::with(|set| set.get(&key)).flatten() {
                 records.insert(node.id().clone(), record);
             } else {
                 cold.insert(key.id, node.id());

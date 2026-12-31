@@ -104,22 +104,29 @@ for otherwise unannounced work every 250 ms. Deadline checks and lease renewal
 can run while execution workers are busy.
 
 Set `ExecutionConfig::pure_batch_steps` to 2–64 to combine ready guard, admission,
-skip, and pure `eval` decisions within a scope into bounded commits. The default
-is 1. Each logical decision remains in the journal; inspection pins represent
+skip, and pure `eval` decisions into bounded commits. The default
+is 1. Each logical decision remains in the journal. Inspection pins represent
 the final state of each physical commit. Consumers that need to pin individual
 intermediate `eval` states should leave batching disabled.
 
 A batch can instantiate local nodes, open a child as its last decision, settle
 a completed child or select scope output guards. Opening a child always
-returns control to the scheduler. Scope completion stays separate.
+returns control to the scheduler with a visible active scope. With a complete
+working set, a child can settle and its parent continue in the same batch.
+The scheduler revisits active scopes in canonical order. Root completion
+stays separate. Only the final record revision at each commit is inspectable.
 A dependent calculation can read a proposed value inside its own batch. The
 runtime checks read authority and integrity there too. Proposed values remain
 private until the commit succeeds. External calls and waits require a durable
 boundary. Every journal entry keeps its own notification and acknowledgment.
 
 While a coordinator holds the same lease, a reply can reuse bounded input
-type checks for unchanged evidence. Recovery still verifies retained bytes,
+manifest and type checks for unchanged evidence. Recovery still verifies retained bytes,
 metadata and access. A handoff or failed recovery discards these checks.
+
+Use `Runtime::inspect_open_wait` for a reply targeting a known wait and journal
+sequence. This authorizes the run and open requests. An absent result means the
+caller must refresh its view. It never accepts the reply or replaces its receipt.
 
 SQLite is enabled by default. `SqliteStore` is the compatible name for the shared
 store handle's `open`/`in_memory` constructors. To enable PostgreSQL through the
@@ -347,6 +354,14 @@ Recovery and external work remain separate. Dormant waits hold no grant. Active 
 connection and dispatch; expiry prevents further work but cannot preempt
 synchronous code or retract a request already sent.
 
+An optional `ProcessingBudget::settle_and_reserve` future takes responsibility
+for settlement after a confirmed local batch. Atomically settle the original
+grant and reserve a fresh grant under the live fence and caps. Returning no
+future retains separate settlement and scheduling. An error after submission
+stops processing and requires host reconciliation. No ambiguous handoff is
+retried. A worker yields after four slices or when a check between slices
+finds that 250 ms have passed. Each grant retains its own deadline.
+
 Reserve at least one millisecond per recovery or step. Bound both accounting
 calls independently and avoid blocking: a parked command can await them inside
 the supervisor or coordinator. Elapsed time excludes accounting. Invalid
@@ -493,6 +508,9 @@ Token conversion defaults to 16 KiB within caller limits. Use `encode_with_limit
 and `decode_with_limits` with an explicit token codec budget to override that cap.
 
 Use `read_changes` with your own `ChangeCursor` to maintain an application index.
+For an index on one run and family, use `read_record_changes` with a dedicated
+cursor. The scan limit still counts unrelated and denied entries. Only matching
+entries require historical snapshots, discovery and structural authorization.
 Each call captures a fresh upper bound unless you supply `through`; persist the
 returned cursor even if no entries were visible. Consumers do not acknowledge or
 consume each other's changes, and outbox delivery does not affect this feed. Your

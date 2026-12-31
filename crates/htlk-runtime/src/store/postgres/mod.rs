@@ -1,5 +1,6 @@
 //! Native PostgreSQL execution, lifecycle, and bounded cursor handling.
 
+mod checkpoints;
 mod client;
 mod schema;
 mod sql;

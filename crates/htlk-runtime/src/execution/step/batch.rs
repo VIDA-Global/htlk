@@ -19,7 +19,7 @@ impl Tick<'_> {
     ) -> Result<Option<bool>, RuntimeError> {
         // Keep the nested planner off the enclosing wake future. Inlining
         // its full layout exceeds the compiler depth limit with PostgreSQL.
-        let planner = Box::pin(self.plan(scope, first));
+        let planner = Box::pin(self.plan_local(scope, first));
         let draft = PureDraft {
             max_bytes: self.runtime.options.max_draft_bytes,
             ..Default::default()
@@ -35,6 +35,7 @@ impl Tick<'_> {
             return Ok(Some(false));
         }
         self.publish(scope, draft).await?;
+        processing::published_local();
         Ok(Some(true))
     }
 
@@ -50,7 +51,10 @@ impl Tick<'_> {
                 .max()
                 .ok_or_else(err)?,
         );
-        let deadline = number(&scope.record.payload, "deadline_ms")?;
+        let original_deadline = number(&scope.record.payload, "deadline_ms")?;
+        let deadline = draft
+            .scope_deadline
+            .map_or(original_deadline, |d| d.min(original_deadline));
         let hint = draft
             .steps
             .iter()
@@ -83,7 +87,129 @@ impl Tick<'_> {
         Ok(())
     }
 
+    async fn plan_local(
+        &self,
+        original: &ScopeState,
+        first: Option<usize>,
+    ) -> Result<(), RuntimeError> {
+        self.plan(original, first).await?;
+        // An opening must reach the inspection feed before a child can
+        // settle. A commit only exposes the last revision of each key.
+        // After closing a child, restart in canonical order.
+        // Without a complete working set, yield to the durable scheduler.
+        while PURE_DRAFT.with(|d| {
+            let draft = d.borrow();
+            draft.steps.len() < self.pure_batch_steps
+                && draft.steps.last().is_some_and(|step| {
+                    let cmd = &step.context.command_id;
+                    cmd.starts_with("scope-guards:")
+                        || cmd.starts_with("iteration-guards:")
+                        || cmd.starts_with("scope-succeed:")
+                        || cmd.starts_with("iteration-close:")
+                })
+        }) {
+            processing::check()?;
+            if !self.resume_draft().await? {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    async fn resume_draft(&self) -> Result<bool, RuntimeError> {
+        let Some(mut scopes) = working::with(|set| {
+            (set.scopes_complete && set.sequence == self.sequence).then(|| set.active_scopes())
+        })
+        .flatten() else {
+            return Ok(false);
+        };
+        let start = PURE_DRAFT.with(|d| {
+            let draft = d.borrow();
+            for w in draft
+                .steps
+                .iter()
+                .flat_map(|s| &s.writes)
+                .filter(|w| w.key.family == RecordFamily::Scope)
+            {
+                if w.final_record {
+                    scopes.remove(&w.key.id);
+                } else {
+                    scopes.insert(
+                        w.key.id.clone(),
+                        StoredRecord {
+                            key: w.key.clone(),
+                            revision: w
+                                .expected_revision
+                                .unwrap_or(0)
+                                .checked_add(1)
+                                .ok_or_else(err)?,
+                            final_record: false,
+                            payload: w.payload.clone(),
+                        },
+                    );
+                }
+            }
+            Ok::<_, RuntimeError>(draft.steps.len())
+        })?;
+        for (_, record) in scopes {
+            if map(&record.payload)?.get("status") == Some(&Value::Text("pending".into())) {
+                continue;
+            }
+            let deadline = number(&record.payload, "deadline_ms")?;
+            if self.now >= deadline {
+                return Ok(false);
+            }
+            let id = record.key.id.parse().map_err(RuntimeError::invariant)?;
+            let scope = self.load(record, id).await?;
+            if !map(&scope.record.payload)?
+                .get("children_instantiated")
+                .is_some_and(|v| *v == Value::Bool(true))
+            {
+                self.plan(&scope, None).await?;
+                return Ok(Self::advanced(start, deadline));
+            }
+            if scope.nodes.values().all(|n| n.final_record) {
+                close_scope(self.runtime, self.lease, &scope).await?;
+                return Ok(Self::advanced(start, deadline));
+            }
+            for (i, node) in scope.definition.fields().nodes.iter().enumerate() {
+                let r = scope.nodes.get(node.id()).ok_or_else(err)?;
+                if r.final_record {
+                    continue;
+                }
+                if due(&r.payload, self.now)? {
+                    return Ok(false);
+                }
+                if !InvocationCheckpoint::parse(r, &self.runtime.config.limits)?.is_pending()
+                    && !matches!(
+                        node.fields().operation,
+                        Operation::Eval(_) | Operation::Scope(_) | Operation::Loop { .. }
+                    )
+                {
+                    return Ok(false);
+                }
+                self.plan(&scope, Some(i)).await?;
+                if Self::advanced(start, deadline) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    fn advanced(before: usize, deadline: i64) -> bool {
+        PURE_DRAFT.with(|d| {
+            let mut d = d.borrow_mut();
+            if d.steps.len() == before {
+                return false;
+            }
+            d.scope_deadline = Some(d.scope_deadline.unwrap_or(deadline).min(deadline));
+            true
+        })
+    }
+
     async fn plan(&self, original: &ScopeState, first: Option<usize>) -> Result<(), RuntimeError> {
+        let offset = PURE_DRAFT.with(|d| d.borrow().steps.len());
         let nodes = &original.definition.fields().nodes;
         // Most probes stop on a blocked input.
         // Copy the invocation map only if a proposal changes a later probe.
@@ -97,7 +223,7 @@ impl Tick<'_> {
             PURE_DRAFT.with(|draft| -> Result<(), RuntimeError> {
                 let draft = draft.borrow();
                 local.record = draft.record(&original.record.key).ok_or_else(err)?;
-                let writes = &draft.steps.first().ok_or_else(err)?.writes;
+                let writes = &draft.steps.get(offset).ok_or_else(err)?.writes;
                 for (node, write) in nodes.iter().zip(writes) {
                     if write.key.family != RecordFamily::Invocation
                         || write.expected_revision.is_some()
@@ -117,7 +243,7 @@ impl Tick<'_> {
                 Ok(())
             })?;
         }
-        for step in usize::from(first.is_none())..self.pure_batch_steps {
+        for step in usize::from(first.is_none())..self.pure_batch_steps.saturating_sub(offset) {
             // Do not start another speculative decision on an expired grant.
             // Publication rechecks the same deadline after planning.
             processing::check()?;
@@ -129,8 +255,7 @@ impl Tick<'_> {
                 nodes
             };
             if scope.nodes.values().all(|r| r.final_record) {
-                // Only output guard selection can join the draft. Scope
-                // validation, terminal status and cancellation stay separate.
+                // Terminal status and control actions remain separate.
                 close_scope(self.runtime, self.lease, &scope).await?;
                 break;
             }
@@ -171,7 +296,7 @@ impl Tick<'_> {
                     Operation::Scope(_) | Operation::Loop { .. } => {
                         // A blocked child cannot change within this draft. The
                         // ordinary reducer keeps scanning its siblings too.
-                        // Only the parent transition runs here, never the child.
+                        // A newly opened child requires a new traversal.
                         crate::execution::composite::operate(
                             self.runtime,
                             self.lease,
@@ -187,7 +312,7 @@ impl Tick<'_> {
             };
             if changed {
                 // Opening a child changes the ordered set of runnable scopes.
-                // Publish before choosing which scope should run next.
+                // Restart scheduling before choosing the next operation.
                 if PURE_DRAFT.with(|draft| {
                     draft.borrow().steps.last().is_some_and(|step| {
                         step.writes

@@ -36,7 +36,13 @@ pub(super) async fn close_scope(
         .await?;
         return Ok(true);
     }
-    if drafting() || selected.values().any(BindingDecision::is_pending) {
+    if selected.values().any(BindingDecision::is_pending) {
+        return Ok(false);
+    }
+    // Terminal state is never proposed. Validate children using exactly
+    // the same bindings, authorization and postconditions as a single step.
+    // Extension roots have distinct IDs but share the root use site.
+    if drafting() && matches!(scope.site, ScopeUse::Root) {
         return Ok(false);
     }
     validate(runtime, lease, scope, selected).await
@@ -184,6 +190,10 @@ async fn publish(
         .coordinator_time(runtime.clock.now_ms()?)
         .await?;
     if due(&scope.record.payload, fresh)? {
+        if drafting() {
+            // Control writes must run on the committed path.
+            return Ok(false);
+        }
         stop_scope(runtime, lease, scope, FailureCode::Timeout).await?;
         return Ok(true);
     }

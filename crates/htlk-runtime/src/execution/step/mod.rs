@@ -117,6 +117,7 @@ async fn commit_with_blobs(
 #[derive(Default)]
 struct PureDraft {
     max_bytes: usize,
+    scope_deadline: Option<i64>,
     steps: Vec<Transition>,
     blobs: Vec<PreparedArtifact>,
     bytes: usize,
@@ -231,7 +232,7 @@ async fn commit_one(
     Ok(())
 }
 
-async fn scheduling_record(
+pub(super) async fn scheduling_record(
     runtime: &Runtime,
     lease: &RunLease,
     key: &crate::store::RecordKey,

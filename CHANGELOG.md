@@ -8,11 +8,19 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Inspect one open wait at an expected sequence and project authorized
+  historical changes for one run and record family using a feed cursor.
+- Hosts can implement `ProcessingBudget::settle_and_reserve` to account for
+  consecutive local batches under one atomic handoff.
 - Historical inspection can return the stable page ordinal with an exact record.
   Hosts can publish a selected output while the ordered history scan continues.
 
 ### Changed
 
+- Coalesce ordinary PostgreSQL checkpoint writes within a local commit.
+  A bounded local batch can continue after a child closes while preserving
+  separate visible opening and settlement. Warm recovery can reuse validated
+  input manifests and still checks their evidence under the current lease.
 - Keep bounded scheduling records across confirmed pure batches. Drop cached
   records and guard misses on a sequence gap. Recovery verifies accepted values
   in read snapshots and repairs only missing or stale producer slots.

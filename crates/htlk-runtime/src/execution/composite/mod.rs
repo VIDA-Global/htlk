@@ -42,10 +42,8 @@ pub(super) async fn operate(
     if matches!(child, Value::Null) {
         return operation.open().await;
     }
-    let child = runtime
-        .store
-        .record(lease.run_id(), &key(RecordFamily::Scope, text(child)?))
-        .await?;
+    let child =
+        step::scheduling_record(runtime, lease, &key(RecordFamily::Scope, text(child)?)).await?;
     if !child.final_record {
         return Ok(false);
     }
