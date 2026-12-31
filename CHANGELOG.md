@@ -8,6 +8,10 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Reuse exact library declarations and successful literal checks within an
+  analysis session. Short regular expressions can share the existing draft
+  memory allowance. Evaluation charges and executable limits are unchanged.
+
 - Batched execution can settle a previously opened child or loop body after
   its final node completes separately. Scheduling scans only unfinished waits
   and invocations for blockers. Recovery still checks the complete history

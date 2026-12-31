@@ -256,9 +256,17 @@ pub fn check_expression_with_options(
         ScopeChecks {
             options,
             limits,
-            literals: &mut LiteralChecks::default(),
+            shared: &mut SharedChecks::default(),
         },
     )
+}
+
+// Bound the lifetime to one analysis session. These entries can save
+// conversion work but never stand in for a different input or a budget.
+#[derive(Default)]
+pub(crate) struct SharedChecks {
+    literals: LiteralChecks,
+    libraries: accounting::Libraries,
 }
 
 // A scope may use one expensive literal in many different guards. Retain
@@ -298,7 +306,7 @@ impl LiteralChecks {
 pub(crate) struct ScopeChecks<'a> {
     pub options: ExpressionAnalysisOptions<'a>,
     pub limits: &'a Limits,
-    pub literals: &'a mut LiteralChecks,
+    pub shared: &'a mut SharedChecks,
 }
 
 pub(crate) fn check_scoped(
@@ -308,16 +316,12 @@ pub(crate) fn check_scoped(
     expected: Option<&Port>,
     checks: ScopeChecks<'_>,
 ) -> Result<ExpressionAnalysis, ExpressionDiagnostic> {
-    let ScopeChecks {
-        options,
-        limits,
-        literals,
-    } = checks;
+    let ScopeChecks { options, limits, shared } = checks;
     let mut location = None;
 
     let mut checker = Checker::new(context, environment, options, limits);
     checker.diagnostic = Some(&mut location);
-    checker.literals = Some(literals);
+    checker.shared = Some(shared);
     checker
         .analyze(expression, expected)
         .map_err(|error| ExpressionDiagnostic {
@@ -564,7 +568,7 @@ struct Checker<'a> {
     combined_limit: Option<usize>,
     schemas: Option<&'a crate::NativeSchemas>,
     regex: crate::RegexOptions,
-    literals: Option<&'a mut LiteralChecks>,
+    shared: Option<&'a mut SharedChecks>,
     regex_literals: BTreeSet<(String, String)>,
     diagnostic: Option<&'a mut Option<Vec<usize>>>,
 }
@@ -595,7 +599,7 @@ impl<'a> Checker<'a> {
             combined_limit: None,
             schemas: options.schemas,
             regex: options.regex,
-            literals: None,
+            shared: None,
             sizes: Default::default(),
             regex_literals: BTreeSet::new(),
             diagnostic: None,

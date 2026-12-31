@@ -300,7 +300,7 @@ struct ScopeChecker<'a> {
     scope: &'a ScopeFields,
     nodes: BTreeMap<&'a Identifier, &'a NodeFields>,
     libraries: &'a BTreeMap<Digest, Library>,
-    literal_checks: crate::type_check::LiteralChecks,
+    shared: &'a mut crate::type_check::SharedChecks,
     library_sizes: BTreeMap<Digest, usize>,
     templates: &'a BTreeMap<Digest, PromptTemplate>,
     schemas: &'a NativeSchemas,
@@ -387,7 +387,7 @@ impl<'a> ScopeChecker<'a> {
                     regex: self.regex,
                 },
                 limits: self.budget.limits,
-                literals: &mut self.literal_checks,
+                shared: self.shared,
             },
         )
         .map_err(|diagnostic| {
@@ -575,7 +575,11 @@ pub struct ScopeGraphRequest<'a> {
 pub fn verify_scope_graph(
     request: ScopeGraphRequest<'_>,
 ) -> Result<ScopeGraphPlan, ScopeVerificationError> {
-    verify_scope_graph_options(request, crate::RegexOptions::default())
+    verify_scope_graph_options(
+        request,
+        crate::RegexOptions::default(),
+        &mut Default::default(),
+    )
 }
 
 impl ScopeGraphRequest<'_> {
@@ -594,6 +598,7 @@ impl ScopeGraphRequest<'_> {
 fn verify_scope_graph_options(
     request: ScopeGraphRequest<'_>,
     regex: crate::RegexOptions,
+    shared: &mut crate::type_check::SharedChecks,
 ) -> Result<ScopeGraphPlan, ScopeVerificationError> {
     request.validate()?;
     let ScopeGraphRequest {
@@ -610,7 +615,7 @@ fn verify_scope_graph_options(
         scope: fields,
         nodes: fields.nodes.iter().map(|n| (n.id(), n.fields())).collect(),
         libraries,
-        literal_checks: Default::default(),
+        shared,
         library_sizes: BTreeMap::new(),
         templates,
         schemas,
@@ -926,7 +931,13 @@ pub fn verify_graphs(
         scope: None,
         cause: Box::new(error(ScopeVerificationErrorKind::Document(Box::new(e)))),
     })?;
-    verify_linked_graphs(std::sync::Arc::new(document.clone()), schemas, limits, None)
+    verify_linked_graphs(
+        std::sync::Arc::new(document.clone()),
+        schemas,
+        limits,
+        None,
+        &mut Default::default(),
+    )
 }
 
 type PlanKey = (Digest, Option<Digest>);
@@ -966,6 +977,7 @@ pub(crate) fn verify_linked_graphs(
     schemas: &NativeSchemas,
     limits: &Limits,
     mut session: Option<&mut PlanCache>,
+    shared: &mut crate::type_check::SharedChecks,
 ) -> Result<GraphVerification, GraphVerificationError> {
     // Both entry points verify linkage (including representation bounds)
     // before handing off this same immutable document and limits.
@@ -996,7 +1008,8 @@ pub(crate) fn verify_linked_graphs(
             let plan = match saved {
                 Some(entry) => std::sync::Arc::clone(&entry.plan),
                 None => std::sync::Arc::new(
-                    verify_use(fields, scope, until, schemas, regex, limits).map_err(wrap)?,
+                    verify_use(fields, scope, until, schemas, limits, (regex, shared))
+                        .map_err(wrap)?,
                 ),
             };
             // Each document pays for all its derived plans, including hits.
@@ -1142,8 +1155,8 @@ fn verify_use(
     scope: Digest,
     until: Option<&Expression>,
     schemas: &NativeSchemas,
-    regex: crate::RegexOptions,
     limits: &Limits,
+    checks: (crate::RegexOptions, &mut crate::type_check::SharedChecks),
 ) -> Result<ScopeGraphPlan, ScopeVerificationError> {
     let definition = fields
         .scopes
@@ -1163,6 +1176,7 @@ fn verify_use(
             schemas,
             limits,
         },
-        regex,
+        checks.0,
+        checks.1,
     )
 }

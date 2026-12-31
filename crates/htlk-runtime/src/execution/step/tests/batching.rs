@@ -94,6 +94,45 @@ fn draft_checks_preserve_usage_and_reject_mismatches() {
 }
 
 #[test]
+fn short_matchers_share_the_draft_budget_without_weakening_policy() {
+    use crate::{EvaluationMeter, EvaluatorLimits, evaluate::compile_regex_for_match};
+    let limits = Limits::default();
+    let policy = EvaluatorLimits {
+        max_expression_depth: 64,
+        max_value_bytes: 65536,
+        max_collection_visits: 10000,
+        max_regex_bytes: 256,
+        max_regex_compiled_bytes: 16 << 20,
+        max_output_bytes: 65536,
+        max_steps: 128 << 20,
+    };
+    let exercise = || {
+        let mut meter = EvaluationMeter::new(&policy, &limits).unwrap();
+        for word in ["abc", "def", "abc"] {
+            let re = compile_regex_for_match(word, "i", &mut meter).unwrap();
+            assert_eq!(re.is_match("ABC"), word == "abc");
+        }
+        meter.usage()
+    };
+    let cold = exercise();
+    PURE_DRAFT.sync_scope(Default::default(), || {
+        assert_eq!(exercise(), cold);
+        assert_eq!(with_checks(|c| c.regex.len()), Some(2));
+        let pattern = r"\w{100}";
+        let strict = EvaluatorLimits {
+            max_regex_compiled_bytes: 1 << 20,
+            ..policy
+        };
+        let mut meter = EvaluationMeter::new(&policy, &limits).unwrap();
+        let large = compile_regex_for_match(pattern, "", &mut meter).unwrap();
+        assert!(large.is_match(&"a".repeat(100)));
+        assert_eq!(with_checks(|c| c.regex.len()), Some(1));
+        let mut meter = EvaluationMeter::new(&strict, &limits).unwrap();
+        assert!(compile_regex_for_match(pattern, "", &mut meter).is_err());
+    });
+}
+
+#[test]
 fn cumulative_draft_budget_accepts_the_last_byte_then_selects_fallback() {
     let mut draft = PureDraft {
         max_bytes: 10,
