@@ -37,8 +37,9 @@ smaller introduction to the same APIs.
 
 ## Separate execution from registration
 
-For a split deployment give each runtime its own durable SQLite file and
-open one management database for the deployment. This fragment assumes
+For new deployments give each runtime one durable SQLite file for **all**
+its runs and open a separate management database for the deployment.
+Multiple runtimes can share that database. This fragment assumes
 trusted `registry` and `policy` handles:
 
 ```rust,ignore
@@ -51,15 +52,18 @@ let runtime = Runtime::new(local.clone(), registry, policy, Default::default())?
 ```
 
 With `sqlite,postgres`, substitute `DataStore::initialize_postgres(settings,
-Default::default())` for the management file. Use a dedicated empty schema,
+Default::default()).await?` for the management file. Use a dedicated empty schema,
 then `DataStore::open_postgres` for subsequent connections. Management holds
 registrations and detached source evidence. A start or extension pins a
 verified executable in the runtime file. It retains the journal, input and
 output artifacts, MCP evidence, waits, ownership and inspection history.
 Keep interacting runs, artifact references and joint MCP accounting on the
-same owner. Separate databases cannot enforce one combined quota.
+same owner. Use the local handle for durable `McpClientPersistence`.
+Separate databases cannot enforce one combined quota.
 
-Route a retry with `data.start_owner(&context, fingerprint, key)`. The first
+Keep a host directory mapping `local.owner()` to the runtime serving that
+file. After authenticating the caller, look up a retry with
+`data.start_owner(&context, fingerprint, key).await?`. The first
 assignment wins, even if its local admission later fails. A concurrent start
 at another owner is fenced. Retry at the assigned owner with the original
 arguments. Only the local receipt confirms acceptance. Assignments outlive
@@ -68,9 +72,10 @@ namespace and its assignments intact. Do not fail over from a missing owner.
 
 On restart use `ExecutionStore::open(path, config)` so a missing file cannot
 silently create another owner. Pass that handle to `Runtime::new`. Accepted
-work can recover without attaching management; new admissions and registration
-require the original management namespace. Reattach with `with_data_store`
-before launching the engine. Never replace a lost file with a reporting
+work can recover without attaching management. Existing receipts can still be
+reconciled under current policy. Registration, new starts and new extensions
+require management, even on cache hits. To resume those operations construct
+the service with `with_data_store` before launching its engine. Never replace a lost file with a reporting
 database or run two writable copies. Close both connections separately after
 confirmed engine shutdown.
 
@@ -84,8 +89,22 @@ and restart delivery. `replay_reports` resets just the owner's reporting
 cursor, retaining newer results during replay. Neither operation acknowledges
 host outbox messages or changes start assignments.
 
-The split layouts are distinct from the original combined schemas. Opening
-one as the other fails; there is no automatic conversion of prior histories.
+### Moving from combined stores
+
+`SqliteStore` and `PostgresStore` remain available for deployments that
+keep execution and registration together. The split layouts reject those
+files and schemas. There is no automatic conversion of prior histories.
+
+1. Keep the original service, compatible native implementations and store
+   available for existing runs, receipts, callbacks and artifact reads.
+   A matching database version alone does not establish executable compatibility.
+2. Provision a fresh management namespace and a fresh execution file per
+   runtime. Compile and register graphs under the new native profile.
+3. Route only new work to the new deployment. Keep retries, including starts
+   with unknown outcomes, on the original route. Do not resubmit an old
+   request in a new namespace: its previous receipt cannot prevent another
+   execution there. Drain outstanding work and honor retention before retiring
+   an old service.
 
 ## Configure the host
 
@@ -121,7 +140,7 @@ in the compiler. Runtime verification independently checks the same selections.
 An empty registry does not install optional libraries; the [MCP guide](mcp-guide.md)
 explains the content library and adapters.
 
-Construct `Runtime` from a backend-neutral `Store`, shared immutable registry, explicit
+Construct `Runtime` from the execution handle, shared immutable registry, explicit
 `RuntimePolicy`, codec limits, and bounded admitted-cache capacity. There is no
 default allow policy. `HostContext` must come from your authenticated session or
 transport; constructing it validates representation, not identity. Ordinary graph
@@ -167,7 +186,7 @@ codec `Limits`, evaluator policy and `ExtractionLimits` are independent budgets.
 A custom `RetryPolicy` is emitted only where source omits `retry`; it changes
 the compiled fingerprint. Runtime admission checks the emitted policy independently.
 
-Use a file-backed SQLite store or PostgreSQL for durable operation. SQLite in-memory stores disappear when their last
+Use a file-backed `ExecutionStore` for durable split operation. SQLite in-memory stores disappear when their last
 handle closes. File stores use SQLite WAL, FULL synchronization, foreign keys,
 and transactional fencing. Only the current private schema version is accepted;
 see [storage compatibility](runtime-internals.md#storage-compatibility).
@@ -179,8 +198,8 @@ establish a trusted hard meter.
 
 ## Choose and provision storage
 
-For independent workload groups, configure one store and runtime/engine per
-SQLite file or PostgreSQL schema/database. `store::StorePartitions` checks an
+For independent workload groups, configure one runtime/engine per execution
+file. `store::StorePartitions` checks an
 explicit host-owned partition directory. Route each tenant's atomic workload,
 idempotency keys, and referenced artifacts to the same store. A generated run ID
 identifies its home store by namespace; keep the partition alongside opaque
@@ -195,8 +214,8 @@ for otherwise unannounced work every 250 ms. Deadline checks and lease renewal
 can run while execution workers are busy.
 
 Set `ExecutionConfig::pure_batch_steps` to 2–64 to combine ready guard, admission,
-skip, and pure `eval` decisions into bounded commits. The default
-is 1. Each logical decision remains in the journal. Inspection pins represent
+skip, and pure `eval` decisions into bounded commits. One is the default. With processing
+accounting, one grant covers one bounded local batch. Each logical decision remains in the journal. Inspection pins represent
 the final state of each physical commit. Consumers that need to pin individual
 intermediate `eval` states should leave batching disabled.
 
@@ -220,15 +239,17 @@ sequence. This authorizes the run and open requests. An absent result means the
 caller must refresh its view. It never accepts the reply or replaces its receipt.
 
 SQLite is enabled by default. `SqliteStore` is the compatible name for the shared
-store handle's `open`/`in_memory` constructors. To enable PostgreSQL through the
+store handle's `open`/`in_memory` constructors. To enable PostgreSQL management through the
 facade, select its Cargo feature:
 
 ```toml
 htlk = { version = "0.3.0", features = ["postgres"] }
 ```
 
-For PostgreSQL-only builds, add `default-features = false`. The same feature names
-are available on `htlk-runtime`. Pure evaluation can be built with neither backend;
+Keep `sqlite` enabled for every split runtime. A PostgreSQL-only build
+(`default-features = false` with `postgres`) supports management connections
+and the combined PostgreSQL API. The same feature names are available on
+`htlk-runtime`. Pure evaluation can be built with neither backend;
 storage construction then returns an invalid-configuration error.
 
 Use `PostgresConfig::new` with a host-owned connection string, usually loaded from
@@ -244,14 +265,18 @@ local connection.
 
 1. Provision a database and a dedicated empty HTLK schema, or grant the provisioning
    role permission to create that schema.
-2. Call `PostgresStore::initialize(settings, config).await?` with the provisioning
+2. Call `DataStore::initialize_postgres(settings, config).await?` with the provisioning
    role. Empty state is initialized transactionally; foreign or incompatible state
    is rejected. The store does not automatically migrate or delete state.
 3. Grant the runtime role schema USAGE, table SELECT/INSERT/UPDATE/DELETE,
    sequence USAGE/SELECT, and function EXECUTE within that HTLK schema.
-4. Open the recognized state with `PostgresStore::open`. This path creates no
-   objects. Pass the handle to `Runtime::new` and clone the same handle for durable
-   `McpClientPersistence`; use the runtime's actual trusted clock as well.
+4. Open the recognized state with `DataStore::open_postgres`. This path creates no
+   objects. Pass the handle to `Runtime::with_data_store`.
+
+For a combined PostgreSQL deployment use `PostgresStore::initialize` and
+`PostgresStore::open` in its own schema. Pass that handle to `Runtime::new`
+and clone it for durable `McpClientPersistence`; use the runtime's actual
+trusted clock as well.
 
 The checked PostgreSQL construction helper is in the
 [runtime crate README](../crates/htlk-runtime/README.md#storage-backends).
@@ -261,7 +286,7 @@ and arbitrate through database transactions. On PostgreSQL a read-only worker
 operation uses a repeatable snapshot and waits for rollback before returning.
 It publishes no receipt. Writes retain the ordered commit protocol. Small
 checkpoint groups and historical projections probe exact identities by key.
-Independent runs can make progress concurrently on PostgreSQL, but
+In the combined layout independent runs can make progress concurrently on PostgreSQL, but
 journaled transactions serialize inspection publication per schema. Multi-domain
 operations also take an exclusive schema-scoped gate. These boundaries preserve
 fenced authority and compound callback accounting. Use the
@@ -270,15 +295,15 @@ compare adding processes against one store with adding independent stores. Size
 host connection counts, leases and workflow deadlines for observed database/provider
 latency; reopening does not extend saved deadlines.
 
-For backup/restore, retain the complete schema, including namespace, counters,
+For combined PostgreSQL backup/restore, retain the complete schema, including namespace, counters,
 sequences, receipts, journal, artifact bytes and protected MCP evidence. Use
 PostgreSQL logical backup/restore or physical/PITR procedures appropriate to the
 deployment. Quiesce owners before logical restoration and resume only one
 authoritative destination. Replication/failover configuration must retain the
 committed database copy on which recovery relies. Recovery reacquires higher
 fences and reconciles stored work; it does not recall providers just because the
-database or runtime restarted. SQLite-to-PostgreSQL transfer is not an automatic
-schema upgrade; use a fresh PostgreSQL store for new deployments.
+database or runtime restarted. In a split deployment, the PostgreSQL schema
+contains management data only. It cannot recover a lost execution file.
 
 An operational storage failure is separate from a confirmed workflow outcome.
 `StoreError::CommitUnknown` means commit acknowledgment or synchronous replication
@@ -287,6 +312,8 @@ wait, and return a warning with an otherwise successful COMMIT response. HTLK tr
 any COMMIT warning as uncertain and makes the connection unusable. Initialization
 and opening use the same protection; uncertain initialization may have created a
 complete recognized schema. Reopen to inspect/reconcile rather than assuming rollback.
+For an uncertain management assignment, look up the exact scope again and
+reconcile acceptance at its assigned SQLite owner.
 
 Open a healthy handle and reconcile the original command/host idempotency receipt
 or MCP work intent before proceeding. Do not translate that uncertainty into another

@@ -313,6 +313,64 @@ impl RuntimePolicy for NoRead {
 }
 
 #[actix::test]
+async fn proposed_values_fit_the_draft_budget_and_recheck_access_on_reuse() {
+    let (runtime, context, lease, _) = waiting_run().await;
+    let scope = root_state(&runtime, &lease).await;
+    let limits = &runtime.config.limits;
+    let value = Value::Text("private draft value".into());
+    let prepare = || {
+        PreparedArtifact::new(
+            &scope.executable,
+            ArtifactInput {
+                producer: ArtifactProducer::RunInput {
+                    run_id: lease.run_id().clone(),
+                    extension_number: 0,
+                    port: "request".parse().unwrap(),
+                },
+                value_type: &ValueType::builtin(BuiltinType::Json),
+                value: &value,
+                input_artifact_ids: vec![],
+                security_labels: SecurityLabels::default(),
+                accepted_at: 1000,
+            },
+            limits,
+        )
+        .unwrap()
+    };
+    let size = cbor::encode(&value, limits).unwrap().len();
+    let mut small = PureDraft {
+        max_bytes: size - 1,
+        ..Default::default()
+    };
+    assert!(small.stage(prepare()).is_err());
+    assert!(small.oversize && small.blobs.is_empty());
+    let mut exact = PureDraft {
+        max_bytes: size,
+        ..Default::default()
+    };
+    exact.stage(prepare()).unwrap();
+    assert_eq!(exact.bytes, size);
+    let id = exact.blobs[0].metadata().artifact_id();
+    let denied = crate::artifact::access::ArtifactReader::new(
+        runtime.store.clone(),
+        Arc::new(NoRead::default()),
+        limits.clone(),
+    );
+    PURE_DRAFT.sync_scope(exact.into(), || {
+        let read = proposed(&runtime.artifact_reader(), &context, id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(read.value, value);
+        assert!(read.metadata.verify_value(&[], limits).is_err());
+        assert_eq!(
+            proposed(&denied, &context, id).unwrap().unwrap_err().code(),
+            FailureCode::Policy
+        );
+    });
+    assert!(proposed(&runtime.artifact_reader(), &context, id).is_none());
+}
+
+#[actix::test]
 async fn dependent_read_requires_the_same_permission_in_a_draft() {
     for limit in [1, 64] {
         let (mut runtime, _, lease) = start_scope(dependent_chain(), 65536).await;

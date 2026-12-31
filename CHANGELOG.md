@@ -24,6 +24,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 - Pure scope setup and completion may share a publication with local
   decisions. A terminal result is always the last decision in its batch.
 - SQLite workers reuse bounded prepared statements across transactions.
+- Split runtimes reject executable pins above the local recovery limit and
+  check the management registration on extension even after a cache hit.
 - Metered execution advertises a blocked wait only after the coordinator
   has arranged wake-up checks or parked the run.
 - CI runs quality checks and coverage backends in parallel. Mutation testing
@@ -120,10 +122,14 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Fixed
 
+- Commit tool normalization before evaluating any authored postcondition.
+  A worker killed inside a predicate can recover the original evidence
+  without sending the request again.
 - Prevent a lazy artifact read from parking an execution worker indefinitely
   when its Tokio cooperative scheduling budget runs out. The processing
   grant, access policy and database deadlines are unchanged.
-
+- Source inheritance follows the registration database's page limit when
+  management and execution use different bounds.
 - Authorized cancellation of parked runs verifies durable evidence under a
   fenced lease without reserving processing time or resuming execution.
   Metered waits with provider state retain their fence without polling for

@@ -107,6 +107,13 @@ library and example tests and the PostgreSQL-only runtime library and host examp
 tests. SQLite-native format/fault tests require its feature; shared behavioral
 tests select the enabled backend when only one is compiled.
 
+`tests/runtime_split.rs` checks separate SQLite execution with SQLite management
+and, with both features, PostgreSQL management. It races independent owners,
+interrupts admission after assignment and verifies retries, cold recovery,
+detached evidence and reporting. `tests/runtime_crash.rs` also kills split
+workers after response, intent, wait and loop checkpoints and reopens only
+the execution file. The combined-store cases still follow `HTLK_TEST_BACKEND`.
+
 `crates/htlk-runtime/tests/postgres_store.rs` additionally uses an independent
 plaintext loopback protocol proxy that observes PostgreSQL's successful COMMIT
 response and drops it before delivery. Reopening must recover the original command

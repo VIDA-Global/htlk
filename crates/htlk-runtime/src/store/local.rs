@@ -175,6 +175,11 @@ impl Store {
         graph_id: String,
         bytes: Vec<u8>,
     ) -> Result<(), StoreError> {
+        // A larger management/host limit must not create an unreadable
+        // recovery dependency on this execution connection.
+        if bytes.len() > self.config.limits.max_document_bytes {
+            return Err(StoreError::Budget);
+        }
         self.connection
             .call(move |db| {
                 let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;

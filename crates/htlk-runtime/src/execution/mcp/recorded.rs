@@ -35,6 +35,14 @@ impl Call<'_> {
                 if let Some(sequence) = self.response_sequence
                     && delivery == McpDelivery::ResponseReceived
                     && matches!(self.binding.kind(), McpBindingKind::Tool { .. })
+                    // A predicate can block or terminate the worker. Its input
+                    // normalization must already be durable when it starts.
+                    && matches!(
+                        self.node.fields().postconditions.kind(),
+                        htlk_executable::ExpressionKind::Literal(
+                            htlk_executable::ScalarLiteral::Boolean(true)
+                        )
+                    )
                 {
                     // Only the local tail of a durably answered tool may be drafted.
                     // There is no path to dispatch or retry inside this future.

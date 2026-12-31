@@ -1,6 +1,6 @@
 # htlk-runtime
 
-Execute checked HTLK Draft 0.1 workflows with durable SQLite or PostgreSQL state, fenced Actix
+Execute checked HTLK Draft 0.1 workflows with durable SQLite execution, fenced Actix
 supervision, explicit host policy, and bounded MCP connections over stdio and
 Streamable HTTP JSON/SSE. Pure expressions and prompt rendering use native Rust;
 the runtime embeds no scripting engine.
@@ -21,8 +21,8 @@ registry.verify_library(&list)?;
 
 1. Build a `NativeRegistry`, link your policy and required pure libraries, and
    compile with the same profile, policy, manifests, and default native schema options.
-2. Construct `Runtime` from a backend-neutral `Store`, immutable registry, `RuntimePolicy`,
-   finite codec limits, and admitted-cache capacity.
+2. Construct `Runtime` from the execution store, immutable registry, `RuntimePolicy`,
+   finite codec limits, and admitted-cache capacity. Attach its `DataStore` for new work.
 3. Supply authenticated `HostContext` and call `register_graph` with executable
    bytes. Runtime independently verifies authoritative bytes and producer trust.
 4. Call `start_run` with explicit inline/artifact inputs and an idempotency key.
@@ -53,10 +53,36 @@ covers adapters, sessions, results, evidence, and explicit schema adoption.
 
 ## Storage backends
 
-SQLite is the default `sqlite` Cargo feature. Existing `SqliteStore::open` and
-`SqliteStore::in_memory` constructors remain available through the compatible
-`SqliteStore` name. Enable `postgres` for native PostgreSQL storage; the `htlk`
-facade forwards both features. A PostgreSQL-only dependency can use:
+For new deployments use one `ExecutionStore` per runtime. All of its runs share
+one SQLite file. The default `sqlite` feature also supports a separate SQLite
+`DataStore`. Add `postgres` to use PostgreSQL for management instead. Both
+features are forwarded by `htlk`.
+
+```no_run
+#[cfg(feature = "sqlite")]
+async fn provision(
+    registry: std::sync::Arc<htlk_runtime::NativeRegistry>,
+    policy: std::sync::Arc<dyn htlk_runtime::RuntimePolicy>,
+) -> Result<htlk_runtime::Runtime, Box<dyn std::error::Error>> {
+    use htlk_runtime::{Runtime, store::{DataStore, ExecutionStore}};
+    let data = DataStore::open_sqlite("management.sqlite", Default::default()).await?;
+    let local = ExecutionStore::initialize("runtime-a.sqlite", Default::default(), &data).await?;
+    Ok(Runtime::new(local, registry, policy, Default::default())?.with_data_store(data)?)
+}
+```
+
+For PostgreSQL management use `DataStore::initialize_postgres` on a dedicated
+schema and `DataStore::open_postgres` thereafter. On restart, recover the
+original file with `ExecutionStore::open`. Accepted runs use their local
+executable pins, even without a management connection. Reattach the original
+management namespace to register, start or extend work. Keep all operations
+that share artifact references, MCP accounting or quotas on the same owner.
+
+### Combined store compatibility
+
+Existing deployments can continue using `SqliteStore` or `PostgresStore`.
+Those layouts keep registration and execution together and cannot be opened
+as split stores. A PostgreSQL-only dependency for a combined deployment can use:
 
 ```toml
 htlk-runtime = { version = "0.3.0", default-features = false, features = ["postgres"] }

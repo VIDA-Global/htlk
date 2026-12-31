@@ -298,6 +298,8 @@ impl Store {
     ///
     /// # Errors
     /// Returns duplicate run, invalid time, codec or database failures.
+    /// Split owners reject this low-level path: use [`crate::Runtime::start_run`]
+    /// to establish the assignment, executable pin and receipt.
     pub async fn create_run(&self, seed: RunSeed) -> Result<(), StoreError> {
         self.validate_seed(&seed)?;
         let limits = self.config.limits.clone();
