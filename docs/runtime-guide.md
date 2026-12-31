@@ -109,6 +109,9 @@ is 1. Each logical decision remains in the journal; inspection pins represent
 the final state of each physical commit. Consumers that need to pin individual
 intermediate `eval` states should leave batching disabled.
 
+A batch can instantiate local nodes, open a child as its last decision, settle
+a completed child or select scope output guards. Opening a child always
+returns control to the scheduler. Scope completion stays separate.
 A dependent calculation can read a proposed value inside its own batch. The
 runtime checks read authority and integrity there too. Proposed values remain
 private until the commit succeeds. External calls and waits require a durable

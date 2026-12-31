@@ -36,7 +36,7 @@ pub(super) async fn close_scope(
         .await?;
         return Ok(true);
     }
-    if selected.values().any(BindingDecision::is_pending) {
+    if drafting() || selected.values().any(BindingDecision::is_pending) {
         return Ok(false);
     }
     validate(runtime, lease, scope, selected).await

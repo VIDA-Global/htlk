@@ -63,10 +63,11 @@ pub(in crate::execution) async fn close_iteration(
         .await?;
         return Ok(true);
     }
-    if next
-        .values()
-        .chain(outputs.values())
-        .any(BindingDecision::is_pending)
+    if step::drafting()
+        || next
+            .values()
+            .chain(outputs.values())
+            .any(BindingDecision::is_pending)
     {
         return Ok(false);
     }

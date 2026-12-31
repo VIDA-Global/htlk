@@ -98,6 +98,7 @@ async fn nested(
     seed: bool,
     enabled: bool,
     max_iterations: u64,
+    batch: usize,
 ) -> (Arc<Runtime>, HostContext, RunLease) {
     let limits = &Limits::default();
     let body = body(enabled, limits);
@@ -127,7 +128,7 @@ async fn nested(
     let (runtime, context, lease) =
         start_graph(root, vec![repeat, body], Value::Bool(seed), 65536).await;
     for _ in 0..80 {
-        match tick(runtime.clone(), lease.clone(), 1).await.unwrap() {
+        match tick(runtime.clone(), lease.clone(), batch).await.unwrap() {
             Progress::Changed => (),
             Progress::Terminal => {
                 assert_replay(&runtime, &lease).await;
@@ -141,8 +142,8 @@ async fn nested(
 
 #[actix::test]
 async fn loop_opens_distinct_iterations_and_publishes_only_the_last_carried_value() {
-    for (seed, count) in [(true, 1), (false, 2)] {
-        let (runtime, context, lease) = nested(seed, true, 2).await;
+    for (seed, count, batch) in [(true, 1, 1), (false, 2, 1), (true, 1, 64), (false, 2, 64)] {
+        let (runtime, context, lease) = nested(seed, true, 2, batch).await;
         let view = runtime.inspect_run(&context, lease.run_id()).await.unwrap();
         assert_eq!(view.header.status, RunStatus::Succeeded);
         assert_eq!(view.scopes.len(), count + 2);
@@ -167,8 +168,13 @@ async fn loop_opens_distinct_iterations_and_publishes_only_the_last_carried_valu
 
 #[actix::test]
 async fn exhausted_and_missing_next_loops_never_publish_proposed_outputs() {
-    for (seed, enabled) in [(false, true), (true, false)] {
-        let (runtime, context, lease) = nested(seed, enabled, 1).await;
+    for (seed, enabled, batch) in [
+        (false, true, 1),
+        (true, false, 1),
+        (false, true, 64),
+        (true, false, 64),
+    ] {
+        let (runtime, context, lease) = nested(seed, enabled, 1, batch).await;
         let view = runtime.inspect_run(&context, lease.run_id()).await.unwrap();
         assert_eq!(view.header.status, RunStatus::Failed);
         assert_eq!(view.scopes.len(), 3);

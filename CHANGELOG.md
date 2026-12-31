@@ -20,7 +20,8 @@ User-visible changes and compatibility boundaries are recorded here, following
   Recompile new admissions against the updated source-pinned native identity.
 
 - Allow metered execution to opt into batches of up to 64 pure decisions,
-  including dependent calculations, under one grant. The default remains one.
+  including dependent calculations and local scope setup, under one grant.
+  The default remains one.
   PostgreSQL can insert the journal entries together. Warm replies can reuse
   input type checks within one lease. Recompile new admissions against the
   updated source-pinned native identity.

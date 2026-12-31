@@ -138,6 +138,11 @@ impl Tick<'_> {
             .get("children_instantiated")
             .is_some_and(|v| *v == Value::Bool(true))
         {
+            if self.pure_batch_steps > 1
+                && let Some(changed) = self.batch_from(scope, None).await?
+            {
+                return Ok(changed);
+            }
             self.instantiate(scope).await?;
             return Ok(true);
         }
@@ -179,7 +184,7 @@ impl Tick<'_> {
         Ok(scope)
     }
 
-    async fn instantiate(&self, scope: &ScopeState) -> Result<(), RuntimeError> {
+    pub(super) async fn instantiate(&self, scope: &ScopeState) -> Result<(), RuntimeError> {
         let Self { runtime, lease, .. } = *self;
         let mut writes = Vec::new();
         for node in &scope.definition.fields().nodes {
@@ -255,7 +260,11 @@ impl Tick<'_> {
         let definition = &scope.definition.fields().nodes[index];
         let pending = InvocationCheckpoint::parse(record, &runtime.config.limits)?.is_pending();
         if pure_batch_steps > 1
-            && (pending || matches!(definition.fields().operation, Operation::Eval(_)))
+            && (pending
+                || matches!(
+                    definition.fields().operation,
+                    Operation::Eval(_) | Operation::Scope(_) | Operation::Loop { .. }
+                ))
             && let Some(changed) = self.batch_local(scope, index).await?
         {
             return Ok(changed);

@@ -9,6 +9,14 @@ impl Tick<'_> {
         scope: &ScopeState,
         first: usize,
     ) -> Result<Option<bool>, RuntimeError> {
+        self.batch_from(scope, Some(first)).await
+    }
+
+    pub(super) async fn batch_from(
+        &self,
+        scope: &ScopeState,
+        first: Option<usize>,
+    ) -> Result<Option<bool>, RuntimeError> {
         // Keep the nested planner off the enclosing wake future. Inlining
         // its full layout exceeds the compiler depth limit with PostgreSQL.
         let planner = Box::pin(self.plan(scope, first));
@@ -75,22 +83,57 @@ impl Tick<'_> {
         Ok(())
     }
 
-    async fn plan(&self, original: &ScopeState, first: usize) -> Result<(), RuntimeError> {
+    async fn plan(&self, original: &ScopeState, first: Option<usize>) -> Result<(), RuntimeError> {
         let nodes = &original.definition.fields().nodes;
         // Most probes stop on a blocked input.
         // Copy the invocation map only if a proposal changes a later probe.
         let mut scope = std::borrow::Cow::Borrowed(original);
-        for step in 0..self.pure_batch_steps {
+        if first.is_none() {
+            processing::check()?;
+            self.instantiate(original).await?;
+            // Use exactly the invocation records proposed by instantiate.
+            // No child operation can run until its scope is published.
+            let local = scope.to_mut();
+            PURE_DRAFT.with(|draft| -> Result<(), RuntimeError> {
+                let draft = draft.borrow();
+                local.record = draft.record(&original.record.key).ok_or_else(err)?;
+                let writes = &draft.steps.first().ok_or_else(err)?.writes;
+                for (node, write) in nodes.iter().zip(writes) {
+                    if write.key.family != RecordFamily::Invocation
+                        || write.expected_revision.is_some()
+                    {
+                        return Err(err());
+                    }
+                    local.nodes.insert(
+                        node.id().clone(),
+                        StoredRecord {
+                            key: write.key.clone(),
+                            revision: 1,
+                            final_record: write.final_record,
+                            payload: write.payload.clone(),
+                        },
+                    );
+                }
+                Ok(())
+            })?;
+        }
+        for step in usize::from(first.is_none())..self.pure_batch_steps {
             // Do not start another speculative decision on an expired grant.
             // Publication rechecks the same deadline after planning.
             processing::check()?;
             // The unbatched reducer starts its scan again after each decision.
             // Later guards must observe an earlier sibling's proposed disposition.
-            let candidates = if step == 0 {
-                &nodes[first..=first]
+            let candidates = if let (0, Some(index)) = (step, first) {
+                &nodes[index..=index]
             } else {
                 nodes
             };
+            if scope.nodes.values().all(|r| r.final_record) {
+                // Only output guard selection can join the draft. Scope
+                // validation, terminal status and cancellation stay separate.
+                close_scope(self.runtime, self.lease, &scope).await?;
+                break;
+            }
             if !self.draft_one(&mut scope, candidates).await? {
                 break;
             }
@@ -117,17 +160,43 @@ impl Tick<'_> {
                 InvocationCheckpoint::parse(record, &self.runtime.config.limits)?.is_pending();
             let changed = if pending {
                 admit(self.runtime, self.lease, scope, node, record).await?
-            } else if matches!(node.fields().operation, Operation::Eval(_)) {
-                // No observation, dispatch, control operation or wait is
-                // permitted here. A blocked eval must end this draft too.
-                if !operate(self.runtime, self.lease, scope, node, record).await? {
-                    return Ok(false);
-                }
-                true
             } else {
-                return Ok(false);
+                match node.fields().operation {
+                    Operation::Eval(_) => {
+                        if !operate(self.runtime, self.lease, scope, node, record).await? {
+                            return Ok(false);
+                        }
+                        true
+                    },
+                    Operation::Scope(_) | Operation::Loop { .. } => {
+                        // A blocked child cannot change within this draft. The
+                        // ordinary reducer keeps scanning its siblings too.
+                        // Only the parent transition runs here, never the child.
+                        crate::execution::composite::operate(
+                            self.runtime,
+                            self.lease,
+                            scope,
+                            node,
+                            record,
+                        )
+                        .await?
+                    },
+                    // Inspection, dispatch and waits require committed state.
+                    _ => return Ok(false),
+                }
             };
             if changed {
+                // Opening a child changes the ordered set of runnable scopes.
+                // Publish before choosing which scope should run next.
+                if PURE_DRAFT.with(|draft| {
+                    draft.borrow().steps.last().is_some_and(|step| {
+                        step.writes
+                            .iter()
+                            .any(|w| w.key.family == RecordFamily::Scope)
+                    })
+                }) {
+                    return Ok(false);
+                }
                 let proposed = PURE_DRAFT.with(|draft| draft.borrow().record(&record.key));
                 if let Some(record) = proposed {
                     scope.to_mut().nodes.insert(node.id().clone(), record);

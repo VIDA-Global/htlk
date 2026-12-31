@@ -125,6 +125,10 @@ struct PureDraft {
 
 tokio::task_local! { static PURE_DRAFT: std::cell::RefCell<PureDraft>; }
 
+pub(super) fn drafting() -> bool {
+    PURE_DRAFT.try_with(|_| ()).is_ok()
+}
+
 /// Restrict speculative reads to the worker evaluating this one local draft.
 pub(super) fn proposed(
     reader: &crate::artifact::access::ArtifactReader,
