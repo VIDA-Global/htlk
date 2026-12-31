@@ -6,6 +6,8 @@
 )]
 #[path = "support/e2e.rs"]
 mod e2e;
+#[path = "runtime_split/extension.rs"]
+mod extension;
 mod support;
 use htlk::runtime::{
     NativeRegistry, RunStartRequest, Runtime, RuntimeConfig,
