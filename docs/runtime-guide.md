@@ -383,6 +383,10 @@ committed together after the response is independently durable. Dispatch and
 retry keep their own boundaries.
 The engine checks the same deadline before each decision and publication.
 It settles elapsed time once for the batch, including discarded speculation.
+Within a draft guard evaluation may reuse unchanged sibling bindings. Every
+expression starts with empty artifact and fault caches and checks current
+permissions. PostgreSQL can check the size and live retention of a value in
+the same statement that reads the bytes. Expiry still requires a tombstone audit.
 Recovery and external work remain separate. Dormant waits hold no grant. Active time includes
 connection and dispatch; expiry prevents further work but cannot preempt
 synchronous code or retract a request already sent.

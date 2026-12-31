@@ -87,6 +87,57 @@ fn guard_result(result: crate::influence::InfluencedEvaluation) -> GuardEvaluati
     }
 }
 
+/// A draft is tied to one run and one immutable executable. A sibling
+/// revision changes only that node's outcome, cause, labels and output slots.
+/// The evaluation meter, permission decisions, values and faults are never
+/// carried to another expression.
+pub(super) struct GuardFrame {
+    context: HostContext,
+    scope: ScopeInstanceId,
+    revision: i64,
+    versions: Vec<i64>,
+    frame: Frame,
+}
+
+impl GuardFrame {
+    async fn load(
+        runtime: &Arc<Runtime>,
+        lease: &RunLease,
+        scope: &ScopeState,
+    ) -> Result<Box<Self>, RuntimeError> {
+        let cached = PURE_DRAFT.with(|draft| draft.borrow_mut().guard_frame.take());
+        let nodes = &scope.definition.fields().nodes;
+        if let Some(mut prior) = cached
+            && prior.scope == scope.id
+            && prior.context == scope.context
+            && prior.revision == scope.record.revision
+            && prior.versions.len() == nodes.len()
+            && scope.nodes.len() == nodes.len()
+        {
+            let digest = digest(&scope.record.payload, "definition_digest")?;
+            for (index, (node, version)) in nodes.iter().zip(&mut prior.versions).enumerate() {
+                let record = scope.nodes.get(node.id()).ok_or_else(err)?;
+                if *version != record.revision {
+                    prior.frame.sibling(index, node, record, digest)?;
+                    *version = record.revision;
+                }
+            }
+            return Ok(prior);
+        }
+        let versions = nodes
+            .iter()
+            .map(|node| scope.nodes.get(node.id()).map_or(0, |r| r.revision))
+            .collect();
+        Ok(Box::new(Self {
+            context: scope.context.clone(),
+            scope: scope.id,
+            revision: scope.record.revision,
+            versions,
+            frame: frame(runtime, lease, scope, None, None).await?,
+        }))
+    }
+}
+
 pub(super) async fn guard(
     runtime: &Arc<Runtime>,
     lease: &RunLease,
@@ -113,8 +164,22 @@ pub(super) async fn guard(
         Err(StoreError::Missing) => {},
         Err(error) => return Err(error.into()),
     }
-    let frame = frame(runtime, lease, scope, None, None).await?;
-    let result = guard_result(frame.evaluate(&scope.executable, &scope.site, &site)?);
+    let evaluation = if drafting() {
+        let mut saved = GuardFrame::load(runtime, lease, scope).await?;
+        let result = saved
+            .frame
+            .evaluate(&scope.executable, &scope.site, &site)?;
+        saved.frame.finish_expression();
+        PURE_DRAFT.with(|draft| draft.borrow_mut().guard_frame = Some(saved));
+        result
+    } else {
+        frame(runtime, lease, scope, None, None).await?.evaluate(
+            &scope.executable,
+            &scope.site,
+            &site,
+        )?
+    };
+    let result = guard_result(evaluation);
     if matches!(result.state, GuardState::Pending) {
         return Ok((result, None));
     }
@@ -269,4 +334,33 @@ fn resolve(
                 .map_err(RuntimeError::invariant)?
         },
     })
+}
+
+#[cfg(all(test, feature = "sqlite"))]
+#[actix::test]
+async fn changed_sibling_refreshes_guard_outcome_in_place() {
+    use crate::{EvaluationContext, EvaluationOutcome};
+    let (runtime, actor, lease, wait) = tests::waiting_run().await;
+    let before = tests::root_state(&runtime, &lease).await;
+    tests::accept_reply(&runtime, &actor, &lease, wait).await;
+    tick(runtime.clone(), lease.clone(), 1).await.unwrap();
+    let after = tests::root_state(&runtime, &lease).await;
+    let review: Identifier = "review".parse().unwrap();
+    PURE_DRAFT
+        .scope(Default::default(), async {
+            let first = GuardFrame::load(&runtime, &lease, &before).await.unwrap();
+            assert!(matches!(
+                first.frame.outcome(&review),
+                Some(EvaluationOutcome::Pending)
+            ));
+            let ptr = std::ptr::from_ref(first.as_ref());
+            PURE_DRAFT.with(|d| d.borrow_mut().guard_frame = Some(first));
+            let second = GuardFrame::load(&runtime, &lease, &after).await.unwrap();
+            assert_eq!(ptr, std::ptr::from_ref(second.as_ref()));
+            assert!(matches!(
+                second.frame.outcome(&review),
+                Some(EvaluationOutcome::Succeeded)
+            ));
+        })
+        .await;
 }

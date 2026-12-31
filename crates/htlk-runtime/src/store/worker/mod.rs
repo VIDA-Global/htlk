@@ -37,6 +37,8 @@ enum Message {
 
 #[derive(Clone)]
 pub(crate) struct Connection {
+    #[cfg(feature = "postgres")]
+    pub(super) postgres: bool,
     sender: mpsc::Sender<Message>,
     writes: Arc<WriteMetrics>,
     publications: Arc<PublicationMetrics>,
@@ -103,17 +105,23 @@ impl Connection {
                         return;
                     },
                 };
-                if ready.send(Ok(())).is_err() {
+                #[cfg(feature = "postgres")]
+                let backend = db.is_postgres();
+                #[cfg(not(feature = "postgres"))]
+                let backend = ();
+                if ready.send(Ok(backend)).is_err() {
                     return;
                 }
                 serve(db, receiver);
             })
             .map_err(|_| Error::Closed)?;
-        opened
+        let _backend = opened
             .await
             .map_err(|_| Error::Closed)?
             .map_err(Error::Error)?;
         Ok(Self {
+            #[cfg(feature = "postgres")]
+            postgres: _backend,
             sender,
             writes: Arc::default(),
             publications: Arc::default(),

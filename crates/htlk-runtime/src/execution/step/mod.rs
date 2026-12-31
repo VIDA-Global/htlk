@@ -164,6 +164,7 @@ async fn commit_with_blobs(
 #[derive(Default)]
 struct PureDraft {
     checks: LocalChecks,
+    guard_frame: Option<Box<selection::GuardFrame>>,
     max_bytes: usize,
     scope_deadline: Option<i64>,
     needs_visibility: bool,

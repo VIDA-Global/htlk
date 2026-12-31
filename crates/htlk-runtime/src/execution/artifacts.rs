@@ -31,6 +31,10 @@ impl WorkerArtifactResolver {
         }
     }
 
+    pub fn reset(&mut self) {
+        self.cache.get_mut().clear();
+    }
+
     pub fn read_on_worker(&self, id: ArtifactId) -> Result<Arc<Value>, RuntimeFailure> {
         if let Some(value) = self.cache.borrow().get(&id).cloned() {
             return Ok(value);

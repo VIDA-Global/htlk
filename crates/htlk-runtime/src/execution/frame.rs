@@ -111,32 +111,48 @@ impl Frame {
             let Some(record) = nodes.get(definition.id()) else {
                 continue;
             };
-            let checkpoint = InvocationCheckpoint::parse(record, &self.limits)?;
-            let influence = ReferenceInfluence {
-                labels: checkpoint.influence().clone(),
-                cause: checkpoint.cause(scope_definition, index, &self.limits)?,
+            self.sibling(index, definition, record, scope_definition)?;
+        }
+        Ok(())
+    }
+
+    pub fn finish_expression(&mut self) {
+        self.artifacts.reset();
+        *self.fault.get_mut() = None;
+    }
+
+    pub fn sibling(
+        &mut self,
+        index: usize,
+        definition: &htlk_executable::Node,
+        record: &StoredRecord,
+        scope_definition: htlk_executable::digest::Digest,
+    ) -> Result<(), crate::RuntimeError> {
+        let checkpoint = InvocationCheckpoint::parse(record, &self.limits)?;
+        let influence = ReferenceInfluence {
+            labels: checkpoint.influence().clone(),
+            cause: checkpoint.cause(scope_definition, index, &self.limits)?,
+        };
+        self.outcomes
+            .insert(definition.id().clone(), checkpoint.outcome());
+        self.influence
+            .outcomes
+            .insert(definition.id().clone(), influence.clone());
+        for (port, _) in definition.fields().outputs.iter() {
+            let slot = match checkpoint.output(port)? {
+                SourceState::Value(id) => Slot::Artifact(id),
+                SourceState::Absent => Slot::Absent,
+                SourceState::Unavailable(_) => Slot::Unavailable,
+                SourceState::Pending => Slot::Pending,
             };
-            self.outcomes
-                .insert(definition.id().clone(), checkpoint.outcome());
-            self.influence
-                .outcomes
-                .insert(definition.id().clone(), influence.clone());
-            for (port, _) in definition.fields().outputs.iter() {
-                let slot = match checkpoint.output(port)? {
-                    SourceState::Value(id) => Slot::Artifact(id),
-                    SourceState::Absent => Slot::Absent,
-                    SourceState::Unavailable(_) => Slot::Unavailable,
-                    SourceState::Pending => Slot::Pending,
-                };
-                self.bind_influenced(
-                    ValueReference::Output {
-                        node: definition.id().clone(),
-                        port: port.clone(),
-                    },
-                    slot,
-                    influence.clone(),
-                );
-            }
+            self.bind_influenced(
+                ValueReference::Output {
+                    node: definition.id().clone(),
+                    port: port.clone(),
+                },
+                slot,
+                influence.clone(),
+            );
         }
         Ok(())
     }

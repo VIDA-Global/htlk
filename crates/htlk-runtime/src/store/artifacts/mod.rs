@@ -118,6 +118,29 @@ impl SqliteStore {
         max_bytes: usize,
     ) -> Result<Option<Vec<u8>>, StoreError> {
         let limits = self.config.limits.clone();
+        // The successful PostgreSQL projection already checks expiry,
+        // length and bytes in one statement snapshot. Only a positive
+        // tombstone needs the full ordered audit in a read transaction.
+        #[cfg(feature = "postgres")]
+        if self.connection.postgres {
+            let bounds = limits.clone();
+            let result = self
+                .connection
+                .point_read(move |db| {
+                    projected_blob(
+                        db.postgres().ok_or(StoreError::Invalid)?,
+                        id,
+                        reference,
+                        max_bytes,
+                        &bounds,
+                    )
+                })
+                .await
+                .map_err(StoreError::from_worker);
+            if !matches!(result, Err(StoreError::Expired)) {
+                return result;
+            }
+        }
         self.connection
             .read(move |db| {
                 read_snapshot(db, |db| {
@@ -172,30 +195,13 @@ fn retained_blob(
 ) -> Result<Option<Vec<u8>>, StoreError> {
     #[cfg(feature = "postgres")]
     if let Some(pg) = tx.postgres() {
-        let (expired, length, bytes) = pg.retained_value(
-            &id.to_string(),
-            &reference.to_string(),
-            max_bytes.min(limits.max_document_bytes),
-        )?;
-        if expired {
-            return match retention::expired(tx, id, limits)? {
+        return match projected_blob(pg, id, reference, max_bytes, limits) {
+            Err(StoreError::Expired) => match retention::expired(tx, id, limits)? {
                 Some(_) => Err(StoreError::Expired),
                 None => Err(StoreError::Corrupt),
-            };
-        }
-        let length =
-            usize::try_from(length.ok_or(StoreError::Missing)?).map_err(StoreError::corrupt)?;
-        if length > limits.max_document_bytes {
-            return Err(StoreError::Invalid);
-        }
-        if length > max_bytes {
-            return Ok(None);
-        }
-        let bytes = bytes.ok_or(StoreError::Invalid)?;
-        if length != bytes.len() || htlk_executable::digest::hash_bytes(&bytes) != reference {
-            return Err(StoreError::Corrupt);
-        }
-        return Ok(Some(bytes));
+            },
+            result => result,
+        };
     }
     if retention::expired(tx, id, limits)?.is_some() {
         return Err(StoreError::Expired);
@@ -208,6 +214,37 @@ fn retained_blob(
         return Ok(None);
     }
     read_blob(tx, reference, limits).map(Some)
+}
+
+#[cfg(feature = "postgres")]
+fn projected_blob(
+    pg: &postgres::Database,
+    id: ArtifactId,
+    reference: Digest,
+    max_bytes: usize,
+    limits: &Limits,
+) -> Result<Option<Vec<u8>>, StoreError> {
+    let (expired, length, bytes) = pg.retained_value(
+        &id.to_string(),
+        &reference.to_string(),
+        max_bytes.min(limits.max_document_bytes),
+    )?;
+    if expired {
+        return Err(StoreError::Expired);
+    }
+    let length =
+        usize::try_from(length.ok_or(StoreError::Missing)?).map_err(StoreError::corrupt)?;
+    if length > limits.max_document_bytes {
+        return Err(StoreError::Invalid);
+    }
+    if length > max_bytes {
+        return Ok(None);
+    }
+    let bytes = bytes.ok_or(StoreError::Invalid)?;
+    if length != bytes.len() || htlk_executable::digest::hash_bytes(&bytes) != reference {
+        return Err(StoreError::Corrupt);
+    }
+    Ok(Some(bytes))
 }
 
 fn decode_metadata(

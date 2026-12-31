@@ -6,6 +6,10 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ## [Unreleased]
 
+- Update only changed sibling outcomes and influence while evaluating guards
+  in one draft. Read retained PostgreSQL bytes and their live retention
+  status in one statement. Tombstone audits still use a complete snapshot.
+
 - Publish dependent PostgreSQL outputs in ordered groups. Preserve journal
   entries when committing the local tail of confirmed tool calls together.
   Hosts may opt into separate child visibility commits within one bounded
