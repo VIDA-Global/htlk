@@ -192,3 +192,63 @@ fn unrelated_writes_leave_deadlines_intact_but_revision_overflow_invalidates_all
     assert!(!set.waiting("child"));
     assert_eq!(set.deadline_hint, None);
 }
+
+#[tokio::test]
+async fn a_detached_projection_is_hidden_and_only_an_adjacent_receipt_advances_it() {
+    let limits = Limits::default();
+    let invocation = write(RecordFamily::Invocation, "leaf", Value::Null);
+    for receipt in [12, 13] {
+        let mut set = WorkingSet::default();
+        set.reset(10);
+        set.committed(11, vec![invocation.clone()], &limits);
+        let key = &invocation.key;
+        let (_, projection) = detached(Some(set), async {
+            assert!(with(|set| set.get(key)).is_none());
+            install(|set| set.committed(receipt, Vec::new(), &limits));
+            assert!(with(|set| set.sequence).is_none());
+        })
+        .await;
+        let projection = projection.unwrap();
+        assert_eq!(projection.get(key).is_some(), receipt == 12);
+        assert_eq!(
+            projection.sequence,
+            if receipt == 12 {
+                12
+            } else {
+                0
+            }
+        );
+    }
+}
+
+#[test]
+fn guard_coverage_expires_when_any_guard_is_lost_or_a_gap_is_seen() {
+    let limits = Limits::default();
+    let mut set = WorkingSet::new(WorkingLimits {
+        bytes: 512,
+        ..Default::default()
+    });
+    let mut scope = write(RecordFamily::Scope, "child", Value::Null);
+    scope.expected_revision = None;
+    set.committed(1, vec![scope.clone()], &limits);
+    assert!(set.covers_guards(&scope.key));
+    let mut first = write(RecordFamily::Guard, "first", Value::Null);
+    first.final_record = true;
+    set.committed(2, vec![first.clone()], &limits);
+    assert!(set.covers_guards(&scope.key));
+    assert!(set.get(&first.key).is_some());
+    set.committed(
+        3,
+        vec![write(
+            RecordFamily::Guard,
+            "large",
+            Value::Bytes(vec![5; 500]),
+        )],
+        &limits,
+    );
+    assert!(!set.covers_guards(&scope.key));
+    assert!(set.get(&first.key).is_none());
+    assert!(set.get(&scope.key).is_some());
+    set.committed(5, Vec::new(), &limits);
+    assert_eq!(set.sequence, 0);
+}

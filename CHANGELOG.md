@@ -6,6 +6,10 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ## [Unreleased]
 
+- Carry bounded scheduling metadata across a confirmed adjacent tool response
+  or resident customer reply. Keep the projection unavailable during external
+  work and validate the journal position before using it again.
+
 - Allow trusted hosts to receive bounded wakeups after an execution opens a
   wait or commits a terminal outcome. Inspection and recovery are unchanged.
 

@@ -14,6 +14,15 @@ normal access. Keep a periodic reconciliation pass. Notifications may be
 dropped on overflow, disconnect, cancellation or restart and may be repeated
 on retry. The runtime never waits for a subscriber or changes journal data for it.
 
+During a tool call and a reply to a resident wait, the worker sets aside its
+bounded scheduling records. None are available for authorization, recovery
+validation or choosing whether to accept the response. After the receipt,
+the worker can retain these records if the journal sequence advanced by
+exactly one and the next scheduler snapshot agrees. An intervening write
+or ownership change requires a reload. Older final records are evicted
+under pressure. A discarded guard or a sequence gap also disables inference
+of missing guards for locally opened scopes.
+
 ```console
 cargo run --example runtime_workflow --locked
 ```

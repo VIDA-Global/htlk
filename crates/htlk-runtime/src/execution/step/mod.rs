@@ -176,11 +176,11 @@ struct PureDraft {
 
 tokio::task_local! { static PURE_DRAFT: std::cell::RefCell<PureDraft>; }
 
-// One successful check of each kind per speculative group. Never retain an
+// Bounded successful checks per speculative group. Never retain an
 // outcome, a meter or a cross-request reference to a customer's data.
 #[derive(Default)]
 pub(crate) struct LocalChecks {
-    pub(crate) json: Option<(Value, usize, cbor::Limits)>,
+    pub(crate) json: std::collections::VecDeque<(Value, usize, cbor::Limits)>,
     pub(crate) regex: Option<(String, String, htlk_analyzer::RegexOptions, regex::Regex)>,
 }
 
@@ -287,7 +287,7 @@ async fn commit_one(
     transition: Transition,
     blobs: Vec<PreparedArtifact>,
 ) -> Result<(), RuntimeError> {
-    let retained = working::with(|_| scheduling_writes(&transition));
+    let retained = working::install(|_| scheduling_writes(&transition));
     let sequence = working::with(|set| set.sequence).filter(|sequence| *sequence > 0);
     let hint = super::control::earliest(&transition.writes);
     let wake = runtime.boundaries.as_ref().and_then(|tx| {
@@ -309,7 +309,7 @@ async fn commit_one(
         let _ = tx.try_send(boundary);
     }
     if let Some(retained) = retained {
-        working::with(|set| {
+        working::install(|set| {
             set.committed(receipt.sequence, retained, &runtime.config.limits);
             set.note_deadline(hint);
         });

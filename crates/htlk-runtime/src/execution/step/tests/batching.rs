@@ -33,7 +33,7 @@ fn draft_checks_preserve_usage_and_reject_mismatches() {
     PURE_DRAFT.sync_scope(Default::default(), || {
         assert_eq!(check(), cold);
         assert_eq!(
-            with_checks(|c| c.json.is_some() && c.regex.is_some()),
+            with_checks(|c| !c.json.is_empty() && c.regex.is_some()),
             Some(true)
         );
         assert_eq!(check(), cold);

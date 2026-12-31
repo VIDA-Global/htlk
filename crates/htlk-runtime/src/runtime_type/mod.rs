@@ -196,11 +196,12 @@ fn matches_json(value: &Value, meter: &mut EvaluationMeter<'_>) -> Result<bool, 
     use crate::execution::with_checks;
     let limits = meter.program_limits();
     if let Some(bytes) = with_checks(|cache| {
-        let (old, bytes, bounds) = cache.json.as_ref()?;
-        (bounds.max_depth == limits.max_depth
-            && bounds.max_document_bytes == limits.max_document_bytes
-            && old == value)
-            .then_some(*bytes)
+        cache.json.iter().rev().find_map(|(old, bytes, bounds)| {
+            (bounds.max_depth == limits.max_depth
+                && bounds.max_document_bytes == limits.max_document_bytes
+                && old == value)
+                .then_some(*bytes)
+        })
     })
     .flatten()
     {
@@ -214,7 +215,18 @@ fn matches_json(value: &Value, meter: &mut EvaluationMeter<'_>) -> Result<bool, 
     let bytes = document.as_bytes().len();
     if bytes <= 64 * 1024 {
         with_checks(|cache| {
-            cache.json = Some((value.clone(), bytes, meter.program_limits().clone()))
+            // Large state and small operands alternate during a guard.
+            // Keep the same total canonical-byte limit across all operands.
+            let mut used = cache.json.iter().map(|(_, n, _)| n).sum::<usize>();
+            while cache.json.len() >= 8 || used + bytes > 64 * 1024 {
+                let Some((_, evicted, _)) = cache.json.pop_front() else {
+                    break;
+                };
+                used -= evicted;
+            }
+            cache
+                .json
+                .push_back((value.clone(), bytes, meter.program_limits().clone()));
         });
     }
     Ok(true)

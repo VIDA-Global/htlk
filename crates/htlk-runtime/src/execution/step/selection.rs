@@ -151,7 +151,15 @@ pub(super) async fn guard(
     let proposed = PURE_DRAFT
         .try_with(|draft| {
             let draft = draft.borrow();
-            draft.opens(&scope.record.key).then(|| draft.record(&key))
+            if draft.opens(&scope.record.key) {
+                Some(draft.record(&key))
+            } else {
+                working::with(|set| {
+                    set.covers_guards(&scope.record.key)
+                        .then(|| draft.record(&key).or_else(|| set.get(&key)))
+                })
+                .flatten()
+            }
         })
         .ok()
         .flatten();
