@@ -14,6 +14,8 @@ User-visible changes and compatibility boundaries are recorded here, following
   namespace. Accepted runs recover using local executable pins.
 - Split runtimes sharing a data store route matching start scopes to one
   execution owner; retries still check the original local receipt.
+- Hosts can publish bounded, replayable run summaries to management without
+  consuming execution outbox notices or exposing inputs and outputs.
 
 ### Changed
 

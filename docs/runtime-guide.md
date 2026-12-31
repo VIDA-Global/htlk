@@ -58,6 +58,16 @@ before launching the engine. Never replace a lost file with a reporting
 database or run two writable copies. Close both connections separately after
 confirmed engine shutdown.
 
+For optional administrative discovery, run `DataStore::report_until` in a
+host task with a stop channel, or call `publish_changes` for one bounded
+page. Use a separate management connection for an independent reporting
+queue. `summaries` returns only the runtime identifier, run ID, sequence
+and status. Authorize access in the host. Results can lag; route commands
+and authoritative reads back to the execution owner. On an error reconnect
+and restart delivery. `replay_reports` resets just the owner's reporting
+cursor, retaining newer results during replay. Neither operation acknowledges
+host outbox messages or changes start assignments.
+
 The split layouts are distinct from the original combined schemas. Opening
 one as the other fails; there is no automatic conversion of prior histories.
 

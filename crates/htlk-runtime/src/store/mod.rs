@@ -65,7 +65,7 @@ mod artifacts;
 
 mod data;
 mod registration;
-pub use data::DataStore;
+pub use data::{DataStore, RunSummary};
 mod local;
 pub use local::ExecutionStore;
 
@@ -423,19 +423,23 @@ pub struct RunHeader {
     pub last_time_ms: i64,
 }
 
+fn stored_status(status: &str) -> Result<RunStatus, StoreError> {
+    match status {
+        "running" => Ok(RunStatus::Running),
+        "succeeded" => Ok(RunStatus::Succeeded),
+        "failed" => Ok(RunStatus::Failed),
+        "cancelled" => Ok(RunStatus::Cancelled),
+        _ => Err(StoreError::Corrupt),
+    }
+}
+
 fn load_header(db: &rusqlite::Connection, run: &RunId) -> Result<RunHeader, StoreError> {
     let HeaderColumns(fingerprint,root_scope,status,sequence,owner,fence,expires_at_ms,last_time_ms) =
         db.query_row(
             "SELECT fingerprint,root_scope,status,sequence,owner,fence,lease_expires_ms,last_time_ms FROM runs WHERE run_id=?1",
             [run.as_str()], header_columns
         ).optional()?.ok_or(StoreError::Missing)?;
-    let status = match status.as_str() {
-        "running" => RunStatus::Running,
-        "succeeded" => RunStatus::Succeeded,
-        "failed" => RunStatus::Failed,
-        "cancelled" => RunStatus::Cancelled,
-        _ => return Err(StoreError::Corrupt),
-    };
+    let status = stored_status(&status)?;
     Ok(RunHeader {
         run_id: run.clone(),
         fingerprint: fingerprint.parse().map_err(StoreError::corrupt)?,
