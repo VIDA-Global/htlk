@@ -6,6 +6,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ## [Unreleased]
 
+- PostgreSQL layout 8 stores a generated digest of the exact graph envelope for bounded inspection. Existing layouts require their matching runtime. No upgrades in place. Repeated record and run identifiers use static trigger lookups with the same original-byte conflict check.
+
 - Carry bounded scheduling metadata across a confirmed adjacent tool response
   or resident customer reply. Keep the projection unavailable during external
   work and validate the journal position before using it again.

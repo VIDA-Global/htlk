@@ -23,7 +23,7 @@ use std::{
 };
 use values::{decode_row, parameters};
 
-const SCHEMA_VERSION: i64 = 7;
+const SCHEMA_VERSION: i64 = 8;
 const APPLICATION_ID: &str = "htlk.runtime.postgres";
 const SCHEMA: &str = include_str!("../../store_postgres.sql");
 

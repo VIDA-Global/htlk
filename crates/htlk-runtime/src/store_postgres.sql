@@ -1,4 +1,4 @@
--- Native PostgreSQL layout 7. Canonical CBOR remains authoritative.
+-- Native PostgreSQL layout 8. Canonical CBOR remains authoritative.
 -- Arbitrary UTF-8 identities are BYTEA (including NUL). Generated SHA-256 keys
 -- bound B-tree entries without narrowing admitted identity sizes. The preimage
 -- registry rejects collisions before any ON CONFLICT operation can conflate keys.
@@ -27,14 +27,25 @@ CREATE TABLE htlk_opaque_keys (
     original BYTEA NOT NULL
 );
 CREATE FUNCTION htlk_check_keys() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE key_bytes BYTEA; retained BYTEA; field TEXT;
+DECLARE key_bytes BYTEA; retained BYTEA; field TEXT; lookup BYTEA;
 BEGIN
     FOREACH field IN ARRAY TG_ARGV LOOP
-        EXECUTE format('SELECT ($1).%I', field) INTO key_bytes USING NEW;
+        -- Enforce the same preimage invariant on every insert, including
+        -- conflicts. Avoid planning a dynamic query per run and record ID.
+        CASE field
+            WHEN 'run_id' THEN key_bytes := NEW.run_id;
+            WHEN 'record_id' THEN key_bytes := NEW.record_id;
+            ELSE EXECUTE format('SELECT ($1).%I', field) INTO key_bytes USING NEW;
+        END CASE;
         IF key_bytes IS NOT NULL THEN
-            INSERT INTO htlk_opaque_keys VALUES(sha256(key_bytes),key_bytes)
-                ON CONFLICT(digest) DO NOTHING;
-            SELECT original INTO STRICT retained FROM htlk_opaque_keys WHERE digest=sha256(key_bytes);
+            lookup := sha256(key_bytes);
+            SELECT original INTO retained FROM htlk_opaque_keys WHERE digest=lookup;
+            IF NOT FOUND THEN
+                INSERT INTO htlk_opaque_keys VALUES(lookup,key_bytes)
+                    ON CONFLICT(digest) DO NOTHING;
+                IF FOUND THEN CONTINUE; END IF;
+                SELECT original INTO STRICT retained FROM htlk_opaque_keys WHERE digest=lookup;
+            END IF;
             IF retained <> key_bytes THEN
                 RAISE EXCEPTION 'HTLK identity integrity failure' USING ERRCODE='HT001';
             END IF;
@@ -180,7 +191,14 @@ CREATE TABLE commands (
 CREATE TRIGGER commands_keys BEFORE INSERT OR UPDATE OF run_id,command_id ON commands
     FOR EACH ROW EXECUTE FUNCTION htlk_check_keys('run_id','command_id');
 
-CREATE TABLE graphs (fingerprint TEXT PRIMARY KEY, graph_id BYTEA NOT NULL, envelope BYTEA NOT NULL);
+-- Independently bind the exact stored envelope, including its framing.
+-- A byte replacement necessarily recomputes this column in the same write.
+CREATE TABLE graphs (
+    fingerprint TEXT PRIMARY KEY,
+    graph_id BYTEA NOT NULL,
+    envelope BYTEA NOT NULL,
+    envelope_digest BYTEA GENERATED ALWAYS AS (sha256(envelope)) STORED
+);
 CREATE TABLE graph_provenance (
     fingerprint TEXT NOT NULL REFERENCES graphs(fingerprint),
     provenance_digest TEXT NOT NULL,
