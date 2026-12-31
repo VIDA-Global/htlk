@@ -230,3 +230,55 @@ async fn dependent_draft_publishes_one_snapshot_with_independent_notices_and_rep
     assert!(store.pending_outbox(1).await.unwrap().is_empty());
     assert_replay(&runtime, &lease).await;
 }
+
+#[derive(Default)]
+struct NoRead(std::sync::atomic::AtomicBool);
+
+impl RuntimePolicy for NoRead {
+    fn authorize(&self, _: &HostContext, action: Authorization<'_>) -> Result<(), RuntimeFailure> {
+        if matches!(action, Authorization::ReadArtifact { .. }) {
+            self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+            return Err(RuntimeFailure::new(FailureCode::Policy));
+        }
+        Ok(())
+    }
+
+    fn input_labels(
+        &self,
+        _: &HostContext,
+        _: htlk_executable::digest::Digest,
+        _: &Identifier,
+        _: Option<&Value>,
+    ) -> Result<SecurityLabels, RuntimeFailure> {
+        Ok(SecurityLabels::default())
+    }
+}
+
+#[actix::test]
+async fn dependent_read_requires_the_same_permission_in_a_draft() {
+    for limit in [1, 64] {
+        let (mut runtime, _, lease) = start_scope(dependent_chain(), 65536).await;
+        tick(runtime.clone(), lease.clone(), 1).await.unwrap();
+        let policy = Arc::new(NoRead::default());
+        Arc::get_mut(&mut runtime).unwrap().policy = policy.clone();
+        for _ in 0..32 {
+            match tick(runtime.clone(), lease.clone(), limit).await {
+                Err(error) => {
+                    assert_eq!(error.code(), FailureCode::Policy);
+                    break;
+                },
+                Ok(Progress::Terminal) => break,
+                _ => {},
+            }
+        }
+        assert!(policy.0.load(std::sync::atomic::Ordering::Relaxed));
+        let scope = root_state(&runtime, &lease).await;
+        for n in 1..7 {
+            let id: Identifier = format!("step{n}").parse().unwrap();
+            assert_ne!(
+                string(&scope.nodes[&id].payload, "status").unwrap(),
+                "succeeded"
+            );
+        }
+    }
+}
