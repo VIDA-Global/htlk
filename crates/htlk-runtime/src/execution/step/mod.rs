@@ -105,6 +105,9 @@ async fn commit_with_blobs(
     if PURE_DRAFT.try_with(|_| ()).is_ok() {
         return PURE_DRAFT.with(|draft| {
             let mut draft = draft.borrow_mut();
+            if draft.barrier {
+                return Err(StoreError::Conflict.into());
+            }
             for blob in blobs {
                 draft.stage(blob)?;
             }
@@ -117,8 +120,14 @@ async fn commit_with_blobs(
 #[derive(Default)]
 struct PureDraft {
     max_bytes: usize,
+    // Points into steps, so overlay lookup never duplicates a payload.
+    latest: BTreeMap<crate::store::RecordKey, (usize, usize)>,
+    observed: i64,
+    guards: std::collections::BTreeSet<String>,
+    barrier: bool,
     steps: Vec<Transition>,
     blobs: Vec<PreparedArtifact>,
+    by_id: BTreeMap<ArtifactId, usize>,
     bytes: usize,
     oversize: bool,
 }
@@ -127,40 +136,57 @@ tokio::task_local! { static PURE_DRAFT: std::cell::RefCell<PureDraft>; }
 
 impl PureDraft {
     fn charge(&mut self, bytes: usize) -> Result<(), RuntimeError> {
-        self.bytes = self.bytes.saturating_add(bytes);
-        if self.bytes > self.max_bytes {
+        if bytes > self.max_bytes.saturating_sub(self.bytes) {
             self.oversize = true;
             return Err(StoreError::Invalid.into());
         }
+        self.bytes += bytes;
         Ok(())
     }
 
     fn push(&mut self, transition: Transition, limits: &cbor::Limits) -> Result<(), RuntimeError> {
-        for write in &transition.writes {
+        let context = &transition.context;
+        self.charge(
+            context
+                .command_id
+                .len()
+                .saturating_add(context.actor.len())
+                .saturating_add(context.causation.len())
+                .saturating_add(128),
+        )?;
+        self.observed = self.observed.max(context.timestamp_ms);
+        for (index, write) in transition.writes.iter().enumerate() {
             self.charge(
                 cbor::encode(&write.payload, limits)?
                     .len()
-                    .saturating_add(write.key.id.len())
+                    .saturating_add(write.key.id.len().saturating_mul(2))
                     .saturating_add(128),
             )?;
+            if let Some(previous) = self.record(&write.key)
+                && (previous.final_record || write.expected_revision != Some(previous.revision))
+            {
+                return Err(StoreError::Conflict.into());
+            }
+            self.latest
+                .insert(write.key.clone(), (self.steps.len(), index));
         }
         self.steps.push(transition);
         Ok(())
     }
 
     fn stage(&mut self, artifact: PreparedArtifact) -> Result<(), RuntimeError> {
-        self.charge(artifact.bytes().len())?;
+        self.charge(artifact.bytes().len().saturating_add(128))?;
+        let id = artifact.metadata().artifact_id();
+        if self.by_id.insert(id, self.blobs.len()).is_some() {
+            return Err(StoreError::Conflict.into());
+        }
         self.blobs.push(artifact);
         Ok(())
     }
 
     fn record(&self, key: &crate::store::RecordKey) -> Option<StoredRecord> {
-        let write = self
-            .steps
-            .iter()
-            .rev()
-            .flat_map(|step| &step.writes)
-            .find(|write| &write.key == key)?;
+        let &(step, index) = self.latest.get(key)?;
+        let write = self.steps.get(step)?.writes.get(index)?;
         Some(StoredRecord {
             key: key.clone(),
             revision: write.expected_revision.unwrap_or(0).checked_add(1)?,
@@ -170,25 +196,57 @@ impl PureDraft {
     }
 }
 
+/// Only calculation code may borrow private outputs. Host reads, inspection
+/// and dispatch always go through committed storage.
+pub(super) fn selected(
+    reader: &crate::artifact::access::ArtifactReader,
+    context: &HostContext,
+    id: ArtifactId,
+) -> Option<Result<crate::artifact::AuthorizedValue, RuntimeError>> {
+    let proposal = PURE_DRAFT
+        .try_with(|cell| {
+            let mut draft = cell.borrow_mut();
+            if let Some(&index) = draft.by_id.get(&id) {
+                return Some(Ok((index, draft.blobs[index].metadata().clone())));
+            }
+            if !draft.steps.is_empty() {
+                draft.barrier = true;
+                return Some(Err(StoreError::Conflict.into()));
+            }
+            None
+        })
+        .ok()
+        .flatten()?;
+    Some(proposal.and_then(|(index, metadata)| {
+        reader.authorize(context, &metadata)?;
+        PURE_DRAFT.with(|cell| {
+            let draft = cell.borrow();
+            let bytes = draft.blobs[index].bytes();
+            let value = metadata.verify_value(bytes, reader.limits())?;
+            Ok(crate::artifact::AuthorizedValue { metadata, value })
+        })
+    }))
+}
+
+pub(super) async fn selected_value(
+    runtime: &Runtime,
+    context: &HostContext,
+    id: ArtifactId,
+) -> Result<crate::artifact::AuthorizedValue, RuntimeError> {
+    let reader = runtime.artifact_reader();
+    if let Some(value) = selected(&reader, context, id) {
+        return value;
+    }
+    reader.read(context, id).await
+}
+
 async fn commit_one(
     runtime: &Runtime,
     lease: &RunLease,
     transition: Transition,
     blobs: Vec<PreparedArtifact>,
 ) -> Result<(), RuntimeError> {
-    let retained = working::with(|_| {
-        transition
-            .writes
-            .iter()
-            .filter(|write| {
-                matches!(
-                    write.key.family,
-                    RecordFamily::Invocation | RecordFamily::Guard | RecordFamily::Scope
-                )
-            })
-            .cloned()
-            .collect::<Vec<_>>()
-    });
+    let retained = working::with(|_| working::scheduling_writes(&transition));
     let sequence = working::with(|set| set.sequence).filter(|sequence| *sequence > 0);
     let hint = super::control::earliest(&transition.writes);
     processing::check()?;
@@ -205,6 +263,18 @@ async fn commit_one(
     Ok(())
 }
 
+async fn decision_time(runtime: &Runtime) -> Result<i64, RuntimeError> {
+    let now = runtime.clock.now_ms()?;
+    if let Ok(observed) = PURE_DRAFT.try_with(|draft| {
+        let mut draft = draft.borrow_mut();
+        draft.observed = draft.observed.max(now);
+        draft.observed
+    }) {
+        return Ok(observed);
+    }
+    Ok(runtime.store.coordinator_time(now).await?)
+}
+
 async fn scheduling_record(
     runtime: &Runtime,
     lease: &RunLease,
@@ -215,6 +285,21 @@ async fn scheduling_record(
     }
     if let Some(record) = working::with(|set| set.get(key)).flatten() {
         return Ok(record);
+    }
+    if key.family == RecordFamily::Guard
+        && let Ok(result) = PURE_DRAFT.try_with(|draft| {
+            let mut draft = draft.borrow_mut();
+            if !draft.guards.contains(&key.id) {
+                return Err(StoreError::Missing);
+            }
+            if !draft.steps.is_empty() {
+                draft.barrier = true;
+                return Err(StoreError::Conflict);
+            }
+            Ok(())
+        })
+    {
+        result?;
     }
     let record = runtime.store.record(lease.run_id(), key).await?;
     working::with(|set| set.retain(record.clone(), &runtime.config.limits));

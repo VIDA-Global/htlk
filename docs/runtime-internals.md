@@ -87,8 +87,12 @@ per physical commit. These read indexes are not a replacement recovery journal.
 They never contain artifact value blobs or become retention roots. Artifact producer
 index rebuilding does not rewrite historical projections or accepted outcomes.
 
-Bounded pure decision batches can include pending guards, admissions and skips from
-sibling nodes. They apply each logical decision against earlier writes in the same
+Bounded pure decision batches can include pending guards, admissions, skips,
+eval completions and dependent decisions. Only calculation code can see
+proposed records and outputs; selected values still require current authorization
+and byte verification. A cold dependency after a proposed decision ends the
+slice. Limits on steps, elapsed time and charged bytes bound speculation;
+metered processing remains single-step. Batches apply each logical decision against earlier writes in the same
 transaction, publish the run header once, and insert the per-command receipts and
 per-sequence outbox hints as bounded groups. Pure command receipts reconstruct the
 original digest from the indexed authoritative journal entry; other transitions

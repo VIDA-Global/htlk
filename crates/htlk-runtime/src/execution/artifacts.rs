@@ -35,13 +35,15 @@ impl WorkerArtifactResolver {
         if let Some(value) = self.cache.borrow().get(&id).cloned() {
             return Ok(value);
         }
-        let accepted = read_on_worker(&self.reader, &self.context, id).map_err(|error| {
-            RuntimeFailure::new(if error.code() == FailureCode::Input {
-                FailureCode::Digest
-            } else {
-                error.code()
-            })
-        })?;
+        let accepted = super::step::selected(&self.reader, &self.context, id)
+            .unwrap_or_else(|| read_on_worker(&self.reader, &self.context, id))
+            .map_err(|error| {
+                RuntimeFailure::new(if error.code() == FailureCode::Input {
+                    FailureCode::Digest
+                } else {
+                    error.code()
+                })
+            })?;
         let value = Arc::new(accepted.value);
         self.cache.borrow_mut().insert(id, value.clone());
         Ok(value)

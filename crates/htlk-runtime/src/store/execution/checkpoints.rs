@@ -9,6 +9,29 @@ const INVOCATIONS: &str =
     "SELECT record_id,revision,final,payload FROM records WHERE run_id=?1 AND family='invocation'";
 
 impl SqliteStore {
+    /// A bounded presence index lets the reducer prove absence without reading
+    /// any guard's payload. On overflow the ordinary point-read path is used.
+    pub(crate) async fn guard_keys(
+        &self,
+        run: &RunId,
+        budget: usize,
+    ) -> Result<Option<std::collections::BTreeSet<String>>, StoreError> {
+        let run = run.clone();
+        self.connection.read(move |db| {
+            let mut stmt=db.prepare("SELECT record_id FROM records WHERE run_id=?1 AND family='guard' ORDER BY record_id")?;
+            let mut rows=stmt.query([run.as_str()])?;
+            let mut keys=std::collections::BTreeSet::new();
+            let mut remaining=budget;
+            while let Some(row)=rows.next()? {
+                let id:String=row.get(0)?;
+                let Some(left)=remaining.checked_sub(id.len().saturating_add(96)) else {return Ok(None)};
+                remaining=left;
+                keys.insert(id);
+            }
+            Ok(Some(keys))
+        }).await.map_err(StoreError::from_worker)
+    }
+
     /// Load one small group of exact checkpoint IDs, never their artifact bytes.
     /// An oversized group can be retried as independent point lookups.
     pub(crate) async fn invocation_group(
