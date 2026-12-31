@@ -223,19 +223,22 @@ impl Tick<'_> {
             }
         }
         if scope.nodes.values().all(|node| node.final_record) {
-            // An external completion or the previous batch limit may leave
-            // only the close runnable. Use the same local reducer that would
-            // have closed this scope after a pure node. Fall through for
-            // control writes, expired deadlines and oversized proposals.
-            if self.pure_batch_steps > 1
-                && !matches!(scope.site, ScopeUse::Root)
-                && self.batch_from(scope, batch::Start::Close).await? == Some(true)
-            {
-                return Ok(true);
-            }
-            return close_scope(self.runtime, self.lease, scope).await;
+            return self.settle(scope).await;
         }
         Ok(false)
+    }
+
+    // An external completion or the previous batch limit may leave only the
+    // close runnable. Fall through for control writes, expired deadlines and
+    // oversized proposals. Root termination always uses the committed path.
+    async fn settle(&self, scope: &ScopeState) -> Result<bool, RuntimeError> {
+        if self.pure_batch_steps > 1
+            && !matches!(scope.site, ScopeUse::Root)
+            && self.batch_from(scope, batch::Start::Close).await? == Some(true)
+        {
+            return Ok(true);
+        }
+        close_scope(self.runtime, self.lease, scope).await
     }
 
     async fn node(

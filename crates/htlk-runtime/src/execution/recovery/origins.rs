@@ -149,17 +149,7 @@ pub(super) async fn invocation(
 ) -> Result<InvocationId, RuntimeError> {
     let (scope, executable, definition) = resolve(definitions, node)?;
     let limits = &runtime.config.limits;
-    let key = (
-        executable.fingerprint(),
-        definitions[&scope].1,
-        definition.id().clone(),
-    );
-    let expected = match digests.entry(key) {
-        std::collections::btree_map::Entry::Occupied(entry) => *entry.get(),
-        std::collections::btree_map::Entry::Vacant(entry) => {
-            *entry.insert(definition.digest(limits).map_err(RuntimeError::corrupt)?)
-        },
-    };
+    let expected = node_digest(digests, &definitions[&scope], definition, limits)?;
     let id = identity(scope, executable, definition, expected, node, limits)?;
     invocation_inputs(
         runtime,
@@ -171,12 +161,33 @@ pub(super) async fn invocation(
     .await?;
     labels(&node.payload, &runtime.config.limits)?;
     collect(&node.payload, artifacts)?;
+    check_child(definitions, node)?;
+    Ok(id)
+}
+
+fn node_digest(
+    digests: &mut NodeDigests,
+    origin: &Origin,
+    node: &Node,
+    limits: &Limits,
+) -> Result<Digest, RuntimeError> {
+    use std::collections::btree_map::Entry;
+    let key = (origin.0.fingerprint(), origin.1, node.id().clone());
+    match digests.entry(key) {
+        Entry::Occupied(entry) => Ok(*entry.get()),
+        Entry::Vacant(entry) => {
+            Ok(*entry.insert(node.digest(limits).map_err(RuntimeError::corrupt)?))
+        },
+    }
+}
+
+fn check_child(definitions: &Definitions, node: &StoredRecord) -> Result<(), RuntimeError> {
     if let Some(Value::Text(child)) = map(&node.payload)?.get("child_scope")
         && !definitions.contains_key(&child.parse().map_err(RuntimeError::corrupt)?)
     {
         return Err(corrupt());
     }
-    Ok(id)
+    Ok(())
 }
 
 async fn invocation_inputs(
