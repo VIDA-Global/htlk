@@ -1,7 +1,11 @@
 //! Verify backend durability and layout inside a serialized initialization window.
 use super::*;
 
-pub(super) fn open(settings: &PostgresConfig, initialize: bool) -> store_db::Result<Client> {
+pub(super) fn open(
+    settings: &PostgresConfig,
+    initialize: bool,
+    layout: &Layout,
+) -> store_db::Result<Client> {
     let client = connect(settings)?;
     client.set_deadline(Some(Instant::now() + settings.operation_timeout));
     check_server(&client)?;
@@ -12,8 +16,8 @@ pub(super) fn open(settings: &PostgresConfig, initialize: bool) -> store_db::Res
     client.batch_execute("BEGIN").map_err(pg_error)?;
     client.query_one("SELECT pg_advisory_xact_lock(hashtextextended(current_database() || ':' || $1, 1213484107))", &[&settings.schema]).map_err(pg_error)?;
     select_schema(&client, settings, initialize)?;
-    initialize_schema(&client, settings, initialize)?;
-    check_layout(&client)?;
+    initialize_schema(&client, settings, initialize, layout)?;
+    check_layout(&client, layout)?;
     client.commit().map_err(commit_error)?;
     client.set_deadline(None);
     Ok(client)
@@ -95,6 +99,7 @@ fn initialize_schema(
     client: &Client,
     settings: &PostgresConfig,
     initialize: bool,
+    layout: &Layout,
 ) -> store_db::Result<()> {
     let recognized: bool = client
         .query_one("SELECT to_regclass('htlk_metadata') IS NOT NULL", &[])
@@ -105,14 +110,14 @@ fn initialize_schema(
         if !initialize || objects != 0 {
             return Err(Error::Schema);
         }
-        client.batch_execute(SCHEMA).map_err(pg_error)?;
+        client.batch_execute(layout.sql).map_err(pg_error)?;
         client
             .execute(
                 "INSERT INTO htlk_metadata VALUES(1,$1,$2,$3)",
                 &[
-                    &APPLICATION_ID,
-                    &SCHEMA_VERSION,
-                    &htlk_executable::digest::hash_bytes(SCHEMA.as_bytes()).to_string(),
+                    &layout.application,
+                    &layout.version,
+                    &htlk_executable::digest::hash_bytes(layout.sql.as_bytes()).to_string(),
                 ],
             )
             .map_err(pg_error)?;
@@ -120,15 +125,15 @@ fn initialize_schema(
     Ok(())
 }
 
-fn check_layout(client: &Client) -> store_db::Result<()> {
+fn check_layout(client: &Client, layout: &Layout) -> store_db::Result<()> {
     let metadata = client
             .query_one(
                 "SELECT left(application,64),version,left(layout_digest,128),octet_length(application),octet_length(layout_digest) FROM htlk_metadata WHERE singleton=1",
                 &[],
             )
             .map_err(|_| Error::Schema)?;
-    check_identity(&metadata)?;
-    if metadata.try_get::<_, i32>(3).map_err(|_| Error::Schema)? != APPLICATION_ID.len() as i32
+    check_identity(&metadata, layout)?;
+    if metadata.try_get::<_, i32>(3).map_err(|_| Error::Schema)? != layout.application.len() as i32
         || metadata.try_get::<_, i32>(4).map_err(|_| Error::Schema)? != 71
     {
         return Err(Error::Schema);
@@ -136,16 +141,16 @@ fn check_layout(client: &Client) -> store_db::Result<()> {
     Ok(())
 }
 
-fn check_identity(metadata: &postgres::Row) -> store_db::Result<()> {
+fn check_identity(metadata: &postgres::Row, layout: &Layout) -> store_db::Result<()> {
     if metadata
         .try_get::<_, String>(0)
         .map_err(|_| Error::Schema)?
-        != APPLICATION_ID
-        || metadata.try_get::<_, i64>(1).map_err(|_| Error::Schema)? != SCHEMA_VERSION
+        != layout.application
+        || metadata.try_get::<_, i64>(1).map_err(|_| Error::Schema)? != layout.version
         || metadata
             .try_get::<_, String>(2)
             .map_err(|_| Error::Schema)?
-            != htlk_executable::digest::hash_bytes(SCHEMA.as_bytes()).to_string()
+            != htlk_executable::digest::hash_bytes(layout.sql.as_bytes()).to_string()
     {
         return Err(Error::Schema);
     }

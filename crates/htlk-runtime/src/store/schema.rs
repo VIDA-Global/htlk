@@ -70,7 +70,7 @@ fn initialize_empty(tx: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
     Ok(())
 }
 
-fn wal(db: &rusqlite::Connection) -> Result<(), StoreError> {
+pub(super) fn wal(db: &rusqlite::Connection) -> Result<(), StoreError> {
     db.pragma_update(None, "journal_mode", "WAL")?;
     let mode: String = db.pragma_query_value(None, "journal_mode", |r| r.get(0))?;
     if mode != "wal" {

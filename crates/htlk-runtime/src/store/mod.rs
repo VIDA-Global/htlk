@@ -63,7 +63,9 @@ pub(crate) mod runs;
 
 mod artifacts;
 
+mod data;
 mod registration;
+pub use data::DataStore;
 
 mod replay;
 mod transitions;

@@ -6,6 +6,11 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ## [Unreleased]
 
+### Added
+
+- `DataStore` opens a dedicated SQLite or PostgreSQL management database, separate from
+  execution journals, artifacts and ownership.
+
 ### Changed
 
 - CI runs quality checks and coverage backends in parallel. Mutation testing
