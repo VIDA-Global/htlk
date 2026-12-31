@@ -40,22 +40,7 @@ pub trait DocumentAnalysis {
 impl DocumentAnalysis for CanonicalDocument {
     fn schema_catalog(&self, limits: &Limits) -> Result<SchemaCatalog, Error> {
         self.to_value(limits)?;
-        let f = self.fields();
-
-        let roots = embedded_roots(f, limits)?;
-        bound_catalog(f, limits)?;
-        let catalog = build_catalog(f, limits)?;
-        let mut root_uris = Vec::new();
-        root_uris
-            .try_reserve_exact(roots.len())
-            .map_err(allocation)?;
-        root_uris.extend(roots.values().map(String::as_str));
-        let closure = catalog.reference_closure(&root_uris, limits)?;
-        if closure.retrieval_uris().len() != f.schema_uris.len() {
-            return Err(Error::UnreachableRecord("schema URI"));
-        }
-        check_document_use(f)?;
-        Ok(catalog)
+        linked_catalog(self, limits)
     }
 
     fn native_schemas(
@@ -63,42 +48,73 @@ impl DocumentAnalysis for CanonicalDocument {
         options: NativeSchemaOptions,
         limits: &Limits,
     ) -> Result<NativeSchemas, Error> {
-        let catalog = self.schema_catalog(limits)?;
-        let schemas = NativeSchemas::compile_diagnostic(&catalog, options, limits)
-            .map_err(|e| Error::SchemaDiagnostic(Box::new(e)))?;
-        for binding in self.fields().bindings.values() {
-            if let McpBindingKind::Tool {
-                input_schema,
-                output_schema,
-                ..
-            } = binding.kind()
-            {
-                for id in [Some(*input_schema), *output_schema].into_iter().flatten() {
-                    let document = self
-                        .fields()
-                        .documents
-                        .get(&id)
-                        .ok_or(Error::MissingRecord("tool schema document"))?;
-                    schemas
-                        .require_object_root(&crate::embedded_schema_base(document, limits)?)
-                        .map_err(|error| {
-                            Error::SchemaDiagnostic(Box::new(crate::NativeSchemaDiagnostic {
-                                location: Some(crate::SchemaDiagnosticLocation {
-                                    document: document.digest(),
-                                    pointer: JsonPointer::new("", limits).expect("empty pointer"),
-                                }),
-                                error,
-                            }))
-                        })?;
-                }
-            }
-        }
-        Ok(schemas)
+        self.to_value(limits)?;
+        linked_schemas(self, options, limits)
     }
 
     fn validate_mcp_descriptors(&self, limits: &Limits) -> Result<(), Error> {
+        self.to_value(limits)?;
         validate_mcp(self, limits, &mut None, &mut Vec::new())
     }
+}
+
+// Public standalone checks validate bounds above. Whole-document analysis
+// has already done so in verify_located on this exact immutable document.
+fn linked_catalog(document: &CanonicalDocument, limits: &Limits) -> Result<SchemaCatalog, Error> {
+    let f = document.fields();
+
+    let roots = embedded_roots(f, limits)?;
+    bound_catalog(f, limits)?;
+    let catalog = build_catalog(f, limits)?;
+    let mut root_uris = Vec::new();
+    root_uris
+        .try_reserve_exact(roots.len())
+        .map_err(allocation)?;
+    root_uris.extend(roots.values().map(String::as_str));
+    let closure = catalog.reference_closure(&root_uris, limits)?;
+    if closure.retrieval_uris().len() != f.schema_uris.len() {
+        return Err(Error::UnreachableRecord("schema URI"));
+    }
+    check_document_use(f)?;
+    Ok(catalog)
+}
+
+pub(crate) fn linked_schemas(
+    document: &CanonicalDocument,
+    options: NativeSchemaOptions,
+    limits: &Limits,
+) -> Result<NativeSchemas, Error> {
+    let catalog = linked_catalog(document, limits)?;
+    let schemas = NativeSchemas::compile_diagnostic(&catalog, options, limits)
+        .map_err(|e| Error::SchemaDiagnostic(Box::new(e)))?;
+    for binding in document.fields().bindings.values() {
+        if let McpBindingKind::Tool {
+            input_schema,
+            output_schema,
+            ..
+        } = binding.kind()
+        {
+            for id in [Some(*input_schema), *output_schema].into_iter().flatten() {
+                let document = document
+                    .fields()
+                    .documents
+                    .get(&id)
+                    .ok_or(Error::MissingRecord("tool schema document"))?;
+                schemas
+                    .require_object_root(&crate::embedded_schema_base(document, limits)?)
+                    .map_err(|error| {
+                        Error::SchemaDiagnostic(Box::new(crate::NativeSchemaDiagnostic {
+                            location: Some(crate::SchemaDiagnosticLocation {
+                                document: document.digest(),
+                                pointer: JsonPointer::new("", limits).expect("empty pointer"),
+                            }),
+                            error,
+                        }))
+                    })?;
+            }
+        }
+    }
+    Ok(schemas)
 }
 
 fn embedded_roots(f: &DocumentFields, limits: &Limits) -> Result<BTreeMap<Digest, String>, Error> {
@@ -197,7 +213,6 @@ fn validate_mcp(
     path: &mut Option<String>,
     related: &mut Vec<String>,
 ) -> Result<(), Error> {
-    document.to_value(limits)?;
     let mut selections = BTreeMap::new();
     let mut checked = BTreeSet::new();
     let mut inferred = BTreeMap::new();

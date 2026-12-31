@@ -21,8 +21,8 @@ mod recovery;
 pub use processing::{ProcessingBudget, ProcessingGrant};
 mod retry;
 pub use inspection::{
-    AttemptView, DecisionView, GraphView, HistoryEntry, HistoryPage, NodeView, RunView, ScopeView,
-    WaitView,
+    AttemptView, DecisionView, GraphView, HistoryEntry, HistoryPage, NodeView, OutcomeView,
+    RunView, ScopeView, WaitView,
 };
 mod waits;
 mod working;

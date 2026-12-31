@@ -20,7 +20,10 @@ fn declaration_reuses_the_plan_but_keeps_document_and_runtime_independent() {
     fields.graph_id = "other".into();
     let other = CanonicalDocument::new(fields, &l).unwrap();
     let mut session = super::AnalysisSession::new(NativeSchemaOptions::default(), &l);
-    let first = session.analyze(original).unwrap();
+    let expected = original.envelope(&l).unwrap().encode(&l).unwrap();
+    let (first, envelope) = session.analyze_with_envelope(original).unwrap();
+    assert_eq!(expected, envelope.encode(&l).unwrap());
+    assert_eq!(first.fingerprint(), envelope.fingerprint());
     let second = session.analyze(other.clone()).unwrap();
     let separate = analyze_document(other, NativeSchemaOptions::default(), &l).unwrap();
     let plan = |d: &super::AnalyzedDocument| d.graphs().plan(&ScopeUse::Root).unwrap() as *const _;

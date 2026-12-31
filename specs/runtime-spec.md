@@ -818,6 +818,7 @@ cancel_run(
 ) -> { run_id, status }
 
 inspect_run(run_id) -> RunView
+inspect_outcome(run_id) -> OutcomeView
 inspect_node(run_id, invocation_id) -> NodeView
 inspect_graph(fingerprint) -> GraphView
 read_artifact(artifact_id) -> AuthorizedValue
@@ -834,6 +835,8 @@ admission. The run and root timers also cannot exceed this bound or any stricter
 applicable limit. A retained matching receipt wins over the execution deadline.
 Reconciliation of an uncertain start only reads evidence for the original
 request; missing or expired evidence is not proof that the admission rolled back.
+
+OutcomeView exposes the run header, protection labels, root failure and committed root output manifest. It uses the same run and open-wait authorization as RunView and retries on a changed journal sequence. It provides no artifact access or evidence of absent historical decisions.
 
 RunView exposes active fingerprint, root scope ID, terminal/blocked status and reasons, inputs, outputs, open waits, usage, and extension history. NodeView exposes definition/operation identity, status, guard result, each candidate binding, admitted input hash, attempts, wait, loop iteration, output artifacts, and causes. GraphView exposes scope hierarchy, ports, data and guard dependencies, types, descriptors, library identities, and completion checks.
 

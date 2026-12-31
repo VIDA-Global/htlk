@@ -62,9 +62,11 @@ impl SqliteStore {
         let run = run.clone();
         let limits = self.config.limits.clone();
         self.connection
-            .call(move |db| -> Result<_, StoreError> {
+            .read(move |db| -> Result<_, StoreError> {
                 let mut labels = SecurityLabels::default();
-                let mut statement = db.prepare("SELECT payload FROM records WHERE run_id=?1")?;
+                // Union is idempotent. Resolve every distinct current payload
+                // once, preserving a NULL for missing data so decoding fails.
+                let mut statement = db.prepare("SELECT p.payload FROM (SELECT DISTINCT payload_digest FROM record_heads WHERE run_id=?1) wanted LEFT JOIN checkpoint_payloads p USING(payload_digest)")?;
                 let mut rows = statement.query([run.as_str()])?;
                 while let Some(row) = rows.next()? {
                     labels = include_protection(row, labels, &limits)?;
@@ -94,7 +96,7 @@ impl SqliteStore {
         let run = run.clone();
         let limits = self.config.limits.clone();
         self.connection
-            .call(move |db| -> Result<_, StoreError> {
+            .read(move |db| -> Result<_, StoreError> {
                 let mut statement = db.prepare(FAMILY)?;
                 let mut rows = statement.query(params![run.as_str(), family.as_str()])?;
                 let mut result = Vec::new();

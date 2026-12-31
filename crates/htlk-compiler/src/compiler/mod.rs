@@ -5,7 +5,7 @@ use crate::executable::{cbor::Limits, digest::Digest};
 use crate::{Diagnostic, SourceMapEntry};
 use crate::{
     MCPCatalogInputs,
-    analyzer::{AnalysisSession, NativeSchemaOptions, analyze_document},
+    analyzer::{AnalysisSession, NativeSchemaOptions},
     diagnostic::{Result, analysis, fail},
     executable::*,
 };
@@ -306,9 +306,10 @@ impl Compiler {
         let l = &self.config.limits;
         // Analysis consumes its input. Retain the bounded representation for
         // structured error conversion; it never becomes a second authority.
-        let analyzed = match session {
-            Some(session) => session.analyze(document.clone()),
-            None => analyze_document(document.clone(), self.config.schema_options, l),
+        let (analyzed, envelope) = match session {
+            Some(session) => session.analyze_with_envelope(document.clone()),
+            None => AnalysisSession::new(self.config.schema_options, l)
+                .analyze_with_envelope(document.clone()),
         }
         .map_err(|e| match e.diagnostic(&document, l) {
             Ok(d) => crate::CompilationFailure {
@@ -327,10 +328,6 @@ impl Compiler {
         {
             return Err(fail("C_SOURCE_LIMIT", "diagnostic report limit exceeded"));
         }
-        let envelope = analyzed
-            .document()
-            .envelope(l)
-            .map_err(crate::diagnostic::serialization)?;
         let executable_bytes = envelope
             .encode(l)
             .map_err(crate::diagnostic::serialization)?;

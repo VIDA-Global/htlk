@@ -2,6 +2,37 @@
 use super::*;
 
 impl Runtime {
+    /// Read the outcome without assembling the historical binding, guard,
+    /// invocation and scope views. Check the same run protection and open
+    /// wait permissions as [`Self::inspect_run`] and fence on journal advance.
+    ///
+    /// # Errors
+    /// Returns denial, unknown run, malformed root or unstable journal.
+    pub async fn inspect_outcome(
+        &self,
+        context: &HostContext,
+        run: &RunId,
+    ) -> Result<OutcomeView, RuntimeError> {
+        for _ in 0..8 {
+            let header = self.store.run_header(run).await?;
+            let labels = self.authorize_inspection(context, run).await?;
+            let root = self
+                .store
+                .record(run, &key(RecordFamily::Scope, header.root_scope))
+                .await?;
+            self.open_waits(context, run).await?;
+            if self.store.run_header(run).await?.sequence == header.sequence {
+                return Ok(OutcomeView {
+                    outputs: root_outputs(&header, &root)?,
+                    failure: optional_failure(&root.payload, &self.config.limits)?,
+                    header,
+                    labels,
+                });
+            }
+        }
+        Err(RuntimeError::failure(FailureCode::Fenced))
+    }
+
     /// Inspect an open wait at an exact journal sequence. A stale sequence
     /// or closed wait yields `None`. Like `inspect_run`, this authorizes the
     /// run and every open boundary. It confers no permission to reply.

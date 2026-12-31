@@ -1,9 +1,11 @@
 //! Whole-document analysis with immutable document ownership.
 use crate::{
-    DocumentAnalysis, GraphVerification, GraphVerificationError, LinkageError, NativeSchemaOptions,
-    NativeSchemas, StructuralSummary,
+    GraphVerification, GraphVerificationError, LinkageError, NativeSchemaOptions, NativeSchemas,
+    StructuralSummary,
 };
-use htlk_executable::{CanonicalDocument, PolicyDocument, cbor::Limits, digest::Digest};
+use htlk_executable::{
+    CanonicalDocument, ExecutableEnvelope, PolicyDocument, cbor::Limits, digest::Digest,
+};
 
 #[cfg(test)]
 mod tests;
@@ -76,7 +78,7 @@ pub fn analyze_document(
     options: NativeSchemaOptions,
     limits: &Limits,
 ) -> Result<AnalyzedDocument, DocumentAnalysisError> {
-    analyze(document, options, limits, None)
+    analyze(document, options, limits, None).map(|(doc, _)| doc)
 }
 
 /// Reuse immutable scope plans across declarations in a single compilation.
@@ -106,6 +108,18 @@ impl AnalysisSession {
         &mut self,
         document: CanonicalDocument,
     ) -> Result<AnalyzedDocument, DocumentAnalysisError> {
+        self.analyze_with_envelope(document).map(|(doc, _)| doc)
+    }
+
+    /// Return the exact envelope used to identify the analysis to its compiler.
+    /// The runtime still verifies the resulting executable independently.
+    ///
+    /// # Errors
+    /// Returns the same document diagnostics as [`Self::analyze`].
+    pub fn analyze_with_envelope(
+        &mut self,
+        document: CanonicalDocument,
+    ) -> Result<(AnalyzedDocument, ExecutableEnvelope), DocumentAnalysisError> {
         analyze(document, self.options, &self.limits, Some(&mut self.cache))
     }
 }
@@ -115,12 +129,11 @@ fn analyze(
     options: NativeSchemaOptions,
     limits: &Limits,
     cache: Option<&mut crate::graph::PlanCache>,
-) -> Result<AnalyzedDocument, DocumentAnalysisError> {
+) -> Result<(AnalyzedDocument, ExecutableEnvelope), DocumentAnalysisError> {
     let (policy, structure) = crate::linkage::verify_located(&document, limits)?;
     crate::linkage::mcp_located(&document, limits)?;
 
-    let schemas = document
-        .native_schemas(options, limits)
+    let schemas = crate::linkage::linked_schemas(&document, options, limits)
         .map_err(|error| schema_error(error, limits))?;
     let document = std::sync::Arc::new(document);
     let graphs = crate::graph::verify_linked_graphs(
@@ -129,22 +142,23 @@ fn analyze(
         limits,
         cache,
     )?;
-    let fingerprint = document
-        .envelope(limits)
-        .map_err(LinkageError::from)?
-        .fingerprint();
+    let envelope = document.envelope(limits).map_err(LinkageError::from)?;
+    let fingerprint = envelope.fingerprint();
 
     let diagnostics = writer_diagnostics(&document, &graphs, limits)?;
-    Ok(AnalyzedDocument {
-        document,
-        fingerprint,
-        policy,
-        structure,
-        schemas,
-        graphs,
-        limits: limits.clone(),
-        diagnostics,
-    })
+    Ok((
+        AnalyzedDocument {
+            document,
+            fingerprint,
+            policy,
+            structure,
+            schemas,
+            graphs,
+            limits: limits.clone(),
+            diagnostics,
+        },
+        envelope,
+    ))
 }
 
 fn schema_error(error: LinkageError, limits: &Limits) -> DocumentAnalysisError {

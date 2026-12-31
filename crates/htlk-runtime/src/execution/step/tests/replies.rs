@@ -48,6 +48,14 @@ async fn open_wait_checks_sequence_and_both_permissions() {
     let (mut runtime, requester, lease, wait) = waiting_run().await;
     let run = lease.run_id();
     let full = runtime.inspect_run(&requester, run).await.unwrap();
+    assert!(
+        runtime
+            .inspect_outcome(&requester, run)
+            .await
+            .unwrap()
+            .outputs
+            .is_none()
+    );
     let seq = full.header.sequence;
     let selected = runtime
         .inspect_open_wait(&requester, run, wait, seq)
@@ -68,6 +76,14 @@ async fn open_wait_checks_sequence_and_both_permissions() {
     Arc::get_mut(&mut runtime).unwrap().policy = Arc::new(Reviewer);
     for who in ["no-run", "no-wait"] {
         let actor = HostContext::new(who.into(), &runtime.config.limits).unwrap();
+        assert_eq!(
+            runtime
+                .inspect_outcome(&actor, run)
+                .await
+                .unwrap_err()
+                .code(),
+            FailureCode::Policy
+        );
         assert_eq!(
             runtime
                 .inspect_open_wait(&actor, run, wait, seq)

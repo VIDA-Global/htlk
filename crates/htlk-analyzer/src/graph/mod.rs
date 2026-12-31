@@ -300,6 +300,7 @@ struct ScopeChecker<'a> {
     scope: &'a ScopeFields,
     nodes: BTreeMap<&'a Identifier, &'a NodeFields>,
     libraries: &'a BTreeMap<Digest, Library>,
+    library_sizes: BTreeMap<Digest, usize>,
     templates: &'a BTreeMap<Digest, PromptTemplate>,
     schemas: &'a NativeSchemas,
     budget: Budget<'a>,
@@ -522,12 +523,18 @@ impl<'a> ScopeChecker<'a> {
                 .libraries
                 .get(&id)
                 .ok_or_else(|| error(ScopeVerificationErrorKind::UnknownReference))?;
-            self.budget.charge(
-                library
-                    .encode(self.budget.limits)
-                    .map_err(|e| expression_error(crate::ExpressionTypeError::from(e)))?
-                    .len(),
-            )?;
+            // The manifest table and limits are fixed for this scope. Each
+            // expression still pays its complete footprint, including hits.
+            let size = match self.library_sizes.entry(id) {
+                std::collections::btree_map::Entry::Occupied(e) => *e.get(),
+                std::collections::btree_map::Entry::Vacant(e) => *e.insert(
+                    library
+                        .encode(self.budget.limits)
+                        .map_err(|e| expression_error(crate::ExpressionTypeError::from(e)))?
+                        .len(),
+                ),
+            };
+            self.budget.charge(size)?;
             entry.insert(library.clone());
         }
         Ok(())
@@ -599,6 +606,7 @@ fn verify_scope_graph_options(
         scope: fields,
         nodes: fields.nodes.iter().map(|n| (n.id(), n.fields())).collect(),
         libraries,
+        library_sizes: BTreeMap::new(),
         templates,
         schemas,
         budget: Budget { bytes: 0, limits },
@@ -954,15 +962,8 @@ pub(crate) fn verify_linked_graphs(
     limits: &Limits,
     mut session: Option<&mut PlanCache>,
 ) -> Result<GraphVerification, GraphVerificationError> {
-    document
-        .to_value(limits)
-        .map_err(|e| GraphVerificationError {
-            scope_use: None,
-            scope: None,
-            cause: Box::new(error(ScopeVerificationErrorKind::Document(Box::new(
-                e.into(),
-            )))),
-        })?;
+    // Both entry points verify linkage (including representation bounds)
+    // before handing off this same immutable document and limits.
     let fields = document.fields();
     let policy = fields
         .documents
