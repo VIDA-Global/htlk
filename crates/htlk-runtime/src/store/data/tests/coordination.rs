@@ -107,6 +107,7 @@ async fn reporting_drains_committed_positions_and_rejects_inconsistent_history()
     );
     assert_eq!(data.summaries(None, limit).await.unwrap(), page);
     corrupt_history(&data, &local, &path).await;
+    assert_eq!(data.summaries(None, 2).await, Err(StoreError::Corrupt));
     local.close().await.unwrap();
     data.close().await.unwrap();
     std::fs::remove_file(path.with_extension("data")).unwrap();
@@ -114,15 +115,18 @@ async fn reporting_drains_committed_positions_and_rejects_inconsistent_history()
 }
 
 async fn drain(data: &DataStore, local: &ExecutionStore) {
-    let (stop, signal) = watch::channel(false);
-    assert_eq!(
-        data.report_until(local, 1, Duration::ZERO, signal.clone())
-            .await,
-        Err(StoreError::Invalid)
-    );
+    // Settings must be validated even when the host already requested stop.
+    let (stop, signal) = watch::channel(true);
+    for idle in [Duration::ZERO, Duration::MAX] {
+        assert_eq!(
+            data.report_until(local, 1, idle, signal.clone()).await,
+            Err(StoreError::Invalid)
+        );
+    }
+    stop.send(false).unwrap();
     let publish = data.report_until(local, 1, Duration::from_secs(60), signal);
     let observe = async {
-        while data.summaries(None, 2).await.unwrap().len() < 2 {
+        while let [_] = data.summaries(None, 2).await.unwrap().as_slice() {
             tokio::task::yield_now().await;
         }
         stop.send(true).unwrap();
@@ -132,6 +136,7 @@ async fn drain(data: &DataStore, local: &ExecutionStore) {
     })
     .await
     .unwrap();
+    assert_eq!(data.summaries(None, 2).await.unwrap().len(), 2);
     // Stop can arrive between a header and its record-only changes.
     let pending = data.publish_changes(local, 256).await.unwrap();
     assert!(pending < local.inspection_changes(0, None, 256).await.unwrap().len());
@@ -153,5 +158,4 @@ async fn corrupt_history(data: &DataStore, local: &ExecutionStore, path: &Path) 
     reports
         .execute("UPDATE run_summaries SET owner='invalid'", [])
         .unwrap();
-    assert_eq!(data.summaries(None, 2).await, Err(StoreError::Corrupt));
 }
