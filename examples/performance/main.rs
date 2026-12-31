@@ -18,8 +18,9 @@ use htlk::runtime::{
     identity::RunId,
     records::RunStatus,
     store::{
-        InspectionRunFilter, JournalEvent, PostgresConfig, PostgresStore, RecordFamily,
-        ReplayState, Store, StoreConfig, StorePosition, StorePublicationMetrics,
+        DataStore, ExecutionStore, InspectionRunFilter, JournalEvent, PostgresConfig,
+        PostgresStore, RecordFamily, ReplayState, Store, StoreConfig, StorePosition,
+        StorePublicationMetrics,
     },
 };
 use htlk_executable::{
@@ -43,7 +44,7 @@ use workload::Workload;
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const PAGE: usize = 256;
 const HELP: &str =
-    "performance [--backend sqlite|postgres] [--shape chain|guards|wide|loop|wait|stdio|http|sse]
+    "performance [--backend sqlite|postgres|split-sqlite|split-postgres] [--shape chain|guards|wide|loop|wait|stdio|http|sse]
   [--nodes 1] [--payload-bytes 16] [--peer-delay-ms 0] [--runs 128] [--warmup 8]
   [--workers 2] [--max-runs 64] [--coordinators 1] [--poll-ms 20] [--observe-ms 10]
   [--concurrency 16 | --rate 0] [--timeout-s 300] [--micro-samples 30]
@@ -93,7 +94,10 @@ impl Config {
         }
         let mut get = |key, default| options.remove(key).unwrap_or(default);
         let backend = get("--backend", "sqlite").to_owned();
-        if !matches!(backend.as_str(), "sqlite" | "postgres") {
+        if !matches!(
+            backend.as_str(),
+            "sqlite" | "postgres" | "split-sqlite" | "split-postgres"
+        ) {
             return Err("unknown backend".into());
         }
         let shape = get("--shape", "chain");
@@ -206,17 +210,18 @@ impl Config {
 struct Database {
     path: PathBuf,
     settings: Option<PostgresConfig>,
+    management: Option<DataStore>,
 }
 
 impl Database {
-    fn new(config: &Config) -> Result<Self> {
+    async fn new(config: &Config) -> Result<Self> {
         let id = format!(
             "htlk_perf_{}_{}",
             std::process::id(),
             SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
         );
         let path = config.work_dir.join(&id);
-        let settings = if config.backend == "postgres" {
+        let mut settings = if config.backend.ends_with("postgres") {
             let mut settings = PostgresConfig::new(
                 std::env::var("HTLK_PERF_POSTGRES_URL")
                     .map_err(|_| "set HTLK_PERF_POSTGRES_URL to a disposable database")?,
@@ -225,14 +230,65 @@ impl Database {
             println!("metadata,postgres_schema,{}", settings.schema);
             Some(settings)
         } else {
-            std::fs::create_dir(&path)?;
             None
         };
-        Ok(Self { path, settings })
+        if config.backend != "postgres" {
+            std::fs::create_dir(&path)?;
+        }
+        let mut db = Self {
+            path,
+            settings: None,
+            management: None,
+        };
+        db.management = match config.backend.as_str() {
+            "split-sqlite" => {
+                Some(DataStore::open_sqlite(db.path.join("data.sqlite"), Default::default()).await?)
+            },
+            "split-postgres" => Some(
+                DataStore::initialize_postgres(
+                    settings.take().ok_or("missing data schema")?,
+                    Default::default(),
+                )
+                .await?,
+            ),
+            _ => None,
+        };
+        db.settings = settings;
+        Ok(db)
+    }
+
+    fn attach(&self, runtime: Runtime) -> Result<Runtime> {
+        Ok(match &self.management {
+            Some(data) => runtime.with_data_store(data.clone())?,
+            None => runtime,
+        })
+    }
+
+    async fn finish(&self) -> Result<()> {
+        if let Some(data) = &self.management {
+            data.clone().close().await?;
+            let path = self.path.join("data.sqlite");
+            if path.exists() {
+                println!(
+                    "metadata,management_bytes,{}",
+                    std::fs::metadata(path)?.len()
+                );
+            }
+        }
+        Ok(())
     }
 
     async fn open(&self, initialize: bool) -> Result<Store> {
         let config = StoreConfig::default();
+        if let Some(data) = &self.management {
+            let path = self.path.join("runtime.sqlite");
+            return Ok(if initialize {
+                ExecutionStore::initialize(path, config, data).await?
+            } else {
+                ExecutionStore::open(path, config).await?
+            }
+            .into());
+        }
         Ok(match &self.settings {
             Some(settings) if initialize => PostgresStore::initialize(settings.clone(), config)
                 .await?
@@ -561,7 +617,7 @@ async fn measure(config: Config) -> Result<()> {
     {
         return capacity.serve(&config).await;
     }
-    let database = Database::new(&config)?;
+    let database = Database::new(&config).await?;
     let primary = database.open(true).await?;
     // Measure initial persisted SQLite bytes with the WAL checkpointed.
     primary.close().await?;
@@ -585,7 +641,7 @@ async fn measure(config: Config) -> Result<()> {
                 RuntimeConfig::default(),
             )?;
             engines.push(ExecutionEngine::launch(
-                Arc::new(runtime),
+                Arc::new(database.attach(runtime)?),
                 engine_config.clone(),
             )?);
         }
@@ -598,6 +654,7 @@ async fn measure(config: Config) -> Result<()> {
         for store in stores {
             store.close().await?;
         }
+        database.finish().await?;
         return Ok(());
     }
     let reader = database.open(false).await?;
@@ -625,6 +682,7 @@ async fn measure(config: Config) -> Result<()> {
                 ..Default::default()
             },
         )?;
+        let runtime = database.attach(runtime)?;
         runtimes.push(Arc::new(if let Some(peer) = &peer {
             runtime.with_mcp(peer.adapter())
         } else {
@@ -752,6 +810,8 @@ async fn measure(config: Config) -> Result<()> {
         });
     }
     let before_publication: Vec<_> = stores.iter().map(Store::publication_metrics).collect();
+    let start_position = reader.inspection_position().await?.number();
+    let management_before = database.management.as_ref().map(DataStore::write_metrics);
     let (submissions, completed, begin) = campaign
         .run(
             &mut observer,
@@ -768,6 +828,14 @@ async fn measure(config: Config) -> Result<()> {
         )
         .await?;
     let end = completed.values().copied().max().ok_or("no completions")?;
+    let publications = reader.inspection_position().await?.number() - start_position;
+    println!("metadata,execution_publications,{publications}");
+    if let (Some(data), Some(before)) = (&database.management, management_before) {
+        println!(
+            "metadata,management_writes,{}",
+            data.write_metrics().operations - before.operations
+        );
+    }
     if config.backend == "postgres" {
         let mut total = StorePublicationMetrics::default();
         for (store, before) in stores.iter().zip(before_publication) {
@@ -868,6 +936,7 @@ async fn measure(config: Config) -> Result<()> {
     }
     println!("metadata,write_operations,{write_operations}");
     println!("metadata,affected_rows,{affected_rows}");
+    database.finish().await?;
     if let (Some(before), Some(after)) = (initial_bytes, database.sqlite_bytes()?) {
         println!(
             "metadata,sqlite_growth_bytes,{}",

@@ -49,12 +49,12 @@ pub async fn samples(
         ..Default::default()
     };
     let runtime = |store: &Store| -> Result<Arc<Runtime>> {
-        Ok(Arc::new(Runtime::new(
+        Ok(Arc::new(db.attach(Runtime::new(
             store.clone(),
             registry.clone(),
             Arc::new(e2e::Policy),
             RuntimeConfig::default(),
-        )?))
+        )?)?))
     };
     let caller = e2e::caller();
     for index in 0..config.recovery_samples {

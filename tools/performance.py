@@ -15,7 +15,7 @@ from pathlib import Path
 
 
 def cases(backend, suite):
-    sqlite = backend == "sqlite"
+    sqlite = backend != "postgres"
     common = {"warmup": 8 if sqlite else 4, "micro_samples": 0, "history_samples": 8}
 
     def case(name, runs, **options):
@@ -150,7 +150,7 @@ def run_trial(args, backend, name, spec, trial):
     command = [str(args.binary), "--backend", backend, "--work-dir", str(args.output)]
     for key, value in spec.items():
         command += ["--" + key.replace("_", "-"), str(value)]
-    pg = args.postgres_container if backend == "postgres" else None
+    pg = args.postgres_container if backend.endswith("postgres") else None
     before = postgres_stats(pg, args.postgres_database) if pg else None
     if pg and args.postgres_statements:
         psql(pg, args.postgres_database, "SELECT pg_stat_statements_reset()")
@@ -215,7 +215,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--binary", type=Path, default=Path("target/release/examples/performance"))
-    parser.add_argument("--backend", choices=["sqlite", "postgres", "both"], default="both")
+    parser.add_argument("--backend", choices=["sqlite", "postgres", "both", "split-sqlite", "split-postgres"], default="both")
     parser.add_argument("--suite", choices=["smoke", "baseline", "extended"], default="baseline")
     parser.add_argument("--cases", help="optional comma-separated subset of cases")
     parser.add_argument("--runs", type=int, help="override measured run count per selected trial")
@@ -233,7 +233,8 @@ def main():
     if args.postgres_statements and not args.postgres_container:
         parser.error("statement profiling requires a disposable --postgres-container")
     backends = ["sqlite", "postgres"] if args.backend == "both" else [args.backend]
-    if "postgres" in backends and not os.environ.get("HTLK_PERF_POSTGRES_URL"):
+    needs_pg = any(backend.endswith("postgres") for backend in backends)
+    if needs_pg and not os.environ.get("HTLK_PERF_POSTGRES_URL"):
         parser.error("HTLK_PERF_POSTGRES_URL must point to a disposable database")
     selected = set(args.cases.split(",")) if args.cases else None
     grid = [(backend, name, spec) for backend in backends for name, spec in cases(backend, args.suite)
@@ -255,7 +256,7 @@ def main():
                "platform": platform.platform(), "cpu_count": os.cpu_count(),
                "rustc": subprocess.check_output(["rustc", "--version"], text=True).strip(),
                "suite": args.suite, "trials": args.trials, "cases": grid}
-    if args.postgres_container and "postgres" in backends:
+    if args.postgres_container and needs_pg:
         context["postgres_settings"] = psql(args.postgres_container, args.postgres_database, """
             SELECT version() UNION ALL SELECT name||'='||setting FROM pg_settings
             WHERE name IN ('fsync','synchronous_commit','full_page_writes','shared_buffers','track_io_timing')
