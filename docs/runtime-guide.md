@@ -21,6 +21,21 @@ smaller introduction to the same APIs.
 
 ## Configure the host
 
+An inspection host that reopens the same store may pass a clone of one
+`InspectionDocuments` to `Store::with_inspection_documents`. Keep this handle
+within the store's trust boundary. It retains at most one decoded executable
+and its authored identities, potentially including literal user data, until
+replacement or drop. Each lookup still reads the durable envelope and compares
+the bytes, fingerprint and codec limits. Authorization, records, run status
+and projection positions are checked independently on every request.
+
+The source compiler can share checked scopes across declarations within one
+compilation. Runtime admission independently verifies the executable. Repeated
+JSON type checks and regex matches in one local decision group retain their
+normal deterministic evaluation charges. The PostgreSQL statement cache can
+also remember bounded SQL translations on the same connection. Setting the
+statement capacity to zero disables both kinds of SQL caching.
+
 For pure expression helpers, [link selected standard libraries or all categories](function-library.md#link-libraries-in-rust)
 before constructing the compiler and runtime.
 

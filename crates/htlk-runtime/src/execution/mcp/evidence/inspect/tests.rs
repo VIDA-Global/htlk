@@ -16,7 +16,7 @@ async fn evidence_checks_the_authored_path_and_identity_before_classifying_a_non
         .inspect_node(&context, lease.run_id(), record.key.id.parse().unwrap())
         .await
         .unwrap();
-    let (_, document) = runtime
+    let document = runtime
         .source_document(view.origin_executable)
         .await
         .unwrap();

@@ -91,16 +91,19 @@ impl SqliteStore {
     pub(crate) async fn graph_bytes(&self, fingerprint: Digest) -> Result<Vec<u8>, StoreError> {
         let limits = self.config.limits.clone();
         self.connection
-            .read(move |db| -> Result<Vec<u8>, StoreError> {
-                let mut statement =
-                    db.prepare("SELECT envelope FROM graphs WHERE fingerprint=?1")?;
-                let mut rows = statement.query([fingerprint.to_string()])?;
-                let row = rows.next()?.ok_or(StoreError::Missing)?;
-                let bytes = row.get_ref(0)?.as_blob().map_err(StoreError::corrupt)?;
+            .point_read(move |db| -> Result<Vec<u8>, StoreError> {
+                let bytes: Vec<u8> = db
+                    .query_row(
+                        "SELECT envelope FROM graphs WHERE fingerprint=?1",
+                        [fingerprint.to_string()],
+                        |row| row.get(0),
+                    )
+                    .optional()?
+                    .ok_or(StoreError::Missing)?;
                 if bytes.len() > limits.max_document_bytes {
                     return Err(StoreError::Invalid);
                 }
-                Ok(bytes.to_vec())
+                Ok(bytes)
             })
             .await
             .map_err(StoreError::from_worker)

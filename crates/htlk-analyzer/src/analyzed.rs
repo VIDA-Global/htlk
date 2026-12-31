@@ -76,6 +76,46 @@ pub fn analyze_document(
     options: NativeSchemaOptions,
     limits: &Limits,
 ) -> Result<AnalyzedDocument, DocumentAnalysisError> {
+    analyze(document, options, limits, None)
+}
+
+/// Reuse immutable scope plans across declarations in a single compilation.
+/// Every document still receives full linkage, MCP, schema and budget checks.
+/// Dropping this session releases all plans it retained.
+pub struct AnalysisSession {
+    options: NativeSchemaOptions,
+    limits: Limits,
+    cache: crate::graph::PlanCache,
+}
+
+impl AnalysisSession {
+    /// Bind a new session to one exact set of schema and representation limits.
+    pub fn new(options: NativeSchemaOptions, limits: &Limits) -> Self {
+        Self {
+            options,
+            limits: limits.clone(),
+            cache: Default::default(),
+        }
+    }
+
+    /// Analyze a declaration using only plans verified under this session.
+    ///
+    /// # Errors
+    /// Returns the same diagnostics as [`analyze_document`].
+    pub fn analyze(
+        &mut self,
+        document: CanonicalDocument,
+    ) -> Result<AnalyzedDocument, DocumentAnalysisError> {
+        analyze(document, self.options, &self.limits, Some(&mut self.cache))
+    }
+}
+
+fn analyze(
+    document: CanonicalDocument,
+    options: NativeSchemaOptions,
+    limits: &Limits,
+    cache: Option<&mut crate::graph::PlanCache>,
+) -> Result<AnalyzedDocument, DocumentAnalysisError> {
     let (policy, structure) = crate::linkage::verify_located(&document, limits)?;
     crate::linkage::mcp_located(&document, limits)?;
 
@@ -83,8 +123,12 @@ pub fn analyze_document(
         .native_schemas(options, limits)
         .map_err(|error| schema_error(error, limits))?;
     let document = std::sync::Arc::new(document);
-    let graphs =
-        crate::graph::verify_linked_graphs(std::sync::Arc::clone(&document), &schemas, limits)?;
+    let graphs = crate::graph::verify_linked_graphs(
+        std::sync::Arc::clone(&document),
+        &schemas,
+        limits,
+        cache,
+    )?;
     let fingerprint = document
         .envelope(limits)
         .map_err(LinkageError::from)?

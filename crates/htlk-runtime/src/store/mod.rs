@@ -145,6 +145,7 @@ pub struct Store {
     pub(crate) config: StoreConfig,
     pub(crate) options: StoreOptions,
     pub(crate) run_ids: std::sync::Arc<tokio::sync::Mutex<Option<runs::RunIdBlock>>>,
+    pub(crate) documents: crate::inspection::InspectionDocuments,
 }
 
 /// Compatibility name for the store's SQLite constructors.
@@ -245,6 +246,7 @@ impl Store {
             config,
             options,
             run_ids: Default::default(),
+            documents: Default::default(),
         }
     }
 

@@ -243,6 +243,7 @@ pub(crate) struct Database {
     point_read: Cell<Option<u64>>,
     cursor_failed: Cell<bool>,
     statements: RefCell<BTreeMap<String, postgres::Statement>>,
+    projections: RefCell<BTreeMap<String, String>>,
     maximum_field_bytes: i64,
     pub(crate) projection: RefCell<crate::store::ProjectionBatch>,
 }
@@ -272,6 +273,7 @@ impl Database {
             point_read: Cell::new(None),
             cursor_failed: Cell::new(false),
             statements: RefCell::new(BTreeMap::new()),
+            projections: RefCell::default(),
             maximum_field_bytes,
             projection: Default::default(),
         })
@@ -614,6 +616,24 @@ impl Database {
         Ok(statement)
     }
 
+    // Translation depends only on the store's closed SQL vocabulary and this
+    // connection's immutable field bound. No parameters or rows are retained.
+    fn projection_sql(&self, sql: &str) -> store_db::Result<String> {
+        let capacity = self.settings.options.statement_cache_capacity.min(128);
+        if let Some(translated) = self.projections.borrow().get(sql) {
+            return Ok(translated.clone());
+        }
+        let translated = bounded_projection(&dialect(sql)?, self.maximum_field_bytes)?;
+        if capacity != 0 && sql.len() <= 4096 && translated.len() <= 8192 {
+            let mut projections = self.projections.borrow_mut();
+            if projections.len() >= capacity {
+                projections.clear();
+            }
+            projections.insert(sql.to_owned(), translated.clone());
+        }
+        Ok(translated)
+    }
+
     pub(crate) fn query_one(&self, sql: &str, values: Vec<Value>) -> store_db::Result<Vec<Value>> {
         self.deadline()?;
         if let Some(before) = self.point_read.get()
@@ -623,7 +643,7 @@ impl Database {
         }
         self.statements_issued
             .set(self.statements_issued.get().wrapping_add(1));
-        let sql = bounded_projection(&dialect(sql)?, self.maximum_field_bytes)?;
+        let sql = self.projection_sql(sql)?;
         let mut client = self.client.borrow_mut();
         let statement = self.prepare(&mut client, &sql)?;
         let params = parameters(statement.params(), values)?;
@@ -640,7 +660,7 @@ impl Database {
             return Err(Error::Invalid);
         }
         self.deadline()?;
-        let sql = bounded_projection(&dialect(sql)?, self.maximum_field_bytes)?;
+        let sql = self.projection_sql(sql)?;
         let next = self.cursor.get().checked_add(1).ok_or(Error::Invalid)?;
         self.cursor.set(next);
         let name = format!("htlk_cursor_{next}");

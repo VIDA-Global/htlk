@@ -282,7 +282,7 @@ impl Runtime {
     ) -> Result<GraphView, RuntimeError> {
         self.policy
             .authorize(context, Authorization::InspectGraph { fingerprint })?;
-        let (_, document) = self.source_document(fingerprint).await?;
+        let document = self.source_document(fingerprint).await?;
         let mut scope_uses = vec![htlk_analyzer::ScopeUse::Root];
         for (digest, scope) in &document.fields().scopes {
             for node in &scope.fields().nodes {
@@ -308,7 +308,7 @@ impl Runtime {
                 )
                 .await?,
             fingerprint,
-            document,
+            document: std::sync::Arc::unwrap_or_clone(document),
             scope_uses,
         })
     }

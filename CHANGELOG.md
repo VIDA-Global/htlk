@@ -6,6 +6,11 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ## [Unreleased]
 
+- Reuse verified scope plans within a source compilation and decoded graph
+  metadata across exact envelope reads. Bound repeated JSON, regex and
+  PostgreSQL translation work. Refresh the native implementation fingerprint.
+  Hosts must recompile source for this runtime.
+
 - Allow local scheduling after a child opens while keeping active and final
   scope states separately inspectable. Reduce PostgreSQL round trips for
   point reads and retained content. Reuse shipped library bindings at one

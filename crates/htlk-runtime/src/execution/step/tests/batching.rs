@@ -2,6 +2,56 @@ use super::super::schedule::Tick;
 use super::*;
 
 #[test]
+fn draft_checks_preserve_usage_and_reject_mismatches() {
+    use crate::{
+        BuiltinType, EvaluationMeter, EvaluatorLimits, ValueType,
+        evaluate::compile_regex_for_match, validate_typed_value,
+    };
+    let policy = EvaluatorLimits {
+        max_expression_depth: 64,
+        max_value_bytes: 65536,
+        max_collection_visits: 10000,
+        max_regex_bytes: 256,
+        max_regex_compiled_bytes: 65536,
+        max_output_bytes: 65536,
+        max_steps: 1000000,
+    };
+    let limits = Limits::default();
+    let ty = ValueType::builtin(BuiltinType::Json);
+    let value = Value::Array(vec![Value::Text("example".into())]);
+    let check = || {
+        let json = validate_typed_value(&value, &ty, None, &limits, &policy).unwrap();
+        let mut meter = EvaluationMeter::new(&policy, &limits).unwrap();
+        assert!(
+            compile_regex_for_match("abc", "i", &mut meter)
+                .unwrap()
+                .is_match("ABC")
+        );
+        (json, meter.usage())
+    };
+    let cold = check();
+    PURE_DRAFT.sync_scope(Default::default(), || {
+        assert_eq!(check(), cold);
+        assert_eq!(
+            with_checks(|c| c.json.is_some() && c.regex.is_some()),
+            Some(true)
+        );
+        assert_eq!(check(), cold);
+        assert!(validate_typed_value(&Value::Bytes(vec![1]), &ty, None, &limits, &policy).is_err());
+        let mut meter = EvaluationMeter::new(&policy, &limits).unwrap();
+        assert!(
+            !compile_regex_for_match("abc", "", &mut meter)
+                .unwrap()
+                .is_match("ABC")
+        );
+        let cheap = EvaluatorLimits { max_steps: 64, ..policy };
+        let mut low = EvaluationMeter::new(&cheap, &limits).unwrap();
+        assert!(compile_regex_for_match("abc", "", &mut low).is_err());
+    });
+    assert!(with_checks(|_| ()).is_none());
+}
+
+#[test]
 fn cumulative_draft_budget_accepts_the_last_byte_then_selects_fallback() {
     let mut draft = PureDraft {
         max_bytes: 10,

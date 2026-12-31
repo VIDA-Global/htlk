@@ -215,7 +215,7 @@ impl Batch<'_> {
         &mut self,
         view: &crate::execution::NodeView,
     ) -> Result<InferenceContext, RuntimeError> {
-        let (_, document) = self.runtime.source_document(view.origin_executable).await?;
+        let document = self.runtime.source_document(view.origin_executable).await?;
         let binding = binding_for_view(&document, view, &self.runtime.config.limits)?;
         let selected_context = sample_context(binding, &self.runtime.config.limits)?;
         if self

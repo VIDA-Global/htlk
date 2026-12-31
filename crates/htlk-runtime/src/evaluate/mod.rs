@@ -773,18 +773,29 @@ pub(crate) fn compile_regex_for_match(
     // Reserve the configured compiler-size allowance before native work;
     // this deterministic upper-bound charge is independent of caches.
     meter.charge(meter.policy.max_regex_compiled_bytes)?;
-    htlk_analyzer::compile_regex(
-        pattern,
-        flags,
-        htlk_analyzer::RegexOptions {
-            max_pattern_bytes: usize::try_from(meter.policy.max_regex_bytes).unwrap_or(usize::MAX),
-            max_compiled_bytes: compiled_limit,
-        },
-    )
-    .map_err(|e| match e {
+    let options = htlk_analyzer::RegexOptions {
+        max_pattern_bytes: usize::try_from(meter.policy.max_regex_bytes).unwrap_or(usize::MAX),
+        max_compiled_bytes: compiled_limit,
+    };
+    use crate::execution::with_checks;
+    if let Some(regex) = with_checks(|cache| {
+        let (p, f, bounds, re) = cache.regex.as_ref()?;
+        (p == pattern && f == flags && *bounds == options).then(|| re.clone())
+    })
+    .flatten()
+    {
+        return Ok(regex);
+    }
+    let regex = htlk_analyzer::compile_regex(pattern, flags, options).map_err(|e| match e {
         htlk_analyzer::RegexError::CompiledLimit => EvaluationError::Limit("regex compiled bytes"),
         _ => EvaluationError::Regex,
-    })
+    })?;
+    if pattern.len() <= 64 * 1024 && compiled_limit <= 16 * 1024 * 1024 {
+        with_checks(|cache| {
+            cache.regex = Some((pattern.to_owned(), flags.to_owned(), options, regex.clone()))
+        });
+    }
+    Ok(regex)
 }
 
 fn outcome(

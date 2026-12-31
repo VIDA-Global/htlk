@@ -597,7 +597,22 @@ pub struct Inspector {
     store: Store,
     policy: Arc<dyn InspectionPolicy>,
     original_bytes: usize,
-    document: Arc<std::sync::Mutex<Option<Arc<CheckedDocument>>>>,
+}
+
+/// One replaceable, immutable graph decode for a host's inspection readers.
+/// A hit requires the current stored bytes, fingerprint and exact codec limits.
+/// This contains no authority and cannot be used for executable admission.
+#[derive(Clone, Default)]
+pub struct InspectionDocuments(Arc<std::sync::Mutex<Option<Arc<CheckedDocument>>>>);
+
+impl Store {
+    /// Share decoded authored metadata with readers of the same store.
+    /// Every operation still reads the durable envelope and authorizes the
+    /// requested records at its own position.
+    pub fn with_inspection_documents(mut self, documents: InspectionDocuments) -> Self {
+        self.documents = documents;
+        self
+    }
 }
 
 // A feed page can revisit the same scope and creator many times. Only
@@ -605,8 +620,9 @@ pub struct Inspector {
 // permissions, grants and labels are still selected at the requested pin.
 struct CheckedDocument {
     executable: Digest,
+    limits: Limits,
     bytes: Vec<u8>,
-    canonical: CanonicalDocument,
+    canonical: Arc<CanonicalDocument>,
     identities: std::sync::Mutex<std::collections::BTreeMap<EntityId, DefinitionIdentity>>,
 }
 
@@ -651,7 +667,6 @@ impl Inspector {
             store,
             policy,
             original_bytes,
-            document: Arc::default(),
         }
     }
 
@@ -943,32 +958,58 @@ impl Inspector {
 
     async fn document(&self, fingerprint: Digest) -> Result<Arc<CheckedDocument>> {
         let bytes = self.store.graph_bytes(fingerprint).await?;
+        self.store
+            .documents
+            .checked(fingerprint, bytes, self.limits())
+    }
+}
+
+impl InspectionDocuments {
+    pub(crate) fn canonical(
+        &self,
+        fingerprint: Digest,
+        bytes: Vec<u8>,
+        limits: &Limits,
+    ) -> Result<Arc<CanonicalDocument>> {
+        Ok(Arc::clone(
+            &self.checked(fingerprint, bytes, limits)?.canonical,
+        ))
+    }
+
+    fn checked(
+        &self,
+        fingerprint: Digest,
+        bytes: Vec<u8>,
+        limits: &Limits,
+    ) -> Result<Arc<CheckedDocument>> {
         if let Some(hit) = self
-            .document
+            .0
             .lock()
             .map_err(|_| InspectionError::Corrupt)?
             .as_ref()
             && hit.executable == fingerprint
+            && hit.limits.max_depth == limits.max_depth
+            && hit.limits.max_document_bytes == limits.max_document_bytes
             && hit.bytes == bytes
         {
             return Ok(Arc::clone(hit));
         }
-        let envelope = ExecutableEnvelope::decode(&bytes, self.limits())
-            .map_err(|_| InspectionError::Corrupt)?;
+        let envelope =
+            ExecutableEnvelope::decode(&bytes, limits).map_err(|_| InspectionError::Corrupt)?;
         if envelope.fingerprint() != fingerprint {
             return Err(InspectionError::Corrupt);
         }
-        let canonical = CanonicalDocument::from_envelope(&envelope, self.limits())
+        let canonical = CanonicalDocument::from_envelope(&envelope, limits)
             .map_err(|_| InspectionError::Corrupt)?;
         let checked = Arc::new(CheckedDocument {
             executable: fingerprint,
+            limits: limits.clone(),
             bytes,
-            canonical,
+            canonical: Arc::new(canonical),
             identities: Default::default(),
         });
         if checked.bytes.len() <= 1024 * 1024 {
-            *self.document.lock().map_err(|_| InspectionError::Corrupt)? =
-                Some(Arc::clone(&checked));
+            *self.0.lock().map_err(|_| InspectionError::Corrupt)? = Some(Arc::clone(&checked));
         }
         Ok(checked)
     }

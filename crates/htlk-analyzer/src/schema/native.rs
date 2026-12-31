@@ -106,7 +106,7 @@ impl Preparation<'_> {
 
         self.check(document, &locations, &native)?;
         for pointer in locations.pointers() {
-            self.locate(document, pointer);
+            self.locate(pointer);
             let Some(map) = native
                 .pointer_mut(&pointer.to_string())
                 .and_then(Json::as_object_mut)
@@ -119,11 +119,12 @@ impl Preparation<'_> {
         Ok(native)
     }
 
-    fn locate(&mut self, document: &JsonDocument, pointer: &JsonPointer) {
-        *self.location = Some(SchemaDiagnosticLocation {
-            document: document.digest(),
-            pointer: pointer.clone(),
-        });
+    fn locate(&mut self, pointer: &JsonPointer) {
+        // prepare sets the immutable document identity before either pass.
+        // Only the pointer changes as we visit subschemas of that document.
+        if let Some(location) = self.location {
+            location.pointer.clone_from(pointer);
+        }
     }
 
     fn check(
@@ -133,7 +134,7 @@ impl Preparation<'_> {
         native: &Json,
     ) -> Result<(), NativeSchemaError> {
         for pointer in locations.pointers() {
-            self.locate(document, pointer);
+            self.locate(pointer);
             let value = pointer
                 .resolve(document)
                 .map_err(SchemaResourceError::from)?;
@@ -141,10 +142,7 @@ impl Preparation<'_> {
         }
         jsonschema::draft202012::meta::validate(native).map_err(|error| {
             if let Ok(pointer) = JsonPointer::new(error.instance_path().as_str(), self.limits) {
-                *self.location = Some(SchemaDiagnosticLocation {
-                    document: document.digest(),
-                    pointer,
-                });
+                self.locate(&pointer);
             }
             NativeSchemaError::InvalidSchema
         })?;

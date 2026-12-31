@@ -58,7 +58,7 @@ impl Runtime {
         fingerprint: Digest,
         source: &SourceSidecar,
     ) -> Result<(), RuntimeError> {
-        let (_, document) = self.source_document(fingerprint).await?;
+        let document = self.source_document(fingerprint).await?;
         let wire = document
             .to_value(&self.config.limits)
             .map_err(RuntimeError::invalid_input)?;
@@ -149,8 +149,8 @@ impl Runtime {
             self.source_document(from).await?;
             return Ok(vec![]);
         }
-        let (_, old) = self.source_document(from).await?;
-        let (_, new) = self.source_document(to).await?;
+        let old = self.source_document(from).await?;
+        let new = self.source_document(to).await?;
         let old = old
             .to_value(&self.config.limits)
             .map_err(RuntimeError::corrupt)?;

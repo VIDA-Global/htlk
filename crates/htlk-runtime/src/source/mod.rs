@@ -4,7 +4,7 @@ use crate::{
     records::SecurityLabels,
 };
 use htlk_executable::{
-    CanonicalDocument, ExecutableEnvelope, JsonPointer,
+    CanonicalDocument, JsonPointer,
     cbor::{self, Limits, Map, Value},
     digest::{Digest, hash_bytes},
     record_accounting::RecordAccounting,
@@ -86,16 +86,12 @@ impl Runtime {
     pub(crate) async fn source_document(
         &self,
         fingerprint: Digest,
-    ) -> Result<(Vec<u8>, CanonicalDocument), RuntimeError> {
+    ) -> Result<std::sync::Arc<CanonicalDocument>, RuntimeError> {
         let bytes = self.store.graph_bytes(fingerprint).await?;
-        let envelope = ExecutableEnvelope::decode(&bytes, &self.config.limits)
-            .map_err(RuntimeError::corrupt)?;
-        if envelope.fingerprint() != fingerprint {
-            return Err(corrupt());
-        }
-        let document = CanonicalDocument::decode(envelope.payload(), &self.config.limits)
-            .map_err(RuntimeError::corrupt)?;
-        Ok((bytes, document))
+        self.store
+            .documents
+            .canonical(fingerprint, bytes, &self.config.limits)
+            .map_err(RuntimeError::corrupt)
     }
 }
 

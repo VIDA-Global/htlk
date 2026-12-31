@@ -5,7 +5,7 @@ use crate::executable::{cbor::Limits, digest::Digest};
 use crate::{Diagnostic, SourceMapEntry};
 use crate::{
     MCPCatalogInputs,
-    analyzer::{NativeSchemaOptions, analyze_document},
+    analyzer::{AnalysisSession, NativeSchemaOptions, analyze_document},
     diagnostic::{Result, analysis, fail},
     executable::*,
 };
@@ -279,6 +279,15 @@ impl Compiler {
         document: CanonicalDocument,
         catalogs: &MCPCatalogInputs,
     ) -> Result<CompilationSuccess> {
+        self.compile_checked(document, catalogs, None)
+    }
+
+    pub(crate) fn compile_checked(
+        &self,
+        document: CanonicalDocument,
+        catalogs: &MCPCatalogInputs,
+        session: Option<&mut AnalysisSession>,
+    ) -> Result<CompilationSuccess> {
         let l = &self.config.limits;
         catalogs.check_limits(l)?;
         document
@@ -286,21 +295,27 @@ impl Compiler {
             .map_err(crate::diagnostic::serialization)?;
         let f = document.fields();
         self.admit(f, catalogs)?;
-        self.compile_admitted(document)
+        self.compile_admitted(document, session)
     }
 
-    fn compile_admitted(&self, document: CanonicalDocument) -> Result<CompilationSuccess> {
+    fn compile_admitted(
+        &self,
+        document: CanonicalDocument,
+        session: Option<&mut AnalysisSession>,
+    ) -> Result<CompilationSuccess> {
         let l = &self.config.limits;
         // Analysis consumes its input. Retain the bounded representation for
         // structured error conversion; it never becomes a second authority.
-        let analyzed = analyze_document(document.clone(), self.config.schema_options, l).map_err(
-            |e| match e.diagnostic(&document, l) {
-                Ok(d) => crate::CompilationFailure {
-                    diagnostics: vec![analysis(d)],
-                },
-                Err(cause) => fail("C_SERIALIZATION", cause),
+        let analyzed = match session {
+            Some(session) => session.analyze(document.clone()),
+            None => analyze_document(document.clone(), self.config.schema_options, l),
+        }
+        .map_err(|e| match e.diagnostic(&document, l) {
+            Ok(d) => crate::CompilationFailure {
+                diagnostics: vec![analysis(d)],
             },
-        )?;
+            Err(cause) => fail("C_SERIALIZATION", cause),
+        })?;
         let mut diagnostics = analyzed
             .diagnostics()
             .iter()

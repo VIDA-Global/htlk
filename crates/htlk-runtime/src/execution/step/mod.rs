@@ -162,6 +162,7 @@ async fn commit_with_blobs(
 
 #[derive(Default)]
 struct PureDraft {
+    checks: LocalChecks,
     max_bytes: usize,
     scope_deadline: Option<i64>,
     steps: Vec<Transition>,
@@ -171,6 +172,21 @@ struct PureDraft {
 }
 
 tokio::task_local! { static PURE_DRAFT: std::cell::RefCell<PureDraft>; }
+
+// One successful check of each kind per speculative group. Never retain an
+// outcome, a meter or a cross-request reference to a customer's data.
+#[derive(Default)]
+pub(crate) struct LocalChecks {
+    pub(crate) json: Option<(Value, usize, cbor::Limits)>,
+    pub(crate) regex: Option<(String, String, htlk_analyzer::RegexOptions, regex::Regex)>,
+}
+
+pub(crate) fn with_checks<R>(f: impl FnOnce(&mut LocalChecks) -> R) -> Option<R> {
+    PURE_DRAFT
+        .try_with(|draft| draft.try_borrow_mut().ok().map(|mut d| f(&mut d.checks)))
+        .ok()
+        .flatten()
+}
 
 pub(super) fn drafting() -> bool {
     PURE_DRAFT.try_with(|_| ()).is_ok()

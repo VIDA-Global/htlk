@@ -192,6 +192,34 @@ fn schema(
     Ok(native.validate_schema_document(id, &document, meter.program_limits())?)
 }
 
+fn matches_json(value: &Value, meter: &mut EvaluationMeter<'_>) -> Result<bool, Error> {
+    use crate::execution::with_checks;
+    let limits = meter.program_limits();
+    if let Some(bytes) = with_checks(|cache| {
+        let (old, bytes, bounds) = cache.json.as_ref()?;
+        (bounds.max_depth == limits.max_depth
+            && bounds.max_document_bytes == limits.max_document_bytes
+            && old == value)
+            .then_some(*bytes)
+    })
+    .flatten()
+    {
+        inspect_collections(value, meter)?;
+        meter.charge(bytes as u64)?;
+        return Ok(true);
+    }
+    let Some(document) = json_value(value, meter)? else {
+        return Ok(false);
+    };
+    let bytes = document.as_bytes().len();
+    if bytes <= 64 * 1024 {
+        with_checks(|cache| {
+            cache.json = Some((value.clone(), bytes, meter.program_limits().clone()))
+        });
+    }
+    Ok(true)
+}
+
 pub(crate) fn json_value(
     value: &Value,
     meter: &mut EvaluationMeter<'_>,

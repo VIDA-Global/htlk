@@ -46,6 +46,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
+pub(crate) use step::with_checks;
 
 /// Host-selected coordination scope, independent of graph authorization.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

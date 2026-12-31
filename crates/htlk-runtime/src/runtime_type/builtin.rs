@@ -15,7 +15,7 @@ pub(super) fn matches_builtin(
         P::Boolean => Ok(matches!(value, Value::Bool(_))),
         P::Null => Ok(matches!(value, Value::Null)),
         P::Bytes => Ok(matches!(value, Value::Bytes(_))),
-        P::Json => Ok(json_value(value, meter)?.is_some()),
+        P::Json => matches_json(value, meter),
         _ => structured(value, p, schemas, meter, depth),
     }
 }
