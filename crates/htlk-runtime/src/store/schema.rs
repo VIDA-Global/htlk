@@ -5,17 +5,13 @@ impl Store {
     pub(super) async fn initialize(
         connection: Connection,
         config: StoreConfig,
-        options: StoreOptions,
+        options: SqliteOptions,
         memory: bool,
     ) -> Result<Self, StoreError> {
-        let busy = config.busy_timeout;
-        let maximum = config.limits.max_document_bytes;
+        let setup = sqlite_setup(&config, &options);
         connection
             .call(move |db| -> Result<(), StoreError> {
-                db.set_max_field_bytes(maximum);
-                db.busy_timeout(busy)?;
-                db.pragma_update(None, "foreign_keys", true)?;
-                db.pragma_update(None, "synchronous", "FULL")?;
+                setup(db)?;
                 schema(db)?;
                 if !memory {
                     wal(db)?;
@@ -24,7 +20,23 @@ impl Store {
             })
             .await
             .map_err(StoreError::from_worker)?;
-        Ok(Self::from_connection(connection, config, options))
+        Ok(Self::from_connection(connection, config, options.store))
+    }
+}
+
+pub(super) fn sqlite_setup(
+    config: &StoreConfig,
+    options: &SqliteOptions,
+) -> impl FnOnce(&mut db::Connection) -> Result<(), StoreError> + use<> {
+    let busy = config.busy_timeout;
+    let maximum = config.limits.max_document_bytes;
+    let capacity = options.statement_cache_capacity;
+    let ancestry = options.max_mcp_ancestry;
+    move |db| {
+        db.configure_sqlite(busy, maximum, capacity, ancestry)?;
+        db.pragma_update(None, "foreign_keys", true)?;
+        db.pragma_update(None, "synchronous", "FULL")?;
+        Ok(())
     }
 }
 

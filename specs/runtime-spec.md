@@ -907,7 +907,7 @@ artifact and reading its blob. Current expiry and length are checked before
 loading the full value. Return only the unchanged stored bytes after storage
 digest, canonical decoding and typed digest verification, with the original
 protection. The original ceiling inherits the selected-content limit (default
-1 MiB) unless the host explicitly replaces it on the inspector. Neither ceiling
+64 MiB) unless the host explicitly replaces it on the inspector. Neither ceiling
 may exceed the codec document limit. Decoded reads retain their original bound.
 
 #### Current application policy and content
@@ -956,10 +956,10 @@ decode one complete codec-bounded canonical document without aggregating a run.
 Query continuations bind store namespace, exact position, run, operation and selectors;
 reusing them for a different query or refreshed snapshot MUST fail. Empty filtered or
 denied pages can carry a continuation; exhaustion is determined by continuation state,
-not item count. Rust candidate limits are 1 through the smaller of the inspection ceiling (default 256) and the store
+not item count. Rust candidate limits are 1 through the smaller of the inspection ceiling (default 4096) and the store
 maximum. Response-metadata overflow returns a limit error rather than silently skipping
 results; callers may reduce the candidate size. Selected content is full or explicitly
-unavailable, never truncated, within the configured maximum (default 1 MiB) and the store codec ceiling.
+unavailable, never truncated, within the configured maximum (default 64 MiB) and the store codec ceiling.
 Versioned reference/cursor encodings use a caller-selected codec budget (default cap 16 KiB);
 decoding validates representation, while resolution rechecks existence and grants.
 

@@ -3,7 +3,7 @@
 //! Each call runs to completion in FIFO order, even if its awaiting caller leaves.
 //! A close message follows already queued work and closes all cloned handles.
 //! Database transactions, not this queue, arbitrate independent store connections.
-//! The bounded queue admits by default at most 256 waiting operations per shared handle.
+//! The bounded queue admits by default at most 4096 waiting operations per shared handle.
 
 #[cfg(all(test, feature = "sqlite"))]
 mod tests;

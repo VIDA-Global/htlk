@@ -127,6 +127,17 @@ let scheduling = ExecutionOptions {
 ```
 
 Pass `StoreOptions` to `Store::open_with_options` or `Store::in_memory_with_options`.
+For split stores pass independent `StoreOptions` to `ExecutionStore::initialize_with_options`
+and `ExecutionStore::open_with_options`, and to `DataStore::open_sqlite_with_options`,
+`initialize_postgres_with_options` or `open_postgres_with_options`. Supply them again
+on reopen. SQLite split constructors also accept `SqliteOptions` to set the
+prepared statement cache (256 per connection; zero disables reuse). For combined
+stores use `Store::open_with_sqlite_options` or `Store::in_memory_with_sqlite_options`.
+`SqliteOptions::max_mcp_ancestry` and `PostgresConfig::with_max_mcp_ancestry` allow
+4096 invocation/scope pairs per callback ancestry check by default. Include the
+originating invocation. Keep enough capacity on reopen to validate and release
+outstanding reservations; zero rejects operations requiring this walk.
+
 Use `Runtime::with_options` to supply `RuntimeOptions` for the cache ceiling,
 quiescent observations and speculative batch bytes. `RuntimeConfig` retains
 cache size, retention and cancellation settings. `ExecutionEngine::launch_with_options`
@@ -223,7 +234,7 @@ trusted clock as well.
 The checked PostgreSQL construction helper is in the
 [runtime crate README](../crates/htlk-runtime/README.md#storage-backends).
 Clones share one connection worker. `StoreOptions::queue_capacity` limits waiting
-operations to 256 by default. Independently opened handles use separate connections
+operations to 4096 by default. Independently opened handles use separate connections
 and arbitrate through database
 transactions. In the combined layout independent runs can make progress concurrently on PostgreSQL, but
 journaled transactions serialize inspection publication per schema. Multi-domain
@@ -551,8 +562,9 @@ checks the producing run. Keep original protection when presenting selected cont
 `ContentResult::Unavailable` distinguishes `Expired`, `NotRetained` and `TooLarge`.
 An old pin does not hold bytes: current expiry still applies, and content is never
 truncated or regenerated. A policy refusal is `InspectionError::Denied`, not missing
-content. `StoreOptions::inspection_page_size` defaults to 256 entries and
-`inspection_content_bytes` to 1 MiB, subject to the store page and codec ceilings.
+content. `StoreOptions::inspection_page_size` and `StoreConfig::max_page_size` default
+to 4096 entries, with a deployment ceiling of 65535. `inspection_content_bytes`
+defaults to 64 MiB, subject to the store codec ceiling.
 Token conversion defaults to 16 KiB within caller limits. Use `encode_with_limits`
 and `decode_with_limits` with an explicit token codec budget to override that cap.
 

@@ -115,7 +115,7 @@ impl Ancestry<'_> {
         let mut node = node;
         let mut seen = BTreeSet::new();
         // Bound record reads independently of the visited identity set.
-        for _ in 0..1024 {
+        for _ in 0..db.max_mcp_ancestry() {
             visit(&node, &mut seen)?;
             inherit(&node, &mut labels, &mut deadline, limits)?;
             let scope = self.scope(&node)?;
@@ -125,7 +125,7 @@ impl Ancestry<'_> {
             };
             node = next;
         }
-        Err(StoreError::Corrupt)
+        Err(StoreError::Budget)
     }
 
     fn scope(&self, node: &StoredRecord) -> Result<StoredRecord, StoreError> {

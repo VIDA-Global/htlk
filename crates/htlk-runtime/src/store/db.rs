@@ -268,18 +268,17 @@ impl Row<'_> {
 pub(crate) struct SqliteConnection {
     inner: rusqlite::Connection,
     max_field_bytes: usize,
+    max_mcp_ancestry: usize,
     projection: std::cell::RefCell<crate::store::ProjectionBatch>,
 }
 
 #[cfg(feature = "sqlite")]
 impl SqliteConnection {
     fn new(inner: rusqlite::Connection) -> Self {
-        // Keep the recurring checkpoint, journal and inspection statements
-        // resident across transactions. rusqlite clears bindings on return.
-        inner.set_prepared_statement_cache_capacity(128);
         Self {
             inner,
             max_field_bytes: usize::MAX,
+            max_mcp_ancestry: super::DEFAULT_MCP_ANCESTRY,
             projection: Default::default(),
         }
     }
@@ -288,6 +287,7 @@ impl SqliteConnection {
         let Self {
             inner,
             max_field_bytes,
+            max_mcp_ancestry,
             projection,
         } = self;
         inner.close().map_err(|(inner, error)| {
@@ -295,6 +295,7 @@ impl SqliteConnection {
                 Box::new(Self {
                     inner,
                     max_field_bytes,
+                    max_mcp_ancestry,
                     projection,
                 }),
                 error.into(),
@@ -384,33 +385,37 @@ impl Connection {
         }
     }
 
-    pub(crate) fn busy_timeout(&self, timeout: Duration) -> Result<()> {
-        let _ = timeout;
+    pub(crate) fn configure_sqlite(
+        &mut self,
+        timeout: Duration,
+        maximum: usize,
+        capacity: usize,
+        ancestry: usize,
+    ) -> Result<()> {
         match self {
             #[cfg(feature = "sqlite")]
-            Self::Sqlite(db) => Ok(db.busy_timeout(timeout)?),
-            #[cfg(feature = "postgres")]
-            Self::Postgres(_) => Ok(()),
-            #[cfg(not(any(feature = "sqlite", feature = "postgres")))]
-            Self::Disabled => {
-                let _ = timeout;
+            Self::Sqlite(db) => {
+                db.max_field_bytes = maximum;
+                db.max_mcp_ancestry = ancestry;
+                db.set_prepared_statement_cache_capacity(capacity);
+                Ok(db.busy_timeout(timeout)?)
+            },
+            #[cfg(any(feature = "postgres", not(feature = "sqlite")))]
+            _ => {
+                let _ = (timeout, maximum, capacity, ancestry);
                 Err(Error::Invalid)
             },
         }
     }
 
-    pub(crate) fn set_max_field_bytes(&mut self, maximum: usize) {
+    pub(super) fn max_mcp_ancestry(&self) -> usize {
         match self {
             #[cfg(feature = "sqlite")]
-            Self::Sqlite(db) => db.max_field_bytes = maximum,
+            Self::Sqlite(db) => db.max_mcp_ancestry,
             #[cfg(feature = "postgres")]
-            Self::Postgres(_) => {
-                let _ = maximum;
-            },
+            Self::Postgres(db) => db.max_mcp_ancestry(),
             #[cfg(not(any(feature = "sqlite", feature = "postgres")))]
-            Self::Disabled => {
-                let _ = maximum;
-            },
+            Self::Disabled => 0,
         }
     }
 

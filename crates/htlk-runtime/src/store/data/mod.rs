@@ -27,23 +27,31 @@ impl DataStore {
         path: impl AsRef<Path>,
         config: StoreConfig,
     ) -> Result<Self, StoreError> {
-        let options = StoreOptions::default();
-        validate_config(&config, &options)?;
-        let worker = Connection::open(path, options.queue_capacity).await?;
-        let busy = config.busy_timeout;
-        let maximum = config.limits.max_document_bytes;
+        Self::open_sqlite_with_options(path, config, SqliteOptions::default()).await
+    }
+
+    /// Opens or initializes management with independent store and SQLite budgets.
+    ///
+    /// # Errors
+    /// Returns invalid budgets, database, schema or identity errors.
+    pub async fn open_sqlite_with_options(
+        path: impl AsRef<Path>,
+        config: StoreConfig,
+        options: impl Into<SqliteOptions>,
+    ) -> Result<Self, StoreError> {
+        let options = options.into();
+        validate_config(&config, &options.store)?;
+        let worker = Connection::open(path, options.store.queue_capacity).await?;
+        let setup = schema::sqlite_setup(&config, &options);
         worker
             .call(move |db| {
-                db.set_max_field_bytes(maximum);
-                db.busy_timeout(busy)?;
-                db.pragma_update(None, "foreign_keys", true)?;
-                db.pragma_update(None, "synchronous", "FULL")?;
+                setup(db)?;
                 initialize(db)?;
                 schema::wal(db)
             })
             .await
             .map_err(StoreError::from_worker)?;
-        Self::from_registry(Store::from_connection(worker, config, options)).await
+        Self::from_registry(Store::from_connection(worker, config, options.store)).await
     }
 
     pub(super) async fn from_registry(registry: Store) -> Result<Self, StoreError> {
@@ -71,6 +79,11 @@ impl DataStore {
     /// Configuration bounding registration and reporting reads.
     pub fn config(&self) -> &StoreConfig {
         self.registry.config()
+    }
+
+    /// Connection-local deployment budgets for management operations.
+    pub fn options(&self) -> &StoreOptions {
+        self.registry.options()
     }
 
     /// Connection-local management writes, counted separately from execution.
