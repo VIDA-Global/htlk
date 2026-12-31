@@ -6,6 +6,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ## [Unreleased]
 
+- Allow trusted hosts to receive bounded wakeups after an execution opens a
+  wait or commits a terminal outcome. Inspection and recovery are unchanged.
+
 - Update only changed sibling outcomes and influence while evaluating guards
   in one draft. Read retained PostgreSQL bytes and their live retention
   status in one statement. Tombstone audits still use a complete snapshot.

@@ -48,6 +48,30 @@ use std::{
 };
 pub(crate) use step::with_checks;
 
+/// Best-effort hints to a trusted host after a durable execution commit.
+/// Hosts must read current state with normal authorization and tolerate lost,
+/// repeated or stale hints, including after recovery or changes of ownership.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ExecutionBoundary {
+    /// A wait may now be available for inspection.
+    InputWait(RunId),
+    /// A terminal outcome may now be available for export.
+    Terminal(RunId),
+}
+
+impl Runtime {
+    /// Attach a bounded, nonblocking wake-up channel. Never used for scheduling,
+    /// delivery guarantees, or as a substitute for journal or export evidence.
+    #[must_use]
+    pub fn with_execution_boundaries(
+        mut self,
+        sender: tokio::sync::mpsc::Sender<ExecutionBoundary>,
+    ) -> Self {
+        self.boundaries = Some(sender);
+        self
+    }
+}
+
 /// Host-selected coordination scope, independent of graph authorization.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ExecutionScope {

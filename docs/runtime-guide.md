@@ -7,6 +7,13 @@ host lifecycle. The [runtime specification](../specs/runtime-spec.md) is normati
 
 ## Start from a runnable host
 
+A host that polls for waits or completion can install a bounded Tokio channel
+with `Runtime::with_execution_boundaries` before sharing the service. Treat
+`ExecutionBoundary` as a hint to recheck the named run using the caller's
+normal access. Keep a periodic reconciliation pass. Notifications may be
+dropped on overflow, disconnect, cancellation or restart and may be repeated
+on retry. The runtime never waits for a subscriber or changes journal data for it.
+
 ```console
 cargo run --example runtime_workflow --locked
 ```
