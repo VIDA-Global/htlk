@@ -51,11 +51,7 @@ fn binding<'a>(
 async fn arguments(runtime: &Runtime, node: &StoredRecord) -> Result<Value, RuntimeError> {
     let args = if let Some(value) = map(field(&node.payload, "inputs")?)?.get("arguments") {
         let id = entry(value)?.ok_or_else(corrupt)?;
-        let metadata = runtime.store.artifact_metadata(id).await?;
-        let bytes = runtime
-            .store
-            .artifact_bytes(id, metadata.storage_reference())
-            .await?;
+        let (metadata, bytes) = runtime.store.recovery_artifact(id, None).await?;
         metadata.verify_value(&bytes, &runtime.config.limits)?
     } else {
         object([])?

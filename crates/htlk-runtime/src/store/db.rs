@@ -331,6 +331,7 @@ pub(crate) enum TransactionBehavior {
 pub(crate) enum OperationMode {
     Exclusive,
     Read,
+    PointRead,
     Run(String),
 }
 
@@ -638,6 +639,15 @@ impl Connection {
     #[cfg(feature = "postgres")]
     pub(crate) fn is_postgres(&self) -> bool {
         matches!(self, Self::Postgres(_))
+    }
+
+    #[cfg(feature = "postgres")]
+    pub(crate) fn postgres(&self) -> Option<&super::postgres::Database> {
+        match self {
+            Self::Postgres(db) => Some(db),
+            #[cfg(feature = "sqlite")]
+            Self::Sqlite(_) => None,
+        }
     }
 
     #[cfg(feature = "postgres")]

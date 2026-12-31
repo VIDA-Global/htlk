@@ -72,6 +72,10 @@ async fn resume(runtime: &Runtime, context: &HostContext, lease: &RunLease) {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     let done = runtime.inspect_run(context, run).await.unwrap();
+    let outcome = runtime.inspect_outcome(context, run).await.unwrap();
+    assert_eq!(outcome.outputs, done.outputs);
+    assert_eq!(outcome.labels, done.labels);
+    assert_eq!(outcome.header.sequence, done.header.sequence);
     assert_eq!(done.header.status, RunStatus::Succeeded);
     assert!(done.header.fence > parked.header.fence);
     assert!(done.waits.is_empty());

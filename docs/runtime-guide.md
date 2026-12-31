@@ -7,6 +7,22 @@ host lifecycle. The [runtime specification](../specs/runtime-spec.md) is normati
 
 ## Start from a runnable host
 
+A host that polls for waits or completion can install a bounded Tokio channel
+with `Runtime::with_execution_boundaries` before sharing the service. Treat
+`ExecutionBoundary` as a hint to recheck the named run using the caller's
+normal access. Keep a periodic reconciliation pass. Notifications may be
+dropped on overflow, disconnect, cancellation or restart and may be repeated
+on retry. The runtime never waits for a subscriber or changes journal data for it.
+
+During a tool call and a reply to a resident wait, the worker sets aside its
+bounded scheduling records. None are available for authorization, recovery
+validation or choosing whether to accept the response. After the receipt,
+the worker can retain these records if the journal sequence advanced by
+exactly one and the next scheduler snapshot agrees. An intervening write
+or ownership change requires a reload. Older final records are evicted
+under pressure. A discarded guard or a sequence gap also disables inference
+of missing guards for locally opened scopes.
+
 ```console
 cargo run --example runtime_workflow --locked
 ```
@@ -72,6 +88,29 @@ The split layouts are distinct from the original combined schemas. Opening
 one as the other fails; there is no automatic conversion of prior histories.
 
 ## Configure the host
+
+An inspection host that reopens the same store may pass a clone of one
+`InspectionDocuments` to `Store::with_inspection_documents`. Keep this handle
+within the store's trust boundary. It retains at most one decoded executable
+and its authored identities, potentially including literal user data, until
+replacement or drop. Each lookup still reads the durable envelope and compares
+the bytes, fingerprint and codec limits. Authorization, records, run status
+and projection positions are checked independently on every request.
+
+The source compiler can share checked scopes across declarations within one
+compilation. Runtime admission independently verifies the executable. Repeated
+JSON type checks and regex matches in one local decision group retain their
+normal deterministic evaluation charges. The PostgreSQL statement cache can
+also remember bounded SQL translations on the same connection. Setting the
+statement capacity to zero disables both kinds of SQL caching.
+
+Opening an existing PostgreSQL store takes a shared layout lock. Only
+initialization can create layout objects and it still excludes concurrent
+openers and run writers. When accepting or recovering an artifact, the common
+PostgreSQL path projects the live producer and evidence together. Recovery
+still checks content bytes, final producer outputs and exact slot ownership.
+Missing evidence follows the original validation path, including repair of a
+derived slot only after all authoritative evidence has passed.
 
 For pure expression helpers, [link selected standard libraries or all categories](function-library.md#link-libraries-in-rust)
 before constructing the compiler and runtime.
@@ -155,11 +194,30 @@ by independent processes. With the default configuration, idle discovery checks
 for otherwise unannounced work every 250 ms. Deadline checks and lease renewal
 can run while execution workers are busy.
 
-Set `ExecutionConfig::pure_batch_steps` to 2–8 to combine ready guard, admission,
-skip, and pure `eval` decisions within a scope into bounded commits. The default
-is 1. Each logical decision remains in the journal; inspection pins represent
+Set `ExecutionConfig::pure_batch_steps` to 2–64 to combine ready guard, admission,
+skip, and pure `eval` decisions into bounded commits. The default
+is 1. Each logical decision remains in the journal. Inspection pins represent
 the final state of each physical commit. Consumers that need to pin individual
 intermediate `eval` states should leave batching disabled.
+
+A batch can instantiate local nodes, open a child, settle a previously opened
+child or select scope output guards. With a complete, current working set, a
+new child can start local work in its opening batch. The first commit still
+shows an active child. A later batch can settle it and continue its parent.
+The scheduler revisits active scopes in canonical order. Root completion
+stays separate. Only the final record revision at each commit is inspectable.
+A dependent calculation can read a proposed value inside its own batch. The
+runtime checks read authority and integrity there too. Proposed values remain
+private until the commit succeeds. External calls and waits require a durable
+boundary. Every journal entry keeps its own notification and acknowledgment.
+
+While a coordinator holds the same lease, a reply can reuse bounded input
+manifest and type checks for unchanged evidence. Recovery still verifies retained bytes,
+metadata and access. A handoff or failed recovery discards these checks.
+
+Use `Runtime::inspect_open_wait` for a reply targeting a known wait and journal
+sequence. This authorizes the run and open requests. An absent result means the
+caller must refresh its view. It never accepts the reply or replaces its receipt.
 
 SQLite is enabled by default. `SqliteStore` is the compatible name for the shared
 store handle's `open`/`in_memory` constructors. To enable PostgreSQL through the
@@ -199,8 +257,11 @@ The checked PostgreSQL construction helper is in the
 [runtime crate README](../crates/htlk-runtime/README.md#storage-backends).
 Clones share one connection worker. `StoreOptions::queue_capacity` limits waiting
 operations to 256 by default. Independently opened handles use separate connections
-and arbitrate through database
-transactions. Independent runs can make progress concurrently on PostgreSQL, but
+and arbitrate through database transactions. On PostgreSQL a read-only worker
+operation uses a repeatable snapshot and waits for rollback before returning.
+It publishes no receipt. Writes retain the ordered commit protocol. Small
+checkpoint groups and historical projections probe exact identities by key.
+Independent runs can make progress concurrently on PostgreSQL, but
 journaled transactions serialize inspection publication per schema. Multi-domain
 operations also take an exclusive schema-scoped gate. These boundaries preserve
 fenced authority and compound callback accounting. Use the
@@ -379,10 +440,32 @@ durable host, reserve atomically against current ownership and settle once by
 grant ID and original lease, including any overrun. Recover unsettled grants
 before granting further capacity. Return `Ok(None)` only for known exhaustion,
 and an error when accounting is uncertain. Install with
-`runtime.with_processing_budget(meter)` before sharing the runtime. Keep
-`pure_batch_steps` at one. Dormant waits hold no grant. Active time includes
+`runtime.with_processing_budget(meter)` before sharing the runtime.
+With `pure_batch_steps` above one, each bounded pure batch spends one grant.
+To keep child activation visible, a host can return true from
+`ProcessingBudget::split_local_publication`. This permits up to four commits
+inside the original step and time limits. A failed suffix leaves all earlier
+commits durable. The default is false. With a batch bound of at least three,
+a confirmed tool reply can have its release, normalization evidence and output
+committed together after the response is independently durable. Dispatch and
+retry keep their own boundaries.
+The engine checks the same deadline before each decision and publication.
+It settles elapsed time once for the batch, including discarded speculation.
+Within a draft guard evaluation may reuse unchanged sibling bindings. Every
+expression starts with empty artifact and fault caches and checks current
+permissions. PostgreSQL can check the size and live retention of a value in
+the same statement that reads the bytes. Expiry still requires a tombstone audit.
+Recovery and external work remain separate. Dormant waits hold no grant. Active time includes
 connection and dispatch; expiry prevents further work but cannot preempt
 synchronous code or retract a request already sent.
+
+An optional `ProcessingBudget::settle_and_reserve` future takes responsibility
+for settlement after a confirmed local batch. Atomically settle the original
+grant and reserve a fresh grant under the live fence and caps. Returning no
+future retains separate settlement and scheduling. An error after submission
+stops processing and requires host reconciliation. No ambiguous handoff is
+retried. A worker yields after four slices or when a check between slices
+finds that 250 ms have passed. Each grant retains its own deadline.
 
 Reserve at least one millisecond per recovery or step. Bound both accounting
 calls independently and avoid blocking: a parked command can await them inside
@@ -530,6 +613,13 @@ Token conversion defaults to 16 KiB within caller limits. Use `encode_with_limit
 and `decode_with_limits` with an explicit token codec budget to override that cap.
 
 Use `read_changes` with your own `ChangeCursor` to maintain an application index.
+For an index on one run and family, use `read_record_changes` with a dedicated
+cursor. The scan limit still counts unrelated and denied entries. Only matching
+entries require historical snapshots, discovery and structural authorization.
+An inspector and its clones can retain one checked canonical document for
+envelopes up to 1 MiB and up to 64 authored identities. Every lookup compares
+the current stored envelope bytes and checks the instance digest. Permissions,
+links and historical records are always selected again.
 Each call captures a fresh upper bound unless you supply `through`; persist the
 returned cursor even if no entries were visible. Consumers do not acknowledge or
 consume each other's changes, and outbox delivery does not affect this feed. Your

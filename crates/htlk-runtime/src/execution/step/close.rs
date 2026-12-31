@@ -7,6 +7,19 @@ pub(super) async fn close_scope(
     lease: &RunLease,
     scope: &ScopeState,
 ) -> Result<bool, RuntimeError> {
+    // An inspection position exposes only the last revision per key. Both
+    // ordinary and iteration scopes must be visible as active before closing.
+    if PURE_DRAFT
+        .try_with(|draft| {
+            let mut d = draft.borrow_mut();
+            let opens = d.opens(&scope.record.key);
+            d.needs_visibility |= opens;
+            opens
+        })
+        .unwrap_or(false)
+    {
+        return Ok(false);
+    }
     if map(&scope.record.payload)?.get("loop_invocation").is_some() {
         return crate::execution::composite::close_iteration(runtime, lease, scope).await;
     }
@@ -37,6 +50,12 @@ pub(super) async fn close_scope(
         return Ok(true);
     }
     if selected.values().any(BindingDecision::is_pending) {
+        return Ok(false);
+    }
+    // Terminal state is never proposed. Validate children using exactly
+    // the same bindings, authorization and postconditions as a single step.
+    // Extension roots have distinct IDs but share the root use site.
+    if drafting() && matches!(scope.site, ScopeUse::Root) {
         return Ok(false);
     }
     validate(runtime, lease, scope, selected).await
@@ -178,11 +197,15 @@ async fn publish(
     payload: Value,
     mut boundary_writes: Vec<RecordWrite>,
 ) -> Result<bool, RuntimeError> {
-    let root = is_root(runtime, lease, scope).await?;
-    let fresh = decision_time(runtime).await?;
+    let root = runtime.store.run_header(lease.run_id()).await?.root_scope == scope.id;
+    let fresh = runtime
+        .store
+        .coordinator_time(runtime.clock.now_ms()?)
+        .await?;
     if due(&scope.record.payload, fresh)? {
-        if PURE_DRAFT.try_with(|_| ()).is_ok() {
-            return Err(StoreError::Deadline(FailureCode::Timeout).into());
+        if drafting() {
+            // Control writes must run on the committed path.
+            return Ok(false);
         }
         stop_scope(runtime, lease, scope, FailureCode::Timeout).await?;
         return Ok(true);

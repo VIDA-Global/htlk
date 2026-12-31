@@ -17,9 +17,7 @@ impl Call<'_> {
         attempt: &StoredRecord,
         mut policy: McpPolicy,
     ) -> Result<bool, RuntimeError> {
-        let Call {
-            runtime, lease, record, ..
-        } = *self;
+        let Call { runtime, lease, .. } = *self;
         self.verify_replay(attempt, &mut policy)?;
         let response = runtime
             .store
@@ -30,9 +28,43 @@ impl Call<'_> {
         // An extension can adopt accounting ancestors while a reply is
         // arriving. A local CAS retry must never discard that reply or
         // turn it back into a possibly-sent external request.
-        if delivery != McpDelivery::PossiblySent && self.release(attempt_id).await? {
-            return Ok(true);
+        if delivery != McpDelivery::PossiblySent {
+            let writes = release(runtime, lease, attempt_id).await?;
+            if !writes.is_empty() {
+                let command = format!("release:{attempt_id}");
+                if let Some(sequence) = self.response_sequence
+                    && delivery == McpDelivery::ResponseReceived
+                    && matches!(self.binding.kind(), McpBindingKind::Tool { .. })
+                {
+                    // Only the local tail of a durably answered tool may be drafted.
+                    // There is no path to dispatch or retry inside this future.
+                    let tail = async {
+                        step::commit(runtime, lease, command.clone(), writes.clone(), None).await?;
+                        self.finish_recorded(attempt, response, delivery, policy)
+                            .await
+                    };
+                    if step::fold_response(runtime, lease, self.scope, sequence, Box::pin(tail))
+                        .await?
+                    {
+                        return Ok(true);
+                    }
+                }
+                step::commit(runtime, lease, command, writes, None).await?;
+                return Ok(true);
+            }
         }
+        self.finish_recorded(attempt, response, delivery, policy)
+            .await
+    }
+
+    async fn finish_recorded(
+        &self,
+        attempt: &StoredRecord,
+        response: StoredRecord,
+        delivery: McpDelivery,
+        mut policy: McpPolicy,
+    ) -> Result<bool, RuntimeError> {
+        let Call { runtime, record, .. } = *self;
         policy.replay_safe |= delivery == McpDelivery::NotSent;
         let mut protected = record.clone();
         let influence = influence(runtime, record, &response, &policy)?;
@@ -88,23 +120,6 @@ impl Call<'_> {
         }
         Ok(())
     }
-
-    async fn release(&self, attempt_id: &str) -> Result<bool, RuntimeError> {
-        let Call { runtime, lease, .. } = *self;
-        let writes = release(runtime, lease, attempt_id).await?;
-        if !writes.is_empty() {
-            step::commit(
-                runtime,
-                lease,
-                format!("release:{attempt_id}"),
-                writes,
-                None,
-            )
-            .await?;
-            return Ok(true);
-        }
-        Ok(false)
-    }
 }
 
 fn influence(
@@ -124,6 +139,9 @@ fn influence(
 
 impl Recorded<'_> {
     async fn fail(&self, code: FailureCode) -> Result<bool, RuntimeError> {
+        if step::drafting() {
+            return Ok(false);
+        }
         FailedAttempt {
             record: &self.record,
             attempt: self.attempt,
@@ -275,7 +293,9 @@ impl Recorded<'_> {
                 None,
             )
             .await?;
-            return Ok(true);
+            if !step::drafting() {
+                return Ok(true);
+            }
         }
         let result = match assessed {
             Ok(result) => result,

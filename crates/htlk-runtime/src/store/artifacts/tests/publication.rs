@@ -29,6 +29,50 @@ fn manifest(entry: &str) -> Value {
 #[actix::test]
 async fn invalid_producer_evidence_rolls_back_metadata_and_allows_exact_slot_retry() {
     let (store, input, lease) = setup().await;
+    exercise_producer(store, input, lease).await;
+}
+
+#[cfg(feature = "postgres")]
+#[actix::test]
+async fn postgres_artifact_evidence_checks_links_and_restores_only_derived_slots() {
+    let mut config = PostgresConfig::new(std::env::var("HTLK_TEST_POSTGRES_URL").unwrap());
+    config.schema = format!("htlk_evidence_{}", std::process::id());
+    let store = PostgresStore::initialize(config, Default::default())
+        .await
+        .unwrap();
+    let (store, [input], lease) = setup_on(store.into()).await;
+    exercise_producer(store.clone(), input, lease.clone()).await;
+    store.verify_artifacts(&lease, vec![], 1).await.unwrap();
+    store
+        .connection
+        .call(|db| {
+            db.execute_batch("DELETE FROM artifact_producers WHERE producer_kind='node_output'")
+        })
+        .await
+        .unwrap();
+    assert!(matches!(
+        store.verify_artifacts(&lease, vec![], 1).await,
+        Err(StoreError::Corrupt)
+    ));
+    store
+        .recover_artifacts(&lease, vec![], 1, None, Default::default())
+        .await
+        .unwrap();
+    store.verify_artifacts(&lease, vec![], 1).await.unwrap();
+    store
+        .connection
+        .call(|db| db.execute_batch("UPDATE value_blobs SET value_bytes=decode('f6','hex')"))
+        .await
+        .unwrap();
+    assert!(
+        store
+            .recover_artifacts(&lease, vec![], 1, None, Default::default())
+            .await
+            .is_err()
+    );
+}
+
+async fn exercise_producer(store: Store, input: PreparedArtifact, lease: RunLease) {
     let id = invocation(&lease, "work");
     let output = node_output(&input, id, "value");
     store.stage_artifact(&output).await.unwrap();
@@ -272,4 +316,121 @@ async fn input_metadata_is_final_and_bound_to_the_exact_run_and_storage_identity
             .await,
         Err(StoreError::Terminal)
     );
+}
+
+#[cfg(feature = "postgres")]
+#[actix::test]
+async fn ordered_group_checks_parent_at_each_prefix_and_rolls_back_on_miss() {
+    let mut config = PostgresConfig::new(std::env::var("HTLK_TEST_POSTGRES_URL").unwrap());
+    config.schema = format!("htlk_group_{}", std::process::id());
+    let pg = PostgresStore::initialize(config, Default::default())
+        .await
+        .unwrap();
+    let (store, [input], lease) = setup_on(pg.into()).await;
+    store.stage_artifact(&input).await.unwrap();
+    store
+        .commit(&lease, transition("input", vec![write(&input)]))
+        .await
+        .unwrap();
+    let first = invocation(&lease, "first");
+    let one = node_output(&input, first, "value");
+    let second = invocation(&lease, "second");
+    let two = node_output(&one, second, "value");
+    let steps = vec![
+        transition(
+            "first",
+            vec![node(first, success_payload(&one)), write(&one)],
+        ),
+        transition(
+            "second",
+            vec![node(second, success_payload(&two)), write(&two)],
+        ),
+    ];
+    let mut group = OutputGroup::default();
+    for step in &steps {
+        group.add(&step.writes, &Limits::default()).unwrap();
+    }
+    assert_eq!(group.outputs.len(), 2);
+    assert_eq!(group.parents.len(), 1);
+    let header = store.run_header(lease.run_id()).await.unwrap();
+    let batch = |steps| PureBatch {
+        sequence: header.sequence,
+        observed: 1,
+        deadline: 80,
+        steps,
+        blobs: vec![
+            node_output(&input, first, "value"),
+            node_output(&one, second, "value"),
+        ],
+    };
+    let reversed = steps.iter().rev().cloned().collect();
+    assert_eq!(
+        store.commit_pure_batch(&lease, batch(reversed)).await,
+        Err(StoreError::Missing)
+    );
+    assert_eq!(store.run_header(lease.run_id()).await.unwrap(), header);
+    store.commit_pure_batch(&lease, batch(steps)).await.unwrap();
+    store.verify_artifacts(&lease, vec![], 1).await.unwrap();
+}
+
+#[cfg(feature = "postgres")]
+#[actix::test]
+async fn postgres_artifact_evidence_validates_the_last_page_and_binds_the_accepted_metadata() {
+    let mut config = PostgresConfig::new(std::env::var("HTLK_TEST_POSTGRES_URL").unwrap());
+    config.schema = format!("htlk_paged_{}", std::process::id());
+    let store = PostgresStore::initialize(config, Default::default())
+        .await
+        .unwrap();
+    let (store, [input], lease) = setup_on(store.into()).await;
+    store.stage_artifact(&input).await.unwrap();
+    store
+        .commit(&lease, transition("input", vec![write(&input)]))
+        .await
+        .unwrap();
+    let mut ids = vec![input.metadata().artifact_id()];
+    for i in 0..=RECOVERY_PAGE {
+        let name = format!("output_{i}");
+        let id = invocation(&lease, &name);
+        let output = node_output(&input, id, "value");
+        store.stage_artifact(&output).await.unwrap();
+        store
+            .commit(
+                &lease,
+                transition(
+                    &name,
+                    vec![node(id, success_payload(&output)), write(&output)],
+                ),
+            )
+            .await
+            .unwrap();
+        ids.push(output.metadata().artifact_id());
+    }
+    store.verify_artifacts(&lease, vec![], 1).await.unwrap();
+    let last = *ids.iter().max().unwrap();
+    let wrong = htlk_executable::digest::hash_bytes(b"another metadata record");
+    assert_eq!(
+        store
+            .recover_artifacts(&lease, vec![], 1, None, [(last, wrong)].into())
+            .await,
+        Err(StoreError::Corrupt)
+    );
+    store
+        .connection
+        .call(move |db| {
+            db.execute(
+                "DELETE FROM artifact_producers WHERE artifact_id=?1",
+                [last.to_string()],
+            )
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        store.verify_artifacts(&lease, vec![], 1).await,
+        Err(StoreError::Corrupt)
+    );
+    store
+        .recover_artifacts(&lease, vec![], 1, None, Default::default())
+        .await
+        .unwrap();
+    store.verify_artifacts(&lease, ids, 1).await.unwrap();
 }

@@ -1,4 +1,10 @@
 //! Observable write and inspection contracts of opt-in local batches.
+#[expect(
+    dead_code,
+    reason = "Only the recording budget is needed by the batch tests"
+)]
+#[path = "support/budget.rs"]
+mod budget;
 #[allow(dead_code)]
 #[path = "support/e2e.rs"]
 mod e2e;
@@ -41,6 +47,12 @@ async fn sibling_guard_and_skip_batches_keep_order_and_never_dispatch() {
 }
 
 async fn compare_batches(source: &str) {
+    for metered in [false, true] {
+        compare_mode(source, metered).await;
+    }
+}
+
+async fn compare_mode(source: &str, metered: bool) {
     let (compiler, registry) = support::native_compiler_with_timeouts(60_000, 5_000);
     let registry = Arc::new(registry);
     let graph = compiler
@@ -49,15 +61,19 @@ async fn compare_batches(source: &str) {
     let mut baseline = None;
     for steps in [1, 8] {
         let store = TestStore::in_memory(StoreConfig::default()).await.unwrap();
-        let runtime = Arc::new(
-            Runtime::new(
-                store.clone(),
-                registry.clone(),
-                Arc::new(e2e::Policy),
-                RuntimeConfig::default(),
-            )
-            .unwrap(),
-        );
+        let meter = Arc::new(budget::Budget::default());
+        let runtime = Runtime::new(
+            store.clone(),
+            registry.clone(),
+            Arc::new(e2e::Policy),
+            RuntimeConfig::default(),
+        )
+        .unwrap();
+        let runtime = Arc::new(if metered {
+            runtime.with_processing_budget(meter.clone())
+        } else {
+            runtime
+        });
         let caller = e2e::caller();
         runtime
             .register_graph(&caller, &graph.executable_bytes, &[])
@@ -86,7 +102,7 @@ async fn compare_batches(source: &str) {
             e2e::output(&runtime, &view, "value").await,
             Value::Integer(7)
         );
-        engine.shutdown().await.unwrap();
+        engine.shutdown_and_confirm().await;
         assert!(
             store
                 .records(&run, htlk::runtime::store::RecordFamily::Attempt, None, 100)
@@ -113,7 +129,11 @@ async fn compare_batches(source: &str) {
             .collect::<Vec<_>>();
         let positions = end.number() - start.number();
         let writes = store.write_metrics().operations - before;
-        if let Some((ref expected, old_positions, old_writes)) = baseline {
+        let grants = meter.settled_grants();
+        if let Some((ref expected, old_positions, old_writes, old_grants)) = baseline {
+            if metered {
+                assert!(grants > 0 && grants < old_grants);
+            }
             assert_eq!(&events, expected);
             assert!(positions < old_positions && writes < old_writes);
             let mut previous = 0;
@@ -137,7 +157,7 @@ async fn compare_batches(source: &str) {
             if source.contains("test.siblings") {
                 assert_eq!(events.iter().filter(|event| *event == "skipped").count(), 2);
             }
-            baseline = Some((events, positions, writes));
+            baseline = Some((events, positions, writes, grants));
         }
     }
 }

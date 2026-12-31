@@ -308,6 +308,46 @@ async fn start_graph(
     (runtime, context, lease)
 }
 
+#[tokio::test]
+async fn execution_boundary_is_observable_after_commit_and_never_blocks() {
+    use crate::execution::ExecutionBoundary;
+    for backpressure in [false, true] {
+        let (runtime, context, lease) = start_scope(review_scope(&Limits::default()), 65536).await;
+        let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+        let runtime = Arc::new(
+            Arc::into_inner(runtime)
+                .unwrap()
+                .with_execution_boundaries(tx),
+        );
+        let (runtime, context, lease, wait) = wait_for_review(runtime, context, lease).await;
+        let run = lease.run_id().clone();
+        if !backpressure {
+            assert_eq!(
+                rx.try_recv().unwrap(),
+                ExecutionBoundary::InputWait(run.clone())
+            );
+        }
+        accept_reply(&runtime, &context, &lease, wait).await;
+        for _ in 0..32 {
+            if matches!(
+                tick(runtime.clone(), lease.clone(), 1).await.unwrap(),
+                Progress::Terminal
+            ) {
+                break;
+            }
+        }
+        let status = runtime.store.run_header(&run).await.unwrap().status;
+        assert!(status.is_terminal());
+        let expected = if backpressure {
+            ExecutionBoundary::InputWait(run)
+        } else {
+            ExecutionBoundary::Terminal(run)
+        };
+        assert_eq!(rx.try_recv().unwrap(), expected);
+        assert!(rx.try_recv().is_err());
+    }
+}
+
 async fn wait_for_review(
     runtime: Arc<Runtime>,
     context: HostContext,
@@ -421,7 +461,7 @@ async fn scope_state(
         .unwrap(),
         record,
         executable,
-        definition,
+        definition: definition.into(),
         id,
         nodes,
     }
@@ -479,7 +519,7 @@ async fn unselected_source_checkpoints_are_not_interpreted() {
         edge.destination().clone(),
     );
     let destination = fields.edges[index].destination().clone();
-    scope.definition = Scope::new(fields, &runtime.config.limits).unwrap();
+    scope.definition = Scope::new(fields, &runtime.config.limits).unwrap().into();
     commit(
         &runtime,
         &lease,

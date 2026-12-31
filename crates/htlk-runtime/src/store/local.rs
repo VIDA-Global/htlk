@@ -74,6 +74,19 @@ impl ExecutionStore {
         Ok(Self(store))
     }
 
+    /// Verify that the existing execution file belongs to the selected registry
+    /// without creating a new file or changing the binding.
+    ///
+    /// # Errors
+    /// Returns a conflict when the management namespace differs.
+    pub fn verify_registry(&self, data: &DataStore) -> Result<(), StoreError> {
+        if self.0.binding.as_ref().map(|b| b.management.as_str()) == Some(data.namespace()) {
+            Ok(())
+        } else {
+            Err(StoreError::Conflict)
+        }
+    }
+
     /// Stable runtime identifier, shared by every run in this database.
     pub fn owner(&self) -> &str {
         &self

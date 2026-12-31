@@ -8,6 +8,32 @@ use std::{
 
 pub(super) type Slot = Option<WorkingSet>;
 tokio::task_local! { pub(super) static WORKING: RefCell<Slot>; }
+// Across an external call the pre-dispatch projection is not a valid read
+// snapshot. Only receipt installation can access it. A callback, renewal or
+// any other writer that intervenes breaks adjacency and forces a rebuild.
+tokio::task_local! { static DETACHED: RefCell<Slot>; }
+
+pub(super) async fn detached<F: Future>(slot: Slot, work: F) -> (F::Output, Slot) {
+    let mut flight = std::pin::pin!(DETACHED.scope(slot.into(), WORKING.scope(None.into(), work)));
+    let result = flight.as_mut().await;
+    let slot = flight.as_mut().take_value().and_then(RefCell::into_inner);
+    (result, slot)
+}
+
+pub(super) async fn in_flight<F: Future>(work: F) -> F::Output {
+    let slot = WORKING.try_with(|s| s.borrow_mut().take()).ok().flatten();
+    let (result, slot) = detached(slot, work).await;
+    let _ = WORKING.try_with(|s| *s.borrow_mut() = slot);
+    result
+}
+
+pub(super) fn install<R>(f: impl FnOnce(&mut WorkingSet) -> R) -> Option<R> {
+    if DETACHED.try_with(|_| ()).is_ok() {
+        DETACHED.with(|s| s.borrow_mut().as_mut().map(f))
+    } else {
+        with(f)
+    }
+}
 
 /// Per-run scheduling cache budgets. Zero disables the corresponding cache.
 #[derive(Clone, Copy, Debug)]
@@ -37,6 +63,10 @@ pub(super) struct WorkingSet {
     pub scopes_complete: bool,
     pub deadline_hint: Option<i64>,
     records: BTreeMap<RecordKey, (StoredRecord, usize)>,
+    missing_guards: BTreeSet<String>,
+    // Scopes opened by this uninterrupted stream of receipts. Their guard
+    // keys cannot predate the scope. Any dropped guard invalidates the proof.
+    fresh: BTreeSet<String>,
     bytes: usize,
     waiting: BTreeSet<String>,
     dependents: BTreeMap<String, Vec<String>>,
@@ -70,6 +100,51 @@ impl WorkingSet {
         self.waiting.contains(id)
     }
 
+    pub fn missing_guard(&self, key: &RecordKey) -> bool {
+        key.family == RecordFamily::Guard && self.missing_guards.contains(&key.id)
+    }
+
+    pub fn covers_guards(&self, scope: &RecordKey) -> bool {
+        scope.family == RecordFamily::Scope && self.fresh.contains(&scope.id)
+    }
+
+    fn forget_guards(&mut self) {
+        for scope in std::mem::take(&mut self.fresh) {
+            self.bytes -= scope.len() + 64;
+        }
+    }
+
+    fn release_history(&mut self) {
+        // Evict only rebuildable metadata. Active scopes, unfinished work
+        // and dependency wakeups survive. A parent can still read a closed
+        // child through the ordinary authoritative record path.
+        self.forget_guards();
+        for id in std::mem::take(&mut self.missing_guards) {
+            self.bytes -= id.len() + 64;
+        }
+        self.records.retain(|_, (record, size)| {
+            if record.final_record {
+                self.bytes -= *size;
+                false
+            } else {
+                true
+            }
+        });
+    }
+
+    // Only the absence of a durable guard is remembered. The expression
+    // itself must still be evaluated against the current inputs on every probe.
+    pub fn note_missing_guard(&mut self, key: &RecordKey, limits: &Limits) {
+        let size = key.id.len().saturating_add(64);
+        if key.family == RecordFamily::Guard
+            && self.records.len() + self.missing_guards.len() < self.budget.records
+            && self.bytes.saturating_add(size) <= limits.max_document_bytes.min(self.budget.bytes)
+            && self.missing_guards.insert(key.id.clone())
+        {
+            self.bytes += size;
+        }
+    }
+
     pub fn defer(&mut self, dependent: &str, producer: &str) {
         if self.waiting.len() < self.budget.waiting && self.waiting.insert(dependent.to_owned()) {
             self.dependents
@@ -79,17 +154,28 @@ impl WorkingSet {
         }
     }
 
-    pub fn scopes(&self) -> Vec<StoredRecord> {
+    pub fn active_scopes(&self) -> BTreeMap<String, StoredRecord> {
         self.records
             .values()
-            .filter(|(r, _)| r.key.family == RecordFamily::Scope)
+            .filter(|(r, _)| r.key.family == RecordFamily::Scope && !r.final_record)
+            .map(|(r, _)| (r.key.id.clone(), r.clone()))
+            .collect()
+    }
+
+    pub fn scopes(&self) -> Vec<StoredRecord> {
+        // The tick ignores terminal scopes. Keep their records addressable
+        // for parents, without cloning their payload on every scheduler pass.
+        self.records
+            .values()
+            .filter(|(r, _)| r.key.family == RecordFamily::Scope && !r.final_record)
             .map(|(r, _)| r.clone())
             .collect()
     }
 
     pub fn retain(&mut self, record: StoredRecord, limits: &Limits) -> bool {
-        if self.records.len() >= self.budget.records && !self.records.contains_key(&record.key) {
-            return false;
+        // Invalidate a miss even if the committed record is too large to cache.
+        if record.key.family == RecordFamily::Guard && self.missing_guards.remove(&record.key.id) {
+            self.bytes -= record.key.id.len() + 64;
         }
         let key = record.key.clone();
         if let Some((_, old_size)) = self.records.remove(&key) {
@@ -102,12 +188,36 @@ impl WorkingSet {
             .len()
             .saturating_add(key.id.len())
             .saturating_add(64);
-        if self.bytes.saturating_add(size) <= limits.max_document_bytes.min(self.budget.bytes) {
+        let ceiling = limits.max_document_bytes.min(self.budget.bytes);
+        if self.bytes.saturating_add(size) > ceiling
+            || self.records.len() + self.missing_guards.len() >= self.budget.records
+        {
+            self.release_history();
+        }
+        if self.records.len() + self.missing_guards.len() < self.budget.records
+            && self.bytes.saturating_add(size) <= ceiling
+        {
             self.bytes += size;
             self.records.insert(key, (record, size));
             true
         } else {
             false
+        }
+    }
+
+    pub fn committed_batch(
+        &mut self,
+        start: i64,
+        end: i64,
+        steps: Vec<Vec<RecordWrite>>,
+        limits: &Limits,
+    ) {
+        if self.sequence != start || start.checked_add(steps.len() as i64) != Some(end) {
+            self.reset(0);
+            return;
+        }
+        for (index, writes) in steps.into_iter().enumerate() {
+            self.committed(start + index as i64 + 1, writes, limits);
         }
     }
 
@@ -141,41 +251,32 @@ impl WorkingSet {
                     self.waiting.remove(&dependent);
                 }
             }
-            let scope = record.key.family == RecordFamily::Scope;
-            if !self.retain(record, limits) && scope {
-                self.scopes_complete = false;
+            let family = record.key.family;
+            let new_scope = family == RecordFamily::Scope
+                && write.expected_revision.is_none()
+                && !record.final_record;
+            let fresh = new_scope.then(|| record.key.id.clone());
+            if family == RecordFamily::Scope
+                && record.final_record
+                && self.fresh.remove(&record.key.id)
+            {
+                self.bytes -= record.key.id.len() + 64;
             }
-        }
-    }
-}
-
-pub(super) fn scheduling_writes(step: &crate::store::Transition) -> Vec<RecordWrite> {
-    step.writes
-        .iter()
-        .filter(|w| {
-            matches!(
-                w.key.family,
-                RecordFamily::Invocation | RecordFamily::Guard | RecordFamily::Scope
-            )
-        })
-        .cloned()
-        .collect()
-}
-
-impl WorkingSet {
-    /// Install a private delta only after its complete physical batch is accepted.
-    pub fn accepted(&mut self, base: i64, end: i64, delta: Vec<Vec<RecordWrite>>, limits: &Limits) {
-        if self.sequence != base
-            || i64::try_from(delta.len())
-                .ok()
-                .and_then(|n| base.checked_add(n))
-                != Some(end)
-        {
-            self.reset(0);
-            return;
-        }
-        for writes in delta {
-            self.committed(self.sequence + 1, writes, limits);
+            if !self.retain(record, limits) {
+                if family == RecordFamily::Scope {
+                    self.scopes_complete = false;
+                } else if family == RecordFamily::Guard {
+                    self.forget_guards();
+                }
+            } else if let Some(id) = fresh {
+                let size = id.len() + 64;
+                if self.bytes.saturating_add(size)
+                    <= self.budget.bytes.min(limits.max_document_bytes)
+                    && self.fresh.insert(id)
+                {
+                    self.bytes += size;
+                }
+            }
         }
     }
 }
@@ -191,33 +292,6 @@ pub(super) fn with<R>(f: impl FnOnce(&mut WorkingSet) -> R) -> Option<R> {
 mod tests {
     use super::*;
     mod bounds;
-
-    #[test]
-    fn promotion_uses_the_whole_accepted_interval_or_discards_all_hints() {
-        let mut set = WorkingSet::default();
-        let limits = Limits::default();
-        set.reset(9);
-        let key = RecordKey {
-            family: RecordFamily::Invocation,
-            id: "i".into(),
-        };
-        let write = |expected_revision| RecordWrite {
-            key: key.clone(),
-            expected_revision,
-            final_record: false,
-            payload: cbor::Value::Null,
-        };
-        let delta = || vec![vec![write(None)], vec![write(Some(1))]];
-        set.accepted(9, 11, delta(), &limits);
-        assert_eq!(set.get(&key).unwrap().revision, 2);
-        assert_eq!(set.sequence, 11);
-        set.accepted(11, 12, delta(), &limits);
-        assert_eq!(set.sequence, 0);
-        assert!(set.get(&key).is_none());
-        set.reset(8);
-        set.accepted(9, 11, delta(), &limits);
-        assert!(set.get(&key).is_none());
-    }
 
     #[test]
     fn successive_commits_wake_only_dependents_and_gap_discards_all_hints() {

@@ -162,7 +162,12 @@ in ordered batches of up to 64 distinct keys. The position's watermark is writte
 after all versions, in the same transaction. Domain write boundaries use
 savepoints inside READ COMMITTED transactions. Selected scheduling, journal,
 and historical reads use REPEATABLE READ READ ONLY transactions without an
-advisory lock.
+advisory lock. A single-statement read of a record, header, clock, inspection
+position or artifact metadata uses PostgreSQL's implicit transaction under
+those same session defaults. Writers explicitly request READ WRITE. Multiple
+statements still use one explicit snapshot. The retained-value query projects
+content only after checking expiry and both byte limits. Positive tombstone
+probes still go through full validation in that snapshot.
 
 `PostgresOptions::statement_cache_capacity` defaults to 256 prepared statements;
 zero disables caching. Single-row lookups use their native prepared query directly.

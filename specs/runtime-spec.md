@@ -629,11 +629,34 @@ An optional trusted processing provider MUST reserve durable capacity for
 the exact run, owner and fence before each worker recovery or execution step.
 This includes parked wakes for replies, approvals and extensions. Read-only
 receipt reconciliation and cancellation-only control MUST NOT reserve or
-settle execution grants. Metered launches require a single pure step per slice. A parked wait holds
-no grant. A successor or resumed run MUST obtain a fresh reservation. The
+settle execution grants. A local execution step MAY group up to the configured
+one to 64 pure decisions within a single physical commit. A host MAY opt
+into splitting that same allowance across up to four commits to expose
+child activation. After each commit the worker MUST check the new run
+sequence and coordinator time. A changed sequence, incomplete working set or
+cancellation MUST end continuation. Committed prefixes survive later failure.
+The decision count and grant deadline MUST NOT restart between commits. With a complete
+sequence-matched working set, the scheduler MAY continue in canonical order
+after opening or closing a child. Local decisions in a newly opened scope
+MAY share the opening commit. A child opening MUST be visible at a separate commit
+before settlement. A root terminal transition MUST remain separate. One
+grant covers that entire batch. Check its monotonic deadline before each
+decision and before publication. Expiry MUST discard the unpublished draft.
+Flush before external effects and control operations. Preserve each logical
+journal decision. After independently persisting a confirmed tool reply,
+a batch of at least three MAY publish reservation release, normalization
+evidence and accepted output together with separate journal entries.
+Uncertain delivery, failure and retry MUST retain individual processing. The default remains one decision. A parked wait holds no grant. A successor or resumed run MUST obtain a fresh reservation. The
 provider owns atomic ownership checks, idempotent accounting and recovery
 of missing or uncertain settlements. Refusal with no grant confirms exhaustion;
 an error stops local progression without asserting exhaustion.
+
+After a confirmed local batch the provider MAY settle the prior grant and
+reserve its successor in one transaction. It MUST validate current ownership,
+fence and remaining capacity and MUST confirm durability before granting work.
+The host owns reconciliation from submission onward. An unknown outcome MUST
+stop the worker without another settlement, implicit refund or retry.
+Recovery and external waits MUST NOT trigger combined accounting.
 
 An authorized cancellation of a parked run MUST acquire the selected run's
 fenced lease or use its retained coordinator lease, and validate durable
@@ -839,6 +862,7 @@ cancel_run(
 ) -> { run_id, status }
 
 inspect_run(run_id) -> RunView
+inspect_outcome(run_id) -> OutcomeView
 inspect_node(run_id, invocation_id) -> NodeView
 inspect_graph(fingerprint) -> GraphView
 read_artifact(artifact_id) -> AuthorizedValue
@@ -855,6 +879,8 @@ admission. The run and root timers also cannot exceed this bound or any stricter
 applicable limit. A retained matching receipt wins over the execution deadline.
 Reconciliation of an uncertain start only reads evidence for the original
 request; missing or expired evidence is not proof that the admission rolled back.
+
+OutcomeView exposes the run header, protection labels, root failure and committed root output manifest. It uses the same run and open-wait authorization as RunView and retries on a changed journal sequence. It provides no artifact access or evidence of absent historical decisions.
 
 RunView exposes active fingerprint, root scope ID, terminal/blocked status and reasons, inputs, outputs, open waits, usage, and extension history. NodeView exposes definition/operation identity, status, guard result, each candidate binding, admitted input hash, attempts, wait, loop iteration, output artifacts, and causes. GraphView exposes scope hierarchy, ports, data and guard dependencies, types, descriptors, library identities, and completion checks.
 

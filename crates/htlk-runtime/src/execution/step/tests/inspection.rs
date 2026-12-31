@@ -26,6 +26,12 @@ async fn a_skipped_producer_and_a_failed_precondition_leave_distinct_consumer_ev
         let run = lease.run_id();
         let view = runtime.inspect_run(&context, run).await.unwrap();
         assert_eq!(view.header.status, RunStatus::Failed);
+        let outcome = runtime.inspect_outcome(&context, run).await.unwrap();
+        assert!(outcome.outputs.is_none());
+        assert_eq!(
+            outcome.failure.unwrap().code(),
+            view.failure.as_ref().unwrap().code()
+        );
         assert!(view.waits.is_empty());
         assert!(view.outputs.is_none());
         let inspect = async |name: &str| {

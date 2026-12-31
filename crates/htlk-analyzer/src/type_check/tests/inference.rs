@@ -166,3 +166,44 @@ fn malformed_regex_and_callable_metadata_cannot_be_inferred_as_values() {
     };
     assert_eq!(analyze(function), Err(ExpressionTypeError::CallableAsValue));
 }
+
+#[test]
+fn exact_literal_admission_never_crosses_limits_or_flags() {
+    let mut cache = LiteralChecks::default();
+    let key = ("abc".to_string(), "i".to_string());
+    let options = crate::RegexOptions::default();
+    cache.validate(&key, options).unwrap();
+    cache.validate(&key, options).unwrap();
+    assert_eq!(cache.entries.len(), 1);
+    assert!(
+        cache
+            .validate(
+                &key,
+                crate::RegexOptions {
+                    max_pattern_bytes: 2,
+                    ..options
+                }
+            )
+            .is_err()
+    );
+    assert!(
+        cache
+            .validate(&("abc".into(), "invalid".into()), options)
+            .is_err()
+    );
+    assert_eq!(cache.entries.len(), 1);
+}
+
+#[test]
+fn repeated_builtin_references_pay_the_original_signature_charge() {
+    let limits = Limits::default();
+    let env = ExpressionTypeEnvironment::default();
+    let mut checker = Checker::new(ExpressionContext::Eval, &env, Default::default(), &limits);
+    let mut charged = 0;
+    for kind in [P::String, P::Boolean, P::Json, P::Json, P::Boolean] {
+        let ty = T::builtin(kind);
+        checker.charge_type(&ty).unwrap();
+        charged += ty.encode(TypeContext::Signature, &limits).unwrap().len();
+        assert_eq!(checker.bytes, charged);
+    }
+}

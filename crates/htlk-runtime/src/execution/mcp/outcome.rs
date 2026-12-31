@@ -131,7 +131,9 @@ impl OutcomeWriter<'_> {
             .store
             .commit_with_artifacts(lease, transition, sequence, Vec::new())
             .await?;
-        crate::execution::working::with(|set| {
+        // These two writes affect only attempt and response. Reuse the
+        // projection only when the receipt immediately follows dispatch.
+        crate::execution::working::install(|set| {
             set.committed(receipt.sequence, Vec::new(), &runtime.config.limits)
         });
         Ok(())

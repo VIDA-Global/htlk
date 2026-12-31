@@ -144,7 +144,7 @@ async fn pure_batches_reject_control_changes_and_stale_or_expired_snapshots_atom
         fingerprint: before.fingerprint,
         root_scope: before.root_scope,
     });
-    for batch in [steps(0), steps(9), terminal, replacement] {
+    for batch in [steps(0), steps(65), terminal, replacement] {
         assert_eq!(submit(batch, seq, 20).await, Err(StoreError::Invalid));
     }
     assert_eq!(

@@ -162,8 +162,22 @@ impl Client {
         self.drive(self.inner.prepare(sql))
     }
 
-    pub(crate) fn prepare_typed(&self, sql: &str, types: &[Type]) -> Result<Statement, Error> {
-        self.drive(self.inner.prepare_typed(sql, types))
+    // Server cursor names are single-use. Send Parse, Bind and Execute in
+    // one exchange, without retaining a statement per cursor.
+    pub(crate) fn query_typed(
+        &self,
+        sql: &str,
+        params: &[(&(dyn ToSql + Sync), Type)],
+    ) -> Result<Vec<Row>, Error> {
+        self.drive(self.inner.query_typed(sql, params))
+    }
+
+    pub(super) fn query_page(
+        &self,
+        statement: &Statement,
+        params: &[&(dyn ToSql + Sync)],
+    ) -> Result<Vec<Row>, Error> {
+        self.drive(self.inner.query(statement, params))
     }
 
     pub(crate) fn query_one<T: ToStatement + ?Sized>(
@@ -180,14 +194,6 @@ impl Client {
         params: &[&(dyn ToSql + Sync)],
     ) -> Result<Option<Row>, Error> {
         self.drive(self.inner.query_opt(sql, params))
-    }
-
-    pub(crate) fn query<T: ToStatement + ?Sized>(
-        &self,
-        sql: &T,
-        params: &[&(dyn ToSql + Sync)],
-    ) -> Result<Vec<Row>, Error> {
-        self.drive(self.inner.query(sql, params))
     }
 
     pub(crate) fn execute<T: ToStatement + ?Sized>(

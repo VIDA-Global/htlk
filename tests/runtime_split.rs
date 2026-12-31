@@ -86,6 +86,8 @@ async fn execution_identity_refuses_rebinding_and_accidental_creation() {
     let data = root.data("data").await;
     let other = root.data("other").await;
     let local = root.local("owner", &data).await;
+    local.verify_registry(&data).unwrap();
+    assert_eq!(local.verify_registry(&other), Err(StoreError::Conflict));
     assert!(matches!(
         ExecutionStore::initialize(&path, Default::default(), &other).await,
         Err(StoreError::Conflict)

@@ -72,6 +72,14 @@ async fn recorded_delivery_and_reverified_argument_jointly_control_retry_and_res
         ])
         .unwrap();
         save(&call, id, response).await;
+        call.response_sequence = Some(
+            runtime
+                .store
+                .run_header(lease.run_id())
+                .await
+                .unwrap()
+                .sequence,
+        );
         let apply = || call.recorded(id, &attempt, McpPolicy::default());
         assert!(apply().await.unwrap());
         let reservation = runtime

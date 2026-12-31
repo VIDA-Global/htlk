@@ -9,7 +9,6 @@ pub(super) struct Tick<'a> {
     pub lease: &'a RunLease,
     pub now: i64,
     pub sequence: i64,
-    pub root: ScopeInstanceId,
     pub pure_batch_steps: usize,
 }
 
@@ -50,7 +49,6 @@ pub(super) async fn tick_observed(
         lease: &lease,
         now: page.now,
         sequence: header.sequence,
-        root: header.root_scope,
         pure_batch_steps,
     };
     let scopes = tick.scopes(cached_sequence, page.scopes).await?;
@@ -140,8 +138,10 @@ impl Tick<'_> {
             .get("children_instantiated")
             .is_some_and(|v| *v == Value::Bool(true))
         {
-            if self.lifecycle_batch(scope).await? {
-                return Ok(true);
+            if self.pure_batch_steps > 1
+                && let Some(changed) = self.batch_from(scope, None).await?
+            {
+                return Ok(changed);
             }
             self.instantiate(scope).await?;
             return Ok(true);
@@ -149,7 +149,7 @@ impl Tick<'_> {
         self.nodes(scope, wake_at).await
     }
 
-    async fn load(
+    pub(super) async fn load(
         &self,
         record: StoredRecord,
         id: ScopeInstanceId,
@@ -158,13 +158,8 @@ impl Tick<'_> {
         let executable = runtime
             .admitted(digest(&record.payload, "origin_executable")?)
             .await?;
-        let definition = executable
-            .document()
-            .fields()
-            .scopes
-            .get(&digest(&record.payload, "definition_digest")?)
-            .ok_or_else(err)?
-            .clone();
+        let definition =
+            ScopeDefinition::pinned(&executable, digest(&record.payload, "definition_digest")?)?;
         let site = use_site(&record.payload)?;
         let context = HostContext::new(
             string(&record.payload, "principal")?,
@@ -179,8 +174,13 @@ impl Tick<'_> {
             context,
             nodes: BTreeMap::new(),
         };
-        scope.nodes =
-            scheduling_invocations(runtime, lease, id, &scope.definition.fields().nodes).await?;
+        // Instantiation inserts every invocation with an absent-key
+        // precondition. An unopened child has no invocation pages to load.
+        if map(&scope.record.payload)?.get("children_instantiated") == Some(&Value::Bool(true)) {
+            scope.nodes =
+                scheduling_invocations(runtime, lease, id, &scope.definition.fields().nodes)
+                    .await?;
+        }
         Ok(scope)
     }
 
@@ -223,16 +223,9 @@ impl Tick<'_> {
             }
         }
         if scope.nodes.values().all(|node| node.final_record) {
-            return self.finish_scope(scope).await;
+            return close_scope(self.runtime, self.lease, scope).await;
         }
         Ok(false)
-    }
-
-    async fn finish_scope(&self, scope: &ScopeState) -> Result<bool, RuntimeError> {
-        if self.lifecycle_batch(scope).await? {
-            return Ok(true);
-        }
-        close_scope(self.runtime, self.lease, scope).await
     }
 
     async fn node(
@@ -267,7 +260,11 @@ impl Tick<'_> {
         let definition = &scope.definition.fields().nodes[index];
         let pending = InvocationCheckpoint::parse(record, &runtime.config.limits)?.is_pending();
         if pure_batch_steps > 1
-            && (pending || matches!(definition.fields().operation, Operation::Eval(_)))
+            && (pending
+                || matches!(
+                    definition.fields().operation,
+                    Operation::Eval(_) | Operation::Scope(_) | Operation::Loop { .. }
+                ))
             && let Some(changed) = self.batch_local(scope, index).await?
         {
             return Ok(changed);
@@ -275,7 +272,15 @@ impl Tick<'_> {
         if pending {
             admit(runtime, lease, scope, definition, record).await
         } else {
-            operate(runtime, lease, scope, definition, record).await
+            operate(
+                runtime,
+                lease,
+                scope,
+                definition,
+                record,
+                (pure_batch_steps >= 3).then_some(self.sequence),
+            )
+            .await
         }
     }
 
@@ -439,7 +444,9 @@ async fn scheduling_invocations(
             let invocation = InvocationId::new(scope, node.id(), &runtime.config.limits)
                 .map_err(RuntimeError::invariant)?;
             let key = key(RecordFamily::Invocation, invocation);
-            if let Some(record) = working::with(|set| set.get(&key)).flatten() {
+            if let Ok(Some(record)) = PURE_DRAFT.try_with(|draft| draft.borrow().record(&key)) {
+                records.insert(node.id().clone(), record);
+            } else if let Some(record) = working::with(|set| set.get(&key)).flatten() {
                 records.insert(node.id().clone(), record);
             } else {
                 cold.insert(key.id, node.id());

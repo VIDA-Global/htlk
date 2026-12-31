@@ -773,18 +773,47 @@ pub(crate) fn compile_regex_for_match(
     // Reserve the configured compiler-size allowance before native work;
     // this deterministic upper-bound charge is independent of caches.
     meter.charge(meter.policy.max_regex_compiled_bytes)?;
-    htlk_analyzer::compile_regex(
-        pattern,
-        flags,
-        htlk_analyzer::RegexOptions {
-            max_pattern_bytes: usize::try_from(meter.policy.max_regex_bytes).unwrap_or(usize::MAX),
-            max_compiled_bytes: compiled_limit,
-        },
-    )
-    .map_err(|e| match e {
+    let options = htlk_analyzer::RegexOptions {
+        max_pattern_bytes: usize::try_from(meter.policy.max_regex_bytes).unwrap_or(usize::MAX),
+        max_compiled_bytes: compiled_limit,
+    };
+    use crate::execution::with_checks;
+    if let Some(regex) = with_checks(|cache| {
+        cache.regex.iter().rev().find_map(|(p, f, bounds, re)| {
+            (p == pattern && f == flags && *bounds == options).then(|| re.clone())
+        })
+    })
+    .flatten()
+    {
+        return Ok(regex);
+    }
+    let regex = htlk_analyzer::compile_regex(pattern, flags, options).map_err(|e| match e {
         htlk_analyzer::RegexError::CompiledLimit => EvaluationError::Limit("regex compiled bytes"),
         _ => EvaluationError::Regex,
-    })
+    })?;
+    if pattern.len() <= 64 * 1024 && compiled_limit <= 16 * 1024 * 1024 {
+        with_checks(|cache| {
+            // Keep the previous single-entry ceilings across all matchers.
+            // Hitting a matcher never avoids the admission charges above.
+            let mut size = compiled_limit;
+            let mut text = pattern.len();
+            for (p, _, bounds, _) in &cache.regex {
+                size += bounds.max_compiled_bytes;
+                text += p.len();
+            }
+            while cache.regex.len() >= 16 || size > 16 * 1024 * 1024 || text > 64 * 1024 {
+                let Some((p, _, bounds, _)) = cache.regex.pop_front() else {
+                    break;
+                };
+                size -= bounds.max_compiled_bytes;
+                text -= p.len();
+            }
+            cache
+                .regex
+                .push_back((pattern.to_owned(), flags.to_owned(), options, regex.clone()));
+        });
+    }
+    Ok(regex)
 }
 
 fn outcome(

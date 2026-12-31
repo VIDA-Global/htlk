@@ -91,14 +91,6 @@ impl Runtime {
         self.decode_document(fingerprint, bytes)
     }
 
-    pub(crate) async fn source_document(
-        &self,
-        fingerprint: Digest,
-    ) -> Result<(Vec<u8>, CanonicalDocument), RuntimeError> {
-        let bytes = self.store.graph_bytes(fingerprint).await?;
-        self.decode_document(fingerprint, bytes)
-    }
-
     fn decode_document(
         &self,
         fingerprint: Digest,
@@ -112,6 +104,26 @@ impl Runtime {
         let document = CanonicalDocument::decode(envelope.payload(), &self.config.limits)
             .map_err(RuntimeError::corrupt)?;
         Ok((bytes, document))
+    }
+
+    pub(crate) async fn source_document(
+        &self,
+        fingerprint: Digest,
+    ) -> Result<std::sync::Arc<CanonicalDocument>, RuntimeError> {
+        #[cfg(feature = "postgres")]
+        if let Some(doc) = self
+            .store
+            .documents
+            .current_canonical(&self.store, fingerprint, &self.config.limits)
+            .await?
+        {
+            return Ok(doc);
+        }
+        let bytes = self.store.graph_bytes(fingerprint).await?;
+        self.store
+            .documents
+            .canonical(fingerprint, bytes, &self.config.limits)
+            .map_err(RuntimeError::corrupt)
     }
 }
 

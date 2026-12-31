@@ -1,6 +1,8 @@
 //! Native PostgreSQL execution, lifecycle, and bounded cursor handling.
 
+mod checkpoints;
 mod client;
+pub(super) mod recovery;
 mod schema;
 mod sql;
 mod values;
@@ -30,7 +32,7 @@ struct Layout {
 
 const COMBINED: Layout = Layout {
     application: "htlk.runtime.postgres",
-    version: 7,
+    version: 8,
     sql: include_str!("../../store_postgres.sql"),
 };
 const MANAGEMENT: Layout = Layout {
@@ -277,6 +279,13 @@ impl From<PostgresStore> for Store {
     }
 }
 
+pub(crate) struct PureRow<'a> {
+    pub actor: &'a [u8],
+    pub causation: &'a [u8],
+    pub command: &'a [u8],
+    pub payload: &'a [u8],
+}
+
 pub(crate) struct Database {
     client: RefCell<Client>,
     settings: PostgresConfig,
@@ -286,10 +295,20 @@ pub(crate) struct Database {
     statements_issued: Cell<u64>,
     started: Cell<Option<Instant>>,
     broken: Cell<bool>,
+    read_only: Cell<bool>,
+    point_read: Cell<Option<u64>>,
     cursor_failed: Cell<bool>,
     statements: RefCell<BTreeMap<String, postgres::Statement>>,
+    projections: RefCell<BTreeMap<String, String>>,
     maximum_field_bytes: i64,
     pub(crate) projection: RefCell<crate::store::ProjectionBatch>,
+}
+
+type RetainedValue = (bool, Option<i64>, Option<Vec<u8>>);
+
+pub(super) struct ArtifactEvidence {
+    pub value: Option<Vec<u8>>,
+    pub invocation: Option<Vec<u8>>,
 }
 
 impl Database {
@@ -300,6 +319,9 @@ impl Database {
         layout: &Layout,
     ) -> store_db::Result<Self> {
         let client = schema::open(&settings, initialize, layout)?;
+        // Point reads use PostgreSQL's implicit one-statement transaction.
+        // Keep the same isolation and server-enforced read-only guarantees.
+        client.batch_execute("SET default_transaction_read_only = on; SET default_transaction_isolation = 'repeatable read'").map_err(pg_error)?;
         Ok(Self {
             client: RefCell::new(client),
             settings,
@@ -309,8 +331,11 @@ impl Database {
             statements_issued: Cell::new(0),
             started: Cell::new(None),
             broken: Cell::new(false),
+            read_only: Cell::new(false),
+            point_read: Cell::new(None),
             cursor_failed: Cell::new(false),
             statements: RefCell::new(BTreeMap::new()),
+            projections: RefCell::default(),
             maximum_field_bytes,
             projection: Default::default(),
         })
@@ -325,10 +350,19 @@ impl Database {
             .borrow()
             .set_deadline(Some(Instant::now() + self.settings.operation_timeout));
         self.cursor_failed.set(false);
+        self.read_only.set(matches!(
+            mode,
+            OperationMode::Read | OperationMode::PointRead
+        ));
+        self.point_read.set(None);
         let result = match mode {
+            OperationMode::PointRead => {
+                self.point_read.set(Some(self.statements_issued.get()));
+                Ok(())
+            },
             OperationMode::Read => self.batch("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"),
-            OperationMode::Exclusive => self.batch("BEGIN ISOLATION LEVEL READ COMMITTED; SELECT pg_advisory_xact_lock(hashtextextended(current_database() || ':' || current_schema(), 1213484107))"),
-            OperationMode::Run(run) => self.batch("BEGIN ISOLATION LEVEL READ COMMITTED; SELECT pg_advisory_xact_lock_shared(hashtextextended(current_database() || ':' || current_schema(), 1213484107))").and_then(|()| {
+            OperationMode::Exclusive => self.batch("BEGIN ISOLATION LEVEL READ COMMITTED READ WRITE; SELECT pg_advisory_xact_lock(hashtextextended(current_database() || ':' || current_schema(), 1213484107))"),
+            OperationMode::Run(run) => self.batch("BEGIN ISOLATION LEVEL READ COMMITTED READ WRITE; SELECT pg_advisory_xact_lock_shared(hashtextextended(current_database() || ':' || current_schema(), 1213484107))").and_then(|()| {
                  // The two-int advisory lock space is distinct from the bigint
                  // schema gate. Hash collisions only serialize unrelated runs.
                  // A receipt-only retry must not generate WAL by locking a row.
@@ -346,12 +380,22 @@ impl Database {
     }
 
     pub(crate) fn finish(&self, success: bool) -> store_db::Result<()> {
+        if let Some(before) = self.point_read.take() {
+            self.started.set(None);
+            if success && self.statements_issued.get() != before.wrapping_add(1) {
+                return Err(Error::Invalid);
+            }
+            return Ok(());
+        }
         if success && self.cursor_failed.get() {
             let _ = self.client.borrow_mut().batch_execute("ROLLBACK");
             self.started.set(None);
             return Err(Error::Database);
         }
-        let result = if success {
+        // A read-only transaction never publishes state. Roll it back and
+        // wait for the server response. Only writers need the extra protocol
+        // fence before COMMIT to attribute late warnings correctly.
+        let result = if success && !self.read_only.get() {
             self.client.borrow().commit()
         } else {
             self.client.borrow().batch_execute("ROLLBACK")
@@ -386,6 +430,9 @@ impl Database {
     }
 
     pub(crate) fn batch(&self, sql: &str) -> store_db::Result<()> {
+        if self.point_read.get().is_some() {
+            return Err(Error::Invalid);
+        }
         self.deadline()?;
         self.client
             .borrow_mut()
@@ -394,6 +441,9 @@ impl Database {
     }
 
     pub(crate) fn execute(&self, sql: &str, values: Vec<Value>) -> store_db::Result<usize> {
+        if self.point_read.get().is_some() {
+            return Err(Error::Invalid);
+        }
         self.deadline()?;
         self.statements_issued
             .set(self.statements_issued.get().wrapping_add(1));
@@ -427,6 +477,234 @@ impl Database {
         }
     }
 
+    // Project the common successful case together. Parameters come from
+    // canonical metadata, never from the derived producer index. All key
+    // comparisons include the preimage. The caller checks the returned CBOR.
+    pub(super) fn artifact_evidence(
+        &self,
+        run: &str,
+        metadata: &crate::artifact::ArtifactMetadata,
+        slot: (&str, String, i64, &str),
+        recovery: bool,
+    ) -> store_db::Result<Option<ArtifactEvidence>> {
+        const SQL: &str = "SELECT CASE WHEN $10 THEN htlk_field(b.value_bytes,$11) END,
+                  htlk_field(i.payload,$11)
+            FROM value_blobs b
+            LEFT JOIN records i ON $4='node_output' AND i.family='invocation'
+                 AND i.run_key=sha256($1::bytea) AND i.run_id=$1
+                 AND i.record_key=sha256($5::bytea) AND i.record_id=$5 AND i.final=1
+            WHERE b.blob_digest=$2 AND EXISTS (SELECT FROM graphs WHERE fingerprint=$3)
+              AND ($4='run_input' OR i.payload IS NOT NULL)
+              AND NOT EXISTS (SELECT FROM unnest($9::bytea[]) w(id)
+                WHERE (SELECT true FROM records a WHERE a.family='artifact'
+                  AND a.record_key=sha256(w.id) AND a.record_id=w.id AND a.final=1 LIMIT 1) IS NOT TRUE)
+              AND (NOT $10 OR (
+                NOT EXISTS (SELECT FROM records t WHERE t.family='tombstone'
+                    AND t.record_key=sha256(htlk_utf8($8)) AND t.record_id=htlk_utf8($8))
+                AND EXISTS (SELECT FROM artifact_producers p WHERE p.artifact_id=$8
+                    AND p.run_id=$1 AND p.producer_kind=$4 AND p.producer_id=$5
+                    AND p.extension_number=$6 AND p.port=$7)))";
+        let (kind, producer, extension, port) = slot;
+        let parents: Vec<_> = metadata
+            .input_artifact_ids()
+            .iter()
+            .map(|p| p.to_string().into_bytes())
+            .collect();
+        self.deadline()?;
+        let mut client = self.client.borrow_mut();
+        let statement = self.prepare(&mut client, SQL)?;
+        self.statements_issued
+            .set(self.statements_issued.get().wrapping_add(1));
+        let Some(row) = client
+            .query_opt(
+                &statement,
+                &[
+                    &run.as_bytes(),
+                    &metadata.storage_reference().to_string(),
+                    &metadata.validation_profile().to_string(),
+                    &kind,
+                    &producer.as_bytes(),
+                    &extension,
+                    &port.as_bytes(),
+                    &metadata.artifact_id().to_string(),
+                    &parents,
+                    &recovery,
+                    &self.maximum_field_bytes,
+                ],
+            )
+            .map_err(pg_error)?
+        else {
+            return Ok(None);
+        };
+        Ok(Some(ArtifactEvidence {
+            value: row.try_get(0).map_err(pg_error)?,
+            invocation: row.try_get(1).map_err(pg_error)?,
+        }))
+    }
+
+    // Gate the lookup on a live, valid namespace and clock. A left join
+    // distinguishes a missing historical record from an invalid pin. Never
+    // fetch a value blob. The caller decodes the original canonical payload.
+    pub(super) fn pinned_record(
+        &self,
+        namespace: &str,
+        position: i64,
+        run: &str,
+        key: &RecordKey,
+    ) -> store_db::Result<(i64, i64, bool, Vec<u8>)> {
+        const SQL: &str = "WITH pin AS MATERIALIZED (
+            SELECT htlk_field(i.namespace,$6::bigint) AS ns, c.position AS latest
+            FROM runtime_identity i CROSS JOIN inspection_clock c
+            WHERE i.singleton=1 AND c.singleton=1
+        ) SELECT pin.ns,pin.latest,r.record_number,r.revision,r.final,htlk_field(r.payload,$6)
+        FROM pin LEFT JOIN LATERAL (
+            SELECT k.record_number,v.revision,v.final,p.payload
+            FROM inspection_record_keys k JOIN inspection_changes v USING(record_number)
+            LEFT JOIN checkpoint_payloads p USING(payload_digest)
+            WHERE pin.ns=$1 AND $2::bigint BETWEEN 0 AND pin.latest
+                AND k.run_key=sha256($3::bytea) AND k.run_id=$3 AND k.family=$4
+                AND k.record_key=sha256($5::bytea) AND k.record_id=$5 AND v.position<=$2
+            ORDER BY v.position DESC LIMIT 1
+        ) r ON true";
+        self.deadline()?;
+        self.statements_issued
+            .set(self.statements_issued.get().wrapping_add(1));
+        let mut client = self.client.borrow_mut();
+        let statement = self.prepare(&mut client, SQL)?;
+        let row = client
+            .query_opt(
+                &statement,
+                &[
+                    &namespace,
+                    &position,
+                    &run.as_bytes(),
+                    &key.family.as_str(),
+                    &key.id.as_bytes(),
+                    &self.maximum_field_bytes,
+                ],
+            )
+            .map_err(pg_error)?
+            .ok_or(Error::Missing)?;
+        let ns: &str = row.try_get(0).map_err(pg_error)?;
+        let latest: i64 = row.try_get(1).map_err(pg_error)?;
+        if ns.len() != 32 || !ns.bytes().all(|b| b.is_ascii_hexdigit()) || latest < 0 {
+            return Err(Error::Corrupt);
+        }
+        if ns != namespace || position < 0 || position > latest {
+            return Err(Error::Invalid);
+        }
+        let number = row
+            .try_get::<_, Option<i64>>(2)
+            .map_err(pg_error)?
+            .ok_or(Error::Missing)?;
+        let closed: i64 = row.try_get(4).map_err(pg_error)?;
+        if !matches!(closed, 0 | 1) {
+            return Err(Error::Corrupt);
+        }
+        Ok((
+            number,
+            row.try_get(3).map_err(pg_error)?,
+            closed == 1,
+            row.try_get(5).map_err(pg_error)?,
+        ))
+    }
+
+    /// A single snapshot projects bytes only for live values within both
+    /// ceilings. A tombstone still needs full validation by the caller.
+    pub(crate) fn retained_value(
+        &self,
+        id: &str,
+        digest: &str,
+        cap: usize,
+    ) -> store_db::Result<RetainedValue> {
+        const SQL: &str = "SELECT expired, octet_length(b.value_bytes)::bigint,
+            CASE WHEN NOT expired AND octet_length(b.value_bytes) <= $3::bigint
+                 THEN b.value_bytes END
+            FROM (SELECT EXISTS (SELECT 1 FROM records WHERE family='tombstone'
+                AND record_key=sha256($1::bytea) AND record_id=$1) AS expired) t
+            LEFT JOIN value_blobs b ON b.blob_digest=$2";
+        self.deadline()?;
+        let cap = i64::try_from(cap)
+            .map_err(|_| Error::Invalid)?
+            .min(self.maximum_field_bytes);
+        let mut client = self.client.borrow_mut();
+        let statement = self.prepare(&mut client, SQL)?;
+        self.statements_issued
+            .set(self.statements_issued.get().wrapping_add(1));
+        let row = client
+            .query_one(&statement, &[&id.as_bytes(), &digest, &cap])
+            .map_err(pg_error)?;
+        Ok((
+            row.try_get(0).map_err(pg_error)?,
+            row.try_get(1).map_err(pg_error)?,
+            row.try_get(2).map_err(pg_error)?,
+        ))
+    }
+
+    /// All run writers hold the same transactional fence. A positive probe
+    /// falls back to exact, ordered receipt and request-digest validation.
+    pub(crate) fn has_receipts(&self, run: &str, commands: &[&[u8]]) -> store_db::Result<bool> {
+        const PROBE: &str = "SELECT EXISTS (
+          SELECT 1 FROM unnest($2::bytea[]) AS w(id)
+          WHERE (SELECT true FROM commands c WHERE c.run_key=sha256($1::bytea)
+              AND c.run_id=$1 AND c.command_key=sha256(w.id) AND c.command_id=w.id LIMIT 1)
+             OR (SELECT true FROM journal j WHERE j.pure_receipt=1 AND j.run_key=sha256($1)
+              AND j.run_id=$1 AND sha256(j.command_id)=sha256(w.id) AND j.command_id=w.id LIMIT 1)
+        )";
+        self.deadline()?;
+        let mut client = self.client.borrow_mut();
+        let statement = self.prepare(&mut client, PROBE)?;
+        self.statements_issued
+            .set(self.statements_issued.get().wrapping_add(1));
+        let row = client
+            .query_one(&statement, &[&run.as_bytes(), &commands])
+            .map_err(pg_error)?;
+        row.try_get(0).map_err(pg_error)
+    }
+
+    pub(crate) fn insert_pure_journal(
+        &self,
+        run: &str,
+        before: i64,
+        now: i64,
+        rows: &[PureRow<'_>],
+    ) -> store_db::Result<()> {
+        const SQL: &str = "
+          INSERT INTO journal(run_id,sequence,event_type,record_version,actor,timestamp_ms,causation,command_id,payload,pure_receipt)
+          SELECT $1, $2::bigint + ordinal, 'records_committed','0.1',actor,$3,causation,command_id,payload,1
+          FROM unnest($4::bytea[], $5::bytea[], $6::bytea[], $7::bytea[]) WITH ORDINALITY
+             AS events(actor,causation,command_id,payload,ordinal) ORDER BY ordinal";
+        let actors: Vec<_> = rows.iter().map(|r| r.actor).collect();
+        let causes: Vec<_> = rows.iter().map(|r| r.causation).collect();
+        let commands: Vec<_> = rows.iter().map(|r| r.command).collect();
+        let payloads: Vec<_> = rows.iter().map(|r| r.payload).collect();
+        self.deadline()?;
+        let mut client = self.client.borrow_mut();
+        let statement = self.prepare(&mut client, SQL)?;
+        self.statements_issued
+            .set(self.statements_issued.get().wrapping_add(1));
+        let n = client
+            .execute(
+                &statement,
+                &[
+                    &run.as_bytes(),
+                    &before,
+                    &now,
+                    &actors,
+                    &causes,
+                    &commands,
+                    &payloads,
+                ],
+            )
+            .map_err(pg_error)?;
+        if n != rows.len() as u64 {
+            return Err(Error::Database);
+        }
+        self.affected_rows
+            .set(self.affected_rows.get().saturating_add(n));
+        Ok(())
+    }
+
     pub(crate) fn affected_rows(&self) -> u64 {
         self.affected_rows.get()
     }
@@ -445,6 +723,8 @@ impl Database {
     ) -> store_db::Result<()> {
         // Keep one statement shape and bound each server request. Both inserts
         // assign ordinals in the order of the original deduplicated keys.
+        // OFFSET 0 keeps the lateral lookups parameterized by the bounded
+        // wanted list even after PostgreSQL switches to a generic plan.
         const CHUNK: usize = 64;
         const SQL: &str = "
             WITH wanted AS MATERIALIZED (
@@ -452,8 +732,12 @@ impl Database {
                 FROM unnest($3::text[], $4::bytea[]) WITH ORDINALITY AS w(family, record_id, ordinal)
             ), existing AS MATERIALIZED (
                 SELECT w.ordinal, k.record_number FROM wanted w
-                JOIN inspection_record_keys k ON k.run_key = sha256($1::bytea) AND k.run_id = $1
-                    AND k.family = w.family AND k.record_key = w.record_key AND k.record_id = w.record_id
+                CROSS JOIN LATERAL (
+                    SELECT record_number FROM inspection_record_keys
+                    WHERE run_key = sha256($1::bytea) AND run_id = $1
+                        AND family = w.family AND record_key = w.record_key AND record_id = w.record_id
+                    OFFSET 0
+                ) k
             ), added AS (
                 INSERT INTO inspection_record_keys(run_id, family, record_id, created_position)
                 SELECT $1, w.family, w.record_id, $2 FROM wanted w
@@ -469,8 +753,12 @@ impl Database {
             INSERT INTO inspection_changes(record_number, position, run_number, sequence, revision, final, payload_digest)
             SELECT r.record_number, $2, $5, $6, h.revision, h.final, h.payload_digest
             FROM wanted w JOIN resolved r USING (ordinal)
-            JOIN record_heads h ON h.run_key = sha256($1::bytea) AND h.run_id = $1
-                AND h.family = w.family AND h.record_key = w.record_key AND h.record_id = w.record_id
+            CROSS JOIN LATERAL (
+                SELECT revision, final, payload_digest FROM record_heads
+                WHERE run_key = sha256($1::bytea) AND run_id = $1
+                    AND family = w.family AND record_key = w.record_key AND record_id = w.record_id
+                OFFSET 0
+            ) h
             ORDER BY w.ordinal";
         for chunk in keys.chunks(CHUNK) {
             self.deadline()?;
@@ -522,11 +810,34 @@ impl Database {
         Ok(statement)
     }
 
+    // Translation depends only on the store's closed SQL vocabulary and this
+    // connection's immutable field bound. No parameters or rows are retained.
+    fn projection_sql(&self, sql: &str) -> store_db::Result<String> {
+        let capacity = self.settings.options.statement_cache_capacity.min(128);
+        if let Some(translated) = self.projections.borrow().get(sql) {
+            return Ok(translated.clone());
+        }
+        let translated = bounded_projection(&dialect(sql)?, self.maximum_field_bytes)?;
+        if capacity != 0 && sql.len() <= 4096 && translated.len() <= 8192 {
+            let mut projections = self.projections.borrow_mut();
+            if projections.len() >= capacity {
+                projections.clear();
+            }
+            projections.insert(sql.to_owned(), translated.clone());
+        }
+        Ok(translated)
+    }
+
     pub(crate) fn query_one(&self, sql: &str, values: Vec<Value>) -> store_db::Result<Vec<Value>> {
         self.deadline()?;
+        if let Some(before) = self.point_read.get()
+            && (before != self.statements_issued.get() || !sql.starts_with("SELECT "))
+        {
+            return Err(Error::Invalid);
+        }
         self.statements_issued
             .set(self.statements_issued.get().wrapping_add(1));
-        let sql = bounded_projection(&dialect(sql)?, self.maximum_field_bytes)?;
+        let sql = self.projection_sql(sql)?;
         let mut client = self.client.borrow_mut();
         let statement = self.prepare(&mut client, &sql)?;
         let params = parameters(statement.params(), values)?;
@@ -539,22 +850,25 @@ impl Database {
     }
 
     pub(crate) fn rows(&self, sql: &str, values: Vec<Value>) -> store_db::Result<Cursor<'_>> {
+        if self.point_read.get().is_some() {
+            return Err(Error::Invalid);
+        }
         self.deadline()?;
-        let sql = bounded_projection(&dialect(sql)?, self.maximum_field_bytes)?;
+        let sql = self.projection_sql(sql)?;
         let next = self.cursor.get().checked_add(1).ok_or(Error::Invalid)?;
         self.cursor.set(next);
         let name = format!("htlk_cursor_{next}");
         let mut client = self.client.borrow_mut();
         let query = self.prepare(&mut client, &sql)?;
-        let statement = client
-            .prepare_typed(
-                &format!("DECLARE {name} NO SCROLL CURSOR FOR {sql}"),
-                query.params(),
-            )
+        let params = parameters(query.params(), values)?;
+        let refs: Vec<_> = params
+            .iter()
+            .map(|v| &**v)
+            .zip(query.params().iter().cloned())
+            .collect();
+        client
+            .query_typed(&format!("DECLARE {name} NO SCROLL CURSOR FOR {sql}"), &refs)
             .map_err(pg_error)?;
-        let params = parameters(statement.params(), values)?;
-        let refs: Vec<&(dyn ToSql + Sync)> = params.iter().map(|v| &**v).collect();
-        client.execute(&statement, &refs).map_err(pg_error)?;
         Ok(Cursor {
             db: self,
             name,
@@ -573,7 +887,7 @@ pub(crate) struct Cursor<'a> {
 
 impl Cursor<'_> {
     pub(crate) fn next(&mut self) -> store_db::Result<Option<Vec<Value>>> {
-        if self.done {
+        if self.done && self.buffered.is_empty() {
             return Ok(None);
         }
         self.db.deadline()?;
@@ -582,7 +896,7 @@ impl Cursor<'_> {
                 self.db
                     .client
                     .borrow_mut()
-                    .query(
+                    .query_typed(
                         &format!(
                             "FETCH FORWARD {} FROM {}",
                             self.db.settings.options.fetch_rows, self.name
@@ -591,6 +905,8 @@ impl Cursor<'_> {
                     )
                     .map_err(pg_error)?,
             );
+            // A short forward fetch has reached the end of this cursor.
+            self.done = self.buffered.len() < self.db.settings.options.fetch_rows;
         }
         let Some(row) = self.buffered.pop_front() else {
             self.done = true;

@@ -1,7 +1,7 @@
 //! Narrow authorized artifact-read capability, independent of execution services.
 use crate::{
     Authorization, HostContext, RuntimeError, RuntimePolicy,
-    artifact::{ArtifactMetadata, AuthorizedValue},
+    artifact::{AuthorizedValue, PreparedArtifact},
     failure::FailureCode,
     identity::ArtifactId,
     store::{SqliteStore, StoreError},
@@ -16,23 +16,27 @@ pub(crate) struct ArtifactReader {
 }
 
 impl ArtifactReader {
-    pub(crate) fn new(store: SqliteStore, policy: Arc<dyn RuntimePolicy>, limits: Limits) -> Self {
-        Self { store, policy, limits }
-    }
-
-    pub(crate) fn limits(&self) -> &Limits {
-        &self.limits
-    }
-
-    pub(crate) fn authorize(
+    /// Calculation workers alone can see a proposed predecessor. Apply the
+    /// same authorization, metadata limits and value verification as a read.
+    /// No public store lookup can see this value before the fenced commit.
+    pub(crate) fn proposed(
         &self,
         context: &HostContext,
-        metadata: &ArtifactMetadata,
-    ) -> Result<(), RuntimeError> {
+        artifact: &PreparedArtifact,
+    ) -> Result<AuthorizedValue, RuntimeError> {
+        let metadata = artifact.metadata();
         self.policy
             .authorize(context, Authorization::ReadArtifact { metadata })?;
         metadata.to_value(&self.limits)?;
-        Ok(())
+        let value = metadata.verify_value(artifact.bytes(), &self.limits)?;
+        Ok(AuthorizedValue {
+            metadata: metadata.clone(),
+            value,
+        })
+    }
+
+    pub(crate) fn new(store: SqliteStore, policy: Arc<dyn RuntimePolicy>, limits: Limits) -> Self {
+        Self { store, policy, limits }
     }
 
     pub(crate) async fn read(
@@ -47,7 +51,9 @@ impl ArtifactReader {
                 error.into()
             }
         })?;
-        self.authorize(context, &metadata)?;
+        self.policy
+            .authorize(context, Authorization::ReadArtifact { metadata: &metadata })?;
+        metadata.to_value(&self.limits)?;
         let bytes = self
             .store
             .artifact_bytes(id, metadata.storage_reference())

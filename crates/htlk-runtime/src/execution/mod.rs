@@ -21,8 +21,8 @@ mod recovery;
 pub use processing::{ProcessingBudget, ProcessingGrant};
 mod retry;
 pub use inspection::{
-    AttemptView, DecisionView, GraphView, HistoryEntry, HistoryPage, NodeView, RunView, ScopeView,
-    WaitView,
+    AttemptView, DecisionView, GraphView, HistoryEntry, HistoryPage, NodeView, OutcomeView,
+    RunView, ScopeView, WaitView,
 };
 mod waits;
 mod working;
@@ -46,6 +46,31 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
+pub(crate) use step::with_checks;
+
+/// Best-effort hints to a trusted host after a durable execution commit.
+/// Hosts must read current state with normal authorization and tolerate lost,
+/// repeated or stale hints, including after recovery or changes of ownership.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ExecutionBoundary {
+    /// A wait may now be available for inspection.
+    InputWait(RunId),
+    /// A terminal outcome may now be available for export.
+    Terminal(RunId),
+}
+
+impl Runtime {
+    /// Attach a bounded, nonblocking wake-up channel. Never used for scheduling,
+    /// delivery guarantees, or as a substitute for journal or export evidence.
+    #[must_use]
+    pub fn with_execution_boundaries(
+        mut self,
+        sender: tokio::sync::mpsc::Sender<ExecutionBoundary>,
+    ) -> Self {
+        self.boundaries = Some(sender);
+        self
+    }
+}
 
 /// Host-selected coordination scope, independent of graph authorization.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -57,6 +82,8 @@ pub enum ExecutionScope {
     /// Admission, inspection and host-command notifications never attach a run.
     Attached,
 }
+
+pub(crate) const MAX_PURE_STEPS: usize = 64;
 
 /// Finite worker, mailbox, ownership and polling settings.
 #[derive(Clone, Debug)]
@@ -77,7 +104,8 @@ pub struct ExecutionConfig {
     pub poll_interval: Duration,
     /// Maximum ready local decisions committed together within a scope.
     /// Includes sibling guards, admission, skips and pure eval completion.
-    /// One preserves independently pinnable transitions; two through eight opt in.
+    /// One preserves independently pinnable transitions; two through 64 opt in.
+    /// With processing accounting, one grant covers one bounded local batch.
     pub pure_batch_steps: usize,
 }
 
@@ -149,7 +177,7 @@ impl ExecutionConfig {
             && Instant::now()
                 .checked_add(self.poll_interval.max(options.reconciliation_interval))
                 .is_some()
-            && (1..=8).contains(&self.pure_batch_steps)
+            && (1..=MAX_PURE_STEPS).contains(&self.pure_batch_steps)
     }
 }
 
@@ -173,10 +201,7 @@ impl ExecutionEngine {
         config: ExecutionConfig,
         options: ExecutionOptions,
     ) -> Result<Self, RuntimeError> {
-        if System::try_current().is_none()
-            || !config.valid(&options)
-            || (runtime.processing.is_some() && config.pure_batch_steps != 1)
-        {
+        if System::try_current().is_none() || !config.valid(&options) {
             return Err(RuntimeError::failure(FailureCode::Profile));
         }
         // Reserve routing before starting any workers. Concurrent launches must
@@ -286,16 +311,14 @@ impl Handler<Work> for Worker {
             return MessageResult((Ok(step::Progress::Blocked), None));
         }
         let cell = std::cell::RefCell::new(msg.working);
-        let mut run = std::pin::pin!(working::WORKING.scope(
-            cell,
-            processing::drive(
-                msg.runtime,
-                msg.lease,
-                msg.recovering,
-                msg.pure_batch_steps,
-                msg.stop,
-            ),
+        let work = Box::pin(processing::drive(
+            msg.runtime,
+            msg.lease,
+            msg.recovering,
+            msg.pure_batch_steps,
+            msg.stop,
         ));
+        let mut run = std::pin::pin!(working::WORKING.scope(cell, work));
         let result = System::new().block_on(run.as_mut());
         let cache = run
             .as_mut()
@@ -446,6 +469,7 @@ struct Coordinator {
     deadlines: Option<DeadlineObservation>,
     deadline_wake: Option<(Instant, SpawnHandle)>,
     deadline_hint: Option<i64>,
+    verified_inputs: recovery::VerifiedInputs,
     working: working::Slot,
     _lifetime: tokio::sync::watch::Sender<()>,
 }

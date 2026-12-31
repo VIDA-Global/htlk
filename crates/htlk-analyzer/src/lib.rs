@@ -21,7 +21,7 @@ mod structure;
 mod support;
 mod type_check;
 
-pub use analyzed::{AnalyzedDocument, DocumentAnalysisError, analyze_document};
+pub use analyzed::{AnalysisSession, AnalyzedDocument, DocumentAnalysisError, analyze_document};
 pub use context::check_expression_context;
 pub use context::check_function_signature;
 pub use context::check_prompt_template;

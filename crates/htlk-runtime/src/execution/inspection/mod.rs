@@ -78,6 +78,20 @@ pub struct WaitView {
     pub state: String,
 }
 
+/// Authorized root outcome at a single journal sequence. This exposes
+/// neither decision history nor permission to fetch any artifact.
+#[derive(Clone, Debug)]
+pub struct OutcomeView {
+    /// Identity, sequence, ownership and execution status.
+    pub header: RunHeader,
+    /// Conservative protection of the complete run.
+    pub labels: SecurityLabels,
+    /// The committed root outputs of a successful execution only.
+    pub outputs: Option<Value>,
+    /// The root failure as recorded by the engine.
+    pub failure: Option<RuntimeFailure>,
+}
+
 /// Durable run observation with derived blocked status.
 #[derive(Clone, Debug)]
 pub struct RunView {

@@ -571,7 +571,7 @@ impl Recovery<'_> {
         let scope = ScopeState {
             site: use_site(&scope.payload)?,
             record: scope.clone(),
-            definition: scope_definition.clone(),
+            definition: scope_definition.clone().into(),
             executable: executable.clone(),
             id: scope_id,
             context: self.execution_context.clone(),

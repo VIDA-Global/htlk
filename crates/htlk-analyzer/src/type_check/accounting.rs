@@ -3,6 +3,7 @@ use super::*;
 use crate::record_accounting::RecordAccounting;
 
 struct Storage<'a> {
+    sizes: SignatureSizes,
     size: usize,
     limits: &'a Limits,
 }
@@ -10,6 +11,7 @@ struct Storage<'a> {
 impl ExpressionAnalysis {
     pub(crate) fn stored_size(&self, limits: &Limits) -> Result<usize, ExpressionTypeError> {
         let mut storage = Storage {
+            sizes: Default::default(),
             size: size_of::<Self>(),
             limits,
         };
@@ -55,7 +57,8 @@ impl Storage<'_> {
     }
 
     fn ty(&mut self, ty: &T) -> Result<(), ExpressionTypeError> {
-        self.add(ty.encode(TypeContext::Signature, self.limits)?.len())
+        let size = self.sizes.measure(ty, self.limits)?;
+        self.add(size)
     }
 
     fn node(&mut self, node: &ExpressionNodeType) -> Result<(), ExpressionTypeError> {

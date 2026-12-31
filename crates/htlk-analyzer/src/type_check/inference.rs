@@ -127,8 +127,12 @@ impl Checker<'_> {
         self.account(pattern.len().saturating_add(size_of::<(String, String)>()))?;
         let key = (pattern.to_owned(), flags.to_owned());
         if !self.regex_literals.contains(&key) {
-            crate::validate_regex(pattern, flags, self.regex)
-                .map_err(ExpressionTypeError::Regex)?;
+            if let Some(cache) = self.literals.as_deref_mut() {
+                cache.validate(&key, self.regex)?;
+            } else {
+                crate::validate_regex(pattern, flags, self.regex)
+                    .map_err(ExpressionTypeError::Regex)?;
+            }
             self.regex_literals.insert(key);
         }
 

@@ -88,19 +88,44 @@ impl SqliteStore {
             .map_err(StoreError::from_worker)
     }
 
+    /// Only for an already decoded immutable document. Missing and altered
+    /// envelopes must take the ordinary bounded read and validation path.
+    #[cfg(feature = "postgres")]
+    pub(crate) async fn envelope_matches(
+        &self,
+        fingerprint: Digest,
+        digest: Digest,
+        length: usize,
+    ) -> Result<bool, StoreError> {
+        if !self.connection.postgres || length > self.config.limits.max_document_bytes {
+            return Ok(false);
+        }
+        let size = i64::try_from(length).map_err(|_| StoreError::Invalid)?;
+        self.connection.point_read(move |db| -> Result<bool, StoreError> {
+            Ok(db.query_row(
+                "SELECT envelope_digest=?2 AND octet_length(envelope)::bigint=?3 FROM graphs WHERE fingerprint=?1",
+                params![fingerprint.to_string(),digest.as_bytes().as_slice(),size],
+                |row| row.get(0),
+            ).optional()?.unwrap_or(false))
+        }).await.map_err(StoreError::from_worker)
+    }
+
     pub(crate) async fn graph_bytes(&self, fingerprint: Digest) -> Result<Vec<u8>, StoreError> {
         let limits = self.config.limits.clone();
         self.connection
-            .call(move |db| -> Result<Vec<u8>, StoreError> {
-                let mut statement =
-                    db.prepare("SELECT envelope FROM graphs WHERE fingerprint=?1")?;
-                let mut rows = statement.query([fingerprint.to_string()])?;
-                let row = rows.next()?.ok_or(StoreError::Missing)?;
-                let bytes = row.get_ref(0)?.as_blob().map_err(StoreError::corrupt)?;
+            .point_read(move |db| -> Result<Vec<u8>, StoreError> {
+                let bytes: Vec<u8> = db
+                    .query_row(
+                        "SELECT envelope FROM graphs WHERE fingerprint=?1",
+                        [fingerprint.to_string()],
+                        |row| row.get(0),
+                    )
+                    .optional()?
+                    .ok_or(StoreError::Missing)?;
                 if bytes.len() > limits.max_document_bytes {
                     return Err(StoreError::Invalid);
                 }
-                Ok(bytes.to_vec())
+                Ok(bytes)
             })
             .await
             .map_err(StoreError::from_worker)

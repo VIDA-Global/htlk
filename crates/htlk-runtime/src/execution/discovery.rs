@@ -130,6 +130,7 @@ impl Supervisor {
                 deadlines: None,
                 deadline_wake: None,
                 deadline_hint: None,
+                verified_inputs: Default::default(),
                 working: Some(working::WorkingSet::new(self.options.working)),
             }
             .start();

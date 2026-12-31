@@ -13,6 +13,27 @@ use htlk_executable::{cbor::Limits, *};
 use std::error::Error;
 
 #[test]
+fn declaration_reuses_the_plan_but_keeps_document_and_runtime_independent() {
+    let l = Limits::default();
+    let original = document(conditional_scope(true));
+    let mut fields = original.fields().clone();
+    fields.graph_id = "other".into();
+    let other = CanonicalDocument::new(fields, &l).unwrap();
+    let mut session = super::AnalysisSession::new(NativeSchemaOptions::default(), &l);
+    let expected = original.envelope(&l).unwrap().encode(&l).unwrap();
+    let (first, envelope) = session.analyze_with_envelope(original).unwrap();
+    assert_eq!(expected, envelope.encode(&l).unwrap());
+    assert_eq!(first.fingerprint(), envelope.fingerprint());
+    let second = session.analyze(other.clone()).unwrap();
+    let separate = analyze_document(other, NativeSchemaOptions::default(), &l).unwrap();
+    let plan = |d: &super::AnalyzedDocument| d.graphs().plan(&ScopeUse::Root).unwrap() as *const _;
+    assert_eq!(plan(&first), plan(&second));
+    assert_ne!(plan(&separate), plan(&second));
+    assert_ne!(first.fingerprint(), second.fingerprint());
+    assert_eq!(second.fingerprint(), separate.fingerprint());
+}
+
+#[test]
 fn focused_linkage_and_independent_verification_agree_on_the_exact_root() {
     let limits = Limits::default();
     let source = document(conditional_scope(true));

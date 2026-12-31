@@ -1,7 +1,152 @@
 //! Check frozen input bytes, protection and producer port declarations.
 use super::*;
+use htlk_executable::{TypeContext, ValueType, cbor, digest::hash_bytes};
+use std::cell::RefCell;
 #[cfg(all(test, feature = "sqlite"))]
 mod tests;
+
+// The only reusable fact is a successful type check on exact bytes. A hit
+// must still match the current frozen input and the accepted metadata inside
+// the fenced transaction which re-reads, hashes and checks every retained blob.
+type Key = (ArtifactId, Digest, Digest, Digest, Digest);
+
+// Hash the three fields consumed by decode() independently. The admitted
+// executable and canonical port table bind all entry types and schemas.
+type ManifestKey = (Digest, Digest, Digest, Digest, Option<Digest>);
+
+#[derive(Default)]
+struct Manifests {
+    entries: BTreeMap<ManifestKey, Vec<Key>>,
+    keys: usize,
+}
+
+#[derive(Default)]
+pub(in crate::execution) struct VerifiedInputs {
+    lease: Option<RunLease>,
+    entries: BTreeMap<Key, Digest>,
+    manifests: Manifests,
+}
+
+#[derive(Default)]
+struct Checks {
+    capacity: usize,
+    entries: BTreeMap<Key, Digest>,
+    required: BTreeMap<ArtifactId, Digest>,
+    manifests: Manifests,
+}
+
+tokio::task_local! { static CHECKS: RefCell<Checks>; }
+
+impl VerifiedInputs {
+    pub(in crate::execution) async fn resume<F: Future>(
+        &mut self,
+        lease: RunLease,
+        capacity: usize,
+        work: F,
+    ) -> F::Output {
+        if self.lease.as_ref() != Some(&lease)
+            || self.entries.len() > capacity
+            || self.manifests.entries.len() > capacity
+            || self.manifests.keys > capacity
+        {
+            self.entries.clear();
+            self.manifests = Manifests::default();
+        }
+        self.lease = Some(lease);
+        let state = Checks {
+            capacity: capacity.min(2048),
+            entries: std::mem::take(&mut self.entries),
+            manifests: std::mem::take(&mut self.manifests),
+            required: Default::default(),
+        };
+        let mut scoped = std::pin::pin!(CHECKS.scope(RefCell::new(state), work));
+        let output = scoped.as_mut().await;
+        if let Some(checks) = scoped.as_mut().take_value() {
+            let checks = checks.into_inner();
+            self.entries = checks.entries;
+            self.manifests = checks.manifests;
+        }
+        output
+    }
+}
+
+pub(super) fn expected() -> BTreeMap<ArtifactId, Digest> {
+    CHECKS
+        .try_with(|state| std::mem::take(&mut state.borrow_mut().required))
+        .unwrap_or_default()
+}
+
+fn typed_key(
+    artifact: ArtifactId,
+    content: Digest,
+    labels: &crate::records::SecurityLabels,
+    profile: Digest,
+    ty: &ValueType,
+    limits: &Limits,
+) -> Option<Key> {
+    if !CHECKS
+        .try_with(|state| state.borrow().capacity > 0)
+        .unwrap_or(false)
+    {
+        return None;
+    }
+    let ty = ty.to_value(TypeContext::Value, limits).ok()?;
+    let labels = labels.to_value(limits).ok()?;
+    Some((
+        artifact,
+        content,
+        profile,
+        hash_bytes(&cbor::encode(&ty, limits).ok()?),
+        hash_bytes(&cbor::encode(&labels, limits).ok()?),
+    ))
+}
+
+fn reuse(key: &Key) -> bool {
+    CHECKS.with(|state| {
+        let mut state = state.borrow_mut();
+        let Some(&metadata) = state.entries.get(key) else {
+            return false;
+        };
+        if state
+            .required
+            .get(&key.0)
+            .is_some_and(|prior| *prior != metadata)
+        {
+            return false;
+        }
+        state.required.insert(key.0, metadata);
+        true
+    })
+}
+
+fn manifest_key(
+    executable: &Executable,
+    record: &StoredRecord,
+    ports: &PortTable,
+    limits: &Limits,
+) -> Option<ManifestKey> {
+    if !CHECKS
+        .try_with(|s| s.borrow().capacity > 0)
+        .unwrap_or(false)
+    {
+        return None;
+    }
+    let hash = |v: &Value| cbor::encode(v, limits).ok().map(|b| hash_bytes(&b));
+    let fields = map(&record.payload).ok()?;
+    let Value::Bytes(bytes) = fields.get("input_checkpoint")? else {
+        return None;
+    };
+    Some((
+        executable.fingerprint(),
+        hash(&ports.to_value(limits).ok()?)?,
+        hash_bytes(bytes),
+        hash(fields.get("inputs")?)?,
+        match fields.get("input_hash") {
+            Some(v) => Some(hash(v)?),
+            None => None,
+        },
+    ))
+}
 
 pub(super) async fn manifest(
     runtime: &Runtime,
@@ -10,9 +155,39 @@ pub(super) async fn manifest(
     ports: &PortTable,
     ids: &mut BTreeSet<ArtifactId>,
 ) -> Result<(), RuntimeError> {
+    let key = manifest_key(executable, record, ports, &runtime.config.limits);
+    if let Some(keys) =
+        key.and_then(|k| CHECKS.with(|s| s.borrow().manifests.entries.get(&k).cloned()))
+        && keys.iter().all(reuse)
+    {
+        ids.extend(keys.iter().map(|k| k.0));
+        return Ok(());
+    }
     let checkpoint = decode(record, ports, &runtime.config.limits)?;
+    let mut dependencies = Vec::new();
+    let mut complete = key.is_some();
     for (name, entry) in checkpoint.entries() {
-        check_entry(runtime, executable, ports, name, entry, ids).await?;
+        let dependency = check_entry(runtime, executable, ports, name, entry, ids).await?;
+        if complete && matches!(entry, ManifestEntry::Value { .. }) {
+            if let Some(k) = dependency.filter(|_| dependencies.len() < 2048) {
+                dependencies.push(k);
+            } else {
+                complete = false;
+            }
+        }
+    }
+    if let Some(key) = key.filter(|_| complete) {
+        CHECKS.with(|s| {
+            let mut s = s.borrow_mut();
+            if s.manifests.entries.len() < s.capacity
+                && s.manifests.keys + dependencies.len() <= s.capacity
+                && !s.manifests.entries.contains_key(&key)
+                && dependencies.iter().all(|k| s.entries.contains_key(k))
+            {
+                s.manifests.keys += dependencies.len();
+                s.manifests.entries.insert(key, dependencies);
+            }
+        });
     }
     Ok(())
 }
@@ -44,35 +219,56 @@ async fn check_entry(
     name: &Identifier,
     entry: &ManifestEntry,
     ids: &mut BTreeSet<ArtifactId>,
-) -> Result<(), RuntimeError> {
+) -> Result<Option<Key>, RuntimeError> {
     if let ManifestEntry::Value {
         artifact_id,
         content_digest,
         security_labels,
     } = entry
     {
-        let metadata = runtime.store.artifact_metadata(*artifact_id).await?;
-        if metadata.content_digest() != *content_digest
-            || metadata.security_labels() != security_labels
-        {
-            return Err(corrupt());
+        let ty = ports.get(name.as_str()).ok_or_else(corrupt)?.value_type();
+        let key = typed_key(
+            *artifact_id,
+            content_digest.digest(),
+            security_labels,
+            executable.fingerprint(),
+            ty,
+            &runtime.config.limits,
+        );
+        if key.as_ref().is_some_and(reuse) {
+            ids.insert(*artifact_id);
+            return Ok(key);
         }
-        let bytes = runtime
+        let (metadata, bytes) = runtime
             .store
-            .artifact_bytes(*artifact_id, metadata.storage_reference())
+            .recovery_artifact(
+                *artifact_id,
+                Some((*content_digest, security_labels.clone())),
+            )
             .await?;
         let value = metadata.verify_value(&bytes, &runtime.config.limits)?;
         crate::validate_typed_value(
             &value,
-            ports.get(name.as_str()).ok_or_else(corrupt)?.value_type(),
+            ty,
             Some(executable.schemas()),
             &runtime.config.limits,
             &executable.policy().fields().evaluator_limits,
         )
         .map_err(RuntimeError::corrupt)?;
+        if let Some(key) = key {
+            let limits = &runtime.config.limits;
+            let digest = hash_bytes(&cbor::encode(&metadata.to_value(limits)?, limits)?);
+            CHECKS.with(|state| {
+                let mut state = state.borrow_mut();
+                if state.entries.len() < state.capacity {
+                    state.entries.insert(key, digest);
+                }
+            });
+        }
         ids.insert(*artifact_id);
+        return Ok(key);
     }
-    Ok(())
+    Ok(None)
 }
 
 pub(super) fn collect(value: &Value, ids: &mut BTreeSet<ArtifactId>) -> Result<(), RuntimeError> {

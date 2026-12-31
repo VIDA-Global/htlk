@@ -11,6 +11,80 @@ fn write(family: RecordFamily, id: &str, payload: Value) -> RecordWrite {
 }
 
 #[test]
+fn finished_scopes_leave_the_schedule_but_remain_readable_by_their_parents() {
+    let mut set = WorkingSet::default();
+    let mut child = write(RecordFamily::Scope, "child", Value::Bool(true));
+    child.final_record = true;
+    let key = child.key.clone();
+    let parent = write(RecordFamily::Scope, "parent", Value::Null);
+    set.committed(1, vec![parent, child], &Limits::default());
+    let pending = set.scopes();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].key.id, "parent");
+    assert_eq!(set.get(&key).unwrap().payload, Value::Bool(true));
+}
+
+#[test]
+fn batch_installs_committed_changes_in_order_and_drops_all_hints_on_gaps() {
+    let limits = Limits::default();
+    let mut set = WorkingSet::default();
+    set.reset(4);
+    let first = write(RecordFamily::Invocation, "producer", Value::Null);
+    let mut second = first.clone();
+    second.expected_revision = Some(2);
+    second.final_record = true;
+    let guard = write(RecordFamily::Guard, "guard", Value::Bool(true));
+    set.defer("waiting", "producer");
+    set.note_missing_guard(&guard.key, &limits);
+    set.note_missing_guard(&first.key, &limits);
+    assert!(set.missing_guard(&guard.key));
+    assert!(!set.missing_guard(&first.key));
+    set.committed_batch(
+        4,
+        6,
+        vec![vec![first], vec![second.clone(), guard.clone()]],
+        &limits,
+    );
+    assert_eq!(set.sequence, 6);
+    assert!(!set.waiting("waiting"));
+    assert!(!set.missing_guard(&guard.key));
+    assert!(set.get(&guard.key).is_some());
+    assert_eq!(set.get(&second.key).unwrap().revision, 3);
+    assert!(set.get(&second.key).unwrap().final_record);
+    set.committed_batch(7, 8, vec![vec![]], &limits);
+    assert!(set.get(&second.key).is_none());
+    set.reset(4);
+    set.note_missing_guard(&guard.key, &limits);
+    set.committed_batch(4, 6, vec![vec![]], &limits);
+    assert!(!set.missing_guard(&guard.key));
+}
+
+#[test]
+fn negative_guard_entries_obey_both_budgets_and_never_hide_an_oversize_commit() {
+    let limits = Limits::default();
+    let guard = write(RecordFamily::Guard, "guard", Value::Bool(true));
+    let other = write(RecordFamily::Guard, "other", Value::Null);
+    let mut set = WorkingSet::new(WorkingLimits {
+        waiting: 0,
+        records: 1,
+        bytes: 69,
+    });
+    set.note_missing_guard(&guard.key, &limits);
+    set.note_missing_guard(&guard.key, &limits);
+    set.note_missing_guard(&other.key, &limits);
+    assert!(set.missing_guard(&guard.key));
+    assert!(!set.missing_guard(&other.key));
+    assert_eq!(set.bytes, 69);
+    set.committed(1, vec![guard.clone()], &limits);
+    assert_eq!(set.bytes, 0);
+    assert!(!set.missing_guard(&guard.key));
+    assert!(set.get(&guard.key).is_none());
+    set.budget.bytes = 0;
+    set.note_missing_guard(&other.key, &limits);
+    assert!(!set.missing_guard(&other.key));
+}
+
+#[test]
 fn coordinator_reset_preserves_independent_cache_budgets() {
     let mut small = WorkingSet::new(WorkingLimits {
         waiting: 1,
@@ -117,4 +191,64 @@ fn unrelated_writes_leave_deadlines_intact_but_revision_overflow_invalidates_all
     assert_eq!(set.sequence, 0);
     assert!(!set.waiting("child"));
     assert_eq!(set.deadline_hint, None);
+}
+
+#[tokio::test]
+async fn a_detached_projection_is_hidden_and_only_an_adjacent_receipt_advances_it() {
+    let limits = Limits::default();
+    let invocation = write(RecordFamily::Invocation, "leaf", Value::Null);
+    for receipt in [12, 13] {
+        let mut set = WorkingSet::default();
+        set.reset(10);
+        set.committed(11, vec![invocation.clone()], &limits);
+        let key = &invocation.key;
+        let (_, projection) = detached(Some(set), async {
+            assert!(with(|set| set.get(key)).is_none());
+            install(|set| set.committed(receipt, Vec::new(), &limits));
+            assert!(with(|set| set.sequence).is_none());
+        })
+        .await;
+        let projection = projection.unwrap();
+        assert_eq!(projection.get(key).is_some(), receipt == 12);
+        assert_eq!(
+            projection.sequence,
+            if receipt == 12 {
+                12
+            } else {
+                0
+            }
+        );
+    }
+}
+
+#[test]
+fn guard_coverage_expires_when_any_guard_is_lost_or_a_gap_is_seen() {
+    let limits = Limits::default();
+    let mut set = WorkingSet::new(WorkingLimits {
+        bytes: 512,
+        ..Default::default()
+    });
+    let mut scope = write(RecordFamily::Scope, "child", Value::Null);
+    scope.expected_revision = None;
+    set.committed(1, vec![scope.clone()], &limits);
+    assert!(set.covers_guards(&scope.key));
+    let mut first = write(RecordFamily::Guard, "first", Value::Null);
+    first.final_record = true;
+    set.committed(2, vec![first.clone()], &limits);
+    assert!(set.covers_guards(&scope.key));
+    assert!(set.get(&first.key).is_some());
+    set.committed(
+        3,
+        vec![write(
+            RecordFamily::Guard,
+            "large",
+            Value::Bytes(vec![5; 500]),
+        )],
+        &limits,
+    );
+    assert!(!set.covers_guards(&scope.key));
+    assert!(set.get(&first.key).is_none());
+    assert!(set.get(&scope.key).is_some());
+    set.committed(5, Vec::new(), &limits);
+    assert_eq!(set.sequence, 0);
 }

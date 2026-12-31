@@ -300,6 +300,8 @@ struct ScopeChecker<'a> {
     scope: &'a ScopeFields,
     nodes: BTreeMap<&'a Identifier, &'a NodeFields>,
     libraries: &'a BTreeMap<Digest, Library>,
+    literal_checks: crate::type_check::LiteralChecks,
+    library_sizes: BTreeMap<Digest, usize>,
     templates: &'a BTreeMap<Digest, PromptTemplate>,
     schemas: &'a NativeSchemas,
     budget: Budget<'a>,
@@ -374,7 +376,7 @@ impl<'a> ScopeChecker<'a> {
         expected: &Port,
     ) -> Result<BTreeSet<WaitVertex>, ScopeVerificationError> {
         let (env, dependencies) = self.environment(expression, site, own)?;
-        let analysis = crate::check_expression_with_options(
+        let analysis = crate::type_check::check_scoped(
             expression,
             context,
             &env,
@@ -384,6 +386,7 @@ impl<'a> ScopeChecker<'a> {
                 regex: self.regex,
             },
             self.budget.limits,
+            &mut self.literal_checks,
         )
         .map_err(|diagnostic| {
             let mut error = expression_error(diagnostic.error);
@@ -522,12 +525,18 @@ impl<'a> ScopeChecker<'a> {
                 .libraries
                 .get(&id)
                 .ok_or_else(|| error(ScopeVerificationErrorKind::UnknownReference))?;
-            self.budget.charge(
-                library
-                    .encode(self.budget.limits)
-                    .map_err(|e| expression_error(crate::ExpressionTypeError::from(e)))?
-                    .len(),
-            )?;
+            // The manifest table and limits are fixed for this scope. Each
+            // expression still pays its complete footprint, including hits.
+            let size = match self.library_sizes.entry(id) {
+                std::collections::btree_map::Entry::Occupied(e) => *e.get(),
+                std::collections::btree_map::Entry::Vacant(e) => *e.insert(
+                    library
+                        .encode(self.budget.limits)
+                        .map_err(|e| expression_error(crate::ExpressionTypeError::from(e)))?
+                        .len(),
+                ),
+            };
+            self.budget.charge(size)?;
             entry.insert(library.clone());
         }
         Ok(())
@@ -599,6 +608,8 @@ fn verify_scope_graph_options(
         scope: fields,
         nodes: fields.nodes.iter().map(|n| (n.id(), n.fields())).collect(),
         libraries,
+        literal_checks: Default::default(),
+        library_sizes: BTreeMap::new(),
         templates,
         schemas,
         budget: Budget { bytes: 0, limits },
@@ -913,23 +924,49 @@ pub fn verify_graphs(
         scope: None,
         cause: Box::new(error(ScopeVerificationErrorKind::Document(Box::new(e)))),
     })?;
-    verify_linked_graphs(std::sync::Arc::new(document.clone()), schemas, limits)
+    verify_linked_graphs(std::sync::Arc::new(document.clone()), schemas, limits, None)
+}
+
+type PlanKey = (Digest, Option<Digest>);
+
+#[derive(Default)]
+pub(crate) struct PlanCache {
+    plans: BTreeMap<PlanKey, SavedPlan>,
+    bytes: usize,
+}
+
+struct SavedPlan {
+    plan: std::sync::Arc<ScopeGraphPlan>,
+    regex: crate::RegexOptions,
+    schemas: std::sync::Arc<BTreeMap<String, Digest>>,
+}
+
+impl SavedPlan {
+    fn matches(&self, fields: &crate::DocumentFields, regex: crate::RegexOptions) -> bool {
+        // Scope and until keys bind the exact syntax. A library's key only
+        // identifies its implementation, so compare the full manifests too.
+        self.regex == regex
+            && *self.schemas == fields.schema_uris
+            && self.plan.environments.values().all(|env| {
+                env.libraries
+                    .iter()
+                    .all(|(id, lib)| fields.libraries.get(id) == Some(lib))
+                    && env
+                        .templates
+                        .iter()
+                        .all(|(id, prompt)| fields.templates.get(id) == Some(prompt))
+            })
+    }
 }
 
 pub(crate) fn verify_linked_graphs(
     document: std::sync::Arc<crate::CanonicalDocument>,
     schemas: &NativeSchemas,
     limits: &Limits,
+    mut session: Option<&mut PlanCache>,
 ) -> Result<GraphVerification, GraphVerificationError> {
-    document
-        .to_value(limits)
-        .map_err(|e| GraphVerificationError {
-            scope_use: None,
-            scope: None,
-            cause: Box::new(error(ScopeVerificationErrorKind::Document(Box::new(
-                e.into(),
-            )))),
-        })?;
+    // Both entry points verify linkage (including representation bounds)
+    // before handing off this same immutable document and limits.
     let fields = document.fields();
     let policy = fields
         .documents
@@ -951,6 +988,7 @@ pub(crate) fn verify_linked_graphs(
     let regex = crate::RegexOptions::from_policy(&policy.fields().evaluator_limits);
 
     let uses = scope_uses(fields);
+    let mut schema_keys = None;
     let mut budget = Budget { bytes: 0, limits };
     let mut cache = BTreeMap::new();
     let mut plans = BTreeMap::new();
@@ -970,9 +1008,47 @@ pub(crate) fn verify_linked_graphs(
         let plan = if let Some(plan) = cache.get(&key) {
             std::sync::Arc::clone(plan)
         } else {
-            let plan = verify_use(fields, scope, until, schemas, regex, limits).map_err(wrap)?;
+            let saved = session
+                .as_ref()
+                .and_then(|s| s.plans.get(&key))
+                .filter(|entry| entry.matches(fields, regex));
+            let plan = match saved {
+                Some(entry) => std::sync::Arc::clone(&entry.plan),
+                None => std::sync::Arc::new(
+                    verify_use(fields, scope, until, schemas, regex, limits).map_err(wrap)?,
+                ),
+            };
+            // Each document pays for all its derived plans, including hits.
             budget.charge(plan.bytes).map_err(wrap)?;
-            let plan = std::sync::Arc::new(plan);
+            if let Some(session) = session.as_deref_mut()
+                && !session.plans.contains_key(&key)
+            {
+                let size = if schema_keys.is_some() {
+                    0
+                } else {
+                    fields.schema_uris.keys().fold(0usize, |sum, uri| {
+                        sum.saturating_add(uri.len()).saturating_add(128)
+                    })
+                };
+                let next = session
+                    .bytes
+                    .saturating_add(size)
+                    .saturating_add(plan.bytes)
+                    .saturating_add(256);
+                if next <= limits.max_document_bytes {
+                    session.bytes = next;
+                    session.plans.insert(
+                        key,
+                        SavedPlan {
+                            plan: std::sync::Arc::clone(&plan),
+                            regex,
+                            schemas: std::sync::Arc::clone(schema_keys.get_or_insert_with(|| {
+                                std::sync::Arc::new(fields.schema_uris.clone())
+                            })),
+                        },
+                    );
+                }
+            }
             cache.insert(key, std::sync::Arc::clone(&plan));
             plan
         };

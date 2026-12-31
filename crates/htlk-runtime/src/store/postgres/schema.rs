@@ -14,7 +14,16 @@ pub(super) fn open(
             settings.lock_timeout.as_millis(), settings.statement_timeout.as_millis(), settings.operation_timeout.as_millis()
         )).map_err(pg_error)?;
     client.batch_execute("BEGIN").map_err(pg_error)?;
-    client.query_one("SELECT pg_advisory_xact_lock(hashtextextended(current_database() || ':' || $1, 1213484107))", &[&settings.schema]).map_err(pg_error)?;
+    // Open only inspects layout and can coexist with active run writers.
+    // Initialization retains the exclusive gate across DDL and validation.
+    let lock = if initialize {
+        "SELECT pg_advisory_xact_lock(hashtextextended(current_database() || ':' || $1, 1213484107))"
+    } else {
+        "SELECT pg_advisory_xact_lock_shared(hashtextextended(current_database() || ':' || $1, 1213484107))"
+    };
+    client
+        .query_one(lock, &[&settings.schema])
+        .map_err(pg_error)?;
     select_schema(&client, settings, initialize)?;
     initialize_schema(&client, settings, initialize, layout)?;
     check_layout(&client, layout)?;
@@ -30,9 +39,26 @@ fn connect(settings: &PostgresConfig) -> store_db::Result<Client> {
     if options.get_ssl_mode() != postgres::config::SslMode::Disable {
         options.ssl_mode(postgres::config::SslMode::Require);
     }
-    let tls = native_tls::TlsConnector::builder()
-        .build()
-        .map_err(|_| Error::Database)?;
+    // The driver takes a TLS factory even when SSL is explicitly disabled.
+    // Only that unused factory may be shared. New TLS connections must pick
+    // up the current trust configuration.
+    static UNUSED: OnceLock<native_tls::TlsConnector> = OnceLock::new();
+    let build = || {
+        native_tls::TlsConnector::builder()
+            .build()
+            .map_err(|_| Error::Database)
+    };
+    let tls = if options.get_ssl_mode() == postgres::config::SslMode::Disable {
+        if let Some(factory) = UNUSED.get() {
+            factory.clone()
+        } else {
+            let factory = build()?;
+            let _ = UNUSED.set(factory.clone());
+            factory
+        }
+    } else {
+        build()?
+    };
     let client = Client::connect(
         options,
         postgres_native_tls::MakeTlsConnector::new(tls),

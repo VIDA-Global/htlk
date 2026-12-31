@@ -12,6 +12,7 @@ pub(super) use diagnostics::{
     DiagnosticSite, binding_writes, condition_error, contract_diagnostic, validation_diagnostics,
 };
 mod batch;
+pub(super) use batch::fold_response;
 mod schedule;
 pub(super) use schedule::tick;
 #[cfg(all(test, feature = "sqlite"))]
@@ -55,11 +56,57 @@ pub(super) mod tests;
 pub(super) struct ScopeState {
     pub record: StoredRecord,
     pub executable: Arc<crate::VerifiedExecutable<'static>>,
-    pub definition: Scope,
+    pub definition: ScopeDefinition,
     pub site: ScopeUse,
     pub id: ScopeInstanceId,
     pub context: HostContext,
     pub nodes: BTreeMap<Identifier, StoredRecord>,
+}
+
+// A tick holds the immutable, admitted document for its entire lifetime.
+// Copying its expression tree on every visit scales with graph size even
+// when the only change is one invocation. Live checkpoints stay separate.
+#[derive(Clone)]
+pub(super) struct ScopeDefinition(Definition);
+
+#[derive(Clone)]
+enum Definition {
+    Pinned(
+        Arc<crate::VerifiedExecutable<'static>>,
+        htlk_executable::digest::Digest,
+    ),
+    Owned(Arc<Scope>),
+}
+
+impl ScopeDefinition {
+    fn pinned(
+        executable: &Arc<crate::VerifiedExecutable<'static>>,
+        id: htlk_executable::digest::Digest,
+    ) -> Result<Self, RuntimeError> {
+        if !executable.document().fields().scopes.contains_key(&id) {
+            return Err(err());
+        }
+        Ok(Self(Definition::Pinned(Arc::clone(executable), id)))
+    }
+}
+
+impl From<Scope> for ScopeDefinition {
+    fn from(scope: Scope) -> Self {
+        Self(Definition::Owned(Arc::new(scope)))
+    }
+}
+
+impl std::ops::Deref for ScopeDefinition {
+    type Target = Scope;
+
+    fn deref(&self) -> &Scope {
+        match &self.0 {
+            // Only pinned() constructs this pair, after checking membership
+            // in this exact immutable document.
+            Definition::Pinned(executable, id) => &executable.document().fields().scopes[id],
+            Definition::Owned(scope) => scope,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -105,9 +152,6 @@ async fn commit_with_blobs(
     if PURE_DRAFT.try_with(|_| ()).is_ok() {
         return PURE_DRAFT.with(|draft| {
             let mut draft = draft.borrow_mut();
-            if draft.barrier {
-                return Err(StoreError::Conflict.into());
-            }
             for blob in blobs {
                 draft.stage(blob)?;
             }
@@ -119,104 +163,102 @@ async fn commit_with_blobs(
 
 #[derive(Default)]
 struct PureDraft {
-    root: Option<ScopeInstanceId>,
-    inputs: BTreeMap<ArtifactId, (crate::artifact::ArtifactMetadata, Vec<u8>)>,
+    checks: LocalChecks,
+    guard_frame: Option<Box<selection::GuardFrame>>,
     max_bytes: usize,
-    // Points into steps, so overlay lookup never duplicates a payload.
-    latest: BTreeMap<crate::store::RecordKey, (usize, usize)>,
-    observed: i64,
-    guards: std::collections::BTreeSet<String>,
-    barrier: bool,
+    scope_deadline: Option<i64>,
+    needs_visibility: bool,
     steps: Vec<Transition>,
     blobs: Vec<PreparedArtifact>,
-    by_id: BTreeMap<ArtifactId, usize>,
     bytes: usize,
     oversize: bool,
 }
 
 tokio::task_local! { static PURE_DRAFT: std::cell::RefCell<PureDraft>; }
 
+// Bounded successful checks per speculative group. Never retain an
+// outcome, a meter or a cross-request reference to a customer's data.
+#[derive(Default)]
+pub(crate) struct LocalChecks {
+    pub(crate) json: std::collections::VecDeque<(Value, usize, cbor::Limits)>,
+    pub(crate) regex:
+        std::collections::VecDeque<(String, String, htlk_analyzer::RegexOptions, regex::Regex)>,
+}
+
+pub(crate) fn with_checks<R>(f: impl FnOnce(&mut LocalChecks) -> R) -> Option<R> {
+    PURE_DRAFT
+        .try_with(|draft| draft.try_borrow_mut().ok().map(|mut d| f(&mut d.checks)))
+        .ok()
+        .flatten()
+}
+
+pub(super) fn drafting() -> bool {
+    PURE_DRAFT.try_with(|_| ()).is_ok()
+}
+
+/// Restrict speculative reads to the worker evaluating this one local draft.
+pub(super) fn proposed(
+    reader: &crate::artifact::access::ArtifactReader,
+    context: &HostContext,
+    id: ArtifactId,
+) -> Option<Result<crate::artifact::AuthorizedValue, RuntimeError>> {
+    PURE_DRAFT
+        .try_with(|draft| {
+            draft
+                .borrow()
+                .blobs
+                .iter()
+                .rev()
+                .find(|a| a.metadata().artifact_id() == id)
+                .map(|a| reader.proposed(context, a))
+        })
+        .ok()
+        .flatten()
+}
+
 impl PureDraft {
-    // Only retain values explicitly selected and authorized before the first
-    // private decision. A miss still forces publication before another read.
-    fn retain_input(&mut self, value: &crate::artifact::AuthorizedValue, limits: &cbor::Limits) {
-        if self.root.is_none() || !self.steps.is_empty() {
-            return;
-        }
-        let Ok(bytes) = cbor::encode(&value.value, limits) else {
-            return;
-        };
-        let Ok(metadata) = value.metadata.to_value(limits) else {
-            return;
-        };
-        let Ok(encoded) = cbor::encode(&metadata, limits) else {
-            return;
-        };
-        let cost = bytes
-            .len()
-            .saturating_add(encoded.len())
-            .saturating_add(256);
-        if cost <= self.max_bytes.saturating_sub(self.bytes) {
-            self.bytes += cost;
-            self.inputs.insert(
-                value.metadata.artifact_id(),
-                (value.metadata.clone(), bytes),
-            );
-        }
+    fn opens(&self, key: &crate::store::RecordKey) -> bool {
+        self.steps.iter().any(|step| {
+            step.context.command_id.starts_with("open-scope:")
+                && step.writes.iter().any(|w| w.key == *key)
+        })
     }
 
     fn charge(&mut self, bytes: usize) -> Result<(), RuntimeError> {
-        if bytes > self.max_bytes.saturating_sub(self.bytes) {
+        self.bytes = self.bytes.saturating_add(bytes);
+        if self.bytes > self.max_bytes {
             self.oversize = true;
             return Err(StoreError::Invalid.into());
         }
-        self.bytes += bytes;
         Ok(())
     }
 
     fn push(&mut self, transition: Transition, limits: &cbor::Limits) -> Result<(), RuntimeError> {
-        let context = &transition.context;
-        self.charge(
-            context
-                .command_id
-                .len()
-                .saturating_add(context.actor.len())
-                .saturating_add(context.causation.len())
-                .saturating_add(128),
-        )?;
-        self.observed = self.observed.max(context.timestamp_ms);
-        for (index, write) in transition.writes.iter().enumerate() {
+        for write in &transition.writes {
             self.charge(
                 cbor::encode(&write.payload, limits)?
                     .len()
-                    .saturating_add(write.key.id.len().saturating_mul(2))
+                    .saturating_add(write.key.id.len())
                     .saturating_add(128),
             )?;
-            if let Some(previous) = self.record(&write.key)
-                && (previous.final_record || write.expected_revision != Some(previous.revision))
-            {
-                return Err(StoreError::Conflict.into());
-            }
-            self.latest
-                .insert(write.key.clone(), (self.steps.len(), index));
         }
         self.steps.push(transition);
         Ok(())
     }
 
     fn stage(&mut self, artifact: PreparedArtifact) -> Result<(), RuntimeError> {
-        self.charge(artifact.bytes().len().saturating_add(128))?;
-        let id = artifact.metadata().artifact_id();
-        if self.by_id.insert(id, self.blobs.len()).is_some() {
-            return Err(StoreError::Conflict.into());
-        }
+        self.charge(artifact.bytes().len())?;
         self.blobs.push(artifact);
         Ok(())
     }
 
     fn record(&self, key: &crate::store::RecordKey) -> Option<StoredRecord> {
-        let &(step, index) = self.latest.get(key)?;
-        let write = self.steps.get(step)?.writes.get(index)?;
+        let write = self
+            .steps
+            .iter()
+            .rev()
+            .flat_map(|step| &step.writes)
+            .find(|write| &write.key == key)?;
         Some(StoredRecord {
             key: key.clone(),
             revision: write.expected_revision.unwrap_or(0).checked_add(1)?,
@@ -226,58 +268,18 @@ impl PureDraft {
     }
 }
 
-/// Only calculation code may borrow private outputs. Host reads, inspection
-/// and dispatch always go through committed storage.
-pub(super) fn selected(
-    reader: &crate::artifact::access::ArtifactReader,
-    context: &HostContext,
-    id: ArtifactId,
-) -> Option<Result<crate::artifact::AuthorizedValue, RuntimeError>> {
-    if let Ok(Some((metadata, bytes))) =
-        PURE_DRAFT.try_with(|d| d.borrow().inputs.get(&id).cloned())
-    {
-        return Some(reader.authorize(context, &metadata).and_then(|()| {
-            let value = metadata.verify_value(&bytes, reader.limits())?;
-            Ok(crate::artifact::AuthorizedValue { metadata, value })
-        }));
-    }
-    let proposal = PURE_DRAFT
-        .try_with(|cell| {
-            let mut draft = cell.borrow_mut();
-            if let Some(&index) = draft.by_id.get(&id) {
-                return Some(Ok((index, draft.blobs[index].metadata().clone())));
-            }
-            if !draft.steps.is_empty() {
-                draft.barrier = true;
-                return Some(Err(StoreError::Conflict.into()));
-            }
-            None
+fn scheduling_writes(transition: &Transition) -> Vec<RecordWrite> {
+    transition
+        .writes
+        .iter()
+        .filter(|write| {
+            matches!(
+                write.key.family,
+                RecordFamily::Invocation | RecordFamily::Guard | RecordFamily::Scope
+            )
         })
-        .ok()
-        .flatten()?;
-    Some(proposal.and_then(|(index, metadata)| {
-        reader.authorize(context, &metadata)?;
-        PURE_DRAFT.with(|cell| {
-            let draft = cell.borrow();
-            let bytes = draft.blobs[index].bytes();
-            let value = metadata.verify_value(bytes, reader.limits())?;
-            Ok(crate::artifact::AuthorizedValue { metadata, value })
-        })
-    }))
-}
-
-pub(super) async fn selected_value(
-    runtime: &Runtime,
-    context: &HostContext,
-    id: ArtifactId,
-) -> Result<crate::artifact::AuthorizedValue, RuntimeError> {
-    let reader = runtime.artifact_reader();
-    if let Some(value) = selected(&reader, context, id) {
-        return value;
-    }
-    let value = reader.read(context, id).await?;
-    let _ = PURE_DRAFT.try_with(|cell| cell.borrow_mut().retain_input(&value, reader.limits()));
-    Ok(value)
+        .cloned()
+        .collect()
 }
 
 async fn commit_one(
@@ -286,16 +288,29 @@ async fn commit_one(
     transition: Transition,
     blobs: Vec<PreparedArtifact>,
 ) -> Result<(), RuntimeError> {
-    let retained = working::with(|_| working::scheduling_writes(&transition));
+    let retained = working::install(|_| scheduling_writes(&transition));
     let sequence = working::with(|set| set.sequence).filter(|sequence| *sequence > 0);
     let hint = super::control::earliest(&transition.writes);
+    let wake = runtime.boundaries.as_ref().and_then(|tx| {
+        use super::ExecutionBoundary::{InputWait, Terminal};
+        if transition.next_status.is_some_and(|s| s.is_terminal()) {
+            Some((tx, Terminal(lease.run_id().clone())))
+        } else if transition.context.command_id.starts_with("wait-open:") {
+            Some((tx, InputWait(lease.run_id().clone())))
+        } else {
+            None
+        }
+    });
     processing::check()?;
     let receipt = runtime
         .store
         .commit_execution(lease, transition, sequence, blobs, processing::deadline())
         .await?;
+    if let Some((tx, boundary)) = wake {
+        let _ = tx.try_send(boundary);
+    }
     if let Some(retained) = retained {
-        working::with(|set| {
+        working::install(|set| {
             set.committed(receipt.sequence, retained, &runtime.config.limits);
             set.note_deadline(hint);
         });
@@ -303,19 +318,7 @@ async fn commit_one(
     Ok(())
 }
 
-async fn decision_time(runtime: &Runtime) -> Result<i64, RuntimeError> {
-    let now = runtime.clock.now_ms()?;
-    if let Ok(observed) = PURE_DRAFT.try_with(|draft| {
-        let mut draft = draft.borrow_mut();
-        draft.observed = draft.observed.max(now);
-        draft.observed
-    }) {
-        return Ok(observed);
-    }
-    Ok(runtime.store.coordinator_time(now).await?)
-}
-
-async fn scheduling_record(
+pub(super) async fn scheduling_record(
     runtime: &Runtime,
     lease: &RunLease,
     key: &crate::store::RecordKey,
@@ -326,22 +329,16 @@ async fn scheduling_record(
     if let Some(record) = working::with(|set| set.get(key)).flatten() {
         return Ok(record);
     }
-    if key.family == RecordFamily::Guard
-        && let Ok(result) = PURE_DRAFT.try_with(|draft| {
-            let mut draft = draft.borrow_mut();
-            if !draft.guards.contains(&key.id) {
-                return Err(StoreError::Missing);
-            }
-            if !draft.steps.is_empty() {
-                draft.barrier = true;
-                return Err(StoreError::Conflict);
-            }
-            Ok(())
-        })
-    {
-        result?;
+    if working::with(|set| set.missing_guard(key)) == Some(true) {
+        return Err(StoreError::Missing);
     }
-    let record = runtime.store.record(lease.run_id(), key).await?;
+    let record = match runtime.store.record(lease.run_id(), key).await {
+        Err(StoreError::Missing) => {
+            working::with(|set| set.note_missing_guard(key, &runtime.config.limits));
+            return Err(StoreError::Missing);
+        },
+        result => result?,
+    };
     working::with(|set| set.retain(record.clone(), &runtime.config.limits));
     Ok(record)
 }
@@ -400,17 +397,6 @@ pub(super) async fn finish_node(
     .await
 }
 
-async fn is_root(
-    runtime: &Runtime,
-    lease: &RunLease,
-    scope: &ScopeState,
-) -> Result<bool, RuntimeError> {
-    if let Ok(root) = PURE_DRAFT.try_with(|cell| cell.borrow().root) {
-        return Ok(root.ok_or_else(err)? == scope.id);
-    }
-    Ok(runtime.store.run_header(lease.run_id()).await?.root_scope == scope.id)
-}
-
 pub(super) async fn scope_failure_with(
     runtime: &Runtime,
     lease: &RunLease,
@@ -435,7 +421,7 @@ pub(super) async fn scope_failure_with(
             ),
         ],
     )?;
-    let root = is_root(runtime, lease, scope).await?;
+    let root = runtime.store.run_header(lease.run_id()).await?.root_scope == scope.id;
     writes.push(update(&scope.record, payload, true));
     commit(
         runtime,

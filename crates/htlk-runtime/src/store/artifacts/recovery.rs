@@ -1,6 +1,9 @@
 //! Verify accepted bytes and rebuild producer slots under the lease.
 use super::*;
 use crate::store::db::Transaction;
+use std::collections::BTreeMap;
+
+pub(in crate::store) const RECOVERY_PAGE: usize = 16;
 
 #[derive(Clone, Copy)]
 enum Slots {
@@ -15,9 +18,16 @@ impl SqliteStore {
         referenced: Vec<ArtifactId>,
         observed: i64,
         deadline: Option<std::time::Instant>,
+        expected: BTreeMap<ArtifactId, Digest>,
     ) -> Result<(), StoreError> {
-        self.check_artifacts(lease, referenced, observed, Slots::Restore(deadline))
-            .await
+        self.check_artifacts(
+            lease,
+            referenced,
+            observed,
+            Slots::Restore(deadline),
+            expected,
+        )
+        .await
     }
 
     pub(crate) async fn verify_artifacts(
@@ -26,7 +36,7 @@ impl SqliteStore {
         referenced: Vec<ArtifactId>,
         observed: i64,
     ) -> Result<(), StoreError> {
-        self.check_artifacts(lease, referenced, observed, Slots::Verify)
+        self.check_artifacts(lease, referenced, observed, Slots::Verify, BTreeMap::new())
             .await
     }
 
@@ -36,6 +46,7 @@ impl SqliteStore {
         referenced: Vec<ArtifactId>,
         observed: i64,
         slots: Slots,
+        expected: BTreeMap<ArtifactId, Digest>,
     ) -> Result<(), StoreError> {
         let limits = self.config.limits.clone();
         cbor::encode(
@@ -55,7 +66,7 @@ impl SqliteStore {
                     db.transaction_with_behavior(TransactionBehavior::Immediate)?
                 },
             };
-            check_slots(&tx, &lease, observed, referenced, &limits, slots)?;
+            check_slots(&tx, &lease, observed, referenced, &limits, slots, expected)?;
             tx.commit()?;
             Ok(())
         };
@@ -76,6 +87,7 @@ fn check_slots(
     referenced: Vec<ArtifactId>,
     limits: &Limits,
     slots: Slots,
+    mut expected: BTreeMap<ArtifactId, Digest>,
 ) -> Result<(), StoreError> {
     let header = load_header(tx, lease.run_id())?;
     check_authority(&header, lease, observed.max(header.last_time_ms))?;
@@ -87,9 +99,25 @@ fn check_slots(
         Slots::Verify => None,
         Slots::Restore(deadline) => deadline,
     };
-    for id in ids {
+    let ids: Vec<_> = ids.into_iter().collect();
+    for page in ids.chunks(RECOVERY_PAGE) {
         transitions::check_processing(deadline)?;
-        check_slot(tx, id, limits, slots)?;
+        #[cfg(feature = "postgres")]
+        if let Some(pg) = tx.postgres()
+            && checked_page(pg, page, limits, deadline, &expected)?
+        {
+            for id in page {
+                expected.remove(id);
+            }
+            continue;
+        }
+        for &id in page {
+            transitions::check_processing(deadline)?;
+            check_slot(tx, id, limits, slots, expected.remove(&id))?;
+        }
+    }
+    if !expected.is_empty() {
+        return Err(StoreError::Corrupt);
     }
     transitions::check_processing(deadline)
 }
@@ -117,19 +145,27 @@ fn check_slot(
     id: ArtifactId,
     limits: &Limits,
     slots: Slots,
+    expected: Option<Digest>,
 ) -> Result<(), StoreError> {
-    let (run, value) = record(tx, id, limits)?;
+    let (run, value) = record(tx, id, limits, expected)?;
     let metadata = ArtifactMetadata::from_value(&value, limits).map_err(StoreError::corrupt)?;
     if metadata.artifact_id() != id {
         return Err(StoreError::Corrupt);
+    }
+    #[cfg(feature = "postgres")]
+    if publication::projected_evidence(tx, &run, &metadata, limits, true)? {
+        return Ok(());
     }
     if retention::expired(tx, id, limits)?.is_some() {
         return Err(StoreError::Expired);
     }
     verify_blob(tx, &metadata, limits)?;
     publication::check_evidence(tx, &run, &metadata, limits)?;
-    if matches!(slots, Slots::Verify) {
-        return publication::verify_slot(tx, &run, &metadata);
+    // Both artifact_id and the producer slot are unique. A matching row is
+    // already canonical. Never turn a failed database read into a repair.
+    match publication::verify_slot(tx, &run, &metadata) {
+        Err(StoreError::Corrupt) if matches!(slots, Slots::Restore(_)) => {},
+        result => return result,
     }
     tx.execute(
         "DELETE FROM artifact_producers WHERE artifact_id=?1",
@@ -142,6 +178,7 @@ fn record(
     tx: &Transaction<'_>,
     id: ArtifactId,
     limits: &Limits,
+    expected: Option<Digest>,
 ) -> Result<(RunId, Value), StoreError> {
     let (run, final_record, raw): (String, bool, Vec<u8>) = tx
         .query_row(
@@ -151,7 +188,11 @@ fn record(
         )
         .optional()?
         .ok_or(StoreError::Corrupt)?;
-    if !final_record {
+    // A prior input check may cover the same immutable value only if the
+    // complete canonical metadata still matches, including labels and profile.
+    if !final_record
+        || expected.is_some_and(|digest| htlk_executable::digest::hash_bytes(&raw) != digest)
+    {
         return Err(StoreError::Corrupt);
     }
     let run = RunId::new(run, limits).map_err(StoreError::corrupt)?;
@@ -176,4 +217,61 @@ fn verify_blob(
         .verify_value(&bytes, limits)
         .map_err(StoreError::corrupt)?;
     Ok(())
+}
+
+#[cfg(feature = "postgres")]
+fn checked_page(
+    pg: &postgres::Database,
+    ids: &[ArtifactId],
+    limits: &Limits,
+    deadline: Option<std::time::Instant>,
+    expected: &BTreeMap<ArtifactId, Digest>,
+) -> Result<bool, StoreError> {
+    let rows = pg.recovery_records(ids)?;
+    if rows.len() != ids.len() {
+        return Ok(false);
+    }
+    let mut dependencies = postgres::recovery::Dependencies::default();
+    let mut accepted = Vec::with_capacity(ids.len());
+    for (&id, (run, raw)) in ids.iter().zip(rows) {
+        transitions::check_processing(deadline)?;
+        if expected
+            .get(&id)
+            .is_some_and(|digest| &htlk_executable::digest::hash_bytes(&raw) != digest)
+        {
+            return Ok(false);
+        }
+        let Ok(run) = RunId::new(run, limits) else {
+            return Ok(false);
+        };
+        let Ok(value) = cbor::decode(&raw, limits) else {
+            return Ok(false);
+        };
+        let Ok(metadata) = ArtifactMetadata::from_value(&value, limits) else {
+            return Ok(false);
+        };
+        if metadata.artifact_id() != id {
+            return Ok(false);
+        }
+        let Ok(slot) = publication::slot(&metadata) else {
+            return Ok(false);
+        };
+        dependencies.add(&run, &metadata, slot);
+        accepted.push((run, metadata));
+    }
+    transitions::check_processing(deadline)?;
+    let rows = pg.recovery_evidence(&dependencies)?;
+    if rows.len() != ids.len() {
+        return Ok(false);
+    }
+    for ((run, metadata), evidence) in accepted.into_iter().zip(rows) {
+        transitions::check_processing(deadline)?;
+        if !matches!(
+            publication::check_projection(&run, &metadata, limits, true, evidence),
+            Ok(true)
+        ) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }

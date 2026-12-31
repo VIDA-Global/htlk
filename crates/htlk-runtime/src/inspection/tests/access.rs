@@ -24,6 +24,34 @@ pub(super) async fn public_contract(store: &Store) {
         .await
         .unwrap();
     assert_eq!(feed_a.next, feed_b.next);
+    let projected = async || {
+        inspector
+            .read_record_changes(
+                &host,
+                &first.id,
+                RecordFamily::Observation,
+                None,
+                Some(old.position()),
+                256,
+            )
+            .await
+            .unwrap()
+    };
+    let observations = projected().await;
+    assert_eq!(observations.next, feed_a.next);
+    assert!(!observations.items.is_empty());
+    assert!(
+        observations
+            .items
+            .iter()
+            .all(|item| item.reference.run_id() == &first.id
+                && item.reference.entity() == selected.entity())
+    );
+    policy.structure.store(false, Ordering::SeqCst);
+    let denied = projected().await;
+    assert_eq!(denied.next, feed_a.next);
+    assert!(denied.items.is_empty());
+    policy.structure.store(true, Ordering::SeqCst);
     assert_eq!(feed_a.items.len(), feed_b.items.len());
     finish(store, &first.lease).await;
     let latest = inspector.refresh_snapshot(&caller, &old).await.unwrap();

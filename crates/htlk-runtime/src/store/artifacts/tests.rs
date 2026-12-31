@@ -16,11 +16,15 @@ async fn setup() -> (SqliteStore, PreparedArtifact, RunLease) {
 }
 
 async fn setup_many<const N: usize>() -> (SqliteStore, [PreparedArtifact; N], RunLease) {
-    let (admitted, bytes) = registration::tests::executable();
-    let l = Limits::default();
     let store = SqliteStore::in_memory(StoreConfig::default())
         .await
         .unwrap();
+    setup_on(store).await
+}
+
+async fn setup_on<const N: usize>(store: Store) -> (Store, [PreparedArtifact; N], RunLease) {
+    let (admitted, bytes) = registration::tests::executable();
+    let l = Limits::default();
     store
         .store_graph(&admitted, &bytes, &Value::Null)
         .await
@@ -226,7 +230,7 @@ fn recovery_rebuilds_producer_slots_from_canonical_metadata_and_rejects_bad_byte
             .unwrap();
         let before = store.run_header(lease.run_id()).await.unwrap();
         store
-            .recover_artifacts(&lease, vec![], 1, None)
+            .recover_artifacts(&lease, vec![], 1, None, Default::default())
             .await
             .unwrap();
         let port = store
@@ -250,7 +254,9 @@ fn recovery_rebuilds_producer_slots_from_canonical_metadata_and_rejects_bad_byte
             .await
             .unwrap();
         assert_eq!(
-            store.recover_artifacts(&lease, vec![], 1, None).await,
+            store
+                .recover_artifacts(&lease, vec![], 1, None, Default::default())
+                .await,
             Err(StoreError::Corrupt)
         );
     })

@@ -2,6 +2,61 @@
 use super::*;
 
 impl Runtime {
+    /// Read the outcome without assembling the historical binding, guard,
+    /// invocation and scope views. Check the same run protection and open
+    /// wait permissions as [`Self::inspect_run`] and fence on journal advance.
+    ///
+    /// # Errors
+    /// Returns denial, unknown run, malformed root or unstable journal.
+    pub async fn inspect_outcome(
+        &self,
+        context: &HostContext,
+        run: &RunId,
+    ) -> Result<OutcomeView, RuntimeError> {
+        for _ in 0..8 {
+            let header = self.store.run_header(run).await?;
+            let labels = self.authorize_inspection(context, run).await?;
+            let root = self
+                .store
+                .record(run, &key(RecordFamily::Scope, header.root_scope))
+                .await?;
+            self.open_waits(context, run).await?;
+            if self.store.run_header(run).await?.sequence == header.sequence {
+                return Ok(OutcomeView {
+                    outputs: root_outputs(&header, &root)?,
+                    failure: optional_failure(&root.payload, &self.config.limits)?,
+                    header,
+                    labels,
+                });
+            }
+        }
+        Err(RuntimeError::failure(FailureCode::Fenced))
+    }
+
+    /// Inspect an open wait at an exact journal sequence. A stale sequence
+    /// or closed wait yields `None`. Like `inspect_run`, this authorizes the
+    /// run and every open boundary. It confers no permission to reply.
+    ///
+    /// # Errors
+    /// Returns denial, an unknown run or malformed boundary evidence.
+    pub async fn inspect_open_wait(
+        &self,
+        context: &HostContext,
+        run: &RunId,
+        wait: WaitId,
+        expected_sequence: i64,
+    ) -> Result<Option<WaitView>, RuntimeError> {
+        let header = self.store.run_header(run).await?;
+        self.authorize_inspection(context, run).await?;
+        let waits = self.open_waits(context, run).await?;
+        if header.sequence != expected_sequence
+            || self.store.run_header(run).await?.sequence != expected_sequence
+        {
+            return Ok(None);
+        }
+        Ok(waits.into_iter().find(|w| w.wait_id == wait))
+    }
+
     /// Inspects durable run state under value/control protection. No partial root
     /// output or unauthenticated wait request is exposed.
     ///
@@ -63,14 +118,7 @@ impl Runtime {
             .store
             .inspection_records(run, RecordFamily::Invocation, &["status", "reason"])
             .await?;
-        let protection = self.store.record_protection(run).await?;
-        self.policy.authorize(
-            context,
-            Authorization::InspectRun {
-                run_id: run,
-                labels: &protection,
-            },
-        )?;
+        let protection = self.authorize_inspection(context, run).await?;
         let reasons = nodes
             .iter()
             .filter_map(|node| map(&node.payload).ok()?.get("reason"))
@@ -98,6 +146,22 @@ impl Runtime {
         }
         observations.insert(run.clone(), (sequence, wake_at));
         Ok(())
+    }
+
+    async fn authorize_inspection(
+        &self,
+        context: &HostContext,
+        run: &RunId,
+    ) -> Result<SecurityLabels, RuntimeError> {
+        let protection = self.store.record_protection(run).await?;
+        self.policy.authorize(
+            context,
+            Authorization::InspectRun {
+                run_id: run,
+                labels: &protection,
+            },
+        )?;
+        Ok(protection)
     }
 
     async fn blocked_at(&self, run: &RunId, header: &RunHeader) -> Result<bool, RuntimeError> {

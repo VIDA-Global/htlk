@@ -48,18 +48,21 @@ pub(super) async fn validate_selected(
     let mut values = BTreeMap::new();
     for (name, port) in ports.iter() {
         if let BindingDecision::Value { artifact_id, .. } = selected.get(name).ok_or_else(err)? {
-            let value = super::step::selected_value(runtime, &scope.context, *artifact_id)
-                .await
-                .map(|value| {
-                    validate_artifact(
-                        &scope.executable,
-                        value,
-                        port.value_type(),
-                        boundary,
-                        &runtime.config.limits,
-                    )
-                })
-                .map_err(|error| RuntimeFailure::new(error.code()));
+            let reader = runtime.artifact_reader();
+            let value = match super::step::proposed(&reader, &scope.context, *artifact_id) {
+                Some(value) => value,
+                None => reader.read(&scope.context, *artifact_id).await,
+            }
+            .map(|value| {
+                validate_artifact(
+                    &scope.executable,
+                    value,
+                    port.value_type(),
+                    boundary,
+                    &runtime.config.limits,
+                )
+            })
+            .map_err(|error| RuntimeFailure::new(error.code()));
             values.insert(name.clone(), value);
         }
     }

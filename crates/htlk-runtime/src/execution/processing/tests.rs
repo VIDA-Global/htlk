@@ -217,7 +217,7 @@ async fn recovery_settles_once_even_when_ownership_has_changed() {
 async fn uncertain_settlement_stops_without_automatic_retry_or_durable_failure() {
     let (runtime, meter) = setup(Ok(Some(Duration::from_secs(10))), true).await;
     let config = ExecutionConfig {
-        pure_batch_steps: 2,
+        pure_batch_steps: crate::execution::MAX_PURE_STEPS + 1,
         ..Default::default()
     };
     assert!(ExecutionEngine::launch(runtime.clone(), config.clone()).is_err());
