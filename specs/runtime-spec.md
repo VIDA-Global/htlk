@@ -632,7 +632,8 @@ receipt reconciliation and cancellation-only control MUST NOT reserve or
 settle execution grants. A local execution step MAY group up to the configured
 one to 64 pure decisions within a single physical commit. With a complete
 sequence-matched working set, the scheduler MAY continue in canonical order
-after closing a child. A child opening MUST be visible at a separate commit
+after opening or closing a child. Local decisions in a newly opened scope
+MAY share the opening commit. A child opening MUST be visible at a separate commit
 before settlement. A root terminal transition MUST remain separate. One
 grant covers that entire batch. Check its monotonic deadline before each
 decision and before publication. Expiry MUST discard the unpublished draft.

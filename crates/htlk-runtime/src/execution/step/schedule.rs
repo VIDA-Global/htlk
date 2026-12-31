@@ -174,8 +174,13 @@ impl Tick<'_> {
             context,
             nodes: BTreeMap::new(),
         };
-        scope.nodes =
-            scheduling_invocations(runtime, lease, id, &scope.definition.fields().nodes).await?;
+        // Instantiation inserts every invocation with an absent-key
+        // precondition. An unopened child has no invocation pages to load.
+        if map(&scope.record.payload)?.get("children_instantiated") == Some(&Value::Bool(true)) {
+            scope.nodes =
+                scheduling_invocations(runtime, lease, id, &scope.definition.fields().nodes)
+                    .await?;
+        }
         Ok(scope)
     }
 

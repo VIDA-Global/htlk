@@ -109,10 +109,10 @@ is 1. Each logical decision remains in the journal. Inspection pins represent
 the final state of each physical commit. Consumers that need to pin individual
 intermediate `eval` states should leave batching disabled.
 
-A batch can instantiate local nodes, open a child as its last decision, settle
-a completed child or select scope output guards. Opening a child always
-returns control to the scheduler with a visible active scope. With a complete
-working set, a child can settle and its parent continue in the same batch.
+A batch can instantiate local nodes, open a child, settle a previously opened
+child or select scope output guards. With a complete, current working set, a
+new child can start local work in its opening batch. The first commit still
+shows an active child. A later batch can settle it and continue its parent.
 The scheduler revisits active scopes in canonical order. Root completion
 stays separate. Only the final record revision at each commit is inspectable.
 A dependent calculation can read a proposed value inside its own batch. The

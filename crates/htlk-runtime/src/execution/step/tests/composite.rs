@@ -164,6 +164,7 @@ async fn nested_scheduling_crosses_child_and_iteration_boundaries_with_replay() 
         .unwrap();
     assert!(pin.position().number() < 12, "{:?}", pin.position());
     let mut active = std::collections::BTreeSet::new();
+    let mut instantiated_on_open = false;
     let mut settled = 0;
     let mut cursor = 0;
     loop {
@@ -200,12 +201,16 @@ async fn nested_scheduling_crosses_child_and_iteration_boundaries_with_replay() 
                     "scope closed without a visible opening"
                 );
                 settled += 1;
-            } else if string(&record.payload, "status").unwrap() == "active" {
-                active.insert(key.id);
+            } else if string(&record.payload, "status").unwrap() == "active"
+                && active.insert(key.id)
+            {
+                instantiated_on_open |= map(&record.payload).unwrap().get("children_instantiated")
+                    == Some(&Value::Bool(true));
             }
         }
     }
     assert_eq!(settled, view.scopes.len());
+    assert!(instantiated_on_open);
     assert!(active.is_empty());
 }
 

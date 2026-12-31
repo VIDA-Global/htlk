@@ -325,7 +325,7 @@ impl Store {
     pub async fn run_header(&self, run: &RunId) -> Result<RunHeader, StoreError> {
         let run = run.clone();
         self.connection
-            .read(move |db| load_header(db, &run))
+            .point_read(move |db| load_header(db, &run))
             .await
             .map_err(StoreError::from_worker)
     }

@@ -189,7 +189,7 @@ impl Store {
     /// Returns database or corrupt store identity failures.
     pub async fn inspection_position(&self) -> Result<StorePosition, StoreError> {
         self.connection
-            .read(|db| position(db, None))
+            .point_read(|db| position(db, None))
             .await
             .map_err(StoreError::from_worker)
     }
@@ -202,7 +202,7 @@ impl Store {
     /// Returns invalid negative/future positions, database or corrupt identity failures.
     pub async fn inspection_position_at(&self, number: i64) -> Result<StorePosition, StoreError> {
         self.connection
-            .read(move |db| position(db, Some(number)))
+            .point_read(move |db| position(db, Some(number)))
             .await
             .map_err(StoreError::from_worker)
     }
@@ -345,7 +345,7 @@ impl Store {
         // Verify namespace before the shared bounded journal reader.
         let pin = snapshot.position.clone();
         self.connection
-            .read(move |db| checked_position(db, Some(&pin)))
+            .point_read(move |db| checked_position(db, Some(&pin)))
             .await
             .map_err(StoreError::from_worker)?;
         self.journal_until(

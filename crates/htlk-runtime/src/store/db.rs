@@ -328,6 +328,7 @@ pub(crate) enum TransactionBehavior {
 pub(crate) enum OperationMode {
     Exclusive,
     Read,
+    PointRead,
     Run(String),
 }
 

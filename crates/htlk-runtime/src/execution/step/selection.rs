@@ -94,7 +94,21 @@ pub(super) async fn guard(
     site: ExpressionSite,
     id: String,
 ) -> Result<(GuardEvaluation, Option<RecordWrite>), RuntimeError> {
-    match scheduling_record(runtime, lease, &key(RecordFamily::Guard, &id)).await {
+    let key = key(RecordFamily::Guard, &id);
+    // Guard identities belong to this scope instance. Until the opening
+    // commits, only earlier proposals in this draft can have decided one.
+    let proposed = PURE_DRAFT
+        .try_with(|draft| {
+            let draft = draft.borrow();
+            draft.opens(&scope.record.key).then(|| draft.record(&key))
+        })
+        .ok()
+        .flatten();
+    let existing = match proposed {
+        Some(record) => record.ok_or(StoreError::Missing),
+        None => scheduling_record(runtime, lease, &key).await,
+    };
+    match existing {
         Ok(record) => return Ok((restore(&record, &runtime.config.limits)?, None)),
         Err(StoreError::Missing) => {},
         Err(error) => return Err(error.into()),

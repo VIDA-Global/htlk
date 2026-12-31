@@ -41,7 +41,7 @@ impl SqliteStore {
     ) -> Result<ArtifactMetadata, StoreError> {
         let limits = self.config.limits.clone();
         self.connection
-            .read(move |db| accepted_metadata(db, id, &limits))
+            .point_read(move |db| accepted_metadata(db, id, &limits))
             .await
             .map_err(StoreError::from_worker)
     }
@@ -55,33 +55,34 @@ impl SqliteStore {
     ) -> Result<(ArtifactMetadata, Vec<u8>), StoreError> {
         let limits = self.config.limits.clone();
         self.connection
-            .read(move |db| -> Result<_, StoreError> {
-                let tx = db.transaction()?;
-                let metadata = accepted_metadata(&tx, id, &limits)?;
-                // Preserve manifest validation order. A mismatched digest or
-                // label set must fail before consulting retention or value bytes.
-                if let Some((digest, labels)) = expected
-                    && (metadata.content_digest() != digest
-                        || metadata.security_labels() != &labels)
-                {
-                    return Err(StoreError::Corrupt);
-                }
-                let bytes = retained_blob(
-                    &tx,
-                    id,
-                    metadata.storage_reference(),
-                    limits.max_document_bytes,
-                    &limits,
-                )
-                .map_err(|e| {
-                    if e == StoreError::Missing {
-                        StoreError::Corrupt
-                    } else {
-                        e
+            .read(move |db| {
+                read_snapshot(db, |db| {
+                    let metadata = accepted_metadata(db, id, &limits)?;
+                    // Preserve manifest validation order. A mismatched digest or
+                    // label set must fail before consulting retention or value bytes.
+                    if let Some((digest, labels)) = expected
+                        && (metadata.content_digest() != digest
+                            || metadata.security_labels() != &labels)
+                    {
+                        return Err(StoreError::Corrupt);
                     }
-                })?
-                .ok_or(StoreError::Invalid)?;
-                Ok((metadata, bytes))
+                    let bytes = retained_blob(
+                        db,
+                        id,
+                        metadata.storage_reference(),
+                        limits.max_document_bytes,
+                        &limits,
+                    )
+                    .map_err(|e| {
+                        if e == StoreError::Missing {
+                            StoreError::Corrupt
+                        } else {
+                            e
+                        }
+                    })?
+                    .ok_or(StoreError::Invalid)?;
+                    Ok((metadata, bytes))
+                })
             })
             .await
             .map_err(StoreError::from_worker)
@@ -114,13 +115,28 @@ impl SqliteStore {
     ) -> Result<Option<Vec<u8>>, StoreError> {
         let limits = self.config.limits.clone();
         self.connection
-            .read(move |db| -> Result<Option<Vec<u8>>, StoreError> {
-                let tx = db.transaction_with_behavior(TransactionBehavior::Deferred)?;
-                retained_blob(&tx, id, reference, max_bytes, &limits)
+            .read(move |db| {
+                read_snapshot(db, |db| {
+                    retained_blob(db, id, reference, max_bytes, &limits)
+                })
             })
             .await
             .map_err(StoreError::from_worker)
     }
+}
+
+// The PostgreSQL read worker already owns a repeatable-read snapshot. Only
+// SQLite needs an explicit transaction around this sequence of SELECTs.
+fn read_snapshot<T>(
+    db: &mut rusqlite::Connection,
+    read: impl FnOnce(&rusqlite::Connection) -> Result<T, StoreError>,
+) -> Result<T, StoreError> {
+    #[cfg(feature = "postgres")]
+    if db.is_postgres() {
+        return read(db);
+    }
+    let tx = db.transaction()?;
+    read(&tx)
 }
 
 fn accepted_metadata(
@@ -144,12 +160,39 @@ fn accepted_metadata(
 }
 
 fn retained_blob(
-    tx: &rusqlite::Transaction<'_>,
+    tx: &rusqlite::Connection,
     id: ArtifactId,
     reference: Digest,
     max_bytes: usize,
     limits: &Limits,
 ) -> Result<Option<Vec<u8>>, StoreError> {
+    #[cfg(feature = "postgres")]
+    if let Some(pg) = tx.postgres() {
+        let (expired, length, bytes) = pg.retained_value(
+            &id.to_string(),
+            &reference.to_string(),
+            max_bytes.min(limits.max_document_bytes),
+        )?;
+        if expired {
+            return match retention::expired(tx, id, limits)? {
+                Some(_) => Err(StoreError::Expired),
+                None => Err(StoreError::Corrupt),
+            };
+        }
+        let length =
+            usize::try_from(length.ok_or(StoreError::Missing)?).map_err(StoreError::corrupt)?;
+        if length > limits.max_document_bytes {
+            return Err(StoreError::Invalid);
+        }
+        if length > max_bytes {
+            return Ok(None);
+        }
+        let bytes = bytes.ok_or(StoreError::Invalid)?;
+        if length != bytes.len() || htlk_executable::digest::hash_bytes(&bytes) != reference {
+            return Err(StoreError::Corrupt);
+        }
+        return Ok(Some(bytes));
+    }
     if retention::expired(tx, id, limits)?.is_some() {
         return Err(StoreError::Expired);
     }
@@ -178,7 +221,7 @@ fn decode_metadata(
     Ok(metadata)
 }
 
-fn blob_length(tx: &rusqlite::Transaction<'_>, reference: Digest) -> Result<usize, StoreError> {
+fn blob_length(tx: &rusqlite::Connection, reference: Digest) -> Result<usize, StoreError> {
     let length: i64 = tx
         .query_row(
             "SELECT length(value_bytes) FROM value_blobs WHERE blob_digest=?1",
@@ -191,7 +234,7 @@ fn blob_length(tx: &rusqlite::Transaction<'_>, reference: Digest) -> Result<usiz
 }
 
 fn read_blob(
-    tx: &rusqlite::Transaction<'_>,
+    tx: &rusqlite::Connection,
     reference: Digest,
     limits: &Limits,
 ) -> Result<Vec<u8>, StoreError> {

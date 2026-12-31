@@ -6,6 +6,11 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ## [Unreleased]
 
+- Allow local scheduling after a child opens while keeping active and final
+  scope states separately inspectable. Reduce PostgreSQL round trips for
+  point reads and retained content. Reuse shipped library bindings at one
+  additional exact host codec configuration.
+
 ### Added
 
 - Inspect one open wait at an expected sequence and project authorized

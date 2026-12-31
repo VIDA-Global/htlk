@@ -197,6 +197,13 @@ pub(super) fn proposed(
 }
 
 impl PureDraft {
+    fn opens(&self, key: &crate::store::RecordKey) -> bool {
+        self.steps.iter().any(|step| {
+            step.context.command_id.starts_with("open-scope:")
+                && step.writes.iter().any(|w| w.key == *key)
+        })
+    }
+
     fn charge(&mut self, bytes: usize) -> Result<(), RuntimeError> {
         self.bytes = self.bytes.saturating_add(bytes);
         if self.bytes > self.max_bytes {

@@ -240,11 +240,14 @@ pub(crate) struct Database {
     started: Cell<Option<Instant>>,
     broken: Cell<bool>,
     read_only: Cell<bool>,
+    point_read: Cell<Option<u64>>,
     cursor_failed: Cell<bool>,
     statements: RefCell<BTreeMap<String, postgres::Statement>>,
     maximum_field_bytes: i64,
     pub(crate) projection: RefCell<crate::store::ProjectionBatch>,
 }
+
+type RetainedValue = (bool, Option<i64>, Option<Vec<u8>>);
 
 impl Database {
     fn connect(
@@ -253,6 +256,9 @@ impl Database {
         maximum_field_bytes: i64,
     ) -> store_db::Result<Self> {
         let client = schema::open(&settings, initialize)?;
+        // Point reads use PostgreSQL's implicit one-statement transaction.
+        // Keep the same isolation and server-enforced read-only guarantees.
+        client.batch_execute("SET default_transaction_read_only = on; SET default_transaction_isolation = 'repeatable read'").map_err(pg_error)?;
         Ok(Self {
             client: RefCell::new(client),
             settings,
@@ -263,6 +269,7 @@ impl Database {
             started: Cell::new(None),
             broken: Cell::new(false),
             read_only: Cell::new(false),
+            point_read: Cell::new(None),
             cursor_failed: Cell::new(false),
             statements: RefCell::new(BTreeMap::new()),
             maximum_field_bytes,
@@ -279,11 +286,19 @@ impl Database {
             .borrow()
             .set_deadline(Some(Instant::now() + self.settings.operation_timeout));
         self.cursor_failed.set(false);
-        self.read_only.set(matches!(mode, OperationMode::Read));
+        self.read_only.set(matches!(
+            mode,
+            OperationMode::Read | OperationMode::PointRead
+        ));
+        self.point_read.set(None);
         let result = match mode {
+            OperationMode::PointRead => {
+                self.point_read.set(Some(self.statements_issued.get()));
+                Ok(())
+            },
             OperationMode::Read => self.batch("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"),
-            OperationMode::Exclusive => self.batch("BEGIN ISOLATION LEVEL READ COMMITTED; SELECT pg_advisory_xact_lock(hashtextextended(current_database() || ':' || current_schema(), 1213484107))"),
-            OperationMode::Run(run) => self.batch("BEGIN ISOLATION LEVEL READ COMMITTED; SELECT pg_advisory_xact_lock_shared(hashtextextended(current_database() || ':' || current_schema(), 1213484107))").and_then(|()| {
+            OperationMode::Exclusive => self.batch("BEGIN ISOLATION LEVEL READ COMMITTED READ WRITE; SELECT pg_advisory_xact_lock(hashtextextended(current_database() || ':' || current_schema(), 1213484107))"),
+            OperationMode::Run(run) => self.batch("BEGIN ISOLATION LEVEL READ COMMITTED READ WRITE; SELECT pg_advisory_xact_lock_shared(hashtextextended(current_database() || ':' || current_schema(), 1213484107))").and_then(|()| {
                  // The two-int advisory lock space is distinct from the bigint
                  // schema gate. Hash collisions only serialize unrelated runs.
                  // A receipt-only retry must not generate WAL by locking a row.
@@ -301,6 +316,13 @@ impl Database {
     }
 
     pub(crate) fn finish(&self, success: bool) -> store_db::Result<()> {
+        if let Some(before) = self.point_read.take() {
+            self.started.set(None);
+            if success && self.statements_issued.get() != before.wrapping_add(1) {
+                return Err(Error::Invalid);
+            }
+            return Ok(());
+        }
         if success && self.cursor_failed.get() {
             let _ = self.client.borrow_mut().batch_execute("ROLLBACK");
             self.started.set(None);
@@ -344,6 +366,9 @@ impl Database {
     }
 
     pub(crate) fn batch(&self, sql: &str) -> store_db::Result<()> {
+        if self.point_read.get().is_some() {
+            return Err(Error::Invalid);
+        }
         self.deadline()?;
         self.client
             .borrow_mut()
@@ -352,6 +377,9 @@ impl Database {
     }
 
     pub(crate) fn execute(&self, sql: &str, values: Vec<Value>) -> store_db::Result<usize> {
+        if self.point_read.get().is_some() {
+            return Err(Error::Invalid);
+        }
         self.deadline()?;
         self.statements_issued
             .set(self.statements_issued.get().wrapping_add(1));
@@ -383,6 +411,38 @@ impl Database {
                 .set(self.affected_rows.get().saturating_add(count));
             usize::try_from(count).map_err(|_| Error::Invalid)
         }
+    }
+
+    /// A single snapshot projects bytes only for live values within both
+    /// ceilings. A tombstone still needs full validation by the caller.
+    pub(crate) fn retained_value(
+        &self,
+        id: &str,
+        digest: &str,
+        cap: usize,
+    ) -> store_db::Result<RetainedValue> {
+        const SQL: &str = "SELECT expired, octet_length(b.value_bytes)::bigint,
+            CASE WHEN NOT expired AND octet_length(b.value_bytes) <= $3::bigint
+                 THEN b.value_bytes END
+            FROM (SELECT EXISTS (SELECT 1 FROM records WHERE family='tombstone'
+                AND record_key=sha256($1::bytea) AND record_id=$1) AS expired) t
+            LEFT JOIN value_blobs b ON b.blob_digest=$2";
+        self.deadline()?;
+        let cap = i64::try_from(cap)
+            .map_err(|_| Error::Invalid)?
+            .min(self.maximum_field_bytes);
+        let mut client = self.client.borrow_mut();
+        let statement = self.prepare(&mut client, SQL)?;
+        self.statements_issued
+            .set(self.statements_issued.get().wrapping_add(1));
+        let row = client
+            .query_one(&statement, &[&id.as_bytes(), &digest, &cap])
+            .map_err(pg_error)?;
+        Ok((
+            row.try_get(0).map_err(pg_error)?,
+            row.try_get(1).map_err(pg_error)?,
+            row.try_get(2).map_err(pg_error)?,
+        ))
     }
 
     /// All run writers hold the same transactional fence. A positive probe
@@ -556,6 +616,11 @@ impl Database {
 
     pub(crate) fn query_one(&self, sql: &str, values: Vec<Value>) -> store_db::Result<Vec<Value>> {
         self.deadline()?;
+        if let Some(before) = self.point_read.get()
+            && (before != self.statements_issued.get() || !sql.starts_with("SELECT "))
+        {
+            return Err(Error::Invalid);
+        }
         self.statements_issued
             .set(self.statements_issued.get().wrapping_add(1));
         let sql = bounded_projection(&dialect(sql)?, self.maximum_field_bytes)?;
@@ -571,6 +636,9 @@ impl Database {
     }
 
     pub(crate) fn rows(&self, sql: &str, values: Vec<Value>) -> store_db::Result<Cursor<'_>> {
+        if self.point_read.get().is_some() {
+            return Err(Error::Invalid);
+        }
         self.deadline()?;
         let sql = bounded_projection(&dialect(sql)?, self.maximum_field_bytes)?;
         let next = self.cursor.get().checked_add(1).ok_or(Error::Invalid)?;

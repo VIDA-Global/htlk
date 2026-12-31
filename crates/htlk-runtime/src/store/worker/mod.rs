@@ -160,6 +160,19 @@ impl Connection {
             .await
     }
 
+    /// One query_row SELECT only. Multi-statement reads must use read().
+    pub(crate) async fn point_read<R, E>(
+        &self,
+        operation: impl FnOnce(&rusqlite::Connection) -> Result<R, E> + Send + 'static,
+    ) -> Result<R, Error<E>>
+    where
+        R: Send + 'static,
+        E: Send + 'static,
+    {
+        self.call_mode(rusqlite::OperationMode::PointRead, move |db| operation(db))
+            .await
+    }
+
     pub(crate) async fn write_run<R, E>(
         &self,
         run: String,

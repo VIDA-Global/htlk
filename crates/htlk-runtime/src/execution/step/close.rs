@@ -7,6 +7,14 @@ pub(super) async fn close_scope(
     lease: &RunLease,
     scope: &ScopeState,
 ) -> Result<bool, RuntimeError> {
+    // An inspection position exposes only the last revision per key. Both
+    // ordinary and iteration scopes must be visible as active before closing.
+    if PURE_DRAFT
+        .try_with(|draft| draft.borrow().opens(&scope.record.key))
+        .unwrap_or(false)
+    {
+        return Ok(false);
+    }
     if map(&scope.record.payload)?.get("loop_invocation").is_some() {
         return crate::execution::composite::close_iteration(runtime, lease, scope).await;
     }

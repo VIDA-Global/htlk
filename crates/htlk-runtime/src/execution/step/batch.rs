@@ -95,7 +95,8 @@ impl Tick<'_> {
         self.plan(original, first).await?;
         // An opening must reach the inspection feed before a child can
         // settle. A commit only exposes the last revision of each key.
-        // After closing a child, restart in canonical order.
+        // Resume in canonical order after changing the runnable set. New
+        // scopes may advance locally but cannot settle in this publication.
         // Without a complete working set, yield to the durable scheduler.
         while PURE_DRAFT.with(|d| {
             let draft = d.borrow();
@@ -103,6 +104,7 @@ impl Tick<'_> {
                 && draft.steps.last().is_some_and(|step| {
                     let cmd = &step.context.command_id;
                     cmd.starts_with("scope-guards:")
+                        || cmd.starts_with("open-scope:")
                         || cmd.starts_with("iteration-guards:")
                         || cmd.starts_with("scope-succeed:")
                         || cmd.starts_with("iteration-close:")
@@ -218,7 +220,7 @@ impl Tick<'_> {
             processing::check()?;
             self.instantiate(original).await?;
             // Use exactly the invocation records proposed by instantiate.
-            // No child operation can run until its scope is published.
+            // No child dispatch can run until its scope is published.
             let local = scope.to_mut();
             PURE_DRAFT.with(|draft| -> Result<(), RuntimeError> {
                 let draft = draft.borrow();

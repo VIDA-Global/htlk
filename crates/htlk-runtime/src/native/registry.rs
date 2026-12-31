@@ -71,18 +71,28 @@ impl StandardBindings {
         selection: StandardLibrarySelection,
         limits: &Limits,
     ) -> Result<Self, NativeRegistryError> {
-        // Only shipped implementations at the exact default bounds can
-        // populate this one entry. Never cache a caller's registry or policy.
-        static ALL: std::sync::OnceLock<StandardBindings> = std::sync::OnceLock::new();
+        // A host often uses separate codec limits for compiler and runtime.
+        // Keep one bounded slot for each. No registry or policy is shared,
+        // and a different limit pair always requires independent staging.
+        type Slot = std::sync::OnceLock<((usize, usize), StandardBindings)>;
+        static DEFAULT: Slot = Slot::new();
+        static HOST: Slot = Slot::new();
         let &Limits {
             max_document_bytes,
             max_depth,
         } = limits;
         let default = Limits::default();
-        let share = matches!(selection, StandardLibrarySelection::All)
-            && max_document_bytes == default.max_document_bytes
-            && max_depth == default.max_depth;
-        if share && let Some(bindings) = ALL.get() {
+        let bounds = (max_document_bytes, max_depth);
+        let slot = if bounds == (default.max_document_bytes, default.max_depth) {
+            &DEFAULT
+        } else {
+            &HOST
+        };
+        let share = matches!(selection, StandardLibrarySelection::All);
+        if share
+            && let Some((cached, bindings)) = slot.get()
+            && *cached == bounds
+        {
             return Ok(bindings.clone());
         }
         let (catalog, staged) = StandardLibraryCatalog::stage(selection, limits)?;
@@ -91,7 +101,7 @@ impl StandardBindings {
             libraries: staged.libraries,
         };
         if share {
-            let _ = ALL.set(bindings.clone());
+            let _ = slot.set((bounds, bindings.clone()));
         }
         Ok(bindings)
     }
