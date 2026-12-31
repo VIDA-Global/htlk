@@ -85,6 +85,21 @@ impl Runtime {
         Ok((header, root, reasons, protection))
     }
 
+    pub(in crate::execution) fn observe_quiescence(
+        &self,
+        run: &RunId,
+        sequence: i64,
+        wake_at: i64,
+    ) -> Result<(), RuntimeError> {
+        let mut observations = self.quiescent.lock().map_err(RuntimeError::invariant)?;
+        if observations.len() >= self.options.max_quiescent_runs && !observations.contains_key(run)
+        {
+            observations.pop_first();
+        }
+        observations.insert(run.clone(), (sequence, wake_at));
+        Ok(())
+    }
+
     async fn blocked_at(&self, run: &RunId, header: &RunHeader) -> Result<bool, RuntimeError> {
         let now = self.clock.now_ms()?.max(header.last_time_ms);
         let observed_blocked = self

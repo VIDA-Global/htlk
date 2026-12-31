@@ -93,7 +93,7 @@ impl Capacity {
     }
 
     pub async fn serve(&self, config: &Config) -> Result<()> {
-        let database = Database::new(config)?;
+        let database = Database::new(config).await?;
         let store = database.open(false).await?;
         let (_, registry) =
             support::native_compiler_with_timeouts(config.graph_timeout_ms(), 5_000);

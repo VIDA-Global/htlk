@@ -19,6 +19,13 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Changed
 
+- Opt-in pure batches can now consume dependent results in a bounded
+  private working set before atomic publication.
+- Pure scope setup and completion may share a publication with local
+  decisions. A terminal result is always the last decision in its batch.
+- SQLite workers reuse bounded prepared statements across transactions.
+- Metered execution advertises a blocked wait only after the coordinator
+  has arranged wake-up checks or parked the run.
 - CI runs quality checks and coverage backends in parallel. Mutation testing
   targets 12 mutants per shard and runs up to eight shards concurrently.
 - Clarified processing callback execution contexts. The rustdoc correction

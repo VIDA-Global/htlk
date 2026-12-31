@@ -272,6 +272,13 @@ impl Coordinator {
                     // polling a stable external wait before its next deadline.
                     if let Some(lease) = actor.state.lease().cloned() {
                         actor.state = CoordinationState::Waiting { lease, wake_at };
+                        if actor
+                            .runtime
+                            .observe_quiescence(&actor.run, sequence, wake_at)
+                            .is_err()
+                        {
+                            ctx.stop();
+                        }
                     }
                 },
                 Ok(Some(_))

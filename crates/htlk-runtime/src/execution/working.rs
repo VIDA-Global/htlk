@@ -149,6 +149,37 @@ impl WorkingSet {
     }
 }
 
+pub(super) fn scheduling_writes(step: &crate::store::Transition) -> Vec<RecordWrite> {
+    step.writes
+        .iter()
+        .filter(|w| {
+            matches!(
+                w.key.family,
+                RecordFamily::Invocation | RecordFamily::Guard | RecordFamily::Scope
+            )
+        })
+        .cloned()
+        .collect()
+}
+
+impl WorkingSet {
+    /// Install a private delta only after its complete physical batch is accepted.
+    pub fn accepted(&mut self, base: i64, end: i64, delta: Vec<Vec<RecordWrite>>, limits: &Limits) {
+        if self.sequence != base
+            || i64::try_from(delta.len())
+                .ok()
+                .and_then(|n| base.checked_add(n))
+                != Some(end)
+        {
+            self.reset(0);
+            return;
+        }
+        for writes in delta {
+            self.committed(self.sequence + 1, writes, limits);
+        }
+    }
+}
+
 pub(super) fn with<R>(f: impl FnOnce(&mut WorkingSet) -> R) -> Option<R> {
     WORKING
         .try_with(|cell| cell.borrow_mut().as_mut().map(f))
@@ -160,6 +191,33 @@ pub(super) fn with<R>(f: impl FnOnce(&mut WorkingSet) -> R) -> Option<R> {
 mod tests {
     use super::*;
     mod bounds;
+
+    #[test]
+    fn promotion_uses_the_whole_accepted_interval_or_discards_all_hints() {
+        let mut set = WorkingSet::default();
+        let limits = Limits::default();
+        set.reset(9);
+        let key = RecordKey {
+            family: RecordFamily::Invocation,
+            id: "i".into(),
+        };
+        let write = |expected_revision| RecordWrite {
+            key: key.clone(),
+            expected_revision,
+            final_record: false,
+            payload: cbor::Value::Null,
+        };
+        let delta = || vec![vec![write(None)], vec![write(Some(1))]];
+        set.accepted(9, 11, delta(), &limits);
+        assert_eq!(set.get(&key).unwrap().revision, 2);
+        assert_eq!(set.sequence, 11);
+        set.accepted(11, 12, delta(), &limits);
+        assert_eq!(set.sequence, 0);
+        assert!(set.get(&key).is_none());
+        set.reset(8);
+        set.accepted(9, 11, delta(), &limits);
+        assert!(set.get(&key).is_none());
+    }
 
     #[test]
     fn successive_commits_wake_only_dependents_and_gap_discards_all_hints() {

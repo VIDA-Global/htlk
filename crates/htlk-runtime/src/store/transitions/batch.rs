@@ -48,13 +48,7 @@ impl PureBatch {
             mut blobs,
         } = self;
         timestamp(observed)?;
-        if !(1..=8).contains(&steps.len())
-            || steps
-                .iter()
-                .any(|step| step.next_status.is_some() || step.root.is_some())
-        {
-            return Err(StoreError::Invalid);
-        }
+        check_boundaries(&steps)?;
         let prepared: Vec<_> = steps
             .into_iter()
             .map(|step| PreparedTransition::new(lease, step, limits))
@@ -73,6 +67,26 @@ impl PureBatch {
     }
 }
 
+// Nothing may follow a terminal decision. Root replacement, cancellation and
+// external work have independent publication barriers.
+fn check_boundaries(steps: &[Transition]) -> Result<(), StoreError> {
+    if !(1..=8).contains(&steps.len()) {
+        return Err(StoreError::Invalid);
+    }
+    for (index, step) in steps.iter().enumerate() {
+        if step.root.is_some() {
+            return Err(StoreError::Invalid);
+        }
+        if let Some(status) = step.next_status
+            && (index + 1 != steps.len()
+                || !matches!(status, RunStatus::Succeeded | RunStatus::Failed))
+        {
+            return Err(StoreError::Invalid);
+        }
+    }
+    Ok(())
+}
+
 impl PreparedBatch {
     fn apply(
         &self,
@@ -80,25 +94,42 @@ impl PreparedBatch {
         lease: &RunLease,
         limits: &Limits,
     ) -> Result<i64, StoreError> {
-        let Self {
-            sequence,
-            observed,
-            deadline,
-            ..
-        } = *self;
         let header = load_header(tx, lease.run_id())?;
-        let now = runs::observed_time(tx, observed)?;
+        let now = runs::observed_time(tx, self.observed.max(header.last_time_ms))?;
         check_authority(&header, lease, now)?;
-        if header.sequence != sequence || header.status.is_terminal() {
-            return Err(StoreError::Conflict);
-        }
-        if now >= deadline {
-            return Err(StoreError::Deadline(FailureCode::Timeout));
-        }
+        let status = self.validate(&header, now)?;
         artifacts::stage_blobs(tx, &self.blobs)?;
         let end = self.append(tx, lease, limits, &header, now)?;
-        publish(tx, lease, end, now, self.steps.len())?;
+        publish(tx, lease, end, now, self.steps.len(), status)?;
         Ok(end)
+    }
+
+    fn validate(&self, header: &RunHeader, now: i64) -> Result<RunStatus, StoreError> {
+        if header.sequence != self.sequence || header.status.is_terminal() {
+            return Err(StoreError::Conflict);
+        }
+        if now >= self.deadline {
+            return Err(StoreError::Deadline(FailureCode::Timeout));
+        }
+        self.final_status(header)
+    }
+
+    fn final_status(&self, header: &RunHeader) -> Result<RunStatus, StoreError> {
+        let last = &self.steps.last().ok_or(StoreError::Invalid)?.transition;
+        let Some(status) = last.next_status else {
+            return Ok(header.status);
+        };
+        let root = header.root_scope.to_string();
+        let expected = Value::Text(status.as_str().into());
+        if !last.writes.iter().any(|w| {
+            w.key.family == RecordFamily::Scope
+                && w.key.id == root
+                && w.final_record
+                && matches!(&w.payload, Value::Map(m) if m.get("status")==Some(&expected))
+        }) {
+            return Err(StoreError::Invalid);
+        }
+        Ok(status)
     }
 
     fn append(
@@ -136,12 +167,13 @@ fn publish(
     sequence: i64,
     now: i64,
     span: usize,
+    status: RunStatus,
 ) -> Result<(), StoreError> {
-    // Pure batches cannot change the root, status or owner. Keep the
+    // Pure batches cannot change the root or owner. Keep the
     // final high-water marks in one run-row/index update.
     tx.execute(
-        "UPDATE runs SET sequence=?2,last_time_ms=?3 WHERE run_id=?1",
-        params![lease.run_id().as_str(), sequence, now],
+        "UPDATE runs SET sequence=?2,last_time_ms=?3,status=?4 WHERE run_id=?1",
+        params![lease.run_id().as_str(), sequence, now, status.as_str()],
     )?;
     if tx.execute(
         "INSERT INTO outbox(run_id,sequence,span,pending) VALUES(?1,?2,?3,?4)",

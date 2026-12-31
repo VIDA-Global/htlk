@@ -73,6 +73,11 @@ impl DataStore {
         self.registry.config()
     }
 
+    /// Connection-local management writes, counted separately from execution.
+    pub fn write_metrics(&self) -> StoreWriteMetrics {
+        self.registry.write_metrics()
+    }
+
     /// Drain operations and close all clones of this management connection.
     ///
     /// # Errors

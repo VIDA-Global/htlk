@@ -11,6 +11,15 @@ For matched local execution measurements build the release example once per
 clean revision. Use a new output directory for each configuration. Repeat
 with `--pure-batch-steps 1` for the single-step reference. `guards_8` adds
 eight skipped nodes to the chain; each evaluation checks its sibling's status.
+Use `split-sqlite` or `split-postgres` for the same workload grid with a
+separate management file or disposable PostgreSQL schema. Both run graphs in
+one local SQLite file. Registration and warmup precede timing. Start routing
+and any required executable pinning are timed. `execution_publications` is the
+change in the local inspection clock during the measured arrivals; it excludes
+writes without a journal position. `management_writes` counts acknowledged
+row-changing management calls during that interval. The optional reporting
+task is off. `sqlite_growth_bytes` describes the execution file only;
+`management_bytes` is the final size of a separate SQLite management file.
 
 ```console
 cargo build --release --locked --features sqlite,postgres --example performance

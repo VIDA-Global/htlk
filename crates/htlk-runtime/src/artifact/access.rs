@@ -1,7 +1,7 @@
 //! Narrow authorized artifact-read capability, independent of execution services.
 use crate::{
     Authorization, HostContext, RuntimeError, RuntimePolicy,
-    artifact::AuthorizedValue,
+    artifact::{ArtifactMetadata, AuthorizedValue},
     failure::FailureCode,
     identity::ArtifactId,
     store::{SqliteStore, StoreError},
@@ -20,6 +20,21 @@ impl ArtifactReader {
         Self { store, policy, limits }
     }
 
+    pub(crate) fn limits(&self) -> &Limits {
+        &self.limits
+    }
+
+    pub(crate) fn authorize(
+        &self,
+        context: &HostContext,
+        metadata: &ArtifactMetadata,
+    ) -> Result<(), RuntimeError> {
+        self.policy
+            .authorize(context, Authorization::ReadArtifact { metadata })?;
+        metadata.to_value(&self.limits)?;
+        Ok(())
+    }
+
     pub(crate) async fn read(
         &self,
         context: &HostContext,
@@ -32,9 +47,7 @@ impl ArtifactReader {
                 error.into()
             }
         })?;
-        self.policy
-            .authorize(context, Authorization::ReadArtifact { metadata: &metadata })?;
-        metadata.to_value(&self.limits)?;
+        self.authorize(context, &metadata)?;
         let bytes = self
             .store
             .artifact_bytes(id, metadata.storage_reference())

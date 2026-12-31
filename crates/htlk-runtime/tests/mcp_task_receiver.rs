@@ -1248,6 +1248,7 @@ fn failed_terminal_write_rolls_back_work_cancellation_and_the_rpc_receipt() {
 
 struct LiveServices {
     calls: AtomicU64,
+    started: Database,
     controls_observed: tokio::sync::Notify,
 }
 
@@ -1273,6 +1274,9 @@ impl McpClientHandler for LiveServices {
         Box::pin(async move {
             self.calls.fetch_add(1, Ordering::SeqCst);
             assert!(context.task_id.is_some());
+            // Task acceptance precedes dispatch. The cancellation scenarios
+            // specifically exercise uncertain work already running in the host.
+            std::fs::File::create_new(&self.started.0).unwrap();
             tokio::select! {
                 _=context.cancellation.cancelled()=>return McpServiceOutcome::failure(McpWorkDelivery::Uncertain,McpRpcError::new(doc(r#"{"code":-32000,"message":"underlying work cancellation uncertain"}"#)).unwrap()),
                 _=self.controls_observed.notified()=>{}
@@ -1311,6 +1315,7 @@ fn live_receiver_tasks_progress_on_one_worker_over_stdio_http_json_and_post_sse(
                         .unwrap();
                     let handler = Arc::new(LiveServices {
                         calls: AtomicU64::new(0),
+                        started: Database::new(),
                         controls_observed: tokio::sync::Notify::new(),
                     });
                     let (pending_requests, retained_bytes) = if scenario == "saturated" {
@@ -1358,6 +1363,7 @@ fn live_receiver_tasks_progress_on_one_worker_over_stdio_http_json_and_post_sse(
                                 mode.into(),
                                 scenario.into(),
                                 method.into(),
+                                handler.started.0.to_str().unwrap().into(),
                             ],
                             environment: BTreeMap::new(),
                         }
@@ -1365,6 +1371,7 @@ fn live_receiver_tasks_progress_on_one_worker_over_stdio_http_json_and_post_sse(
                         use std::io::BufRead;
                         let mut peer = std::process::Command::new("node")
                             .args(["--input-type=module", "-e", PEER, mode, scenario, method])
+                            .arg(&handler.started.0)
                             .stdout(std::process::Stdio::piped())
                             .spawn()
                             .unwrap();
@@ -1424,7 +1431,7 @@ fn live_receiver_tasks_progress_on_one_worker_over_stdio_http_json_and_post_sse(
                     assert_eq!(
                         handler.calls.load(Ordering::SeqCst),
                         1,
-                        "replayed acceptance must not recall the model"
+                        "{mode} {scenario} {method}: replayed acceptance must not recall the model"
                     );
                     let tasks = store
                         .mcp_received_tasks(

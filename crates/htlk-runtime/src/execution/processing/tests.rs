@@ -75,6 +75,39 @@ async fn slice(runtime: &Arc<Runtime>, meter: &Meter) -> Result<Progress, Runtim
 }
 
 #[actix::test]
+async fn settled_worker_does_not_advertise_a_metered_wait_before_parking() {
+    let (runtime, meter) = setup(Ok(Some(Duration::from_secs(10))), false).await;
+    // The fixture reached the wait without a meter. Repeat the observation
+    // with metering and hold the worker result back from the coordinator.
+    runtime.quiescent.lock().unwrap().clear();
+    let lease = &meter.lease;
+    let Progress::Quiescent { sequence, wake_at } = drive(
+        runtime.clone(),
+        lease.clone(),
+        false,
+        1,
+        Arc::new(McpCancellation::new()),
+    )
+    .await
+    .unwrap() else {
+        panic!("expected an external wait");
+    };
+    assert_eq!(meter.settled.lock().unwrap().len(), 1);
+    let caller = crate::HostContext::new("alice".into(), &runtime.config.limits).unwrap();
+    let inspect = || runtime.inspect_run(&caller, lease.run_id());
+    assert!(!inspect().await.unwrap().blocked);
+    runtime
+        .store
+        .park_run(lease, 1000, sequence, wake_at, false)
+        .await
+        .unwrap()
+        .unwrap();
+    let parked = inspect().await.unwrap();
+    assert!(parked.blocked);
+    assert!(parked.header.owner.is_none());
+}
+
+#[actix::test]
 async fn only_positive_exhaustion_can_terminate_a_waiting_run() {
     let (runtime, meter) = setup(Err(FailureCode::Budget), false).await;
     let before = runtime.store.inspection_position().await.unwrap();

@@ -18,6 +18,8 @@ A private dedicated thread owns each SQLite connection. Cloned store handles sha
 its FIFO operation queue. Dropping a caller future does not cancel queued storage
 work; explicit close drains earlier operations and closes all clones. Independent
 connections continue to arbitrate authority through immediate SQLite transactions.
+Each SQLite connection reuses up to 128 prepared statements. Bindings are
+cleared on return; the cache stores neither query results nor policy decisions.
 
 For an intentionally disposable development store: stop its owners, reconcile any
 test-owned external resources from retained evidence, identify the exact database
@@ -87,8 +89,16 @@ per physical commit. These read indexes are not a replacement recovery journal.
 They never contain artifact value blobs or become retention roots. Artifact producer
 index rebuilding does not rewrite historical projections or accepted outcomes.
 
-Bounded pure decision batches can include pending guards, admissions and skips from
-sibling nodes. They apply each logical decision against earlier writes in the same
+Bounded pure decision batches can include pending guards, admissions, skips,
+eval completions and dependent decisions. Only calculation code can see
+proposed records and outputs; selected values still require current authorization
+and byte verification. A cold dependency after a proposed decision ends the
+slice. The first selected input may be retained within the byte budget and
+is reauthorized on reuse. A batch can start with scope instantiation and
+end with a terminal scope result, but never moves past that result, changes
+the root, closes a loop iteration or dispatches an operation.
+Limits on steps, elapsed time and charged bytes bound speculation;
+metered processing remains single-step. Batches apply each logical decision against earlier writes in the same
 transaction, publish the run header once, and insert the per-command receipts and
 per-sequence outbox hints as bounded groups. Pure command receipts reconstruct the
 original digest from the indexed authoritative journal entry; other transitions

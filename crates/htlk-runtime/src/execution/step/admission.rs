@@ -339,10 +339,7 @@ impl Admission<'_> {
             record,
             ..
         } = *self;
-        let now = runtime
-            .store
-            .coordinator_time(runtime.clock.now_ms()?)
-            .await?;
+        let now = decision_time(runtime).await?;
         let (effective, deadline) = self.limits(now)?;
         let payload = replace(
             &temporary,

@@ -48,8 +48,7 @@ pub(super) async fn validate_selected(
     let mut values = BTreeMap::new();
     for (name, port) in ports.iter() {
         if let BindingDecision::Value { artifact_id, .. } = selected.get(name).ok_or_else(err)? {
-            let value = runtime
-                .read_artifact(&scope.context, *artifact_id)
+            let value = super::step::selected_value(runtime, &scope.context, *artifact_id)
                 .await
                 .map(|value| {
                     validate_artifact(

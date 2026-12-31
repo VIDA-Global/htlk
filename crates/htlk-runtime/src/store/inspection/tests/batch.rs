@@ -266,17 +266,82 @@ async fn batch_writes_one_run_header_and_rolls_back_on_outbox_failure() {
         .await
         .unwrap();
     let before = store.run_header(&run.run_id).await.unwrap();
-    let batch = || {
-        vec![
-            transition("first", vec![write("key", None, 1)], 11),
-            transition("second", vec![write("key", Some(1), 2)], 11),
-        ]
-    };
+    check_rollback_and_retry(&store, &lease, &before).await;
+    check_updates(&store, before.sequence).await;
+    assert_eq!(
+        store.run_header(&run.run_id).await.unwrap().status,
+        RunStatus::Succeeded
+    );
+}
+
+#[cfg(feature = "sqlite")]
+#[actix::test]
+async fn terminal_publication_requires_a_matching_final_root_and_no_later_decision() {
+    let store = Store::in_memory(StoreConfig::default()).await.unwrap();
+    let run = seed("batch-root");
+    store.create_run(run.clone()).await.unwrap();
+    let lease = store
+        .acquire(&run.run_id, "owner".into(), 10, 100)
+        .await
+        .unwrap();
+    let header = store.run_header(&run.run_id).await.unwrap();
+    let position = store.inspection_position().await.unwrap();
+    for case in ["status", "root", "pending", "family", "trailing", "cancel"] {
+        let mut steps = terminal_batch(&header);
+        let root = &mut steps[1].writes[1];
+        match case {
+            "status" => steps[1].next_status = Some(RunStatus::Failed),
+            "root" => root.key.id = seed("other").root_scope.to_string(),
+            "pending" => root.final_record = false,
+            "family" => root.key.family = RecordFamily::Usage,
+            "trailing" => steps.push(first()),
+            "cancel" => steps[1].next_status = Some(RunStatus::Cancelled),
+            _ => unreachable!(),
+        }
+        let batch = PureBatch {
+            sequence: header.sequence,
+            observed: 11,
+            deadline: 50,
+            steps,
+            blobs: vec![],
+        };
+        assert_eq!(
+            store.commit_pure_batch(&lease, batch).await,
+            Err(StoreError::Invalid),
+            "{case}"
+        );
+        assert_eq!(store.run_header(&run.run_id).await.unwrap(), header);
+        assert_eq!(store.inspection_position().await.unwrap(), position);
+    }
+}
+
+#[cfg(feature = "sqlite")]
+fn terminal_batch(before: &RunHeader) -> Vec<Transition> {
+    let mut end = transition("second", vec![write("key", Some(1), 2)], 11);
+    end.writes.push(RecordWrite {
+        key: RecordKey {
+            family: RecordFamily::Scope,
+            id: before.root_scope.to_string(),
+        },
+        expected_revision: None,
+        final_record: true,
+        payload: Value::Map(
+            cbor::Map::try_from_entries([("status".into(), Value::Text("succeeded".into()))])
+                .unwrap(),
+        ),
+    });
+    end.next_status = Some(RunStatus::Succeeded);
+    vec![transition("first", vec![write("key", None, 1)], 11), end]
+}
+
+#[cfg(feature = "sqlite")]
+async fn check_rollback_and_retry(store: &Store, lease: &RunLease, before: &RunHeader) {
+    let batch = || terminal_batch(before);
     store.connection.call(|db| db.execute_batch("CREATE TABLE header_writes (sequence INTEGER); CREATE TRIGGER count_run_updates AFTER UPDATE ON runs BEGIN INSERT INTO header_writes VALUES(new.sequence); END; CREATE TRIGGER reject_second_notice BEFORE INSERT ON outbox WHEN new.sequence=4 BEGIN SELECT RAISE(ABORT,'reject outbox'); END;")).await.unwrap();
     assert_eq!(
         store
             .commit_pure_batch(
-                &lease,
+                lease,
                 PureBatch {
                     sequence: before.sequence,
                     observed: 11,
@@ -288,10 +353,10 @@ async fn batch_writes_one_run_header_and_rolls_back_on_outbox_failure() {
             .await,
         Err(StoreError::Database)
     );
-    assert_eq!(store.run_header(&run.run_id).await.unwrap(), before);
+    assert_eq!(&store.run_header(lease.run_id()).await.unwrap(), before);
     assert!(
         store
-            .journal(&run.run_id, before.sequence, 10)
+            .journal(lease.run_id(), before.sequence, 10)
             .await
             .unwrap()
             .is_empty()
@@ -304,7 +369,7 @@ async fn batch_writes_one_run_header_and_rolls_back_on_outbox_failure() {
     assert_eq!(
         store
             .commit_pure_batch(
-                &lease,
+                lease,
                 PureBatch {
                     sequence: before.sequence,
                     observed: 11,
@@ -317,7 +382,6 @@ async fn batch_writes_one_run_header_and_rolls_back_on_outbox_failure() {
             .unwrap(),
         before.sequence + 2
     );
-    check_updates(&store, before.sequence).await;
 }
 
 #[cfg(feature = "sqlite")]
