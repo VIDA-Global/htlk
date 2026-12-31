@@ -16,12 +16,13 @@ async fn postgres_management_reopens_without_accepting_execution_clients() {
         PostgresStore::initialize(settings, Default::default()).await,
         Err(StoreError::Schema)
     ));
-    registration(&data, &reader).await;
+    let graph = registration(&data, &reader).await;
     data.close().await.unwrap();
+    reader.registry.graph_bytes(graph).await.unwrap();
     reader.close().await.unwrap();
 }
 
-async fn registration(data: &DataStore, reader: &DataStore) {
+async fn registration(data: &DataStore, reader: &DataStore) -> Digest {
     let (graph, bytes) = registration::tests::executable();
     let id = graph.fingerprint();
     let evidence = Value::Text("separate evidence".into());
@@ -37,14 +38,18 @@ async fn registration(data: &DataStore, reader: &DataStore) {
     let page = reader.registry.provenance(id, None, 4).await.unwrap();
     assert_eq!(page.len(), 1);
     assert_eq!(page[0].1, evidence);
+    id
 }
 
 #[tokio::test]
 async fn dedicated_layout_is_not_execution_and_registration_rolls_back() {
     let path = std::env::temp_dir().join(format!("htlk-data-{}.sqlite", std::process::id()));
-    let data = DataStore::open_sqlite(&path, Default::default())
-        .await
-        .unwrap();
+    let config = StoreConfig {
+        max_page_size: 7,
+        ..Default::default()
+    };
+    let data = DataStore::open_sqlite(&path, config).await.unwrap();
+    assert_eq!(data.config().max_page_size, 7);
     assert!(matches!(
         Store::open(&path, Default::default()).await,
         Err(StoreError::Schema)
@@ -70,8 +75,44 @@ async fn dedicated_layout_is_not_execution_and_registration_rolls_back() {
         );
         db.execute_batch("DROP TRIGGER fail").unwrap();
     }
-    registration(&data, &reader).await;
+    let graph = registration(&data, &reader).await;
+    let clone = data.clone();
     data.close().await.unwrap();
+    assert_eq!(
+        clone.registry.graph_bytes(graph).await,
+        Err(StoreError::Closed)
+    );
+    reader.registry.graph_bytes(graph).await.unwrap();
     reader.close().await.unwrap();
+    std::fs::remove_file(path).unwrap();
+}
+
+#[tokio::test]
+async fn malformed_management_identity_is_never_replaced_on_reopen() {
+    let path = std::env::temp_dir().join(format!("htlk-identity-{}.sqlite", std::process::id()));
+    let data = DataStore::open_sqlite(&path, Default::default())
+        .await
+        .unwrap();
+    let original = data.namespace().to_owned();
+    data.close().await.unwrap();
+    let db = ::rusqlite::Connection::open(&path).unwrap();
+    let saved = || {
+        db.query_row("SELECT namespace FROM data_identity", [], |row| {
+            row.get::<_, String>(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(saved(), original);
+    assert_eq!(original.len(), 32);
+    for invalid in ["a".repeat(31), "z".repeat(32)] {
+        db.execute("UPDATE data_identity SET namespace=?1", [&invalid])
+            .unwrap();
+        assert!(matches!(
+            DataStore::open_sqlite(&path, Default::default()).await,
+            Err(StoreError::Corrupt)
+        ));
+        assert_eq!(saved(), invalid);
+    }
+    drop(db);
     std::fs::remove_file(path).unwrap();
 }
