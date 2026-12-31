@@ -46,8 +46,16 @@ impl Runtime {
             ("labels", labels.to_value(&self.config.limits)?),
             ("source", encoded),
         ])?;
+        self.publish_source(fingerprint, payload).await
+    }
+
+    async fn publish_source(
+        &self,
+        fingerprint: Digest,
+        payload: Value,
+    ) -> Result<Digest, RuntimeError> {
         let id = hash_bytes(&cbor::encode(&payload, &self.config.limits)?);
-        self.store
+        self.registrations()?
             .attach_provenance(fingerprint, id, &payload)
             .await?;
         Ok(id)
@@ -58,7 +66,7 @@ impl Runtime {
         fingerprint: Digest,
         source: &SourceSidecar,
     ) -> Result<(), RuntimeError> {
-        let (_, document) = self.source_document(fingerprint).await?;
+        let (_, document) = self.registered_document(fingerprint).await?;
         let wire = document
             .to_value(&self.config.limits)
             .map_err(RuntimeError::invalid_input)?;
@@ -85,7 +93,10 @@ impl Runtime {
     ) -> Result<SourcePage, RuntimeError> {
         self.policy
             .authorize(context, Authorization::InspectGraph { fingerprint })?;
-        let records = self.store.provenance(fingerprint, after, page_size).await?;
+        let records = self
+            .registrations()?
+            .provenance(fingerprint, after, page_size)
+            .await?;
         let next = records.last().map(|(id, _)| *id);
         let mut sources = Vec::new();
         for (id, value) in records {
@@ -146,11 +157,11 @@ impl Runtime {
         self.policy
             .authorize(context, Authorization::InspectGraph { fingerprint: to })?;
         if from == to {
-            self.source_document(from).await?;
+            self.registered_document(from).await?;
             return Ok(vec![]);
         }
-        let (_, old) = self.source_document(from).await?;
-        let (_, new) = self.source_document(to).await?;
+        let (_, old) = self.registered_document(from).await?;
+        let (_, new) = self.registered_document(to).await?;
         let old = old
             .to_value(&self.config.limits)
             .map_err(RuntimeError::corrupt)?;

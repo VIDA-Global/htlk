@@ -19,6 +19,41 @@ tool and a separately authenticated approver. Read
 The interactive tutorial's [`host.rs`](../examples/interactive_guide/host.rs) is a
 smaller introduction to the same APIs.
 
+## Separate execution from registration
+
+For a split deployment give each runtime its own durable SQLite file and
+open one management database for the deployment. This fragment assumes
+trusted `registry` and `policy` handles:
+
+```rust,ignore
+use htlk_runtime::{Runtime, store::{DataStore, ExecutionStore}};
+
+let data = DataStore::open_sqlite("registrations.sqlite", Default::default()).await?;
+let local = ExecutionStore::initialize("runtime-a.sqlite", Default::default(), &data).await?;
+let runtime = Runtime::new(local.clone(), registry, policy, Default::default())?
+    .with_data_store(data.clone())?;
+```
+
+With `sqlite,postgres`, substitute `DataStore::initialize_postgres(settings,
+Default::default())` for the management file. Use a dedicated empty schema,
+then `DataStore::open_postgres` for subsequent connections. Management holds
+registrations and detached source evidence. A start or extension pins a
+verified executable in the runtime file. It retains the journal, input and
+output artifacts, MCP evidence, waits, ownership and inspection history.
+Keep interacting runs, artifact references and joint MCP accounting on the
+same owner. Separate databases cannot enforce one combined quota.
+
+On restart use `ExecutionStore::open(path, config)` so a missing file cannot
+silently create another owner. Pass that handle to `Runtime::new`. Accepted
+work can recover without attaching management; new admissions and registration
+require the original management namespace. Reattach with `with_data_store`
+before launching the engine. Never replace a lost file with a reporting
+database or run two writable copies. Close both connections separately after
+confirmed engine shutdown.
+
+The split layouts are distinct from the original combined schemas. Opening
+one as the other fails; there is no automatic conversion of prior histories.
+
 ## Configure the host
 
 For pure expression helpers, [link selected standard libraries or all categories](function-library.md#link-libraries-in-rust)

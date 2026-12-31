@@ -10,6 +10,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 - `DataStore` opens a dedicated SQLite or PostgreSQL management database, separate from
   execution journals, artifacts and ownership.
+- `ExecutionStore` binds one SQLite database to a runtime and its management
+  namespace. Accepted runs recover using local executable pins.
 
 ### Changed
 

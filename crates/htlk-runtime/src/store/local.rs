@@ -1,0 +1,175 @@
+//! Durable execution owner, bound once to an independently managed registry.
+use super::*;
+
+const APPLICATION: i64 = 0x48544c52;
+
+#[derive(Clone)]
+pub(crate) struct Binding {
+    pub(crate) management: String,
+    pub(crate) owner: String,
+}
+
+/// One SQLite database for all executions of a logical runtime. Clones share
+/// one worker. Reopen the original file to resume; never run writable copies.
+#[derive(Clone)]
+pub struct ExecutionStore(Store);
+
+impl ExecutionStore {
+    /// Initialize an empty execution file or verify its existing binding.
+    /// No management transaction participates in execution commits.
+    ///
+    /// # Errors
+    /// Rejects foreign files, mismatched namespaces and invalid budgets.
+    pub async fn initialize(
+        path: impl AsRef<Path>,
+        config: StoreConfig,
+        data: &DataStore,
+    ) -> Result<Self, StoreError> {
+        let options = StoreOptions::default();
+        validate_config(&config, &options)?;
+        let worker = Connection::open(path, options.queue_capacity).await?;
+        Self::bind(worker, config, options, Some(data.namespace().to_owned())).await
+    }
+
+    /// Recover an existing execution file without contacting management.
+    /// Attach its original registry with [`crate::Runtime::with_data_store`]
+    /// for registration and new admissions.
+    ///
+    /// # Errors
+    /// Rejects missing, incompatible or unbound files and invalid budgets.
+    #[cfg(feature = "sqlite")]
+    pub async fn open(path: impl AsRef<Path>, config: StoreConfig) -> Result<Self, StoreError> {
+        let options = StoreOptions::default();
+        validate_config(&config, &options)?;
+        let path = path.as_ref().to_owned();
+        let worker = Connection::start(options.queue_capacity, move || {
+            db::Connection::existing(&path)
+        })
+        .await?;
+        Self::bind(worker, config, options, None).await
+    }
+
+    async fn bind(
+        worker: Connection,
+        config: StoreConfig,
+        options: StoreOptions,
+        expected: Option<String>,
+    ) -> Result<Self, StoreError> {
+        let busy = config.busy_timeout;
+        let maximum = config.limits.max_document_bytes;
+        let binding = worker
+            .call(move |db| {
+                db.set_max_field_bytes(maximum);
+                db.busy_timeout(busy)?;
+                db.pragma_update(None, "foreign_keys", true)?;
+                db.pragma_update(None, "synchronous", "FULL")?;
+                let binding = identity(db, expected.as_deref())?;
+                schema::wal(db)?;
+                Ok::<_, StoreError>(binding)
+            })
+            .await
+            .map_err(StoreError::from_worker)?;
+        let mut store = Store::from_connection(worker, config, options);
+        store.binding = Some(binding);
+        Ok(Self(store))
+    }
+
+    /// Stable runtime identifier, shared by every run in this database.
+    pub fn owner(&self) -> &str {
+        &self
+            .0
+            .binding
+            .as_ref()
+            .expect("bound execution store")
+            .owner
+    }
+
+    /// Drains execution operations and closes this connection and its clones.
+    ///
+    /// # Errors
+    /// Returns a database shutdown failure.
+    pub async fn close(self) -> Result<(), StoreError> {
+        self.0.close().await
+    }
+}
+
+impl From<ExecutionStore> for Store {
+    fn from(store: ExecutionStore) -> Self {
+        store.0
+    }
+}
+
+impl std::ops::Deref for ExecutionStore {
+    type Target = Store;
+
+    fn deref(&self) -> &Store {
+        &self.0
+    }
+}
+
+fn identity(db: &mut db::Connection, expected: Option<&str>) -> Result<Binding, StoreError> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    layout(&tx, expected)?;
+    let binding = tx.query_row(
+        "SELECT r.namespace,b.management FROM runtime_identity r JOIN execution_binding b
+         ON r.singleton=b.singleton WHERE r.singleton=1",
+        [],
+        |r| {
+            Ok(Binding {
+                owner: r.get(0)?,
+                management: r.get(1)?,
+            })
+        },
+    )?;
+    check(&binding, expected)?;
+    tx.commit()?;
+    Ok(binding)
+}
+
+fn layout(tx: &db::Transaction<'_>, expected: Option<&str>) -> Result<(), StoreError> {
+    let app: i64 = tx.pragma_query_value(None, "application_id", |r| r.get(0))?;
+    let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    match (app, version, expected) {
+        (0, 0, Some(id)) => create(tx, id),
+        (APPLICATION, SCHEMA_VERSION, _) => Ok(()),
+        _ => Err(StoreError::Schema),
+    }
+}
+
+fn check(binding: &Binding, expected: Option<&str>) -> Result<(), StoreError> {
+    if !data::valid_namespace(&binding.management) || !data::valid_namespace(&binding.owner) {
+        return Err(StoreError::Corrupt);
+    }
+    if expected.is_some_and(|id| id != binding.management) {
+        return Err(StoreError::Conflict);
+    }
+    Ok(())
+}
+
+fn create(tx: &db::Transaction<'_>, management: &str) -> Result<(), StoreError> {
+    schema::initialize_empty(tx)?;
+    tx.execute_batch("DROP TABLE graph_provenance;
+        CREATE TABLE execution_binding(singleton INTEGER PRIMARY KEY CHECK(singleton=1),management TEXT NOT NULL) STRICT;")?;
+    tx.execute("INSERT INTO execution_binding VALUES(1,?1)", [management])?;
+    tx.pragma_update(None, "application_id", APPLICATION)?;
+    Ok(())
+}
+
+impl Store {
+    pub(crate) async fn pin_graph(
+        &self,
+        fingerprint: Digest,
+        graph_id: String,
+        bytes: Vec<u8>,
+    ) -> Result<(), StoreError> {
+        self.connection
+            .call(move |db| {
+                let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                registration::insert_graph(&tx, fingerprint, &graph_id, &bytes)?;
+                tx.commit()?;
+                Ok(())
+            })
+            .await
+            .map_err(StoreError::from_worker)
+    }
+}

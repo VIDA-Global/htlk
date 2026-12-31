@@ -282,7 +282,7 @@ impl Runtime {
     ) -> Result<GraphView, RuntimeError> {
         self.policy
             .authorize(context, Authorization::InspectGraph { fingerprint })?;
-        let (_, document) = self.source_document(fingerprint).await?;
+        let (_, document) = self.registered_document(fingerprint).await?;
         let mut scope_uses = vec![htlk_analyzer::ScopeUse::Root];
         for (digest, scope) in &document.fields().scopes {
             for node in &scope.fields().nodes {
@@ -298,13 +298,13 @@ impl Runtime {
             }
         }
         Ok(GraphView {
-            native_available: self.admitted(fingerprint).await.is_ok(),
+            native_available: self.registered(fingerprint).await.is_ok(),
             sources: self
                 .inspect_sources(
                     context,
                     fingerprint,
                     None,
-                    self.store.config().max_page_size,
+                    self.registrations()?.config().max_page_size,
                 )
                 .await?,
             fingerprint,

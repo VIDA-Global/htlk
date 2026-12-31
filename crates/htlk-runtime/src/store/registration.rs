@@ -139,7 +139,7 @@ fn insert_provenance(
     Ok(())
 }
 
-fn insert_graph(
+pub(super) fn insert_graph(
     tx: &rusqlite::Transaction<'_>,
     fingerprint: Digest,
     graph_id: &str,

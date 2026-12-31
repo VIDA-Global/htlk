@@ -332,6 +332,15 @@ pub(crate) enum OperationMode {
 }
 
 impl Connection {
+    #[cfg(feature = "sqlite")]
+    pub(crate) fn existing(path: &Path) -> Result<Self> {
+        let db = rusqlite::Connection::open_with_flags(
+            path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+        )?;
+        Ok(Self::Sqlite(Box::new(SqliteConnection::new(db))))
+    }
+
     pub(crate) fn open(path: impl AsRef<Path>) -> Result<Self> {
         #[cfg(feature = "sqlite")]
         {
