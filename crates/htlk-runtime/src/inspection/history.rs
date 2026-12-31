@@ -118,13 +118,12 @@ impl Inspector {
     pub async fn read_record_changes(
         &self,
         context: &InspectionContext,
-        run: &RunId,
-        family: RecordFamily,
+        target: (&RunId, RecordFamily),
         after: Option<&ChangeCursor>,
         through: Option<&StorePosition>,
         limit: usize,
     ) -> Result<ChangePage> {
-        self.scan_changes(context, after, through, limit, Some((run, family)))
+        self.scan_changes(context, after, through, limit, Some(target))
             .await
     }
 

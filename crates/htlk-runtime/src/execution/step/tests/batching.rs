@@ -1,5 +1,39 @@
 use super::super::schedule::Tick;
 use super::*;
+use crate::execution::processing::{ProcessingBudget, ProcessingGrant};
+use crate::mcp::{McpCancellation, McpFuture};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+struct UncertainRotation(AtomicUsize);
+
+impl ProcessingBudget for UncertainRotation {
+    fn reserve<'a>(&'a self, _: &'a RunLease) -> McpFuture<'a, Option<ProcessingGrant>> {
+        assert_eq!(self.0.fetch_add(1, Ordering::SeqCst), 0);
+        Box::pin(async {
+            Ok(Some(ProcessingGrant {
+                id: 1,
+                allowance: Duration::from_secs(10),
+            }))
+        })
+    }
+
+    fn settle<'a>(&'a self, _: &'a RunLease, _: ProcessingGrant, _: Duration) -> McpFuture<'a, ()> {
+        panic!("host already owns the settlement")
+    }
+
+    fn settle_and_reserve<'a>(
+        &'a self,
+        _: &'a RunLease,
+        grant: ProcessingGrant,
+        _: Duration,
+    ) -> Option<McpFuture<'a, Option<ProcessingGrant>>> {
+        assert_eq!(grant.id, 1);
+        assert_eq!(self.0.fetch_add(1, Ordering::SeqCst), 1);
+        Some(Box::pin(async {
+            Err(RuntimeFailure::new(FailureCode::Policy))
+        }))
+    }
+}
 
 #[test]
 fn draft_checks_preserve_usage_and_reject_mismatches() {
@@ -295,7 +329,7 @@ struct NoRead(std::sync::atomic::AtomicBool);
 impl RuntimePolicy for NoRead {
     fn authorize(&self, _: &HostContext, action: Authorization<'_>) -> Result<(), RuntimeFailure> {
         if matches!(action, Authorization::ReadArtifact { .. }) {
-            self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+            self.0.store(true, Ordering::Relaxed);
             return Err(RuntimeFailure::new(FailureCode::Policy));
         }
         Ok(())
@@ -387,7 +421,7 @@ async fn dependent_read_requires_the_same_permission_in_a_draft() {
                 _ => {},
             }
         }
-        assert!(policy.0.load(std::sync::atomic::Ordering::Relaxed));
+        assert!(policy.0.load(Ordering::Relaxed));
         let scope = root_state(&runtime, &lease).await;
         for n in 1..7 {
             let id: Identifier = format!("step{n}").parse().unwrap();
@@ -401,44 +435,9 @@ async fn dependent_read_requires_the_same_permission_in_a_draft() {
 
 #[actix::test]
 async fn uncertain_rotation_never_settles_twice_or_replays_the_committed_batch() {
-    use crate::execution::processing::{ProcessingBudget, ProcessingGrant};
-    use crate::mcp::{McpCancellation, McpFuture};
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    struct Meter(AtomicUsize);
-    impl ProcessingBudget for Meter {
-        fn reserve<'a>(&'a self, _: &'a RunLease) -> McpFuture<'a, Option<ProcessingGrant>> {
-            assert_eq!(self.0.fetch_add(1, Ordering::SeqCst), 0);
-            Box::pin(async {
-                Ok(Some(ProcessingGrant {
-                    id: 1,
-                    allowance: Duration::from_secs(10),
-                }))
-            })
-        }
-        fn settle<'a>(
-            &'a self,
-            _: &'a RunLease,
-            _: ProcessingGrant,
-            _: Duration,
-        ) -> McpFuture<'a, ()> {
-            panic!("host already owns the settlement")
-        }
-        fn settle_and_reserve<'a>(
-            &'a self,
-            _: &'a RunLease,
-            grant: ProcessingGrant,
-            _: Duration,
-        ) -> Option<McpFuture<'a, Option<ProcessingGrant>>> {
-            assert_eq!(grant.id, 1);
-            assert_eq!(self.0.fetch_add(1, Ordering::SeqCst), 1);
-            Some(Box::pin(async {
-                Err(RuntimeFailure::new(FailureCode::Policy))
-            }))
-        }
-    }
     let (runtime, _, lease) = start_scope(dependent_chain(), 65536).await;
     tick(runtime.clone(), lease.clone(), 1).await.unwrap();
-    let meter = Arc::new(Meter(AtomicUsize::new(0)));
+    let meter = Arc::new(UncertainRotation(AtomicUsize::new(0)));
     let runtime = Arc::new(
         Arc::into_inner(runtime)
             .unwrap()
@@ -484,7 +483,7 @@ async fn stopped_workers_and_expired_grants_cannot_publish_a_speculative_slice()
         sequence: before.sequence,
         pure_batch_steps: 64,
     };
-    let stop = Arc::new(crate::mcp::McpCancellation::new());
+    let stop = Arc::new(McpCancellation::new());
     stop.cancel();
     let plan = || reducer.batch_local(&scope, index(&scope, "step0"));
     assert!(matches!(

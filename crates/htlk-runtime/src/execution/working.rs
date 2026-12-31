@@ -244,38 +244,46 @@ impl WorkingSet {
                 final_record: write.final_record,
                 payload: write.payload,
             };
-            if record.key.family == RecordFamily::Invocation
-                && let Some(dependents) = self.dependents.remove(&record.key.id)
-            {
-                for dependent in dependents {
-                    self.waiting.remove(&dependent);
-                }
+            self.install_record(record, write.expected_revision.is_none(), limits);
+        }
+    }
+
+    fn release_dependents(&mut self, record: &StoredRecord) {
+        if record.key.family == RecordFamily::Invocation
+            && let Some(dependents) = self.dependents.remove(&record.key.id)
+        {
+            for dependent in dependents {
+                self.waiting.remove(&dependent);
             }
-            let family = record.key.family;
-            let new_scope = family == RecordFamily::Scope
-                && write.expected_revision.is_none()
-                && !record.final_record;
-            let fresh = new_scope.then(|| record.key.id.clone());
-            if family == RecordFamily::Scope
-                && record.final_record
-                && self.fresh.remove(&record.key.id)
-            {
-                self.bytes -= record.key.id.len() + 64;
+        }
+    }
+
+    fn install_record(&mut self, record: StoredRecord, created: bool, limits: &Limits) {
+        self.release_dependents(&record);
+        let family = record.key.family;
+        let new_scope = family == RecordFamily::Scope && created && !record.final_record;
+        let fresh = new_scope.then(|| record.key.id.clone());
+        if family == RecordFamily::Scope && record.final_record && self.fresh.remove(&record.key.id)
+        {
+            self.bytes -= record.key.id.len() + 64;
+        }
+        self.store_record(record, fresh, limits);
+    }
+
+    fn store_record(&mut self, record: StoredRecord, fresh: Option<String>, limits: &Limits) {
+        let family = record.key.family;
+        if !self.retain(record, limits) {
+            if family == RecordFamily::Scope {
+                self.scopes_complete = false;
+            } else if family == RecordFamily::Guard {
+                self.forget_guards();
             }
-            if !self.retain(record, limits) {
-                if family == RecordFamily::Scope {
-                    self.scopes_complete = false;
-                } else if family == RecordFamily::Guard {
-                    self.forget_guards();
-                }
-            } else if let Some(id) = fresh {
-                let size = id.len() + 64;
-                if self.bytes.saturating_add(size)
-                    <= self.budget.bytes.min(limits.max_document_bytes)
-                    && self.fresh.insert(id)
-                {
-                    self.bytes += size;
-                }
+        } else if let Some(id) = fresh {
+            let size = id.len() + 64;
+            if self.bytes.saturating_add(size) <= self.budget.bytes.min(limits.max_document_bytes)
+                && self.fresh.insert(id)
+            {
+                self.bytes += size;
             }
         }
     }

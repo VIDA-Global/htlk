@@ -158,11 +158,21 @@ impl PreparedBatch {
                 .steps
                 .last()
                 .is_some_and(|step| step.transition.next_status.is_none())
-            && let Some(pg) = tx.postgres()
-            && let Some(end) = self.append_new(pg, tx, lease, limits, header, now)?
+            && let Some(end) = self.append_new(tx, lease, limits, header, now)?
         {
             return Ok(end);
         }
+        self.append_sequential(tx, lease, limits, header, now)
+    }
+
+    fn append_sequential(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        lease: &RunLease,
+        limits: &Limits,
+        header: &RunHeader,
+        now: i64,
+    ) -> Result<i64, StoreError> {
         let mut sequence = self.sequence;
         for transition in &self.steps {
             if transition.receipt(tx, lease, limits)?.is_some() {
@@ -186,7 +196,7 @@ impl PreparedBatch {
     #[cfg(feature = "postgres")]
     fn append_new(
         &self,
-        pg: &postgres::Database,
+
         tx: &rusqlite::Transaction<'_>,
         lease: &RunLease,
         limits: &Limits,
@@ -194,18 +204,9 @@ impl PreparedBatch {
         now: i64,
     ) -> Result<Option<i64>, StoreError> {
         let run = lease.run_id().as_str();
-        let commands: Vec<_> = self
-            .steps
-            .iter()
-            .map(|s| s.command_id().as_bytes())
-            .collect();
-        // Conflicts (including within this proposal) retain their exact error
-        // ordering and rollback behavior on the single-event path.
-        if commands.iter().collect::<BTreeSet<_>>().len() != commands.len()
-            || pg.has_receipts(run, &commands)?
-        {
+        let Some(pg) = self.fresh_journal(tx, run)? else {
             return Ok(None);
-        }
+        };
         let mut rows = Vec::with_capacity(self.steps.len());
         let mut sequence = self.sequence;
         let mut staged = 0;
@@ -221,19 +222,34 @@ impl PreparedBatch {
                 // manifest, parent and retention dependency in this group.
                 staged -= 1;
             }
-            sequence = sequence.checked_add(1).ok_or(StoreError::Invalid)?;
-            let event = step.event(now);
-            check_journal_row(run, sequence, &event, &step.event_payload, limits)?;
-            rows.push(postgres::PureRow {
-                actor: event.actor.as_bytes(),
-                causation: event.causation.as_bytes(),
-                command: step.command_id().as_bytes(),
-                payload: &step.event_payload,
-            });
-            inspection::project(tx, run, event.kind, &step.event_payload, limits)?;
+            rows.push(step.project_row(tx, run, &mut sequence, now, limits)?);
         }
         pg.insert_pure_journal(run, self.sequence, now, &rows)?;
         Ok(Some(sequence))
+    }
+
+    #[cfg(feature = "postgres")]
+    fn fresh_journal<'a>(
+        &self,
+        tx: &'a rusqlite::Transaction<'_>,
+        run: &str,
+    ) -> Result<Option<&'a postgres::Database>, StoreError> {
+        let Some(pg) = tx.postgres() else {
+            return Ok(None);
+        };
+        let commands: Vec<_> = self
+            .steps
+            .iter()
+            .map(|s| s.command_id().as_bytes())
+            .collect();
+        // Conflicts (including within this proposal) retain their exact error
+        // ordering and rollback behavior on the single-event path.
+        if commands.iter().collect::<BTreeSet<_>>().len() != commands.len()
+            || pg.has_receipts(run, &commands)?
+        {
+            return Ok(None);
+        }
+        Ok(Some(pg))
     }
 }
 
@@ -246,6 +262,35 @@ fn group_checkpoints(
     now: i64,
     limits: &Limits,
 ) -> Result<usize, StoreError> {
+    let end = group_prefix(steps, header, now);
+    if end == 0 {
+        return Ok(0);
+    }
+    let mut group = artifacts::OutputGroup::default();
+    for step in &steps[..end] {
+        if group.add(&step.transition.writes, limits).is_none() {
+            return Ok(0);
+        }
+    }
+    if !pg.check_dependencies(&group)? {
+        return Ok(0);
+    }
+    let writes = steps[..end].iter().flat_map(|s| {
+        s.transition
+            .writes
+            .iter()
+            .zip(s.writes.iter().map(Vec::as_slice))
+    });
+    Ok(if pg.publish_checkpoints(run, writes)? {
+        pg.publish_slots(run, &group)?;
+        end
+    } else {
+        0
+    })
+}
+
+#[cfg(feature = "postgres")]
+fn group_prefix(steps: &[PreparedTransition], header: &RunHeader, now: i64) -> usize {
     // Never let a producer check observe the future. In particular, the
     // artifact it publishes must see exactly its own invocation revision.
     let mut count = 0;
@@ -281,29 +326,10 @@ fn group_checkpoints(
         end += 1;
     }
     if count < 2 {
-        return Ok(0);
-    }
-    let mut group = artifacts::OutputGroup::default();
-    for step in &steps[..end] {
-        if group.add(&step.transition.writes, limits).is_none() {
-            return Ok(0);
-        }
-    }
-    if !pg.check_dependencies(&group)? {
-        return Ok(0);
-    }
-    let writes = steps[..end].iter().flat_map(|s| {
-        s.transition
-            .writes
-            .iter()
-            .zip(s.writes.iter().map(Vec::as_slice))
-    });
-    Ok(if pg.publish_checkpoints(run, writes)? {
-        pg.publish_slots(run, &group)?;
-        end
-    } else {
         0
-    })
+    } else {
+        end
+    }
 }
 
 fn publish(
@@ -336,4 +362,28 @@ fn publish(
         }
     }
     Ok(())
+}
+
+#[cfg(feature = "postgres")]
+impl PreparedTransition {
+    fn project_row(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        run: &str,
+        sequence: &mut i64,
+        now: i64,
+        limits: &Limits,
+    ) -> Result<postgres::PureRow<'_>, StoreError> {
+        *sequence = sequence.checked_add(1).ok_or(StoreError::Invalid)?;
+        let event = self.event(now);
+        check_journal_row(run, *sequence, &event, &self.event_payload, limits)?;
+        let row = postgres::PureRow {
+            actor: event.actor.as_bytes(),
+            causation: event.causation.as_bytes(),
+            command: self.command_id().as_bytes(),
+            payload: &self.event_payload,
+        };
+        inspection::project(tx, run, event.kind, &self.event_payload, limits)?;
+        Ok(row)
+    }
 }

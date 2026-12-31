@@ -114,14 +114,7 @@ impl GuardFrame {
             && prior.versions.len() == nodes.len()
             && scope.nodes.len() == nodes.len()
         {
-            let digest = digest(&scope.record.payload, "definition_digest")?;
-            for (index, (node, version)) in nodes.iter().zip(&mut prior.versions).enumerate() {
-                let record = scope.nodes.get(node.id()).ok_or_else(err)?;
-                if *version != record.revision {
-                    prior.frame.sibling(index, node, record, digest)?;
-                    *version = record.revision;
-                }
-            }
+            prior.refresh(scope)?;
             return Ok(prior);
         }
         let versions = nodes
@@ -136,6 +129,19 @@ impl GuardFrame {
             frame: frame(runtime, lease, scope, None, None).await?,
         }))
     }
+
+    fn refresh(&mut self, scope: &ScopeState) -> Result<(), RuntimeError> {
+        let nodes = &scope.definition.fields().nodes;
+        let digest = digest(&scope.record.payload, "definition_digest")?;
+        for (index, (node, version)) in nodes.iter().zip(&mut self.versions).enumerate() {
+            let record = scope.nodes.get(node.id()).ok_or_else(err)?;
+            if *version != record.revision {
+                self.frame.sibling(index, node, record, digest)?;
+                *version = record.revision;
+            }
+        }
+        Ok(())
+    }
 }
 
 pub(super) async fn guard(
@@ -146,32 +152,56 @@ pub(super) async fn guard(
     id: String,
 ) -> Result<(GuardEvaluation, Option<RecordWrite>), RuntimeError> {
     let key = key(RecordFamily::Guard, &id);
+    let existing = guard_record(runtime, lease, scope, &key).await;
+    match existing {
+        Ok(record) => return Ok((restore(&record, &runtime.config.limits)?, None)),
+        Err(StoreError::Missing) => {},
+        Err(error) => return Err(error.into()),
+    }
+    let evaluation = evaluate_guard(runtime, lease, scope, site).await?;
+    let result = guard_result(evaluation);
+    if matches!(result.state, GuardState::Pending) {
+        return Ok((result, None));
+    }
+    let payload = encode_guard(&result, &runtime.config.limits)?;
+    Ok((result, Some(insert(RecordFamily::Guard, id, payload, true))))
+}
+
+async fn guard_record(
+    runtime: &Arc<Runtime>,
+    lease: &RunLease,
+    scope: &ScopeState,
+    key: &crate::store::RecordKey,
+) -> Result<StoredRecord, StoreError> {
     // Guard identities belong to this scope instance. Until the opening
     // commits, only earlier proposals in this draft can have decided one.
     let proposed = PURE_DRAFT
         .try_with(|draft| {
             let draft = draft.borrow();
             if draft.opens(&scope.record.key) {
-                Some(draft.record(&key))
+                Some(draft.record(key))
             } else {
                 working::with(|set| {
                     set.covers_guards(&scope.record.key)
-                        .then(|| draft.record(&key).or_else(|| set.get(&key)))
+                        .then(|| draft.record(key).or_else(|| set.get(key)))
                 })
                 .flatten()
             }
         })
         .ok()
         .flatten();
-    let existing = match proposed {
+    match proposed {
         Some(record) => record.ok_or(StoreError::Missing),
-        None => scheduling_record(runtime, lease, &key).await,
-    };
-    match existing {
-        Ok(record) => return Ok((restore(&record, &runtime.config.limits)?, None)),
-        Err(StoreError::Missing) => {},
-        Err(error) => return Err(error.into()),
+        None => scheduling_record(runtime, lease, key).await,
     }
+}
+
+async fn evaluate_guard(
+    runtime: &Arc<Runtime>,
+    lease: &RunLease,
+    scope: &ScopeState,
+    site: ExpressionSite,
+) -> Result<crate::influence::InfluencedEvaluation, RuntimeError> {
     let evaluation = if drafting() {
         let mut saved = GuardFrame::load(runtime, lease, scope).await?;
         let result = saved
@@ -187,12 +217,7 @@ pub(super) async fn guard(
             &site,
         )?
     };
-    let result = guard_result(evaluation);
-    if matches!(result.state, GuardState::Pending) {
-        return Ok((result, None));
-    }
-    let payload = encode_guard(&result, &runtime.config.limits)?;
-    Ok((result, Some(insert(RecordFamily::Guard, id, payload, true))))
+    Ok(evaluation)
 }
 
 fn restore(record: &StoredRecord, limits: &cbor::Limits) -> Result<GuardEvaluation, RuntimeError> {

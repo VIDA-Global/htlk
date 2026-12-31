@@ -1,4 +1,37 @@
 use super::*;
+use crate::execution::processing::{ProcessingBudget, ProcessingGrant};
+use crate::mcp::{McpCancellation, McpFuture};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+struct SplitPublication(AtomicUsize);
+
+impl ProcessingBudget for SplitPublication {
+    fn split_local_publication(&self) -> bool {
+        true
+    }
+
+    fn reserve<'a>(&'a self, _: &'a RunLease) -> McpFuture<'a, Option<ProcessingGrant>> {
+        assert_eq!(self.0.fetch_add(1, Ordering::SeqCst), 0);
+        Box::pin(async {
+            Ok(Some(ProcessingGrant {
+                id: 1,
+                allowance: Duration::from_secs(10),
+            }))
+        })
+    }
+
+    fn settle<'a>(
+        &'a self,
+        _: &'a RunLease,
+        grant: ProcessingGrant,
+        _: Duration,
+    ) -> McpFuture<'a, ()> {
+        assert_eq!(grant.id, 1);
+        assert_eq!(self.0.fetch_add(1, Ordering::SeqCst), 1);
+        Box::pin(async { Ok(()) })
+    }
+}
+
 use htlk_executable::{EdgeDestination as D, EdgeSource as S, ScalarLiteral};
 
 fn id(name: &str) -> Identifier {
@@ -202,6 +235,10 @@ async fn nested_scheduling_crosses_child_and_iteration_boundaries_with_replay() 
         runtime.read_artifact(&context, output).await.unwrap().value,
         Value::Bool(true)
     );
+    assert_scope_visibility(&runtime, &lease, view.scopes.len()).await;
+}
+
+async fn assert_scope_visibility(runtime: &Runtime, lease: &RunLease, scopes: usize) {
     let pin = runtime
         .store
         .open_inspection_snapshot(lease.run_id(), None)
@@ -254,7 +291,7 @@ async fn nested_scheduling_crosses_child_and_iteration_boundaries_with_replay() 
             }
         }
     }
-    assert_eq!(settled, view.scopes.len());
+    assert_eq!(settled, scopes);
     assert!(instantiated_on_open);
     assert!(active.is_empty());
 }
@@ -317,36 +354,8 @@ async fn exhausted_and_missing_next_loops_never_publish_proposed_outputs() {
 
 #[actix::test]
 async fn split_local_grant_preserves_visibility_and_total_step_limit() {
-    use crate::execution::processing::{ProcessingBudget, ProcessingGrant};
-    use crate::mcp::{McpCancellation, McpFuture};
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    struct Meter(AtomicUsize);
-    impl ProcessingBudget for Meter {
-        fn split_local_publication(&self) -> bool {
-            true
-        }
-        fn reserve<'a>(&'a self, _: &'a RunLease) -> McpFuture<'a, Option<ProcessingGrant>> {
-            assert_eq!(self.0.fetch_add(1, Ordering::SeqCst), 0);
-            Box::pin(async {
-                Ok(Some(ProcessingGrant {
-                    id: 1,
-                    allowance: Duration::from_secs(10),
-                }))
-            })
-        }
-        fn settle<'a>(
-            &'a self,
-            _: &'a RunLease,
-            grant: ProcessingGrant,
-            _: Duration,
-        ) -> McpFuture<'a, ()> {
-            assert_eq!(grant.id, 1);
-            assert_eq!(self.0.fetch_add(1, Ordering::SeqCst), 1);
-            Box::pin(async { Ok(()) })
-        }
-    }
     let (runtime, _, lease) = nested_graph(false, true, 2).await;
-    let meter = Arc::new(Meter(AtomicUsize::new(0)));
+    let meter = Arc::new(SplitPublication(AtomicUsize::new(0)));
     let runtime = Arc::new(
         Arc::into_inner(runtime)
             .unwrap()

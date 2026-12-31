@@ -92,6 +92,35 @@ impl Handler<Command> for Supervisor {
     }
 }
 
+impl Coordinator {
+    fn can_resume(&self, waiting: bool, msg: &Command) -> bool {
+        waiting && !self.busy && matches!(msg.operation, Operation::Reply { .. })
+    }
+
+    fn after_command(
+        &mut self,
+        ctx: &mut Context<Self>,
+        waiting: bool,
+        cancel: bool,
+        result: &Result<Value, RuntimeError>,
+    ) {
+        let lost = matches!(
+            result,
+            Err(RuntimeError::Storage(
+                StoreError::Fenced | StoreError::CommitUnknown | StoreError::Terminal
+            ))
+        );
+        if (cancel && result.is_ok()) || (waiting && lost) {
+            ctx.stop();
+        } else if result.is_ok() {
+            if let CoordinationState::Waiting { lease, .. } = &self.state {
+                self.state = CoordinationState::Ready(lease.clone());
+            }
+            ctx.notify(super::Pulse);
+        }
+    }
+}
+
 impl Handler<Command> for Coordinator {
     type Result = AtomicResponse<Self, Result<Value, RuntimeError>>;
 
@@ -110,12 +139,8 @@ impl Handler<Command> for Coordinator {
         // A resident waiting coordinator owns its projection exclusively.
         // Keep it out of wake validation and reply authorization. Only the
         // exact adjacent reply receipt can advance it to a new sequence.
-        let resume = waiting && !self.busy && matches!(msg.operation, Operation::Reply { .. });
-        let projection = if resume {
-            self.working.take()
-        } else {
-            None
-        };
+        let resume = self.can_resume(waiting, &msg);
+        let projection = resume.then(|| self.working.take()).flatten();
         let capacity = self
             .options
             .working
@@ -148,20 +173,7 @@ impl Handler<Command> for Coordinator {
                 if result.is_ok() {
                     actor.verified_inputs = inputs;
                 }
-                let lost = matches!(
-                    result,
-                    Err(RuntimeError::Storage(
-                        StoreError::Fenced | StoreError::CommitUnknown | StoreError::Terminal
-                    ))
-                );
-                if (cancel && result.is_ok()) || (waiting && lost) {
-                    ctx.stop();
-                } else if result.is_ok() {
-                    if let CoordinationState::Waiting { lease, .. } = &actor.state {
-                        actor.state = CoordinationState::Ready(lease.clone());
-                    }
-                    ctx.notify(super::Pulse);
-                }
+                actor.after_command(ctx, waiting, cancel, &result);
                 result
             }),
         ))

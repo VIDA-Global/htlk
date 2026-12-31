@@ -1031,17 +1031,8 @@ impl InspectionDocuments {
         bytes: Vec<u8>,
         limits: &Limits,
     ) -> Result<Arc<CheckedDocument>> {
-        if let Some(hit) = self
-            .0
-            .lock()
-            .map_err(|_| InspectionError::Corrupt)?
-            .as_ref()
-            && hit.executable == fingerprint
-            && hit.limits.max_depth == limits.max_depth
-            && hit.limits.max_document_bytes == limits.max_document_bytes
-            && hit.bytes == bytes
-        {
-            return Ok(Arc::clone(hit));
+        if let Some(hit) = self.lookup(fingerprint, &bytes, limits)? {
+            return Ok(hit);
         }
         let envelope =
             ExecutableEnvelope::decode(&bytes, limits).map_err(|_| InspectionError::Corrupt)?;
@@ -1063,6 +1054,27 @@ impl InspectionDocuments {
             *self.0.lock().map_err(|_| InspectionError::Corrupt)? = Some(Arc::clone(&checked));
         }
         Ok(checked)
+    }
+
+    fn lookup(
+        &self,
+        fingerprint: Digest,
+        bytes: &[u8],
+        limits: &Limits,
+    ) -> Result<Option<Arc<CheckedDocument>>> {
+        if let Some(hit) = self
+            .0
+            .lock()
+            .map_err(|_| InspectionError::Corrupt)?
+            .as_ref()
+            && hit.executable == fingerprint
+            && hit.limits.max_depth == limits.max_depth
+            && hit.limits.max_document_bytes == limits.max_document_bytes
+            && hit.bytes == bytes
+        {
+            return Ok(Some(Arc::clone(hit)));
+        }
+        Ok(None)
     }
 }
 

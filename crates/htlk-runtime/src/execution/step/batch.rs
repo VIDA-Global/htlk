@@ -41,6 +41,15 @@ impl Tick<'_> {
         if draft.steps.is_empty() {
             return Ok(Some(false));
         }
+        self.publish_local(scope, draft).await?;
+        Ok(Some(true))
+    }
+
+    async fn publish_local(
+        &self,
+        scope: &ScopeState,
+        draft: PureDraft,
+    ) -> Result<(), RuntimeError> {
         let remaining = self.pure_batch_steps.saturating_sub(draft.steps.len());
         let split = draft.needs_visibility;
         let end = self
@@ -50,7 +59,7 @@ impl Tick<'_> {
             Box::pin(self.continue_local(end, remaining)).await?;
         }
         processing::published_local();
-        Ok(Some(true))
+        Ok(())
     }
 
     // Never hold the transaction across a visibility boundary. Recheck the
@@ -58,45 +67,12 @@ impl Tick<'_> {
     // Only confirmed commits consume the remaining decision allowance.
     async fn continue_local(&self, mut end: i64, mut left: usize) -> Result<(), RuntimeError> {
         for _ in 0..3 {
-            if left == 0
-                || !processing::can_continue()
-                || working::with(|set| set.scopes_complete && set.sequence == end) != Some(true)
-            {
+            let Some(next) = self.continuation(end, left).await? else {
                 break;
-            }
-            let page = self
-                .runtime
-                .store
-                .scheduling_page(self.lease.run_id(), self.runtime.clock.now_ms()?, Some(end))
-                .await?;
-            if page.header.sequence != end || page.header.status.is_terminal() {
-                break;
-            }
-            let next = Tick {
-                sequence: end,
-                now: page.now,
-                pure_batch_steps: left,
-                ..*self
             };
-            let draft = PureDraft {
-                max_bytes: self.runtime.options.max_draft_bytes,
-                ..Default::default()
+            let Some(draft) = next.next_prefix().await? else {
+                break;
             };
-            let mut plan = std::pin::pin!(PURE_DRAFT.scope(draft.into(), async {
-                if next.resume_draft().await? {
-                    next.plan_more().await?;
-                }
-                Ok::<_, RuntimeError>(())
-            }));
-            let result = plan.as_mut().await;
-            let draft = plan.as_mut().take_value().ok_or_else(err)?.into_inner();
-            if draft.oversize || !processing::can_continue() {
-                break;
-            }
-            result?;
-            if draft.steps.is_empty() {
-                break;
-            }
             left = left.checked_sub(draft.steps.len()).ok_or_else(err)?;
             let split = draft.needs_visibility;
             end = next
@@ -107,6 +83,53 @@ impl Tick<'_> {
             }
         }
         Ok(())
+    }
+
+    async fn continuation(&self, end: i64, left: usize) -> Result<Option<Tick<'_>>, RuntimeError> {
+        if left == 0
+            || !processing::can_continue()
+            || working::with(|set| set.scopes_complete && set.sequence == end) != Some(true)
+        {
+            return Ok(None);
+        }
+        let page = self
+            .runtime
+            .store
+            .scheduling_page(self.lease.run_id(), self.runtime.clock.now_ms()?, Some(end))
+            .await?;
+        if page.header.sequence != end || page.header.status.is_terminal() {
+            return Ok(None);
+        }
+        let next = Tick {
+            sequence: end,
+            now: page.now,
+            pure_batch_steps: left,
+            ..*self
+        };
+        Ok(Some(next))
+    }
+
+    async fn next_prefix(&self) -> Result<Option<PureDraft>, RuntimeError> {
+        let draft = PureDraft {
+            max_bytes: self.runtime.options.max_draft_bytes,
+            ..Default::default()
+        };
+        let mut plan = std::pin::pin!(PURE_DRAFT.scope(draft.into(), async {
+            if self.resume_draft().await? {
+                self.plan_more().await?;
+            }
+            Ok::<_, RuntimeError>(())
+        }));
+        let result = plan.as_mut().await;
+        let draft = plan.as_mut().take_value().ok_or_else(err)?.into_inner();
+        if draft.oversize || !processing::can_continue() {
+            return Ok(None);
+        }
+        result?;
+        if draft.steps.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(draft))
     }
 
     async fn publish(&self, original_deadline: i64, draft: PureDraft) -> Result<i64, RuntimeError> {
@@ -202,7 +225,45 @@ impl Tick<'_> {
         .flatten() else {
             return Ok(false);
         };
-        let start = PURE_DRAFT.with(|d| {
+        let start = Self::overlay_scopes(&mut scopes)?;
+        for (_, record) in scopes {
+            if map(&record.payload)?.get("status") == Some(&Value::Text("pending".into())) {
+                continue;
+            }
+            if let Some(changed) = self.resume_scope(record, start).await? {
+                return Ok(changed);
+            }
+        }
+        Ok(false)
+    }
+
+    async fn resume_scope(
+        &self,
+        record: StoredRecord,
+        start: usize,
+    ) -> Result<Option<bool>, RuntimeError> {
+        let deadline = number(&record.payload, "deadline_ms")?;
+        if self.now >= deadline {
+            return Ok(Some(false));
+        }
+        let id = record.key.id.parse().map_err(RuntimeError::invariant)?;
+        let scope = self.load(record, id).await?;
+        if !map(&scope.record.payload)?
+            .get("children_instantiated")
+            .is_some_and(|v| *v == Value::Bool(true))
+        {
+            self.plan(&scope, None).await?;
+            return Ok(Some(Self::advanced(start, deadline)));
+        }
+        if scope.nodes.values().all(|n| n.final_record) {
+            close_scope(self.runtime, self.lease, &scope).await?;
+            return Ok(Some(Self::advanced(start, deadline)));
+        }
+        self.resume_nodes(&scope, start, deadline).await
+    }
+
+    fn overlay_scopes(scopes: &mut BTreeMap<String, StoredRecord>) -> Result<usize, RuntimeError> {
+        PURE_DRAFT.with(|d| {
             let draft = d.borrow();
             for w in draft
                 .steps
@@ -229,51 +290,43 @@ impl Tick<'_> {
                 }
             }
             Ok::<_, RuntimeError>(draft.steps.len())
-        })?;
-        for (_, record) in scopes {
-            if map(&record.payload)?.get("status") == Some(&Value::Text("pending".into())) {
+        })
+    }
+
+    async fn resume_nodes(
+        &self,
+        scope: &ScopeState,
+        start: usize,
+        deadline: i64,
+    ) -> Result<Option<bool>, RuntimeError> {
+        for (i, node) in scope.definition.fields().nodes.iter().enumerate() {
+            let r = scope.nodes.get(node.id()).ok_or_else(err)?;
+            if r.final_record {
                 continue;
             }
-            let deadline = number(&record.payload, "deadline_ms")?;
-            if self.now >= deadline {
-                return Ok(false);
+            if due(&r.payload, self.now)? {
+                return Ok(Some(false));
             }
-            let id = record.key.id.parse().map_err(RuntimeError::invariant)?;
-            let scope = self.load(record, id).await?;
-            if !map(&scope.record.payload)?
-                .get("children_instantiated")
-                .is_some_and(|v| *v == Value::Bool(true))
-            {
-                self.plan(&scope, None).await?;
-                return Ok(Self::advanced(start, deadline));
+            if !Self::can_resume(
+                node,
+                InvocationCheckpoint::parse(r, &self.runtime.config.limits)?,
+            ) {
+                return Ok(Some(false));
             }
-            if scope.nodes.values().all(|n| n.final_record) {
-                close_scope(self.runtime, self.lease, &scope).await?;
-                return Ok(Self::advanced(start, deadline));
-            }
-            for (i, node) in scope.definition.fields().nodes.iter().enumerate() {
-                let r = scope.nodes.get(node.id()).ok_or_else(err)?;
-                if r.final_record {
-                    continue;
-                }
-                if due(&r.payload, self.now)? {
-                    return Ok(false);
-                }
-                if !InvocationCheckpoint::parse(r, &self.runtime.config.limits)?.is_pending()
-                    && !matches!(
-                        node.fields().operation,
-                        Operation::Eval(_) | Operation::Scope(_) | Operation::Loop { .. }
-                    )
-                {
-                    return Ok(false);
-                }
-                self.plan(&scope, Some(i)).await?;
-                if Self::advanced(start, deadline) {
-                    return Ok(true);
-                }
+            self.plan(scope, Some(i)).await?;
+            if Self::advanced(start, deadline) {
+                return Ok(Some(true));
             }
         }
-        Ok(false)
+        Ok(None)
+    }
+
+    fn can_resume(node: &Node, checkpoint: InvocationCheckpoint<'_>) -> bool {
+        checkpoint.is_pending()
+            || matches!(
+                node.fields().operation,
+                Operation::Eval(_) | Operation::Scope(_) | Operation::Loop { .. }
+            )
     }
 
     fn advanced(before: usize, deadline: i64) -> bool {
@@ -296,32 +349,18 @@ impl Tick<'_> {
         if first.is_none() {
             processing::check_proposal()?;
             self.instantiate(original).await?;
-            // Use exactly the invocation records proposed by instantiate.
-            // No child dispatch can run until its scope is published.
-            let local = scope.to_mut();
-            PURE_DRAFT.with(|draft| -> Result<(), RuntimeError> {
-                let draft = draft.borrow();
-                local.record = draft.record(&original.record.key).ok_or_else(err)?;
-                let writes = &draft.steps.get(offset).ok_or_else(err)?.writes;
-                for (node, write) in nodes.iter().zip(writes) {
-                    if write.key.family != RecordFamily::Invocation
-                        || write.expected_revision.is_some()
-                    {
-                        return Err(err());
-                    }
-                    local.nodes.insert(
-                        node.id().clone(),
-                        StoredRecord {
-                            key: write.key.clone(),
-                            revision: 1,
-                            final_record: write.final_record,
-                            payload: write.payload.clone(),
-                        },
-                    );
-                }
-                Ok(())
-            })?;
+            Self::install_nodes(scope.to_mut(), nodes, offset)?;
         }
+        self.plan_nodes(&mut scope, nodes, first, offset).await
+    }
+
+    async fn plan_nodes(
+        &self,
+        scope: &mut std::borrow::Cow<'_, ScopeState>,
+        nodes: &[Node],
+        first: Option<usize>,
+        offset: usize,
+    ) -> Result<(), RuntimeError> {
         for step in usize::from(first.is_none())..self.pure_batch_steps.saturating_sub(offset) {
             // Do not start another speculative decision on an expired grant.
             // Publication rechecks the same deadline after planning.
@@ -335,14 +374,45 @@ impl Tick<'_> {
             };
             if scope.nodes.values().all(|r| r.final_record) {
                 // Terminal status and control actions remain separate.
-                close_scope(self.runtime, self.lease, &scope).await?;
+                close_scope(self.runtime, self.lease, scope).await?;
                 break;
             }
-            if !self.draft_one(&mut scope, candidates).await? {
+            if !self.draft_one(scope, candidates).await? {
                 break;
             }
         }
         Ok(())
+    }
+
+    fn install_nodes(
+        local: &mut ScopeState,
+        nodes: &[Node],
+        offset: usize,
+    ) -> Result<(), RuntimeError> {
+        // Use exactly the invocation records proposed by instantiate.
+        // No child dispatch can run until its scope is published.
+
+        PURE_DRAFT.with(|draft| -> Result<(), RuntimeError> {
+            let draft = draft.borrow();
+            local.record = draft.record(&local.record.key).ok_or_else(err)?;
+            let writes = &draft.steps.get(offset).ok_or_else(err)?.writes;
+            for (node, write) in nodes.iter().zip(writes) {
+                if write.key.family != RecordFamily::Invocation || write.expected_revision.is_some()
+                {
+                    return Err(err());
+                }
+                local.nodes.insert(
+                    node.id().clone(),
+                    StoredRecord {
+                        key: write.key.clone(),
+                        revision: 1,
+                        final_record: write.final_record,
+                        payload: write.payload.clone(),
+                    },
+                );
+            }
+            Ok(())
+        })
     }
 
     async fn draft_one(
@@ -358,36 +428,8 @@ impl Tick<'_> {
             if due(&record.payload, self.now)? {
                 return Ok(false);
             }
-            // A draft can change dependencies, so use the committed waiting
-            // index only before the first decision (checked by the caller).
-            let pending =
-                InvocationCheckpoint::parse(record, &self.runtime.config.limits)?.is_pending();
-            let changed = if pending {
-                admit(self.runtime, self.lease, scope, node, record).await?
-            } else {
-                match node.fields().operation {
-                    Operation::Eval(_) => {
-                        if !operate(self.runtime, self.lease, scope, node, record, None).await? {
-                            return Ok(false);
-                        }
-                        true
-                    },
-                    Operation::Scope(_) | Operation::Loop { .. } => {
-                        // A blocked child cannot change within this draft. The
-                        // ordinary reducer keeps scanning its siblings too.
-                        // A newly opened child requires a new traversal.
-                        crate::execution::composite::operate(
-                            self.runtime,
-                            self.lease,
-                            scope,
-                            node,
-                            record,
-                        )
-                        .await?
-                    },
-                    // Inspection, dispatch and waits require committed state.
-                    _ => return Ok(false),
-                }
+            let Some(changed) = self.propose_node(scope, node, record).await? else {
+                return Ok(false);
             };
             if changed {
                 // Opening a child changes the ordered set of runnable scopes.
@@ -409,6 +451,46 @@ impl Tick<'_> {
             }
         }
         Ok(false)
+    }
+
+    async fn propose_node(
+        &self,
+        scope: &ScopeState,
+        node: &Node,
+        record: &StoredRecord,
+    ) -> Result<Option<bool>, RuntimeError> {
+        // A draft can change dependencies, so use the committed waiting
+        // index only before the first decision (checked by the caller).
+        let pending =
+            InvocationCheckpoint::parse(record, &self.runtime.config.limits)?.is_pending();
+        let changed = if pending {
+            admit(self.runtime, self.lease, scope, node, record).await?
+        } else {
+            match node.fields().operation {
+                Operation::Eval(_) => {
+                    if !operate(self.runtime, self.lease, scope, node, record, None).await? {
+                        return Ok(None);
+                    }
+                    true
+                },
+                Operation::Scope(_) | Operation::Loop { .. } => {
+                    // A blocked child cannot change within this draft. The
+                    // ordinary reducer keeps scanning its siblings too.
+                    // A newly opened child requires a new traversal.
+                    crate::execution::composite::operate(
+                        self.runtime,
+                        self.lease,
+                        scope,
+                        node,
+                        record,
+                    )
+                    .await?
+                },
+                // Inspection, dispatch and waits require committed state.
+                _ => return Ok(None),
+            }
+        };
+        Ok(Some(changed))
     }
 }
 
@@ -437,14 +519,7 @@ pub(in crate::execution) async fn fold_response(
         Ok(true) => {},
         _ => return Ok(false),
     }
-    let prefixes = ["release:", "normalize:", "succeed:"];
-    if draft.steps.len() != prefixes.len()
-        || !draft
-            .steps
-            .iter()
-            .zip(prefixes)
-            .all(|(step, prefix)| step.context.command_id.starts_with(prefix))
-    {
+    if !response_tail(&draft) {
         return Ok(false);
     }
     let tick = Tick {
@@ -457,4 +532,14 @@ pub(in crate::execution) async fn fold_response(
     tick.publish(number(&scope.record.payload, "deadline_ms")?, draft)
         .await?;
     Ok(true)
+}
+
+fn response_tail(draft: &PureDraft) -> bool {
+    let prefixes = ["release:", "normalize:", "succeed:"];
+    draft.steps.len() == prefixes.len()
+        && draft
+            .steps
+            .iter()
+            .zip(prefixes)
+            .all(|(step, prefix)| step.context.command_id.starts_with(prefix))
 }

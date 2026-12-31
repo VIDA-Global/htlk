@@ -17,13 +17,22 @@ impl Call<'_> {
         attempt: &StoredRecord,
         mut policy: McpPolicy,
     ) -> Result<bool, RuntimeError> {
-        let Call { runtime, lease, .. } = *self;
         self.verify_replay(attempt, &mut policy)?;
-        let response = runtime
-            .store
-            .record(lease.run_id(), &key(RecordFamily::Response, attempt_id))
-            .await?;
+        let response = self.saved_response(attempt_id).await?;
         let delivery = self.delivery(&response)?;
+        self.release_recorded(attempt_id, attempt, response, delivery, policy)
+            .await
+    }
+
+    async fn release_recorded(
+        &self,
+        attempt_id: &str,
+        attempt: &StoredRecord,
+        response: StoredRecord,
+        delivery: McpDelivery,
+        policy: McpPolicy,
+    ) -> Result<bool, RuntimeError> {
+        let Call { runtime, lease, .. } = *self;
         // Persist the response independently of reservation revisions.
         // An extension can adopt accounting ancestors while a reply is
         // arriving. A local CAS retry must never discard that reply or
@@ -32,18 +41,7 @@ impl Call<'_> {
             let writes = release(runtime, lease, attempt_id).await?;
             if !writes.is_empty() {
                 let command = format!("release:{attempt_id}");
-                if let Some(sequence) = self.response_sequence
-                    && delivery == McpDelivery::ResponseReceived
-                    && matches!(self.binding.kind(), McpBindingKind::Tool { .. })
-                    // A predicate can block or terminate the worker. Its input
-                    // normalization must already be durable when it starts.
-                    && matches!(
-                        self.node.fields().postconditions.kind(),
-                        htlk_executable::ExpressionKind::Literal(
-                            htlk_executable::ScalarLiteral::Boolean(true)
-                        )
-                    )
-                {
+                if let Some(sequence) = self.fold_sequence(delivery) {
                     // Only the local tail of a durably answered tool may be drafted.
                     // There is no path to dispatch or retry inside this future.
                     let tail = async {
@@ -63,6 +61,36 @@ impl Call<'_> {
         }
         self.finish_recorded(attempt, response, delivery, policy)
             .await
+    }
+
+    async fn saved_response(&self, attempt_id: &str) -> Result<StoredRecord, RuntimeError> {
+        let response = self
+            .runtime
+            .store
+            .record(
+                self.lease.run_id(),
+                &key(RecordFamily::Response, attempt_id),
+            )
+            .await?;
+        Ok(response)
+    }
+
+    fn fold_sequence(&self, delivery: McpDelivery) -> Option<i64> {
+        if delivery == McpDelivery::ResponseReceived
+                    && matches!(self.binding.kind(), McpBindingKind::Tool { .. })
+                    // A predicate can block or terminate the worker. Its input
+                    // normalization must already be durable when it starts.
+                    && matches!(
+                        self.node.fields().postconditions.kind(),
+                        htlk_executable::ExpressionKind::Literal(
+                            htlk_executable::ScalarLiteral::Boolean(true)
+                        )
+                    )
+        {
+            self.response_sequence
+        } else {
+            None
+        }
     }
 
     async fn finish_recorded(
@@ -305,6 +333,14 @@ impl Recorded<'_> {
                 return Ok(true);
             }
         }
+        self.accept_normalized(assessed).await
+    }
+
+    async fn accept_normalized(
+        &self,
+        assessed: Result<crate::NormalizedToolResult, crate::ToolNormalizationError>,
+    ) -> Result<bool, RuntimeError> {
+        let runtime = self.call.runtime;
         let result = match assessed {
             Ok(result) => result,
             Err(error) => return self.fail(error.code()).await,

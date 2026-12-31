@@ -116,6 +116,16 @@ async fn postgres_projection_batches(store: &Store) {
             .await,
         Err(StoreError::Missing)
     );
+    check_pins(store, &pinned, &now, existing).await;
+    check_changes(store, &run, &pinned, &now, &ids).await;
+}
+
+async fn check_pins(
+    store: &Store,
+    pinned: &InspectionSnapshot,
+    now: &InspectionSnapshot,
+    existing: &str,
+) {
     // The authorization pin must be checked even when no record exists.
     let mut foreign = pinned.clone();
     foreign.position.namespace = "not-this-store".into();
@@ -134,18 +144,17 @@ async fn postgres_projection_batches(store: &Store) {
     let key = write(existing, None, 0).key;
     for _ in 0..8 {
         let old = store
-            .inspection_record_with_cursor(&pinned, &key)
+            .inspection_record_with_cursor(pinned, &key)
             .await
             .unwrap();
         let new = store
-            .inspection_record_with_cursor(&now, &key)
+            .inspection_record_with_cursor(now, &key)
             .await
             .unwrap();
         assert_eq!(old.cursor, new.cursor);
         assert_eq!((old.record.revision, new.record.revision), (1, 2));
         assert_eq!(new.record.payload, Value::Integer(2));
     }
-    check_changes(store, &run, &pinned, &now, &ids).await;
 }
 
 async fn check_changes(

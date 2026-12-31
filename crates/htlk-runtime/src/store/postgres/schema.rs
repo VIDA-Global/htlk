@@ -14,6 +14,20 @@ pub(super) fn open(
             settings.lock_timeout.as_millis(), settings.statement_timeout.as_millis(), settings.operation_timeout.as_millis()
         )).map_err(pg_error)?;
     client.batch_execute("BEGIN").map_err(pg_error)?;
+    lock_layout(&client, settings, initialize)?;
+    select_schema(&client, settings, initialize)?;
+    initialize_schema(&client, settings, initialize, layout)?;
+    check_layout(&client, layout)?;
+    client.commit().map_err(commit_error)?;
+    client.set_deadline(None);
+    Ok(client)
+}
+
+fn lock_layout(
+    client: &Client,
+    settings: &PostgresConfig,
+    initialize: bool,
+) -> store_db::Result<()> {
     // Open only inspects layout and can coexist with active run writers.
     // Initialization retains the exclusive gate across DDL and validation.
     let lock = if initialize {
@@ -24,12 +38,7 @@ pub(super) fn open(
     client
         .query_one(lock, &[&settings.schema])
         .map_err(pg_error)?;
-    select_schema(&client, settings, initialize)?;
-    initialize_schema(&client, settings, initialize, layout)?;
-    check_layout(&client, layout)?;
-    client.commit().map_err(commit_error)?;
-    client.set_deadline(None);
-    Ok(client)
+    Ok(())
 }
 
 fn connect(settings: &PostgresConfig) -> store_db::Result<Client> {

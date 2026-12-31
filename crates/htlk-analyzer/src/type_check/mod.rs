@@ -253,9 +253,11 @@ pub fn check_expression_with_options(
         context,
         environment,
         expected,
-        options,
-        limits,
-        &mut LiteralChecks::default(),
+        ScopeChecks {
+            options,
+            limits,
+            literals: &mut LiteralChecks::default(),
+        },
     )
 }
 
@@ -293,15 +295,24 @@ impl LiteralChecks {
     }
 }
 
+pub(crate) struct ScopeChecks<'a> {
+    pub options: ExpressionAnalysisOptions<'a>,
+    pub limits: &'a Limits,
+    pub literals: &'a mut LiteralChecks,
+}
+
 pub(crate) fn check_scoped(
     expression: &Expression,
     context: ExpressionContext,
     environment: &ExpressionTypeEnvironment,
     expected: Option<&Port>,
-    options: ExpressionAnalysisOptions<'_>,
-    limits: &Limits,
-    literals: &mut LiteralChecks,
+    checks: ScopeChecks<'_>,
 ) -> Result<ExpressionAnalysis, ExpressionDiagnostic> {
+    let ScopeChecks {
+        options,
+        limits,
+        literals,
+    } = checks;
     let mut location = None;
 
     let mut checker = Checker::new(context, environment, options, limits);

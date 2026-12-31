@@ -38,6 +38,14 @@ pub(super) fn expired(
     if !present {
         return Ok(None);
     }
+    read_tombstone(db, id, limits)
+}
+
+fn read_tombstone(
+    db: &rusqlite::Connection,
+    id: ArtifactId,
+    limits: &Limits,
+) -> Result<Option<i64>, StoreError> {
     let mut statement =
         db.prepare("SELECT final,payload,payload_digest FROM records WHERE family='tombstone' AND record_id=?1")?;
     let mut rows = statement.query([id.to_string()])?;

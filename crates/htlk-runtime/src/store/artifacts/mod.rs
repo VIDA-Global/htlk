@@ -206,6 +206,16 @@ fn retained_blob(
             result => result,
         };
     }
+    local_blob(tx, id, reference, max_bytes, limits)
+}
+
+fn local_blob(
+    tx: &rusqlite::Connection,
+    id: ArtifactId,
+    reference: Digest,
+    max_bytes: usize,
+    limits: &Limits,
+) -> Result<Option<Vec<u8>>, StoreError> {
     if retention::expired(tx, id, limits)?.is_some() {
         return Err(StoreError::Expired);
     }

@@ -163,11 +163,18 @@ fn manifest_key(
         hash(&ports.to_value(limits).ok()?)?,
         hash_bytes(bytes),
         hash(fields.get("inputs")?)?,
-        match fields.get("input_hash") {
-            Some(v) => Some(hash(v)?),
-            None => None,
-        },
+        optional_hash(fields.get("input_hash"), hash)?,
     ))
+}
+
+fn optional_hash(
+    value: Option<&Value>,
+    hash: impl FnOnce(&Value) -> Option<Digest>,
+) -> Option<Option<Digest>> {
+    match value {
+        Some(v) => hash(v).map(Some),
+        None => Some(None),
+    }
 }
 
 pub(super) async fn manifest(
@@ -199,19 +206,23 @@ pub(super) async fn manifest(
         }
     }
     if let Some(key) = key.filter(|_| complete) {
-        CHECKS.with(|s| {
-            let mut s = s.borrow_mut();
-            if s.manifests.entries.len() < s.capacity
-                && s.manifests.keys + dependencies.len() <= s.capacity
-                && !s.manifests.entries.contains_key(&key)
-                && dependencies.iter().all(|k| s.entries.contains_key(k))
-            {
-                s.manifests.keys += dependencies.len();
-                s.manifests.entries.insert(key, dependencies);
-            }
-        });
+        remember_manifest(key, dependencies);
     }
     Ok(())
+}
+
+fn remember_manifest(key: ManifestKey, dependencies: Vec<Key>) {
+    CHECKS.with(|s| {
+        let mut s = s.borrow_mut();
+        if s.manifests.entries.len() < s.capacity
+            && s.manifests.keys + dependencies.len() <= s.capacity
+            && !s.manifests.entries.contains_key(&key)
+            && dependencies.iter().all(|k| s.entries.contains_key(k))
+        {
+            s.manifests.keys += dependencies.len();
+            s.manifests.entries.insert(key, dependencies);
+        }
+    });
 }
 
 fn decode(
@@ -277,20 +288,28 @@ async fn check_entry(
             &executable.policy().fields().evaluator_limits,
         )
         .map_err(RuntimeError::corrupt)?;
-        if let Some(key) = key {
-            let limits = &runtime.config.limits;
-            let digest = hash_bytes(&cbor::encode(&metadata.to_value(limits)?, limits)?);
-            CHECKS.with(|state| {
-                let mut state = state.borrow_mut();
-                if state.entries.len() < state.capacity {
-                    state.entries.insert(key, digest);
-                }
-            });
+        if let Some(k) = key {
+            remember_entry(k, &metadata, &runtime.config.limits)?;
         }
         ids.insert(*artifact_id);
         return Ok(key);
     }
     Ok(None)
+}
+
+fn remember_entry(
+    key: Key,
+    metadata: &ArtifactMetadata,
+    limits: &Limits,
+) -> Result<(), RuntimeError> {
+    let digest = hash_bytes(&cbor::encode(&metadata.to_value(limits)?, limits)?);
+    CHECKS.with(|state| {
+        let mut state = state.borrow_mut();
+        if state.entries.len() < state.capacity {
+            state.entries.insert(key, digest);
+        }
+    });
+    Ok(())
 }
 
 pub(super) fn collect(value: &Value, ids: &mut BTreeSet<ArtifactId>) -> Result<(), RuntimeError> {

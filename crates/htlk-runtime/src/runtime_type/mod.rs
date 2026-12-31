@@ -210,14 +210,27 @@ fn matches_json(value: &Value, meter: &mut EvaluationMeter<'_>) -> Result<bool, 
         return Ok(true);
     }
     inspect_collections(value, meter)?;
-    let bytes = match JsonDocument::encoded_len(value, meter.program_limits()) {
+    let Some(bytes) = json_bytes(value, meter.program_limits())? else {
+        return Ok(false);
+    };
+    meter.charge(bytes as u64)?;
+    remember_json(value, bytes, meter.program_limits());
+    Ok(true)
+}
+
+fn json_bytes(value: &Value, limits: &Limits) -> Result<Option<usize>, Error> {
+    let bytes = match JsonDocument::encoded_len(value, limits) {
         Ok(bytes) => bytes,
-        Err(JsonError::UnsafeNumber | JsonError::UnsupportedValue) => return Ok(false),
+        Err(JsonError::UnsafeNumber | JsonError::UnsupportedValue) => return Ok(None),
         Err(JsonError::Codec(e)) => return Err(e.into()),
         Err(JsonError::LimitExceeded { .. }) => return Err(Error::Limit("JSON value")),
         Err(_) => return Err(Error::OperandType),
     };
-    meter.charge(bytes as u64)?;
+    Ok(Some(bytes))
+}
+
+fn remember_json(value: &Value, bytes: usize, limits: &Limits) {
+    use crate::execution::with_checks;
     if bytes <= 64 * 1024 {
         with_checks(|cache| {
             // Large state and small operands alternate during a guard.
@@ -229,12 +242,9 @@ fn matches_json(value: &Value, meter: &mut EvaluationMeter<'_>) -> Result<bool, 
                 };
                 used -= evicted;
             }
-            cache
-                .json
-                .push_back((value.clone(), bytes, meter.program_limits().clone()));
+            cache.json.push_back((value.clone(), bytes, limits.clone()));
         });
     }
-    Ok(true)
 }
 
 pub(crate) fn json_value(

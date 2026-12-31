@@ -138,15 +138,19 @@ impl Tick<'_> {
             .get("children_instantiated")
             .is_some_and(|v| *v == Value::Bool(true))
         {
-            if self.pure_batch_steps > 1
-                && let Some(changed) = self.batch_from(scope, batch::Start::Instantiate).await?
-            {
-                return Ok(changed);
-            }
-            self.instantiate(scope).await?;
-            return Ok(true);
+            return self.start_scope(scope).await;
         }
         self.nodes(scope, wake_at).await
+    }
+
+    async fn start_scope(&self, scope: &ScopeState) -> Result<bool, RuntimeError> {
+        if self.pure_batch_steps > 1
+            && let Some(changed) = self.batch_from(scope, batch::Start::Instantiate).await?
+        {
+            return Ok(changed);
+        }
+        self.instantiate(scope).await?;
+        Ok(true)
     }
 
     pub(super) async fn load(
@@ -161,10 +165,7 @@ impl Tick<'_> {
         let definition =
             ScopeDefinition::pinned(&executable, digest(&record.payload, "definition_digest")?)?;
         let site = use_site(&record.payload)?;
-        let context = HostContext::new(
-            string(&record.payload, "principal")?,
-            &runtime.config.limits,
-        )?;
+        let context = self.scope_context(&record)?;
         let mut scope = ScopeState {
             record,
             executable,
@@ -182,6 +183,13 @@ impl Tick<'_> {
                     .await?;
         }
         Ok(scope)
+    }
+
+    fn scope_context(&self, record: &StoredRecord) -> Result<HostContext, RuntimeError> {
+        HostContext::new(
+            string(&record.payload, "principal")?,
+            &self.runtime.config.limits,
+        )
     }
 
     pub(super) async fn instantiate(&self, scope: &ScopeState) -> Result<(), RuntimeError> {

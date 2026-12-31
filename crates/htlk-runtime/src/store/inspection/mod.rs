@@ -338,6 +338,15 @@ impl Store {
                 .await
                 .map_err(StoreError::from_worker);
         }
+        self.local_history(snapshot, key, limits).await
+    }
+
+    async fn local_history(
+        &self,
+        snapshot: InspectionSnapshot,
+        key: RecordKey,
+        limits: Limits,
+    ) -> Result<HistoricalRecord, StoreError> {
         self.connection.read(move |db| {
             checked_position(db,Some(&snapshot.position))?;
             // Resolve the ordinal and its exact historical revision together.

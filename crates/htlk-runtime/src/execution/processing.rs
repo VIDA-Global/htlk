@@ -204,29 +204,10 @@ async fn metered(
             budget.settle(lease, grant, Duration::ZERO).await?;
             return Ok(Ok(Progress::Blocked));
         }
-        let continuation = (!recovering && batch > 1 && budget.split_local_publication())
-            .then(|| McpCancellation::linked(stop));
-        let (result, published) = PUBLISHED
-            .scope(std::cell::Cell::new(false), async {
-                let result = DEADLINE
-                    .scope(
-                        end,
-                        CONTINUATION.scope(
-                            continuation,
-                            Box::pin(active(runtime, lease, recovering, batch)),
-                        ),
-                    )
-                    .await;
-                (result, PUBLISHED.with(std::cell::Cell::get))
-            })
-            .await;
+        let (result, published) =
+            metered_tick(runtime, lease, recovering, batch, end, (budget, stop)).await;
         let elapsed = start.elapsed();
-        if published
-            && !recovering
-            && matches!(result, Ok(Progress::Changed))
-            && remaining > 0
-            && !stop.is_cancelled()
-            && burst.elapsed() < Duration::from_millis(250)
+        if may_rotate(published, recovering, &result, remaining, stop, burst)
             && let Some(rotate) = budget.settle_and_reserve(lease, grant, elapsed)
         {
             let Some(next) = rotate.await? else {
@@ -236,20 +217,70 @@ async fn metered(
             remaining -= 1;
             continue;
         }
-        let settlement = budget.settle(lease, grant, elapsed).await;
-        if settlement.is_err()
-            && matches!(
-                result,
-                Err(RuntimeError::Storage(
-                    crate::store::StoreError::Fenced | crate::store::StoreError::CommitUnknown
-                ))
-            )
-        {
-            return Ok(result);
-        }
-        settlement?;
+        return settle_tick(result, budget.settle(lease, grant, elapsed).await);
+    }
+}
+
+fn may_rotate(
+    published: bool,
+    recovering: bool,
+    result: &Result<Progress, RuntimeError>,
+    remaining: usize,
+    stop: &McpCancellation,
+    burst: Instant,
+) -> bool {
+    published
+        && !recovering
+        && matches!(result, Ok(Progress::Changed))
+        && remaining > 0
+        && !stop.is_cancelled()
+        && burst.elapsed() < Duration::from_millis(250)
+}
+
+fn settle_tick(
+    result: Result<Progress, RuntimeError>,
+    settlement: Result<(), crate::failure::RuntimeFailure>,
+) -> Result<Result<Progress, RuntimeError>, RuntimeError> {
+    if settlement.is_err()
+        && matches!(
+            result,
+            Err(RuntimeError::Storage(
+                crate::store::StoreError::Fenced | crate::store::StoreError::CommitUnknown
+            ))
+        )
+    {
         return Ok(result);
     }
+    settlement?;
+    Ok(result)
+}
+
+async fn metered_tick(
+    runtime: &Arc<Runtime>,
+    lease: &RunLease,
+    recovering: bool,
+    batch: usize,
+    end: Instant,
+    control: (&dyn ProcessingBudget, &McpCancellation),
+) -> (Result<Progress, RuntimeError>, bool) {
+    let (budget, stop) = control;
+    let continuation = (!recovering && batch > 1 && budget.split_local_publication())
+        .then(|| McpCancellation::linked(stop));
+    let (result, published) = PUBLISHED
+        .scope(std::cell::Cell::new(false), async {
+            let result = DEADLINE
+                .scope(
+                    end,
+                    CONTINUATION.scope(
+                        continuation,
+                        Box::pin(active(runtime, lease, recovering, batch)),
+                    ),
+                )
+                .await;
+            (result, PUBLISHED.with(std::cell::Cell::get))
+        })
+        .await;
+    (result, published)
 }
 
 async fn active(

@@ -381,12 +381,14 @@ impl<'a> ScopeChecker<'a> {
             context,
             &env,
             Some(expected),
-            crate::ExpressionAnalysisOptions {
-                schemas: Some(self.schemas),
-                regex: self.regex,
+            crate::type_check::ScopeChecks {
+                options: crate::ExpressionAnalysisOptions {
+                    schemas: Some(self.schemas),
+                    regex: self.regex,
+                },
+                limits: self.budget.limits,
+                literals: &mut self.literal_checks,
             },
-            self.budget.limits,
-            &mut self.literal_checks,
         )
         .map_err(|diagnostic| {
             let mut error = expression_error(diagnostic.error);
@@ -968,6 +970,77 @@ pub(crate) fn verify_linked_graphs(
     // Both entry points verify linkage (including representation bounds)
     // before handing off this same immutable document and limits.
     let fields = document.fields();
+    let policy = linked_policy(fields, limits)?;
+    let regex = crate::RegexOptions::from_policy(&policy.fields().evaluator_limits);
+
+    let uses = scope_uses(fields);
+    let mut schema_keys = None;
+    let mut budget = Budget { bytes: 0, limits };
+    let mut cache = BTreeMap::new();
+    let mut plans = BTreeMap::new();
+    for (site, scope, until) in uses {
+        let wrap = |cause| GraphVerificationError {
+            scope_use: Some(site.clone()),
+            scope: Some(scope),
+            cause: Box::new(cause),
+        };
+
+        let key = budget.plan_key(&site, scope, until).map_err(wrap)?;
+        let plan = if let Some(plan) = cache.get(&key) {
+            std::sync::Arc::clone(plan)
+        } else {
+            let saved = session
+                .as_ref()
+                .and_then(|s| s.plans.get(&key))
+                .filter(|entry| entry.matches(fields, regex));
+            let plan = match saved {
+                Some(entry) => std::sync::Arc::clone(&entry.plan),
+                None => std::sync::Arc::new(
+                    verify_use(fields, scope, until, schemas, regex, limits).map_err(wrap)?,
+                ),
+            };
+            // Each document pays for all its derived plans, including hits.
+            budget.charge(plan.bytes).map_err(wrap)?;
+            if let Some(session) = session.as_deref_mut() {
+                session.save(
+                    key,
+                    &plan,
+                    regex,
+                    PlanSchemas {
+                        fields,
+                        keys: &mut schema_keys,
+                    },
+                    limits.max_document_bytes,
+                );
+            }
+            cache.insert(key, std::sync::Arc::clone(&plan));
+            plan
+        };
+        plans.insert(site, (scope, plan));
+    }
+    Ok(GraphVerification { document, plans })
+}
+
+impl Budget<'_> {
+    fn plan_key(
+        &mut self,
+        site: &ScopeUse,
+        scope: Digest,
+        until: Option<&Expression>,
+    ) -> Result<PlanKey, ScopeVerificationError> {
+        self.charge(use_size(site))?;
+        let digest = until
+            .map(|e| e.encode(self.limits).map(|v| crate::digest::hash_bytes(&v)))
+            .transpose()
+            .map_err(expression_error)?;
+        Ok((scope, digest))
+    }
+}
+
+fn linked_policy(
+    fields: &crate::DocumentFields,
+    limits: &Limits,
+) -> Result<crate::PolicyDocument, GraphVerificationError> {
     let policy = fields
         .documents
         .get(&fields.profile.policy_document())
@@ -985,76 +1058,57 @@ pub(crate) fn verify_linked_graphs(
             )))),
         }
     })?;
-    let regex = crate::RegexOptions::from_policy(&policy.fields().evaluator_limits);
+    Ok(policy)
+}
 
-    let uses = scope_uses(fields);
-    let mut schema_keys = None;
-    let mut budget = Budget { bytes: 0, limits };
-    let mut cache = BTreeMap::new();
-    let mut plans = BTreeMap::new();
-    for (site, scope, until) in uses {
-        let wrap = |cause| GraphVerificationError {
-            scope_use: Some(site.clone()),
-            scope: Some(scope),
-            cause: Box::new(cause),
-        };
+struct PlanSchemas<'a> {
+    fields: &'a crate::DocumentFields,
+    keys: &'a mut Option<std::sync::Arc<BTreeMap<String, Digest>>>,
+}
 
-        budget.charge(use_size(&site)).map_err(wrap)?;
-        let until_key = until
-            .map(|e| e.encode(limits).map(|v| crate::digest::hash_bytes(&v)))
-            .transpose()
-            .map_err(|e| wrap(expression_error(e)))?;
-        let key = (scope, until_key);
-        let plan = if let Some(plan) = cache.get(&key) {
-            std::sync::Arc::clone(plan)
+impl PlanCache {
+    fn save(
+        &mut self,
+        key: PlanKey,
+        plan: &std::sync::Arc<ScopeGraphPlan>,
+        regex: crate::RegexOptions,
+        schemas: PlanSchemas<'_>,
+        ceiling: usize,
+    ) {
+        if self.plans.contains_key(&key) {
+            return;
+        }
+        let PlanSchemas {
+            fields,
+            keys: schema_keys,
+        } = schemas;
+        let size = if schema_keys.is_some() {
+            0
         } else {
-            let saved = session
-                .as_ref()
-                .and_then(|s| s.plans.get(&key))
-                .filter(|entry| entry.matches(fields, regex));
-            let plan = match saved {
-                Some(entry) => std::sync::Arc::clone(&entry.plan),
-                None => std::sync::Arc::new(
-                    verify_use(fields, scope, until, schemas, regex, limits).map_err(wrap)?,
-                ),
-            };
-            // Each document pays for all its derived plans, including hits.
-            budget.charge(plan.bytes).map_err(wrap)?;
-            if let Some(session) = session.as_deref_mut()
-                && !session.plans.contains_key(&key)
-            {
-                let size = if schema_keys.is_some() {
-                    0
-                } else {
-                    fields.schema_uris.keys().fold(0usize, |sum, uri| {
-                        sum.saturating_add(uri.len()).saturating_add(128)
-                    })
-                };
-                let next = session
-                    .bytes
-                    .saturating_add(size)
-                    .saturating_add(plan.bytes)
-                    .saturating_add(256);
-                if next <= limits.max_document_bytes {
-                    session.bytes = next;
-                    session.plans.insert(
-                        key,
-                        SavedPlan {
-                            plan: std::sync::Arc::clone(&plan),
-                            regex,
-                            schemas: std::sync::Arc::clone(schema_keys.get_or_insert_with(|| {
-                                std::sync::Arc::new(fields.schema_uris.clone())
-                            })),
-                        },
-                    );
-                }
-            }
-            cache.insert(key, std::sync::Arc::clone(&plan));
-            plan
+            fields.schema_uris.keys().fold(0usize, |sum, uri| {
+                sum.saturating_add(uri.len()).saturating_add(128)
+            })
         };
-        plans.insert(site, (scope, plan));
+        let next = self
+            .bytes
+            .saturating_add(size)
+            .saturating_add(plan.bytes)
+            .saturating_add(256);
+        if next <= ceiling {
+            self.bytes = next;
+            self.plans.insert(
+                key,
+                SavedPlan {
+                    plan: std::sync::Arc::clone(plan),
+                    regex,
+                    schemas: std::sync::Arc::clone(
+                        schema_keys
+                            .get_or_insert_with(|| std::sync::Arc::new(fields.schema_uris.clone())),
+                    ),
+                },
+            );
+        }
     }
-    Ok(GraphVerification { document, plans })
 }
 
 fn use_size(site: &ScopeUse) -> usize {

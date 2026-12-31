@@ -392,6 +392,10 @@ impl Database {
             self.started.set(None);
             return Err(Error::Database);
         }
+        self.finish_transaction(success)
+    }
+
+    fn finish_transaction(&self, success: bool) -> store_db::Result<()> {
         // A read-only transaction never publishes state. Roll it back and
         // wait for the server response. Only writers need the extra protocol
         // fence before COMMIT to attribute late warnings correctly.
@@ -585,6 +589,11 @@ impl Database {
             )
             .map_err(pg_error)?
             .ok_or(Error::Missing)?;
+        Self::validate_pin(&row, namespace, position)?;
+        Self::read_pinned(&row)
+    }
+
+    fn validate_pin(row: &postgres::Row, namespace: &str, position: i64) -> store_db::Result<()> {
         let ns: &str = row.try_get(0).map_err(pg_error)?;
         let latest: i64 = row.try_get(1).map_err(pg_error)?;
         if ns.len() != 32 || !ns.bytes().all(|b| b.is_ascii_hexdigit()) || latest < 0 {
@@ -593,6 +602,10 @@ impl Database {
         if ns != namespace || position < 0 || position > latest {
             return Err(Error::Invalid);
         }
+        Ok(())
+    }
+
+    fn read_pinned(row: &postgres::Row) -> store_db::Result<(i64, i64, bool, Vec<u8>)> {
         let number = row
             .try_get::<_, Option<i64>>(2)
             .map_err(pg_error)?

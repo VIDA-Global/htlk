@@ -220,6 +220,15 @@ impl Inspector {
             self.invocation_definition(snapshot, stored, executable)
                 .await?
         };
+        self.verified_identity(executable, id, entity).await
+    }
+
+    async fn verified_identity(
+        &self,
+        executable: Digest,
+        id: Digest,
+        entity: EntityId,
+    ) -> Result<DefinitionIdentity> {
         // Canonical identity verification is independent of native implementations.
         let doc = self.document(executable).await?;
         if let Some(hit) = doc

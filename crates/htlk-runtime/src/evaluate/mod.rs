@@ -777,20 +777,39 @@ pub(crate) fn compile_regex_for_match(
         max_pattern_bytes: usize::try_from(meter.policy.max_regex_bytes).unwrap_or(usize::MAX),
         max_compiled_bytes: compiled_limit,
     };
-    use crate::execution::with_checks;
-    if let Some(regex) = with_checks(|cache| {
-        cache.regex.iter().rev().find_map(|(p, f, bounds, re)| {
-            (p == pattern && f == flags && *bounds == options).then(|| re.clone())
-        })
-    })
-    .flatten()
-    {
+
+    if let Some(regex) = cached_regex(pattern, flags, options) {
         return Ok(regex);
     }
     let regex = htlk_analyzer::compile_regex(pattern, flags, options).map_err(|e| match e {
         htlk_analyzer::RegexError::CompiledLimit => EvaluationError::Limit("regex compiled bytes"),
         _ => EvaluationError::Regex,
     })?;
+    remember_matcher(pattern, flags, options, &regex);
+    Ok(regex)
+}
+
+fn cached_regex(
+    pattern: &str,
+    flags: &str,
+    options: htlk_analyzer::RegexOptions,
+) -> Option<regex::Regex> {
+    crate::execution::with_checks(|cache| {
+        cache.regex.iter().rev().find_map(|(p, f, bounds, re)| {
+            (p == pattern && f == flags && *bounds == options).then(|| re.clone())
+        })
+    })
+    .flatten()
+}
+
+fn remember_matcher(
+    pattern: &str,
+    flags: &str,
+    options: htlk_analyzer::RegexOptions,
+    regex: &regex::Regex,
+) {
+    use crate::execution::with_checks;
+    let compiled_limit = options.max_compiled_bytes;
     if pattern.len() <= 64 * 1024 && compiled_limit <= 16 * 1024 * 1024 {
         with_checks(|cache| {
             // Keep the previous single-entry ceilings across all matchers.
@@ -813,7 +832,6 @@ pub(crate) fn compile_regex_for_match(
                 .push_back((pattern.to_owned(), flags.to_owned(), options, regex.clone()));
         });
     }
-    Ok(regex)
 }
 
 fn outcome(

@@ -15,21 +15,64 @@ pub(super) async fn public_contract(store: &Store) {
     discovery(&inspector, &host, &caller, &first, &second, &old).await;
     let selected = reference(&old, RecordFamily::Observation, "mcp-recorded");
     let (original, event) = history(&inspector, &host, &old, &selected).await;
+    let (cursor_a, cursor_b) =
+        check_projection(&inspector, &host, &old, &first, &selected, &policy).await;
+    finish(store, &first.lease).await;
+    let latest = inspector.refresh_snapshot(&caller, &old).await.unwrap();
+    refresh(&inspector, &host, &old, &latest, &selected, original).await;
+    terminal_runs(&inspector, &host, &caller, &first, &second).await;
+    let next_a = inspector
+        .read_changes(&host, Some(&cursor_a), None, 256)
+        .await
+        .unwrap();
+    let next_b = inspector
+        .read_changes(&host, Some(&cursor_b), None, 256)
+        .await
+        .unwrap();
+    assert_eq!(next_a.next, next_b.next);
+    assert!(!next_a.items.is_empty());
+    for item in &next_a.items {
+        let (_, entity) = inspector
+            .resolve_reference(&host, &item.reference)
+            .await
+            .unwrap();
+        assert_eq!(entity.reference.position_number(), item.position.number());
+    }
+    permissions(&inspector, &host, &old, &selected, &policy, &event).await;
+    hidden(&inspector, &host, &old, &selected, &policy).await;
+    // Inspection dispatches nothing: no header sequence changed after all reads.
+    assert_eq!(
+        store.run_header(&first.id).await.unwrap().sequence,
+        latest.stored.header().sequence
+    );
+    assert_eq!(
+        store.run_header(&second.id).await.unwrap().sequence,
+        old.stored.header().sequence
+    );
+}
+
+async fn check_projection(
+    inspector: &Inspector,
+    host: &InspectionContext,
+    old: &Snapshot,
+    first: &Run,
+    selected: &Reference,
+    policy: &Policy,
+) -> (ChangeCursor, ChangeCursor) {
     let feed_a = inspector
-        .read_changes(&host, None, Some(old.position()), 256)
+        .read_changes(host, None, Some(old.position()), 256)
         .await
         .unwrap();
     let feed_b = inspector
-        .read_changes(&host, None, Some(old.position()), 256)
+        .read_changes(host, None, Some(old.position()), 256)
         .await
         .unwrap();
     assert_eq!(feed_a.next, feed_b.next);
     let projected = async || {
         inspector
             .read_record_changes(
-                &host,
-                &first.id,
-                RecordFamily::Observation,
+                host,
+                (&first.id, RecordFamily::Observation),
                 None,
                 Some(old.position()),
                 256,
@@ -53,38 +96,7 @@ pub(super) async fn public_contract(store: &Store) {
     assert!(denied.items.is_empty());
     policy.structure.store(true, Ordering::SeqCst);
     assert_eq!(feed_a.items.len(), feed_b.items.len());
-    finish(store, &first.lease).await;
-    let latest = inspector.refresh_snapshot(&caller, &old).await.unwrap();
-    refresh(&inspector, &host, &old, &latest, &selected, original).await;
-    terminal_runs(&inspector, &host, &caller, &first, &second).await;
-    let next_a = inspector
-        .read_changes(&host, Some(&feed_a.next), None, 256)
-        .await
-        .unwrap();
-    let next_b = inspector
-        .read_changes(&host, Some(&feed_b.next), None, 256)
-        .await
-        .unwrap();
-    assert_eq!(next_a.next, next_b.next);
-    assert!(!next_a.items.is_empty());
-    for item in &next_a.items {
-        let (_, entity) = inspector
-            .resolve_reference(&host, &item.reference)
-            .await
-            .unwrap();
-        assert_eq!(entity.reference.position_number(), item.position.number());
-    }
-    permissions(&inspector, &host, &old, &selected, &policy, &event).await;
-    hidden(&inspector, &host, &old, &selected, &policy).await;
-    // Inspection dispatches nothing: no header sequence changed after all reads.
-    assert_eq!(
-        store.run_header(&first.id).await.unwrap().sequence,
-        latest.stored.header().sequence
-    );
-    assert_eq!(
-        store.run_header(&second.id).await.unwrap().sequence,
-        old.stored.header().sequence
-    );
+    (feed_a.next, feed_b.next)
 }
 
 async fn finish(store: &Store, lease: &RunLease) {
