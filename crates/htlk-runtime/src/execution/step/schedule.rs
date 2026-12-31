@@ -139,7 +139,7 @@ impl Tick<'_> {
             .is_some_and(|v| *v == Value::Bool(true))
         {
             if self.pure_batch_steps > 1
-                && let Some(changed) = self.batch_from(scope, None).await?
+                && let Some(changed) = self.batch_from(scope, batch::Start::Instantiate).await?
             {
                 return Ok(changed);
             }
@@ -223,6 +223,16 @@ impl Tick<'_> {
             }
         }
         if scope.nodes.values().all(|node| node.final_record) {
+            // An external completion or the previous batch limit may leave
+            // only the close runnable. Use the same local reducer that would
+            // have closed this scope after a pure node. Fall through for
+            // control writes, expired deadlines and oversized proposals.
+            if self.pure_batch_steps > 1
+                && !matches!(scope.site, ScopeUse::Root)
+                && self.batch_from(scope, batch::Start::Close).await? == Some(true)
+            {
+                return Ok(true);
+            }
             return close_scope(self.runtime, self.lease, scope).await;
         }
         Ok(false)
@@ -322,7 +332,12 @@ impl Tick<'_> {
 
     async fn waits(&self, wake_at: &mut i64) -> Result<bool, RuntimeError> {
         let mut external = false;
-        for wait in control::all(self.runtime, self.lease, RecordFamily::Wait).await? {
+        for wait in self
+            .runtime
+            .store
+            .unfinished(self.lease.run_id(), RecordFamily::Wait)
+            .await?
+        {
             if !wait.final_record && string(&wait.payload, "state")? == "open" {
                 external = true;
                 *wake_at = (*wake_at).min(number(&wait.payload, "expires_at")?);
@@ -333,7 +348,12 @@ impl Tick<'_> {
 
     async fn retries(&self, wake_at: &mut i64) -> Result<bool, RuntimeError> {
         let mut external = false;
-        for invocation in control::all(self.runtime, self.lease, RecordFamily::Invocation).await? {
+        for invocation in self
+            .runtime
+            .store
+            .unfinished(self.lease.run_id(), RecordFamily::Invocation)
+            .await?
+        {
             if !invocation.final_record
                 && let Some(Value::Integer(due)) = map(&invocation.payload)?.get("retry_at")
                 && *due > self.now

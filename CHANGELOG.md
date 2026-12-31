@@ -8,6 +8,12 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Batched execution can settle a previously opened child or loop body after
+  its final node completes separately. Scheduling scans only unfinished waits
+  and invocations for blockers. Recovery still checks the complete history
+  and computes each admitted node digest once per validation pass. The
+  source-derived native identity changes. Regenerate executables.
+
 - SQLite execution owners use stable prepared statement plans on creation and
   reopen so that changing a checkpoint family does not force recompilation.
   Schema invalidation, WAL synchronization and transaction boundaries are unchanged.

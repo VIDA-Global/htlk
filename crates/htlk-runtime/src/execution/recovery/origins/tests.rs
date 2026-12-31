@@ -90,6 +90,17 @@ async fn invocation_origin_is_checked_before_any_input_becomes_a_retention_root(
         .values()
         .find(|node| string(&node.payload, "local_id").unwrap() == "review")
         .unwrap();
+    let mut digests = NodeDigests::new();
+    invocation(
+        &runtime,
+        &recovery.definitions,
+        &mut digests,
+        original,
+        &mut BTreeSet::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(digests.len(), 1);
     for field in [
         "key",
         "origin_executable",
@@ -116,9 +127,15 @@ async fn invocation_origin_is_checked_before_any_input_becomes_a_retention_root(
             },
         }
         let mut retained = BTreeSet::new();
-        let error = invocation(&runtime, &recovery.definitions, &candidate, &mut retained)
-            .await
-            .unwrap_err();
+        let error = invocation(
+            &runtime,
+            &recovery.definitions,
+            &mut digests,
+            &candidate,
+            &mut retained,
+        )
+        .await
+        .unwrap_err();
         assert_eq!(error.code(), FailureCode::Digest, "{field}");
         assert!(retained.is_empty());
     }

@@ -222,9 +222,16 @@ impl<'a> Recovery<'a> {
             let (id, origin) = origins::scope(self.runtime, scope, &mut artifacts).await?;
             self.definitions.insert(id, origin);
         }
+        let mut digests = origins::NodeDigests::new();
         for node in control::all(self.runtime, self.lease, RecordFamily::Invocation).await? {
-            let id =
-                origins::invocation(self.runtime, &self.definitions, &node, &mut artifacts).await?;
+            let id = origins::invocation(
+                self.runtime,
+                &self.definitions,
+                &mut digests,
+                &node,
+                &mut artifacts,
+            )
+            .await?;
             self.invocations.insert(id, node);
         }
         Ok(artifacts)

@@ -148,6 +148,44 @@ async fn nested(
 }
 
 #[actix::test]
+async fn a_fresh_batch_can_start_at_an_already_visible_iteration_close() {
+    for limit in [1, 2] {
+        let (runtime, context, lease) = nested_graph(false, true, 2).await;
+        let set = working::WorkingSet::new(crate::execution::WorkingLimits::default());
+        working::WORKING
+            .scope(Some(set).into(), async {
+                tick(runtime.clone(), lease.clone(), 64).await.unwrap();
+                let before = runtime.inspect_run(&context, lease.run_id()).await.unwrap();
+                let iteration = before
+                    .scopes
+                    .iter()
+                    .find(|s| s.iteration == Some(0))
+                    .unwrap();
+                assert_eq!(iteration.status, "active");
+                tick(runtime.clone(), lease.clone(), limit).await.unwrap();
+                let after = runtime.inspect_run(&context, lease.run_id()).await.unwrap();
+                let same = after
+                    .scopes
+                    .iter()
+                    .find(|s| s.scope_instance_id == iteration.scope_instance_id)
+                    .unwrap();
+                assert_eq!(
+                    same.status,
+                    if limit == 2 {
+                        "succeeded"
+                    } else {
+                        "active"
+                    }
+                );
+                assert_eq!(after.header.sequence - before.header.sequence, limit as i64);
+                assert_eq!(before.scopes.len(), after.scopes.len());
+                assert_replay(&runtime, &lease).await;
+            })
+            .await;
+    }
+}
+
+#[actix::test]
 async fn nested_scheduling_crosses_child_and_iteration_boundaries_with_replay() {
     let limits = crate::execution::WorkingLimits::default();
     let set = working::WorkingSet::new(limits);

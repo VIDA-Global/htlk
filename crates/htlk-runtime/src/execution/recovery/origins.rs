@@ -4,6 +4,11 @@ use super::*;
 mod tests;
 type Origin = (Arc<Executable>, Digest);
 
+// One validation pass can visit the same definition across many iterations.
+// Keys come only from admitted scopes. No checkpoint or authority survives
+// the pass, and each stored identity is still compared independently.
+pub(super) type NodeDigests = BTreeMap<(Digest, Digest, Identifier), Digest>;
+
 pub(super) async fn scope(
     runtime: &Runtime,
     scope: &StoredRecord,
@@ -121,14 +126,14 @@ fn identity(
     scope: ScopeInstanceId,
     executable: &Executable,
     definition: &Node,
+    expected: Digest,
     node: &StoredRecord,
     limits: &Limits,
 ) -> Result<InvocationId, RuntimeError> {
     let id = InvocationId::new(scope, definition.id(), limits).map_err(RuntimeError::corrupt)?;
     if id.to_string() != node.key.id
         || digest(&node.payload, "origin_executable")? != executable.fingerprint()
-        || digest(&node.payload, "definition_digest")?
-            != definition.digest(limits).map_err(RuntimeError::corrupt)?
+        || digest(&node.payload, "definition_digest")? != expected
     {
         return Err(corrupt());
     }
@@ -138,11 +143,24 @@ fn identity(
 pub(super) async fn invocation(
     runtime: &Runtime,
     definitions: &Definitions,
+    digests: &mut NodeDigests,
     node: &StoredRecord,
     artifacts: &mut BTreeSet<ArtifactId>,
 ) -> Result<InvocationId, RuntimeError> {
     let (scope, executable, definition) = resolve(definitions, node)?;
-    let id = identity(scope, executable, definition, node, &runtime.config.limits)?;
+    let limits = &runtime.config.limits;
+    let key = (
+        executable.fingerprint(),
+        definitions[&scope].1,
+        definition.id().clone(),
+    );
+    let expected = match digests.entry(key) {
+        std::collections::btree_map::Entry::Occupied(entry) => *entry.get(),
+        std::collections::btree_map::Entry::Vacant(entry) => {
+            *entry.insert(definition.digest(limits).map_err(RuntimeError::corrupt)?)
+        },
+    };
+    let id = identity(scope, executable, definition, expected, node, limits)?;
     invocation_inputs(
         runtime,
         node,

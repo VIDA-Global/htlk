@@ -3,19 +3,26 @@ use super::schedule::Tick;
 use super::*;
 use crate::execution::control;
 
+#[derive(Clone, Copy)]
+pub(super) enum Start {
+    Instantiate,
+    Node(usize),
+    Close,
+}
+
 impl Tick<'_> {
     pub(super) async fn batch_local(
         &self,
         scope: &ScopeState,
         first: usize,
     ) -> Result<Option<bool>, RuntimeError> {
-        self.batch_from(scope, Some(first)).await
+        self.batch_from(scope, Start::Node(first)).await
     }
 
     pub(super) async fn batch_from(
         &self,
         scope: &ScopeState,
-        first: Option<usize>,
+        first: Start,
     ) -> Result<Option<bool>, RuntimeError> {
         // Keep the nested planner off the enclosing wake future. Inlining
         // its full layout exceeds the compiler depth limit with PostgreSQL.
@@ -150,12 +157,15 @@ impl Tick<'_> {
         Ok(end)
     }
 
-    async fn plan_local(
-        &self,
-        original: &ScopeState,
-        first: Option<usize>,
-    ) -> Result<(), RuntimeError> {
-        self.plan(original, first).await?;
+    async fn plan_local(&self, original: &ScopeState, first: Start) -> Result<(), RuntimeError> {
+        match first {
+            Start::Instantiate => self.plan(original, None).await?,
+            Start::Node(index) => self.plan(original, Some(index)).await?,
+            Start::Close => {
+                processing::check_proposal()?;
+                close_scope(self.runtime, self.lease, original).await?;
+            },
+        }
         self.plan_more().await
     }
 

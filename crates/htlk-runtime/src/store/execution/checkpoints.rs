@@ -7,8 +7,45 @@ const FIND: &str =
     "SELECT run_id,revision,final,payload FROM records WHERE family=?1 AND record_id=?2 LIMIT 2";
 const INVOCATIONS: &str =
     "SELECT record_id,revision,final,payload FROM records WHERE run_id=?1 AND family='invocation'";
+const UNFINISHED: &str = "SELECT record_id,revision,final,payload FROM records
+    WHERE run_id=?1 AND family=?2 AND final=0 AND (?3 IS NULL OR record_id>?3)
+    ORDER BY record_id LIMIT ?4";
 
 impl SqliteStore {
+    // Only unfinished checkpoints can block scheduling. Keep recovery and
+    // inspection on the complete history. The scheduler checks the run
+    // sequence again after scanning both families, including empty pages.
+    pub(crate) async fn unfinished(
+        &self,
+        run: &RunId,
+        family: RecordFamily,
+    ) -> Result<Vec<StoredRecord>, StoreError> {
+        let mut records = Vec::<StoredRecord>::new();
+        loop {
+            let run = run.clone();
+            let config = self.config.clone();
+            let after = records.last().map(|r| r.key.id.clone());
+            let rows = self
+                .connection
+                .read(move |db| {
+                    let mut statement = db.prepare(UNFINISHED)?;
+                    let mut rows = statement.query(params![
+                        run.as_str(),
+                        family.as_str(),
+                        after,
+                        config.max_page_size as i64
+                    ])?;
+                    page(&mut rows, family, after.as_deref(), &config.limits)
+                })
+                .await
+                .map_err(StoreError::from_worker)?;
+            if rows.is_empty() {
+                return Ok(records);
+            }
+            records.extend(rows);
+        }
+    }
+
     /// Load one small group of exact checkpoint IDs, never their artifact bytes.
     /// An oversized group can be retried as independent point lookups.
     pub(crate) async fn invocation_group(
