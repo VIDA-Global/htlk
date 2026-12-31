@@ -108,7 +108,7 @@ impl Connection {
                 #[cfg(feature = "postgres")]
                 let backend = db.is_postgres();
                 #[cfg(not(feature = "postgres"))]
-                let backend = ();
+                let backend = false;
                 if ready.send(Ok(backend)).is_err() {
                     return;
                 }
