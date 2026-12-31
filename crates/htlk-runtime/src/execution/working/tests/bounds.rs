@@ -241,6 +241,9 @@ fn guard_coverage_expires_when_any_guard_is_lost_or_a_gap_is_seen() {
     set.committed(2, vec![first.clone()], &limits);
     assert!(set.covers_guards(&scope.key));
     assert!(set.get(&first.key).is_some());
+    let absent = write(RecordFamily::Guard, "absent", Value::Null);
+    set.note_missing_guard(&absent.key, &limits);
+    assert!(set.missing_guard(&absent.key));
     set.committed(
         3,
         vec![write(
@@ -253,6 +256,19 @@ fn guard_coverage_expires_when_any_guard_is_lost_or_a_gap_is_seen() {
     assert!(!set.covers_guards(&scope.key));
     assert!(set.get(&first.key).is_none());
     assert!(set.get(&scope.key).is_some());
+    assert!(!set.missing_guard(&absent.key));
+    // Only the live scope's record remains. All the space occupied by
+    // the proof, the negative lookup and the completed guard is reusable.
+    assert_eq!(set.bytes, 64 + "child".len() + 1);
+    let available = set.budget.bytes - set.bytes;
+    let exact = write(
+        RecordFamily::Guard,
+        &"a".repeat(available - 64),
+        Value::Null,
+    );
+    set.note_missing_guard(&exact.key, &limits);
+    assert!(set.missing_guard(&exact.key));
+    assert_eq!(set.bytes, set.budget.bytes);
     set.committed(5, Vec::new(), &limits);
     assert_eq!(set.sequence, 0);
 }

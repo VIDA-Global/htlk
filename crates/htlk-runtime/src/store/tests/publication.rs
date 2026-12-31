@@ -2,6 +2,27 @@ use super::*;
 mod admission;
 mod responses;
 
+#[test]
+fn journal_budget_includes_command_and_actor_in_addition_to_the_payload() {
+    let event = EventMeta {
+        kind: "transition",
+        actor: "owner",
+        timestamp: 1,
+        causation: "execution",
+        command: Some("publish"),
+    };
+    let payload = [0; 128];
+    let mut limits = Limits::default();
+    let row = event_value("run", 1, &event, &payload);
+    limits.max_document_bytes = cbor::encode(&row, &limits).unwrap().len();
+    check_journal_row("run", 1, &event, &payload, &limits).unwrap();
+    limits.max_document_bytes -= 1;
+    assert_eq!(
+        check_journal_row("run", 1, &event, &payload, &limits),
+        Err(StoreError::Invalid)
+    );
+}
+
 async fn active() -> (SqliteStore, RunLease) {
     let store = SqliteStore::in_memory(StoreConfig::default())
         .await

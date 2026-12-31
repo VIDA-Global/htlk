@@ -16,7 +16,7 @@ fn lazy_artifact_read_completes_at_the_tokio_cooperative_boundary() {
             let view = runtime.inspect_run(&actor, lease.run_id()).await.unwrap();
             let request = view.waits[0].request_artifact_id.unwrap();
             let expected = runtime.read_artifact(&actor, request).await.unwrap().value;
-            let reader = WorkerArtifactResolver::new(runtime.artifact_reader(), actor);
+            let mut reader = WorkerArtifactResolver::new(runtime.artifact_reader(), actor);
             // End a scheduling slice exactly before the cold read.
             for _ in 0..1024 {
                 if !coop::has_budget_remaining() {
@@ -25,8 +25,17 @@ fn lazy_artifact_read_completes_at_the_tokio_cooperative_boundary() {
                 coop::consume_budget().await;
             }
             assert!(!coop::has_budget_remaining());
-            assert_eq!(*reader.read_on_worker(request).unwrap(), expected);
+            let first = reader.read_on_worker(request).unwrap();
+            assert_eq!(*first, expected);
             assert!(!coop::has_budget_remaining());
+            assert!(Arc::ptr_eq(
+                &first,
+                &reader.read_on_worker(request).unwrap()
+            ));
+            reader.reset();
+            let next = reader.read_on_worker(request).unwrap();
+            assert_eq!(*next, expected);
+            assert!(!Arc::ptr_eq(&first, &next));
             done.send(()).unwrap();
         });
     });

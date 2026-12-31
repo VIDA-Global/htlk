@@ -139,6 +139,12 @@ fn draft_cache_eviction_preserves_metering_and_stricter_codec_checks() {
         assert!(check(&large, &strict).is_err());
         check(&Value::Text("z".repeat(65536)), &limits).unwrap();
         assert_eq!(with_checks(|c| c.json.len()), Some(1));
+        // Two operands at exactly the combined byte limit fit. A third
+        // replaces the oldest, not the entire set.
+        for ch in ["a", "b", "c"] {
+            check(&Value::Text(ch.repeat(32766)), &limits).unwrap();
+        }
+        assert_eq!(with_checks(|c| c.json.len()), Some(2));
         for bound in [16, 11, 17] {
             let high = EvaluatorLimits {
                 max_regex_compiled_bytes: bound * 1024 * 1024,
@@ -151,6 +157,37 @@ fn draft_cache_eviction_preserves_metering_and_stricter_codec_checks() {
                     .is_match("1")
             );
             assert_eq!(with_checks(|c| c.regex.len()), Some(1));
+        }
+    });
+}
+
+#[test]
+fn matcher_eviction_accounts_for_pattern_bytes_independently_of_compiled_size() {
+    let policy = EvaluatorLimits {
+        max_expression_depth: 64,
+        max_value_bytes: 256 * 1024,
+        max_collection_visits: 10000,
+        max_regex_bytes: 128 * 1024,
+        max_regex_compiled_bytes: 1024 * 1024,
+        max_output_bytes: 256 * 1024,
+        max_steps: 100_000_000,
+    };
+    let limits = Limits::default();
+    PURE_DRAFT.sync_scope(Default::default(), || {
+        // Verbose-mode comments occupy source bytes without increasing
+        // the matching program. Reuse must preserve the literal match.
+        for (ch, len, retained) in [
+            ('a', 32768, 1),
+            ('b', 32768, 2),
+            ('c', 32768, 2),
+            ('d', 65537, 2),
+        ] {
+            let pattern = format!("(?x){ch}#{}", "x".repeat(len - 6));
+            let mut meter = crate::EvaluationMeter::new(&policy, &limits).unwrap();
+            let matcher =
+                crate::evaluate::compile_regex_for_match(&pattern, "", &mut meter).unwrap();
+            assert!(matcher.is_match(&ch.to_string()));
+            assert_eq!(with_checks(|c| c.regex.len()), Some(retained));
         }
     });
 }

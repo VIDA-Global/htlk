@@ -54,6 +54,8 @@ async fn execution_binding_is_checked_before_serving_a_reopened_file() {
         .await
         .unwrap();
     assert_eq!(reopened.owner(), owner);
+    assert_eq!(reopened.verify_registry(&data), Ok(()));
+    assert_eq!(reopened.verify_registry(&other), Err(StoreError::Conflict));
     assert_eq!(
         other.publish_changes(&reopened, 1).await,
         Err(StoreError::Conflict)
