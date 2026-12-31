@@ -54,6 +54,14 @@ async fn execution_binding_is_checked_before_serving_a_reopened_file() {
         .await
         .unwrap();
     assert_eq!(reopened.owner(), owner);
+    assert_eq!(
+        other.publish_changes(&reopened, 1).await,
+        Err(StoreError::Conflict)
+    );
+    assert_eq!(
+        other.replay_reports(&reopened).await,
+        Err(StoreError::Conflict)
+    );
     reopened.close().await.unwrap();
     {
         let db = ::rusqlite::Connection::open(&path).unwrap();
