@@ -145,6 +145,7 @@ fn draft_cache_eviction_preserves_metering_and_stricter_codec_checks() {
             check(&Value::Text(ch.repeat(32766)), &limits).unwrap();
         }
         assert_eq!(with_checks(|c| c.json.len()), Some(2));
+        let pattern = format!("(?x)^1$#{}", "x".repeat(1024));
         for bound in [16, 11, 17] {
             let high = EvaluatorLimits {
                 max_regex_compiled_bytes: bound * 1024 * 1024,
@@ -152,7 +153,7 @@ fn draft_cache_eviction_preserves_metering_and_stricter_codec_checks() {
             };
             let mut meter = EvaluationMeter::new(&high, &limits).unwrap();
             assert!(
-                compile_regex_for_match("^1$", "", &mut meter)
+                compile_regex_for_match(&pattern, "", &mut meter)
                     .unwrap()
                     .is_match("1")
             );
@@ -189,6 +190,45 @@ fn matcher_eviction_accounts_for_pattern_bytes_independently_of_compiled_size() 
             assert!(matcher.is_match(&ch.to_string()));
             assert_eq!(with_checks(|c| c.regex.len()), Some(retained));
         }
+    });
+}
+
+#[test]
+fn short_matchers_share_the_draft_budget_without_weakening_policy() {
+    use crate::{EvaluationMeter, EvaluatorLimits, evaluate::compile_regex_for_match};
+    let limits = Limits::default();
+    let policy = EvaluatorLimits {
+        max_expression_depth: 64,
+        max_value_bytes: 65536,
+        max_collection_visits: 10000,
+        max_regex_bytes: 256,
+        max_regex_compiled_bytes: 16 << 20,
+        max_output_bytes: 65536,
+        max_steps: 128 << 20,
+    };
+    let exercise = || {
+        let mut meter = EvaluationMeter::new(&policy, &limits).unwrap();
+        for word in ["abc", "def", "abc"] {
+            let re = compile_regex_for_match(word, "i", &mut meter).unwrap();
+            assert_eq!(re.is_match("ABC"), word == "abc");
+        }
+        meter.usage()
+    };
+    let cold = exercise();
+    PURE_DRAFT.sync_scope(Default::default(), || {
+        assert_eq!(exercise(), cold);
+        assert_eq!(with_checks(|c| c.regex.len()), Some(2));
+        let pattern = r"\w{100}";
+        let strict = EvaluatorLimits {
+            max_regex_compiled_bytes: 1 << 20,
+            ..policy
+        };
+        let mut meter = EvaluationMeter::new(&policy, &limits).unwrap();
+        let large = compile_regex_for_match(pattern, "", &mut meter).unwrap();
+        assert!(large.is_match(&"a".repeat(100)));
+        assert_eq!(with_checks(|c| c.regex.len()), Some(1));
+        let mut meter = EvaluationMeter::new(&strict, &limits).unwrap();
+        assert!(compile_regex_for_match(pattern, "", &mut meter).is_err());
     });
 }
 

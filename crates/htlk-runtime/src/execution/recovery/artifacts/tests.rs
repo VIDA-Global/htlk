@@ -167,6 +167,35 @@ async fn altered_frozen_digest_or_protection_never_adds_a_retention_root() {
 }
 
 #[actix::test]
+async fn retained_definition_digests_obey_the_lease_budget_and_codec_limits() {
+    let (runtime, _, lease, _) = step::tests::waiting_run().await;
+    let mut memo = VerifiedInputs::default();
+    let limits = &runtime.config.limits;
+    memo.resume(lease.clone(), 32, validate(&runtime, &lease))
+        .await
+        .unwrap();
+    assert!(!memo.nodes.digests.is_empty());
+    memo.resume(lease.clone(), 32, async {
+        let smaller = Limits {
+            max_depth: 1,
+            ..limits.clone()
+        };
+        assert!(take_nodes(&smaller).is_empty());
+    })
+    .await;
+    memo.resume(lease.clone(), 32, validate(&runtime, &lease))
+        .await
+        .unwrap();
+    assert!(!memo.nodes.digests.is_empty());
+    memo.resume(lease.clone(), 0, async {
+        assert!(take_nodes(limits).is_empty());
+        validate(&runtime, &lease).await.unwrap();
+    })
+    .await;
+    assert!(memo.nodes.digests.is_empty());
+}
+
+#[actix::test]
 async fn warm_input_check_revalidates_metadata_and_forgets_on_handoff() {
     let (runtime, _, lease, _) = step::tests::waiting_run().await;
     let mut memo = VerifiedInputs::default();
@@ -174,6 +203,7 @@ async fn warm_input_check_revalidates_metadata_and_forgets_on_handoff() {
         .await
         .unwrap();
     assert!(!memo.entries.is_empty());
+    assert!(!memo.nodes.digests.is_empty());
     assert!(!memo.manifests.entries.is_empty());
     assert!(memo.values.verified_count() > 0);
     let header = runtime.store.run_header(lease.run_id()).await.unwrap();
@@ -206,6 +236,7 @@ async fn warm_input_check_revalidates_metadata_and_forgets_on_handoff() {
     assert_ne!(lease.fence(), renewed.fence());
     memo.resume(renewed, 32, async {
         CHECKS.with(|state| assert!(state.borrow().entries.is_empty()));
+        CHECKS.with(|state| assert!(state.borrow().nodes.digests.is_empty()));
         CHECKS.with(|state| assert!(state.borrow().manifests.entries.is_empty()));
         CHECKS.with(|state| {
             assert_eq!(

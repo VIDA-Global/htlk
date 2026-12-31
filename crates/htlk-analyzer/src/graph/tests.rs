@@ -14,6 +14,7 @@ fn saved_scope_plans_cannot_cross_schema_or_regex_policy_changes() {
             analyzed.schemas(),
             &limits,
             Some(cache),
+            &mut Default::default(),
         )
         .unwrap()
     };

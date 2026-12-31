@@ -20,9 +20,18 @@ struct Manifests {
     keys: usize,
 }
 
+// Only admitted static definitions can populate this set. The current
+// checkpoint, including its claimed origin, is still checked on every wake.
+#[derive(Default)]
+struct DefinitionsMemo {
+    bounds: Option<(usize, usize)>,
+    digests: origins::NodeDigests,
+}
+
 #[derive(Default)]
 pub(in crate::execution) struct VerifiedInputs {
     lease: Option<RunLease>,
+    nodes: DefinitionsMemo,
     entries: BTreeMap<Key, Digest>,
     manifests: Manifests,
     values: crate::store::RecoveryChecks,
@@ -31,6 +40,7 @@ pub(in crate::execution) struct VerifiedInputs {
 #[derive(Default)]
 struct Checks {
     capacity: usize,
+    nodes: DefinitionsMemo,
     entries: BTreeMap<Key, Digest>,
     required: BTreeMap<ArtifactId, Digest>,
     manifests: Manifests,
@@ -47,17 +57,17 @@ impl VerifiedInputs {
         work: F,
     ) -> F::Output {
         if self.lease.as_ref() != Some(&lease)
+            || self.nodes.digests.len() > capacity
             || self.entries.len() > capacity
             || self.manifests.entries.len() > capacity
             || self.manifests.keys > capacity
         {
-            self.entries.clear();
-            self.manifests = Manifests::default();
-            self.values = Default::default();
+            *self = Self::default();
         }
         self.lease = Some(lease);
         let state = Checks {
             capacity: capacity.min(2048),
+            nodes: std::mem::take(&mut self.nodes),
             entries: std::mem::take(&mut self.entries),
             manifests: std::mem::take(&mut self.manifests),
             values: std::mem::take(&mut self.values),
@@ -67,12 +77,40 @@ impl VerifiedInputs {
         let output = scoped.as_mut().await;
         if let Some(checks) = scoped.as_mut().take_value() {
             let checks = checks.into_inner();
+            self.nodes = checks.nodes;
             self.entries = checks.entries;
             self.manifests = checks.manifests;
             self.values = checks.values;
         }
         output
     }
+}
+
+pub(super) fn take_nodes(limits: &Limits) -> origins::NodeDigests {
+    CHECKS
+        .try_with(|state| {
+            let saved = std::mem::take(&mut state.borrow_mut().nodes);
+            if saved.bounds == Some((limits.max_document_bytes, limits.max_depth)) {
+                saved.digests
+            } else {
+                Default::default()
+            }
+        })
+        .unwrap_or_default()
+}
+
+pub(super) fn remember_nodes(limits: &Limits, mut digests: origins::NodeDigests) {
+    let _ = CHECKS.try_with(|state| {
+        let mut state = state.borrow_mut();
+        // Local identifiers have no lexical size limit.
+        digests.retain(|(_, _, id), _| id.as_str().len() <= 128);
+        if digests.len() <= state.capacity {
+            state.nodes = DefinitionsMemo {
+                bounds: Some((limits.max_document_bytes, limits.max_depth)),
+                digests,
+            };
+        }
+    });
 }
 
 pub(super) fn begin() -> crate::store::RecoveryChecks {

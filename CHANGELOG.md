@@ -8,10 +8,18 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Checkpoint pagination seeks from the last returned record. Each split
+  SQLite execution worker uses a 16 MiB page cache target shared by its
+  runs, with WAL and full synchronous commits unchanged.
+
+- Reuse exact library declarations and successful literal checks within an
+  analysis session. Short regular expressions can share the existing draft
+  memory allowance. Evaluation charges and executable limits are unchanged.
+
 - Batched execution can settle a previously opened child or loop body after
   its final node completes separately. Scheduling scans only unfinished waits
   and invocations for blockers. Recovery still checks the complete history
-  and computes each admitted node digest once per validation pass. The
+  and can reuse admitted node digests under the same lease and limits. The
   source-derived native identity changes. Regenerate executables.
 
 - SQLite execution owners use stable prepared statement plans on creation and

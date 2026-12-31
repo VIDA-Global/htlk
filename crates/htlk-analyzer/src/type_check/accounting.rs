@@ -113,7 +113,11 @@ impl Storage<'_> {
 }
 
 impl ExpressionTypeEnvironment {
-    pub(super) fn validate(&self, limits: &Limits) -> Result<(), ExpressionTypeError> {
+    pub(super) fn validate(
+        &self,
+        limits: &Limits,
+        libraries: Option<&mut Libraries>,
+    ) -> Result<(), ExpressionTypeError> {
         let mut a = RecordAccounting::new(limits)?;
         a.collection(4, 0).map_err(bound)?;
 
@@ -123,7 +127,7 @@ impl ExpressionTypeEnvironment {
             a.text(name.as_str(), 2).map_err(bound)?;
         }
 
-        self.validate_libraries(&mut a, limits)?;
+        self.validate_libraries(&mut a, limits, libraries)?;
         self.validate_templates(&mut a, limits)
     }
 
@@ -154,6 +158,7 @@ impl ExpressionTypeEnvironment {
         &self,
         a: &mut RecordAccounting<'_>,
         limits: &Limits,
+        mut cache: Option<&mut Libraries>,
     ) -> Result<(), ExpressionTypeError> {
         a.collection(self.libraries.len(), 1).map_err(bound)?;
         for (id, lib) in &self.libraries {
@@ -161,10 +166,11 @@ impl ExpressionTypeEnvironment {
                 return Err(ExpressionTypeError::IdentityMismatch);
             }
             a.text(&id.to_string(), 2).map_err(bound)?;
-            a.value(&lib.to_value(limits)?, 2).map_err(bound)?;
-            for (_, signature) in lib.functions() {
-                crate::context::signature(signature)?;
+            if let Some(value) = cache.as_deref().and_then(|c| c.get(lib, limits)) {
+                a.value(value, 2).map_err(bound)?;
+                continue;
             }
+            validate_manifest(lib, a, limits, cache.as_deref_mut())?;
         }
         Ok(())
     }
@@ -184,5 +190,63 @@ impl ExpressionTypeEnvironment {
             crate::context::template(template)?;
         }
         Ok(())
+    }
+}
+
+fn validate_manifest(
+    lib: &Library,
+    a: &mut RecordAccounting<'_>,
+    limits: &Limits,
+    cache: Option<&mut Libraries>,
+) -> Result<(), ExpressionTypeError> {
+    let value = lib.to_value(limits)?;
+    a.value(&value, 2).map_err(bound)?;
+    for (_, signature) in lib.functions() {
+        crate::context::signature(signature)?;
+    }
+    if let Some(c) = cache {
+        c.remember(lib, value, limits);
+    }
+    Ok(())
+}
+
+// Every expression still pays the exact encoded cost at its original depth.
+// The implementation digest alone does not identify a caller-supplied manifest.
+#[derive(Default)]
+pub(super) struct Libraries {
+    entries: BTreeMap<Digest, (Library, htlk_cbor::Value)>,
+    bounds: Option<(usize, usize)>,
+    bytes: usize,
+}
+
+impl Libraries {
+    fn get(&self, lib: &Library, limits: &Limits) -> Option<&htlk_cbor::Value> {
+        if self.bounds != Some((limits.max_document_bytes, limits.max_depth)) {
+            return None;
+        }
+        let (saved, value) = self.entries.get(&lib.implementation_digest())?;
+        (saved == lib).then_some(value)
+    }
+
+    fn remember(&mut self, lib: &Library, value: htlk_cbor::Value, limits: &Limits) {
+        let bounds = (limits.max_document_bytes, limits.max_depth);
+        if self.bounds != Some(bounds) {
+            *self = Self {
+                bounds: Some(bounds),
+                ..Default::default()
+            };
+        }
+        if self.entries.len() >= 32 || self.entries.contains_key(&lib.implementation_digest()) {
+            return;
+        }
+        let Ok(bytes) = htlk_cbor::encoded_len(&value, limits) else {
+            return;
+        };
+        let next = self.bytes.saturating_add(bytes);
+        if next <= limits.max_document_bytes.min(256 * 1024) {
+            self.entries
+                .insert(lib.implementation_digest(), (lib.clone(), value));
+            self.bytes = next;
+        }
     }
 }

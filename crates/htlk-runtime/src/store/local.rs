@@ -88,6 +88,10 @@ impl ExecutionStore {
                 db.stable_execution_plans()?;
                 let binding = identity(db, expected.as_deref())?;
                 schema::wal(db)?;
+                // One demand-paged cache per execution worker, shared by all
+                // runs. Keep recently committed checkpoints warm for replies.
+                // Negative cache_size is a connection-local target in KiB.
+                db.pragma_update(None, "cache_size", -16384_i64)?;
                 Ok::<_, StoreError>(binding)
             })
             .await

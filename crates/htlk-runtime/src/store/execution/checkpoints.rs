@@ -7,9 +7,26 @@ const FIND: &str =
     "SELECT run_id,revision,final,payload FROM records WHERE family=?1 AND record_id=?2 LIMIT 2";
 const INVOCATIONS: &str =
     "SELECT record_id,revision,final,payload FROM records WHERE run_id=?1 AND family='invocation'";
-const UNFINISHED: &str = "SELECT record_id,revision,final,payload FROM records
-    WHERE run_id=?1 AND family=?2 AND final=0 AND (?3 IS NULL OR record_id>?3)
-    ORDER BY record_id LIMIT ?4";
+
+// A nullable cursor in an OR prevents SQLite from seeking on the third
+// column of (run_id, family, record_id). Keep the first page inclusive of
+// every key, including malformed rows that must still reach the decoder.
+fn checkpoint_sql(unfinished: bool, after: Option<&str>) -> &'static str {
+    match (unfinished, after.is_some()) {
+        (false, false) => {
+            "SELECT record_id,revision,final,payload FROM records WHERE run_id=?1 AND family=?2 AND (?3 IS NULL OR record_id>?3) ORDER BY record_id LIMIT ?4"
+        },
+        (false, true) => {
+            "SELECT record_id,revision,final,payload FROM records WHERE run_id=?1 AND family=?2 AND record_id>?3 ORDER BY record_id LIMIT ?4"
+        },
+        (true, false) => {
+            "SELECT record_id,revision,final,payload FROM records WHERE run_id=?1 AND family=?2 AND final=0 AND (?3 IS NULL OR record_id>?3) ORDER BY record_id LIMIT ?4"
+        },
+        (true, true) => {
+            "SELECT record_id,revision,final,payload FROM records WHERE run_id=?1 AND family=?2 AND final=0 AND record_id>?3 ORDER BY record_id LIMIT ?4"
+        },
+    }
+}
 
 impl SqliteStore {
     // Only unfinished checkpoints can block scheduling. Keep recovery and
@@ -28,7 +45,7 @@ impl SqliteStore {
             let rows = self
                 .connection
                 .read(move |db| {
-                    let mut statement = db.prepare(UNFINISHED)?;
+                    let mut statement = db.prepare(checkpoint_sql(true, after.as_deref()))?;
                     let mut rows = statement.query(params![
                         run.as_str(),
                         family.as_str(),
@@ -233,7 +250,7 @@ pub(super) fn record_page(
     page_size: usize,
     limits: &Limits,
 ) -> Result<Vec<StoredRecord>, StoreError> {
-    let mut statement = db.prepare("SELECT record_id,revision,final,payload FROM records WHERE run_id=?1 AND family=?2 AND (?3 IS NULL OR record_id>?3) ORDER BY record_id LIMIT ?4")?;
+    let mut statement = db.prepare(checkpoint_sql(false, after))?;
     let mut rows = statement.query(params![
         run.as_str(),
         family.as_str(),

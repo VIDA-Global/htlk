@@ -78,7 +78,7 @@ pub fn analyze_document(
     options: NativeSchemaOptions,
     limits: &Limits,
 ) -> Result<AnalyzedDocument, DocumentAnalysisError> {
-    analyze(document, options, limits, None).map(|(doc, _)| doc)
+    analyze(document, options, limits, None, &mut Default::default()).map(|(doc, _)| doc)
 }
 
 /// Reuse immutable scope plans across declarations in a single compilation.
@@ -88,6 +88,7 @@ pub struct AnalysisSession {
     options: NativeSchemaOptions,
     limits: Limits,
     cache: crate::graph::PlanCache,
+    checks: crate::type_check::SharedChecks,
 }
 
 impl AnalysisSession {
@@ -97,6 +98,7 @@ impl AnalysisSession {
             options,
             limits: limits.clone(),
             cache: Default::default(),
+            checks: Default::default(),
         }
     }
 
@@ -120,7 +122,13 @@ impl AnalysisSession {
         &mut self,
         document: CanonicalDocument,
     ) -> Result<(AnalyzedDocument, ExecutableEnvelope), DocumentAnalysisError> {
-        analyze(document, self.options, &self.limits, Some(&mut self.cache))
+        analyze(
+            document,
+            self.options,
+            &self.limits,
+            Some(&mut self.cache),
+            &mut self.checks,
+        )
     }
 }
 
@@ -129,6 +137,7 @@ fn analyze(
     options: NativeSchemaOptions,
     limits: &Limits,
     cache: Option<&mut crate::graph::PlanCache>,
+    checks: &mut crate::type_check::SharedChecks,
 ) -> Result<(AnalyzedDocument, ExecutableEnvelope), DocumentAnalysisError> {
     let (policy, structure) = crate::linkage::verify_located(&document, limits)?;
     crate::linkage::mcp_located(&document, limits)?;
@@ -141,6 +150,7 @@ fn analyze(
         &schemas,
         limits,
         cache,
+        checks,
     )?;
     let envelope = document.envelope(limits).map_err(LinkageError::from)?;
     let fingerprint = envelope.fingerprint();

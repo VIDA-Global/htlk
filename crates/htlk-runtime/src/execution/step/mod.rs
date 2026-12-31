@@ -182,8 +182,7 @@ tokio::task_local! { static PURE_DRAFT: std::cell::RefCell<PureDraft>; }
 #[derive(Default)]
 pub(crate) struct LocalChecks {
     pub(crate) json: std::collections::VecDeque<(Value, usize, cbor::Limits)>,
-    pub(crate) regex:
-        std::collections::VecDeque<(String, String, htlk_analyzer::RegexOptions, regex::Regex)>,
+    pub(crate) regex: std::collections::VecDeque<crate::evaluate::DraftMatcher>,
 }
 
 pub(crate) fn with_checks<R>(f: impl FnOnce(&mut LocalChecks) -> R) -> Option<R> {
