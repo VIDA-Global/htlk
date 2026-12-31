@@ -630,6 +630,7 @@ struct CheckedDocument {
 
 impl std::ops::Deref for CheckedDocument {
     type Target = CanonicalDocument;
+
     fn deref(&self) -> &Self::Target {
         &self.canonical
     }
