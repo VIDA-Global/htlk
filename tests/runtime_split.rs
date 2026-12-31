@@ -110,7 +110,70 @@ async fn execution_identity_refuses_rebinding_and_accidental_creation() {
 #[actix::test]
 async fn sqlite_registration_is_shared_and_cold_recovery_is_local() {
     let root = Root::new("sqlite");
-    cold_recovery(&root, root.data("data").await).await;
+    let file = cold_recovery(&root, root.data("data").await).await;
+    verify_reporting(&file, root.data("data").await).await;
+}
+
+#[actix::test]
+async fn competing_runtimes_route_exact_retries_to_one_receipt() {
+    let root = Root::new("race");
+    let (compiler, registry) = support::native_compiler();
+    let registry = Arc::new(registry);
+    let graph = compiler
+        .compile_source(SOURCE, &support::catalogs())
+        .unwrap();
+    let data = root.data("shared").await;
+    let first = root.local("first", &data).await;
+    let second = root.local("second", &data).await;
+    let left = runtime(&first, &registry)
+        .with_data_store(data.clone())
+        .unwrap();
+    let right = runtime(&second, &registry)
+        .with_data_store(root.data("shared").await)
+        .unwrap();
+    let caller = e2e::caller();
+    left.register_graph(&caller, &graph.executable_bytes, &[])
+        .await
+        .unwrap();
+    let input = Default::default();
+    let fp = graph.fingerprint;
+    let key = "request\0one";
+    assert_eq!(data.start_owner(&caller, fp, key).await.unwrap(), None);
+    let (a, b) = tokio::join!(
+        left.start_run(&caller, fp, &input, key, None),
+        right.start_run(&caller, fp, &input, key, None)
+    );
+    let (winner, loser, file, run, error) = match (a, b) {
+        (Ok(run), Err(e)) => (&left, &second, &first, run, e),
+        (Err(e), Ok(run)) => (&right, &first, &second, run, e),
+        other => panic!("expected a single admission: {other:?}"),
+    };
+    assert_eq!(error.code(), htlk::runtime::failure::FailureCode::Fenced);
+    assert_eq!(
+        data.start_owner(&caller, fp, key).await.unwrap().as_deref(),
+        Some(file.owner())
+    );
+    assert_eq!(
+        data.start_owner(&caller, fp, "request").await.unwrap(),
+        None
+    );
+    assert!(
+        loser
+            .inspection_changes(0, None, 1)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        winner
+            .start_run(&caller, fp, &input, key, None)
+            .await
+            .unwrap(),
+        run
+    );
+    first.close().await.unwrap();
+    second.close().await.unwrap();
+    data.close().await.unwrap();
 }
 
 #[cfg(feature = "postgres")]
@@ -120,13 +183,17 @@ async fn postgres_registration_is_shared_and_cold_recovery_is_local() {
     let mut settings =
         htlk::runtime::store::PostgresConfig::new(std::env::var("HTLK_TEST_POSTGRES_URL").unwrap());
     settings.schema = format!("htlk_split_{}", std::process::id());
-    let data = DataStore::initialize_postgres(settings, Default::default())
+    let data = DataStore::initialize_postgres(settings.clone(), Default::default())
         .await
         .unwrap();
-    cold_recovery(&root, data).await;
+    let file = cold_recovery(&root, data).await;
+    let data = DataStore::open_postgres(settings, Default::default())
+        .await
+        .unwrap();
+    verify_reporting(&file, data).await;
 }
 
-async fn cold_recovery(root: &Root, data: DataStore) {
+async fn cold_recovery(root: &Root, data: DataStore) -> ExecutionStore {
     let (compiler, registry) = support::native_compiler();
     let registry = Arc::new(registry);
     let graph = compiler
@@ -150,6 +217,12 @@ async fn cold_recovery(root: &Root, data: DataStore) {
         .start_run(&caller, graph.fingerprint, &Default::default(), "key", None)
         .await
         .unwrap();
+    assert_eq!(
+        data.start_owner(&caller, graph.fingerprint, "key")
+            .await
+            .unwrap(),
+        Some(owner.clone())
+    );
     assert_eq!(
         publisher.run_header(&run.run_id).await,
         Err(StoreError::Missing)
@@ -190,5 +263,54 @@ async fn cold_recovery(root: &Root, data: DataStore) {
     );
     engine.shutdown_and_confirm().await;
     e2e::assert_replay(&file, &run.run_id).await;
-    file.close().await.unwrap();
+    file
+}
+
+async fn verify_reporting(file: &ExecutionStore, data: DataStore) {
+    let notices = file.pending_outbox(32).await.unwrap();
+    assert!(!notices.is_empty());
+    assert!(data.summaries(None, 1).await.unwrap().is_empty());
+    let (stop, active) = tokio::sync::watch::channel(false);
+    let worker = data.report_until(file, 2, std::time::Duration::from_millis(10), active);
+    let read = async {
+        loop {
+            let page = data.summaries(None, 1).await.unwrap();
+            if let Some(row) = page.first()
+                && row.status.is_terminal()
+            {
+                stop.send(true).unwrap();
+                break row.clone();
+            }
+            actix::clock::sleep(std::time::Duration::from_millis(2)).await;
+        }
+    };
+    let (published, last) = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        tokio::join!(worker, read)
+    })
+    .await
+    .unwrap();
+    published.unwrap();
+    assert_eq!(last.owner, file.owner());
+    assert_eq!(last.run_id, notices[0].run_id);
+    let header = file.run_header(&last.run_id).await.unwrap();
+    assert_eq!(header.sequence, last.sequence);
+    assert_eq!(header.status, last.status);
+    assert!(
+        data.summaries(Some(&last.run_id), 1)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    data.replay_reports(file).await.unwrap();
+    assert_eq!(data.publish_changes(file, 1).await.unwrap(), 1);
+    assert_eq!(
+        data.summaries(None, 1).await.unwrap(),
+        std::slice::from_ref(&last)
+    );
+    while data.publish_changes(file, 16).await.unwrap() > 0 {}
+    assert_eq!(data.summaries(None, 16).await.unwrap(), [last]);
+    assert_eq!(file.pending_outbox(32).await.unwrap(), notices);
+    data.clone().close().await.unwrap();
+    assert!(data.publish_changes(file, 1).await.is_err());
+    file.clone().close().await.unwrap();
 }

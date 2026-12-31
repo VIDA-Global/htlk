@@ -8,7 +8,7 @@ use crate::{
 use htlk_executable::{CanonicalDocument, Identifier, JsonPointer};
 use std::sync::Arc;
 
-struct Policy;
+pub(super) struct Policy;
 
 impl RuntimePolicy for Policy {
     fn authorize(&self, _: &HostContext, _: Authorization<'_>) -> Result<(), RuntimeFailure> {
@@ -54,6 +54,14 @@ async fn execution_binding_is_checked_before_serving_a_reopened_file() {
         .await
         .unwrap();
     assert_eq!(reopened.owner(), owner);
+    assert_eq!(
+        other.publish_changes(&reopened, 1).await,
+        Err(StoreError::Conflict)
+    );
+    assert_eq!(
+        other.replay_reports(&reopened).await,
+        Err(StoreError::Conflict)
+    );
     reopened.close().await.unwrap();
     {
         let db = ::rusqlite::Connection::open(&path).unwrap();

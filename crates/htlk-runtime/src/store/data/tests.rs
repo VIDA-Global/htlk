@@ -1,4 +1,5 @@
 use super::*;
+mod coordination;
 mod owner;
 
 #[cfg(feature = "postgres")]

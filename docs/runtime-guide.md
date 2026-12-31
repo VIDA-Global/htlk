@@ -43,6 +43,13 @@ output artifacts, MCP evidence, waits, ownership and inspection history.
 Keep interacting runs, artifact references and joint MCP accounting on the
 same owner. Separate databases cannot enforce one combined quota.
 
+Route a retry with `data.start_owner(&context, fingerprint, key)`. The first
+assignment wins, even if its local admission later fails. A concurrent start
+at another owner is fenced. Retry at the assigned owner with the original
+arguments. Only the local receipt confirms acceptance. Assignments outlive
+receipt expiry; use a fresh key for new work. Keep the original management
+namespace and its assignments intact. Do not fail over from a missing owner.
+
 On restart use `ExecutionStore::open(path, config)` so a missing file cannot
 silently create another owner. Pass that handle to `Runtime::new`. Accepted
 work can recover without attaching management; new admissions and registration
@@ -50,6 +57,16 @@ require the original management namespace. Reattach with `with_data_store`
 before launching the engine. Never replace a lost file with a reporting
 database or run two writable copies. Close both connections separately after
 confirmed engine shutdown.
+
+For optional administrative discovery, run `DataStore::report_until` in a
+host task with a stop channel, or call `publish_changes` for one bounded
+page. Use a separate management connection for an independent reporting
+queue. `summaries` returns only the runtime identifier, run ID, sequence
+and status. Authorize access in the host. Results can lag; route commands
+and authoritative reads back to the execution owner. On an error reconnect
+and restart delivery. `replay_reports` resets just the owner's reporting
+cursor, retaining newer results during replay. Neither operation acknowledges
+host outbox messages or changes start assignments.
 
 The split layouts are distinct from the original combined schemas. Opening
 one as the other fails; there is no automatic conversion of prior histories.
