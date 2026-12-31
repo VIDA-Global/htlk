@@ -733,6 +733,50 @@ collection MUST NOT remove bytes required by an accepted artifact. Host-owned an
 run-owned MCP state retain their separate namespaces; compound callback accounting
 and run transitions share the same atomic storage boundary.
 
+### 14.2 Runtime-local execution and shared management
+
+In the split profile one runtime identity owns one durable SQLite execution
+database for all its runs. Reopening that database recovers the same owner.
+An independently provisioned database is a different owner, even with the
+same management connection. Independent connections to the original database
+remain subject to the ordinary transactional fences. Copying a live database,
+changing its management namespace or taking over from a reporting replica
+MUST NOT be treated as an ownership transfer.
+
+The management database owns immutable registrations and detached evidence.
+Its relational backend is selected by the host independently of execution.
+Before accepting a start or extension, the runtime MUST independently verify
+and durably pin the exact required envelope in the execution database.
+Earlier pins referenced by retained scopes remain available. An unreferenced
+pin is neither a start receipt nor evidence of a successful extension.
+Pinning does not confer current authorization. A cold recovery of accepted
+work MUST use local evidence, even when management is unavailable.
+
+Where owners share a management namespace, a start is routed by exact
+principal, method, target and idempotency key, independently of arguments.
+An exclusive durable assignment precedes local admission. An assignment
+alone MUST NOT report success, permit dispatch or identify an accepted run.
+After interruption the same owner reconciles the original request against
+its local receipt. A different owner MUST refuse admission; an unreachable
+owner is not grounds to reassign the key. Expiry of a receipt does not
+transfer the assignment. Shared operations requiring management authority
+fail closed during an outage.
+
+All execution changes, including local receipts, artifact references,
+retention protections, MCP accounting, journal entries and inspection
+positions, retain the atomicity of section 14.1. References, callbacks,
+owner quotas and subscriptions that need joint mutation MUST be routed
+to one execution owner. A management catalog does not implement a shared
+quota or allow a foreign artifact handle to bypass retention or grants.
+
+Administrative discovery MAY lag committed execution. A publisher reads
+bounded committed changes, never speculative state. Its durable cursor is
+specific to one execution namespace and cannot advance before the covered
+reports are accepted. Duplicate or delayed delivery MUST NOT regress a
+summary. Rebuilding reports MUST NOT consume host outbox notices, mutate
+execution state or replay external effects. Reporting failures do not
+invalidate already accepted execution.
+
 ## 15. Runtime API
 
 An ordinary engine shutdown acknowledges a local stop request. Confirmed
