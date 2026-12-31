@@ -116,6 +116,19 @@ async fn postgres_projection_batches(store: &Store) {
             .await,
         Err(StoreError::Missing)
     );
+    // The authorization pin must be checked even when no record exists.
+    let mut foreign = pinned.clone();
+    foreign.position.namespace = "not-this-store".into();
+    let mut future = now.clone();
+    future.position.position += 1;
+    for snap in [&foreign, &future] {
+        for id in [existing, "never-published"] {
+            assert_eq!(
+                store.inspection_record(snap, &write(id, None, 0).key).await,
+                Err(StoreError::Invalid)
+            );
+        }
+    }
     // A pinned read must keep its ordinal across the later write and
     // select the revision at its own position after repeated checkouts.
     let key = write(existing, None, 0).key;

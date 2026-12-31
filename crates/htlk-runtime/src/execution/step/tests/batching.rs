@@ -33,7 +33,7 @@ fn draft_checks_preserve_usage_and_reject_mismatches() {
     PURE_DRAFT.sync_scope(Default::default(), || {
         assert_eq!(check(), cold);
         assert_eq!(
-            with_checks(|c| !c.json.is_empty() && c.regex.is_some()),
+            with_checks(|c| !c.json.is_empty() && !c.regex.is_empty()),
             Some(true)
         );
         assert_eq!(check(), cold);
@@ -44,6 +44,14 @@ fn draft_checks_preserve_usage_and_reject_mismatches() {
                 .unwrap()
                 .is_match("ABC")
         );
+        assert_eq!(check(), cold);
+        assert_eq!(with_checks(|c| c.regex.len()), Some(2));
+        let strict = EvaluatorLimits {
+            max_regex_bytes: 2,
+            ..policy
+        };
+        let mut short = EvaluationMeter::new(&strict, &limits).unwrap();
+        assert!(compile_regex_for_match("abc", "i", &mut short).is_err());
         let cheap = EvaluatorLimits { max_steps: 64, ..policy };
         let mut low = EvaluationMeter::new(&cheap, &limits).unwrap();
         assert!(compile_regex_for_match("abc", "", &mut low).is_err());

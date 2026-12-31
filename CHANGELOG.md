@@ -6,6 +6,10 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ## [Unreleased]
 
+- Check repeated regular expressions and built-in signature sizes within bounded
+  local analyses and drafts while charging every use. Resolve a pinned PostgreSQL
+  record and validate the live namespace in one statement snapshot.
+
 - Validate accepted PostgreSQL artifacts in bounded pages under the existing
   recovery fence. Missing evidence takes the original per-artifact check.
   Only recovery can restore missing derived producer slots.

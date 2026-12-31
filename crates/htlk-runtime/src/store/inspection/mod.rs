@@ -318,6 +318,26 @@ impl Store {
     ) -> Result<HistoricalRecord, StoreError> {
         self.check_text(&key.id)?;
         let (snapshot, key, limits) = (snapshot.clone(), key.clone(), self.config.limits.clone());
+        #[cfg(feature = "postgres")]
+        if self.connection.postgres {
+            return self
+                .connection
+                .point_read(move |db| {
+                    let pg = db.postgres().ok_or(StoreError::Invalid)?;
+                    let pin = &snapshot.position;
+                    let (number, revision, closed, raw) = pg.pinned_record(
+                        &pin.namespace,
+                        pin.position,
+                        snapshot.header.run_id.as_str(),
+                        &key,
+                    )?;
+                    let record =
+                        decode_historical_record(key, number, revision, closed, &raw, &limits)?;
+                    Ok(HistoricalRecord { cursor: number, record })
+                })
+                .await
+                .map_err(StoreError::from_worker);
+        }
         self.connection.read(move |db| {
             checked_position(db,Some(&snapshot.position))?;
             // Resolve the ordinal and its exact historical revision together.

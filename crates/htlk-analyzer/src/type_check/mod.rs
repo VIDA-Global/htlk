@@ -248,10 +248,65 @@ pub fn check_expression_with_options(
     options: ExpressionAnalysisOptions<'_>,
     limits: &Limits,
 ) -> Result<ExpressionAnalysis, ExpressionDiagnostic> {
+    check_scoped(
+        expression,
+        context,
+        environment,
+        expected,
+        options,
+        limits,
+        &mut LiteralChecks::default(),
+    )
+}
+
+// A scope may use one expensive literal in many different guards. Retain
+// only successful syntax and size checks, never a matcher or a decision.
+#[derive(Default)]
+pub(crate) struct LiteralChecks {
+    entries: BTreeSet<(String, String)>,
+    bounds: Option<crate::RegexOptions>,
+    bytes: usize,
+}
+
+impl LiteralChecks {
+    fn validate(
+        &mut self,
+        key: &(String, String),
+        options: crate::RegexOptions,
+    ) -> Result<(), ExpressionTypeError> {
+        if self.bounds == Some(options) && self.entries.contains(key) {
+            return Ok(());
+        }
+        crate::validate_regex(&key.0, &key.1, options).map_err(ExpressionTypeError::Regex)?;
+        if self.bounds != Some(options) {
+            *self = Self {
+                bounds: Some(options),
+                ..Self::default()
+            };
+        }
+        let bytes = key.0.len().saturating_add(key.1.len());
+        if self.entries.len() < 128 && bytes <= 65536 - self.bytes {
+            self.bytes += bytes;
+            self.entries.insert(key.clone());
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn check_scoped(
+    expression: &Expression,
+    context: ExpressionContext,
+    environment: &ExpressionTypeEnvironment,
+    expected: Option<&Port>,
+    options: ExpressionAnalysisOptions<'_>,
+    limits: &Limits,
+    literals: &mut LiteralChecks,
+) -> Result<ExpressionAnalysis, ExpressionDiagnostic> {
     let mut location = None;
 
     let mut checker = Checker::new(context, environment, options, limits);
     checker.diagnostic = Some(&mut location);
+    checker.literals = Some(literals);
     checker
         .analyze(expression, expected)
         .map_err(|error| ExpressionDiagnostic {
@@ -444,7 +499,27 @@ enum OperationConstraint {
     Length(Vec<usize>, T),
 }
 
+// Repeated inference of the same built-in type must pay its full wire
+// size each time. Within an immutable limits context we can measure it once.
+#[derive(Default)]
+struct SignatureSizes(BTreeMap<&'static str, usize>);
+
+impl SignatureSizes {
+    fn measure(&mut self, ty: &T, limits: &Limits) -> Result<usize, ExpressionTypeError> {
+        let K::Builtin(kind) = ty.kind() else {
+            return Ok(ty.encode(TypeContext::Signature, limits)?.len());
+        };
+        if let Some(&size) = self.0.get(kind.as_str()) {
+            return Ok(size);
+        }
+        let size = ty.encode(TypeContext::Signature, limits)?.len();
+        self.0.insert(kind.as_str(), size);
+        Ok(size)
+    }
+}
+
 struct Checker<'a> {
+    sizes: SignatureSizes,
     context: ExpressionContext,
     environment: &'a ExpressionTypeEnvironment,
     limits: &'a Limits,
@@ -463,6 +538,7 @@ struct Checker<'a> {
     combined_limit: Option<usize>,
     schemas: Option<&'a crate::NativeSchemas>,
     regex: crate::RegexOptions,
+    literals: Option<&'a mut LiteralChecks>,
     regex_literals: BTreeSet<(String, String)>,
     diagnostic: Option<&'a mut Option<Vec<usize>>>,
 }
@@ -493,6 +569,8 @@ impl<'a> Checker<'a> {
             combined_limit: None,
             schemas: options.schemas,
             regex: options.regex,
+            literals: None,
+            sizes: Default::default(),
             regex_literals: BTreeSet::new(),
             diagnostic: None,
         }
@@ -594,7 +672,7 @@ impl<'a> Checker<'a> {
     }
 
     fn charge_type(&mut self, ty: &T) -> Result<(), ExpressionTypeError> {
-        let size = ty.encode(TypeContext::Signature, self.limits)?.len();
+        let size = self.sizes.measure(ty, self.limits)?;
         self.account(size)
     }
 
@@ -810,7 +888,7 @@ impl<'a> Checker<'a> {
             }
             current = next;
         }
-        let size = current.encode(TypeContext::Signature, self.limits)?.len();
+        let size = self.sizes.measure(current, self.limits)?;
         self.bytes = self
             .bytes
             .checked_add(size)

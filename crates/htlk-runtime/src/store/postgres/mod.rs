@@ -486,6 +486,73 @@ impl Database {
         }))
     }
 
+    // Gate the lookup on a live, valid namespace and clock. A left join
+    // distinguishes a missing historical record from an invalid pin. Never
+    // fetch a value blob. The caller decodes the original canonical payload.
+    pub(super) fn pinned_record(
+        &self,
+        namespace: &str,
+        position: i64,
+        run: &str,
+        key: &RecordKey,
+    ) -> store_db::Result<(i64, i64, bool, Vec<u8>)> {
+        const SQL: &str = "WITH pin AS MATERIALIZED (
+            SELECT htlk_field(i.namespace,$6::bigint) AS ns, c.position AS latest
+            FROM runtime_identity i CROSS JOIN inspection_clock c
+            WHERE i.singleton=1 AND c.singleton=1
+        ) SELECT pin.ns,pin.latest,r.record_number,r.revision,r.final,htlk_field(r.payload,$6)
+        FROM pin LEFT JOIN LATERAL (
+            SELECT k.record_number,v.revision,v.final,p.payload
+            FROM inspection_record_keys k JOIN inspection_changes v USING(record_number)
+            LEFT JOIN checkpoint_payloads p USING(payload_digest)
+            WHERE pin.ns=$1 AND $2::bigint BETWEEN 0 AND pin.latest
+                AND k.run_key=sha256($3::bytea) AND k.run_id=$3 AND k.family=$4
+                AND k.record_key=sha256($5::bytea) AND k.record_id=$5 AND v.position<=$2
+            ORDER BY v.position DESC LIMIT 1
+        ) r ON true";
+        self.deadline()?;
+        self.statements_issued
+            .set(self.statements_issued.get().wrapping_add(1));
+        let mut client = self.client.borrow_mut();
+        let statement = self.prepare(&mut client, SQL)?;
+        let row = client
+            .query_opt(
+                &statement,
+                &[
+                    &namespace,
+                    &position,
+                    &run.as_bytes(),
+                    &key.family.as_str(),
+                    &key.id.as_bytes(),
+                    &self.maximum_field_bytes,
+                ],
+            )
+            .map_err(pg_error)?
+            .ok_or(Error::Missing)?;
+        let ns: &str = row.try_get(0).map_err(pg_error)?;
+        let latest: i64 = row.try_get(1).map_err(pg_error)?;
+        if ns.len() != 32 || !ns.bytes().all(|b| b.is_ascii_hexdigit()) || latest < 0 {
+            return Err(Error::Corrupt);
+        }
+        if ns != namespace || position < 0 || position > latest {
+            return Err(Error::Invalid);
+        }
+        let number = row
+            .try_get::<_, Option<i64>>(2)
+            .map_err(pg_error)?
+            .ok_or(Error::Missing)?;
+        let closed: i64 = row.try_get(4).map_err(pg_error)?;
+        if !matches!(closed, 0 | 1) {
+            return Err(Error::Corrupt);
+        }
+        Ok((
+            number,
+            row.try_get(3).map_err(pg_error)?,
+            closed == 1,
+            row.try_get(5).map_err(pg_error)?,
+        ))
+    }
+
     /// A single snapshot projects bytes only for live values within both
     /// ceilings. A tombstone still needs full validation by the caller.
     pub(crate) fn retained_value(

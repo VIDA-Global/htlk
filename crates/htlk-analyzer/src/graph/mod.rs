@@ -300,6 +300,7 @@ struct ScopeChecker<'a> {
     scope: &'a ScopeFields,
     nodes: BTreeMap<&'a Identifier, &'a NodeFields>,
     libraries: &'a BTreeMap<Digest, Library>,
+    literal_checks: crate::type_check::LiteralChecks,
     library_sizes: BTreeMap<Digest, usize>,
     templates: &'a BTreeMap<Digest, PromptTemplate>,
     schemas: &'a NativeSchemas,
@@ -375,7 +376,7 @@ impl<'a> ScopeChecker<'a> {
         expected: &Port,
     ) -> Result<BTreeSet<WaitVertex>, ScopeVerificationError> {
         let (env, dependencies) = self.environment(expression, site, own)?;
-        let analysis = crate::check_expression_with_options(
+        let analysis = crate::type_check::check_scoped(
             expression,
             context,
             &env,
@@ -385,6 +386,7 @@ impl<'a> ScopeChecker<'a> {
                 regex: self.regex,
             },
             self.budget.limits,
+            &mut self.literal_checks,
         )
         .map_err(|diagnostic| {
             let mut error = expression_error(diagnostic.error);
@@ -606,6 +608,7 @@ fn verify_scope_graph_options(
         scope: fields,
         nodes: fields.nodes.iter().map(|n| (n.id(), n.fields())).collect(),
         libraries,
+        literal_checks: Default::default(),
         library_sizes: BTreeMap::new(),
         templates,
         schemas,
