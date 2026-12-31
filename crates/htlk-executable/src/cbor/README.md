@@ -96,8 +96,8 @@ the payload's canonicality.
 ## Resource accounting
 
 `Limits` has two fields: `max_document_bytes` and `max_depth`. Defaults are
-implementation policy, not wire-format options: 16 MiB per document and depth 64.
-Document size includes headers; a byte string of exactly 16 MiB therefore
+implementation policy, not wire-format options: 256 MiB per document and depth 64.
+Document size includes headers; a byte string of exactly 256 MiB therefore
 requires a higher document ceiling.
 
 Root depth is zero. Array elements and both map keys and values have parent

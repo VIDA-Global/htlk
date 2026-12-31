@@ -164,6 +164,12 @@ Use `StorePartitions::with_limit` for a custom partition count.
 
 Compiler `FrontendLimits`, native schema and regex options, `InferenceLimits`,
 codec `Limits`, evaluator policy and `ExtractionLimits` are independent budgets.
+The codec defaults to 256 MiB per document. Frontend defaults allow 256 MiB
+each for aggregate source and reports, 16384 packages, 65536 modules, 10 million
+tokens, 100 million work units and 1 GiB of cumulative intermediate data.
+Both default nesting depths are 64. Explicit evaluator and execution policies
+still govern the work a graph can perform. Extraction and inference limits
+are recorded in their respective policies; changing them changes policy identity.
 `Compiler::new` uses one attempt. Use `Compiler::with_default_mcp_retry` to override it.
 A custom `RetryPolicy` is emitted only where source omits `retry`; it changes
 the compiled fingerprint. Runtime admission checks the emitted policy independently.

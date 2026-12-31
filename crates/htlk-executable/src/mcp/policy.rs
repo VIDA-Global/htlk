@@ -82,14 +82,14 @@ pub struct ExtractionLimits {
 impl Default for ExtractionLimits {
     fn default() -> Self {
         Self {
-            inspected_bytes: 1024 * 1024,
-            candidates: 64,
-            depth: 32,
-            work: 8 * 1024 * 1024,
-            parsed_bytes: 2 * 1024 * 1024,
-            allocation_bytes: 16 * 1024 * 1024,
-            output_bytes: 4 * 1024 * 1024,
-            diagnostic_bytes: 64 * 1024,
+            inspected_bytes: 64 * 1024 * 1024,
+            candidates: 4096,
+            depth: 64,
+            work: 512 * 1024 * 1024,
+            parsed_bytes: 128 * 1024 * 1024,
+            allocation_bytes: 1024 * 1024 * 1024,
+            output_bytes: 128 * 1024 * 1024,
+            diagnostic_bytes: 1024 * 1024,
         }
     }
 }

@@ -12,8 +12,8 @@ pub struct RegexOptions {
 impl Default for RegexOptions {
     fn default() -> Self {
         Self {
-            max_pattern_bytes: 64 * 1024,
-            max_compiled_bytes: 2 * 1024 * 1024,
+            max_pattern_bytes: 1024 * 1024,
+            max_compiled_bytes: 32 * 1024 * 1024,
         }
     }
 }

@@ -15,6 +15,21 @@ fn exhausted(report: &ExtractionReport, limit: &str) {
 }
 
 #[test]
+fn distinct_text_candidates_can_exceed_the_former_limit_without_relaxing_explicit_policy() {
+    let blocks = (0..65)
+        .map(|n| format!(r#"{{"type":"text","text":"[{n}]"}}"#))
+        .collect::<Vec<_>>()
+        .join(",");
+    let raw = format!(r#"{{"content":[{blocks}]}}"#);
+    let mut policy = ExtractionPolicy::default();
+    let report = extract(&raw, &policy);
+    assert_eq!(report.candidates().len(), 65);
+    assert_eq!(report.exhausted_limit(), None);
+    policy.limits.candidates = 64;
+    exhausted(&extract(&raw, &policy), "candidates");
+}
+
+#[test]
 fn structured_preflight_stops_before_text_or_candidate_publication() {
     let raw = r#"{"structuredContent":{"k":"wide"},"content":[{"type":"text","text":"true"}]}"#;
     for bound in [1, 2, 3, 6] {

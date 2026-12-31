@@ -574,7 +574,7 @@ Schema-aware checked evaluation and exact native-registry matching are composed 
 Regex literals are semantically compiled during analysis, including in lazy branches.
 `ExpressionAnalysisOptions` supplies immutable schemas and `RegexOptions` to
 `check_expression_with_options`, returning located diagnostics. Focused defaults
-are 64 KiB pattern bytes and 2 MiB compiled representation; document analysis uses
+are 1 MiB pattern bytes and 32 MiB compiled representation; document analysis uses
 the policy's exact regex ceilings. `validate_regex` centralizes the pinned engine's
 flags/construction rules, with redacted syntax/size failures. Runtime applies its
 own deterministic compilation charges around those same rules. This literal engine

@@ -56,6 +56,23 @@ fn duplicate_keys_fail_without_disclosing_key_contents() {
 }
 
 #[test]
+fn large_byte_strings_fit_the_default_but_not_a_tight_document_budget() {
+    use htlk_executable::cbor::{decode, encode};
+    let size = 16 * 1024 * 1024;
+    let defaults = Limits::default();
+    let tight = Limits {
+        max_document_bytes: size,
+        ..defaults
+    };
+    let value = Value::Bytes(vec![7; size]);
+    let encoded = encode(&value, &defaults).unwrap();
+    assert_eq!(encoded.len(), size + 5);
+    assert!(encode(&value, &tight).is_err());
+    assert!(decode(&encoded, &tight).is_err());
+    assert!(decode(&encoded, &defaults).unwrap() == value);
+}
+
+#[test]
 fn limits_allow_tightening_but_reject_unsupported_depth() {
     assert!(Limits::default().validate().is_ok());
     let mut limits = Limits {

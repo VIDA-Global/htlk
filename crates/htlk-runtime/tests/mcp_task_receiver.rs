@@ -160,6 +160,7 @@ fn config(store: SqliteStore, clock: Arc<Clock>) -> McpClientConfig {
     McpClientConfig::new(
         McpClientLimits {
             callbacks: 32,
+            requests_per_session: 4096,
             frame_bytes: 64 * 1024,
             retained_bytes: 1024 * 1024,
             timeout_ms: 1000,
