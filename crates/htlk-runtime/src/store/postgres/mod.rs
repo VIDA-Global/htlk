@@ -239,6 +239,7 @@ pub(crate) struct Database {
     statements_issued: Cell<u64>,
     started: Cell<Option<Instant>>,
     broken: Cell<bool>,
+    read_only: Cell<bool>,
     cursor_failed: Cell<bool>,
     statements: RefCell<BTreeMap<String, postgres::Statement>>,
     maximum_field_bytes: i64,
@@ -261,6 +262,7 @@ impl Database {
             statements_issued: Cell::new(0),
             started: Cell::new(None),
             broken: Cell::new(false),
+            read_only: Cell::new(false),
             cursor_failed: Cell::new(false),
             statements: RefCell::new(BTreeMap::new()),
             maximum_field_bytes,
@@ -277,6 +279,7 @@ impl Database {
             .borrow()
             .set_deadline(Some(Instant::now() + self.settings.operation_timeout));
         self.cursor_failed.set(false);
+        self.read_only.set(matches!(mode, OperationMode::Read));
         let result = match mode {
             OperationMode::Read => self.batch("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"),
             OperationMode::Exclusive => self.batch("BEGIN ISOLATION LEVEL READ COMMITTED; SELECT pg_advisory_xact_lock(hashtextextended(current_database() || ':' || current_schema(), 1213484107))"),
@@ -303,7 +306,10 @@ impl Database {
             self.started.set(None);
             return Err(Error::Database);
         }
-        let result = if success {
+        // A read-only transaction never publishes state. Roll it back and
+        // wait for the server response. Only writers need the extra protocol
+        // fence before COMMIT to attribute late warnings correctly.
+        let result = if success && !self.read_only.get() {
             self.client.borrow().commit()
         } else {
             self.client.borrow().batch_execute("ROLLBACK")
@@ -384,10 +390,10 @@ impl Database {
     pub(crate) fn has_receipts(&self, run: &str, commands: &[&[u8]]) -> store_db::Result<bool> {
         const PROBE: &str = "SELECT EXISTS (
           SELECT 1 FROM unnest($2::bytea[]) AS w(id)
-          WHERE EXISTS (SELECT FROM commands c WHERE c.run_key=sha256($1::bytea)
-              AND c.run_id=$1 AND c.command_key=sha256(w.id) AND c.command_id=w.id)
-             OR EXISTS (SELECT FROM journal j WHERE j.pure_receipt=1 AND j.run_key=sha256($1)
-              AND j.run_id=$1 AND sha256(j.command_id)=sha256(w.id) AND j.command_id=w.id)
+          WHERE (SELECT true FROM commands c WHERE c.run_key=sha256($1::bytea)
+              AND c.run_id=$1 AND c.command_key=sha256(w.id) AND c.command_id=w.id LIMIT 1)
+             OR (SELECT true FROM journal j WHERE j.pure_receipt=1 AND j.run_key=sha256($1)
+              AND j.run_id=$1 AND sha256(j.command_id)=sha256(w.id) AND j.command_id=w.id LIMIT 1)
         )";
         self.deadline()?;
         let mut client = self.client.borrow_mut();
@@ -461,6 +467,8 @@ impl Database {
     ) -> store_db::Result<()> {
         // Keep one statement shape and bound each server request. Both inserts
         // assign ordinals in the order of the original deduplicated keys.
+        // OFFSET 0 keeps the lateral lookups parameterized by the bounded
+        // wanted list even after PostgreSQL switches to a generic plan.
         const CHUNK: usize = 64;
         const SQL: &str = "
             WITH wanted AS MATERIALIZED (
@@ -468,8 +476,12 @@ impl Database {
                 FROM unnest($3::text[], $4::bytea[]) WITH ORDINALITY AS w(family, record_id, ordinal)
             ), existing AS MATERIALIZED (
                 SELECT w.ordinal, k.record_number FROM wanted w
-                JOIN inspection_record_keys k ON k.run_key = sha256($1::bytea) AND k.run_id = $1
-                    AND k.family = w.family AND k.record_key = w.record_key AND k.record_id = w.record_id
+                CROSS JOIN LATERAL (
+                    SELECT record_number FROM inspection_record_keys
+                    WHERE run_key = sha256($1::bytea) AND run_id = $1
+                        AND family = w.family AND record_key = w.record_key AND record_id = w.record_id
+                    OFFSET 0
+                ) k
             ), added AS (
                 INSERT INTO inspection_record_keys(run_id, family, record_id, created_position)
                 SELECT $1, w.family, w.record_id, $2 FROM wanted w
@@ -485,8 +497,12 @@ impl Database {
             INSERT INTO inspection_changes(record_number, position, run_number, sequence, revision, final, payload_digest)
             SELECT r.record_number, $2, $5, $6, h.revision, h.final, h.payload_digest
             FROM wanted w JOIN resolved r USING (ordinal)
-            JOIN record_heads h ON h.run_key = sha256($1::bytea) AND h.run_id = $1
-                AND h.family = w.family AND h.record_key = w.record_key AND h.record_id = w.record_id
+            CROSS JOIN LATERAL (
+                SELECT revision, final, payload_digest FROM record_heads
+                WHERE run_key = sha256($1::bytea) AND run_id = $1
+                    AND family = w.family AND record_key = w.record_key AND record_id = w.record_id
+                OFFSET 0
+            ) h
             ORDER BY w.ordinal";
         for chunk in keys.chunks(CHUNK) {
             self.deadline()?;

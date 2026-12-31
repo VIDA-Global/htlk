@@ -68,10 +68,16 @@ impl Database {
         let expected: Vec<_> = changes.heads.values().map(|h| h.expected).collect();
         let run = run.as_bytes();
         let initial: &[&(dyn ToSql + Sync)] = &[&run, &ids, &families, &expected];
+        // Restrict each probe to the composite key. In a generic plan a
+        // hash join can otherwise reread every prior head for each small batch.
         const VALID: &str = "SELECT NOT EXISTS (
           SELECT FROM unnest($2::bytea[], $3::text[], $4::bigint[]) AS w(id,family,expected)
-          LEFT JOIN record_heads h ON h.run_key=sha256($1::bytea) AND h.run_id=$1
-            AND h.family=w.family AND h.record_key=sha256(w.id) AND h.record_id=w.id
+          LEFT JOIN LATERAL (
+            SELECT final,revision FROM record_heads
+            WHERE run_key=sha256($1::bytea) AND run_id=$1
+              AND family=w.family AND record_key=sha256(w.id) AND record_id=w.id
+            OFFSET 0
+          ) h ON true
           WHERE h.final=1 OR h.revision IS DISTINCT FROM w.expected)";
         if !self.check_group(VALID, initial)? {
             return Ok(false);

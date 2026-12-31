@@ -17,6 +17,10 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Changed
 
+- Use indexed probes for bounded PostgreSQL checkpoint and projection groups.
+  Read-only operations release the snapshot with a confirmed rollback. Writers
+  still use the separate commit fence. A historical record lookup retrieves
+  the ordinal and pinned revision together.
 - Historical inspection reuses one checked executable and up to 64 authored
   identities per inspector after comparing the exact current envelope bytes.
   Snapshot records and permissions remain live checks.

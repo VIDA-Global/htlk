@@ -166,8 +166,11 @@ The checked PostgreSQL construction helper is in the
 [runtime crate README](../crates/htlk-runtime/README.md#storage-backends).
 Clones share one connection worker. `StoreOptions::queue_capacity` limits waiting
 operations to 256 by default. Independently opened handles use separate connections
-and arbitrate through database
-transactions. Independent runs can make progress concurrently on PostgreSQL, but
+and arbitrate through database transactions. On PostgreSQL a read-only worker
+operation uses a repeatable snapshot and waits for rollback before returning.
+It publishes no receipt. Writes retain the ordered commit protocol. Small
+checkpoint groups and historical projections probe exact identities by key.
+Independent runs can make progress concurrently on PostgreSQL, but
 journaled transactions serialize inspection publication per schema. Multi-domain
 operations also take an exclusive schema-scoped gate. These boundaries preserve
 fenced authority and compound callback accounting. Use the

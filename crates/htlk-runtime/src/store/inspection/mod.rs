@@ -320,8 +320,13 @@ impl Store {
         let (snapshot, key, limits) = (snapshot.clone(), key.clone(), self.config.limits.clone());
         self.connection.read(move |db| {
             checked_position(db,Some(&snapshot.position))?;
-            let number = db.query_row("SELECT record_number FROM inspection_record_keys WHERE run_id=?1 AND family=?2 AND record_id=?3",params![snapshot.header.run_id.as_str(),key.family.as_str(),key.id],|row| row.get(0))?;
-            let record = historical_record(db,number,key,snapshot.position.position,&limits)?;
+            // Resolve the ordinal and its exact historical revision together.
+            // The live pin above must still pass before any payload is selected.
+            let (number,revision,closed,raw) = db.query_row(
+                "SELECT k.record_number,v.revision,v.final,p.payload FROM inspection_record_keys k JOIN inspection_changes v USING(record_number) LEFT JOIN checkpoint_payloads p USING(payload_digest) WHERE k.run_id=?1 AND k.family=?2 AND k.record_id=?3 AND v.position<=?4 ORDER BY v.position DESC LIMIT 1",
+                params![snapshot.header.run_id.as_str(),key.family.as_str(),key.id,snapshot.position.position],
+                |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get::<_,Vec<u8>>(3)?)))?;
+            let record = decode_historical_record(key,number,revision,closed,&raw,&limits)?;
             Ok(HistoricalRecord { cursor: number, record })
         }).await.map_err(StoreError::from_worker)
     }
@@ -557,6 +562,17 @@ fn historical_record(
     limits: &Limits,
 ) -> Result<StoredRecord, StoreError> {
     let (revision,final_record,raw) = db.query_row("SELECT v.revision,v.final,p.payload FROM inspection_changes v LEFT JOIN checkpoint_payloads p USING(payload_digest) WHERE v.record_number=?1 AND v.position<=?2 ORDER BY v.position DESC LIMIT 1",params![number,position],|row| Ok((row.get::<_,i64>(0)?,row.get::<_,bool>(1)?,row.get::<_,Vec<u8>>(2)?)))?;
+    decode_historical_record(key, number, revision, final_record, &raw, limits)
+}
+
+fn decode_historical_record(
+    key: RecordKey,
+    number: i64,
+    revision: i64,
+    final_record: bool,
+    raw: &[u8],
+    limits: &Limits,
+) -> Result<StoredRecord, StoreError> {
     if number < 1 || revision < 1 {
         return Err(StoreError::Corrupt);
     }
@@ -564,7 +580,7 @@ fn historical_record(
         key,
         revision,
         final_record,
-        payload: decode_stored(&raw, limits)?,
+        payload: decode_stored(raw, limits)?,
     })
 }
 

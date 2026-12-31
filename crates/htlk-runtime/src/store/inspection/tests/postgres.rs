@@ -116,6 +116,22 @@ async fn postgres_projection_batches(store: &Store) {
             .await,
         Err(StoreError::Missing)
     );
+    // A pinned read must keep its ordinal across the later write and
+    // select the revision at its own position after repeated checkouts.
+    let key = write(existing, None, 0).key;
+    for _ in 0..8 {
+        let old = store
+            .inspection_record_with_cursor(&pinned, &key)
+            .await
+            .unwrap();
+        let new = store
+            .inspection_record_with_cursor(&now, &key)
+            .await
+            .unwrap();
+        assert_eq!(old.cursor, new.cursor);
+        assert_eq!((old.record.revision, new.record.revision), (1, 2));
+        assert_eq!(new.record.payload, Value::Integer(2));
+    }
     check_changes(store, &run, &pinned, &now, &ids).await;
 }
 
