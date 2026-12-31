@@ -8,6 +8,62 @@ use crate::{
 use htlk_executable::{CanonicalDocument, Identifier, JsonPointer};
 use std::sync::Arc;
 
+async fn check_wal(store: &ExecutionStore, page: i64) {
+    let settings: (i64, i64, i64, i64, String) = store
+        .connection
+        .read(|db| {
+            Ok::<_, db::Error>((
+                db.pragma_query_value(None, "page_size", |row| row.get(0))?,
+                db.pragma_query_value(None, "wal_autocheckpoint", |row| row.get(0))?,
+                db.pragma_query_value(None, "synchronous", |row| row.get(0))?,
+                db.pragma_query_value(None, "foreign_keys", |row| row.get(0))?,
+                db.pragma_query_value(None, "journal_mode", |row| row.get(0))?,
+            ))
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        settings,
+        (page, 16 * 1024 * 1024 / page, 2, 1, "wal".into())
+    );
+}
+
+#[tokio::test]
+async fn execution_wal_keeps_existing_pages_and_reapplies_checkpoint_target() {
+    let root = std::env::temp_dir().join(format!("htlk-pages-{}", std::process::id()));
+    let management = root.with_extension("management");
+    let data = DataStore::open_sqlite(&management, Default::default())
+        .await
+        .unwrap();
+    for (suffix, page) in [("fresh", 2048), ("existing", 4096)] {
+        let path = root.with_extension(suffix);
+        if suffix == "existing" {
+            let db = ::rusqlite::Connection::open(&path).unwrap();
+            db.execute_batch("PRAGMA page_size=4096; VACUUM;").unwrap();
+        }
+        let store = ExecutionStore::initialize(&path, Default::default(), &data)
+            .await
+            .unwrap();
+        let owner = store.owner().to_owned();
+        check_wal(&store, page).await;
+        store.close().await.unwrap();
+        let existing = ExecutionStore::initialize(&path, Default::default(), &data)
+            .await
+            .unwrap();
+        check_wal(&existing, page).await;
+        existing.close().await.unwrap();
+        let reopened = ExecutionStore::open(&path, Default::default())
+            .await
+            .unwrap();
+        check_wal(&reopened, page).await;
+        assert_eq!(reopened.owner(), owner);
+        reopened.close().await.unwrap();
+        std::fs::remove_file(&path).unwrap();
+    }
+    data.close().await.unwrap();
+    std::fs::remove_file(management).unwrap();
+}
+
 pub(super) struct Policy;
 
 impl RuntimePolicy for Policy {

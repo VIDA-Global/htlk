@@ -8,6 +8,10 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Fresh split SQLite execution stores use 2 KiB pages. Automatic checkpoints
+  target 16 MiB of page data on each connection. Existing files retain their
+  page size. Commits still use full synchronization.
+
 - `Runtime::with_tuning` sets inspection and extension attempt counts, the
   batch step ceiling, scheduling slice and guard index allowance.
 - Split execution and management stores accept independent `StoreOptions`
