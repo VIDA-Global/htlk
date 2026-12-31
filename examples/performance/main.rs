@@ -43,7 +43,7 @@ use workload::Workload;
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const PAGE: usize = 256;
 const HELP: &str =
-    "performance [--backend sqlite|postgres] [--shape chain|wide|loop|wait|stdio|http|sse]
+    "performance [--backend sqlite|postgres] [--shape chain|guards|wide|loop|wait|stdio|http|sse]
   [--nodes 1] [--payload-bytes 16] [--peer-delay-ms 0] [--runs 128] [--warmup 8]
   [--workers 2] [--max-runs 64] [--coordinators 1] [--poll-ms 20] [--observe-ms 10]
   [--concurrency 16 | --rate 0] [--timeout-s 300] [--micro-samples 30]

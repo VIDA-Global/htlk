@@ -7,6 +7,16 @@ file. Keep results per backend and hardware configuration.
 
 ## Reproduce a campaign
 
+For matched local execution measurements build the release example once per
+clean revision. Use a new output directory for each configuration. Repeat
+with `--pure-batch-steps 1` for the single-step reference. `guards_8` adds
+eight skipped nodes to the chain; each evaluation checks its sibling's status.
+
+```console
+cargo build --release --locked --features sqlite,postgres --example performance
+python3 tools/performance.py --backend sqlite --pure-batch-steps 8 --runs 32 --trials 3 --cases serial,parallel,chain_8,guards_8,wide_8,artifact_16k,loop_3,wait,http_0ms,mixed_reads --output target/runtime-baseline
+```
+
 For a focused inspection comparison, run
 `cargo test --release --locked --test runtime_native_inspection compare_native_and_direct_reads -- --nocapture`.
 This uses one completed producer, one pin and the same grants for the direct

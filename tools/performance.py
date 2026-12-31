@@ -35,6 +35,7 @@ def cases(backend, suite):
         case("coordinators_2", runs, coordinators=2),
         case("mixed_reads", runs, readers=2),
         case("chain_8", runs // 4, nodes=8, micro_samples=20, **shape_load),
+        case("guards_8", runs // 4, shape="guards", nodes=8, **shape_load),
         case("wide_8", runs // 4, shape="wide", nodes=8, micro_samples=20, **shape_load),
         case("artifact_16k", runs // 2, payload_bytes=16_384, **shape_load),
         case("wait", runs // 3, shape="wait", **shape_load),

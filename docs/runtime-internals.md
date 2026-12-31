@@ -33,6 +33,23 @@ submitted values, and raw SQLite diagnostics.
 
 ### Storage operation boundaries
 
+The relational implementation has three distinct responsibilities. Keep the
+following distinction when choosing what can be shared between runtimes:
+
+| Responsibility | Tables and operations | Consistency |
+| --- | --- | --- |
+| Registration | `graphs`, `graph_provenance`; register, inspect, attach source and producer evidence | Exact immutable envelope and detached evidence commit together |
+| Execution | `runtime_identity`, `runs`, `host_receipts`, `record_heads`, `checkpoint_payloads`, `commands`, `journal`, `outbox`, artifacts and late results | One fenced local transaction per accepted boundary, including referenced executable and value identities |
+| Observation | `inspection_*`; historical reads, change feed, versioned record navigation | Authoritative positions commit with execution. A reporting consumer can lag; its cursor is independent of host outbox acknowledgment |
+
+Execution dependencies are transitive. For example, an artifact alias needs
+retention protection from its producer. MCP callbacks can charge an ancestor
+and update a run in the same transaction; `mcp_*` tables for the owner,
+epochs, interaction, URL, subscription and task ledgers participate in that
+domain. Moving only one of those records to another database would lose the
+original rollback guarantee. A reporting row cannot authorize a retry, a
+lease, an artifact read or a callback.
+
 Backend implementations preserve the following compound operations. Preparation
 and representation checking do not replace rechecking authoritative state inside
 the committing transaction. The runtime specification owns
