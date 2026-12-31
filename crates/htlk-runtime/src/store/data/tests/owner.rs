@@ -105,7 +105,10 @@ async fn only_runtime_admission_can_pin_and_start_a_registered_graph() {
     );
     host.register_graph(&caller, &bytes, &[]).await.unwrap();
     assert_eq!(local.graph_bytes(fp).await, Err(StoreError::Missing));
-    source_checks(&host, &caller, graph.document(), fp).await;
+    let other = inherit_annotations(&host, &caller, graph.document(), fp).await;
+    let inspected = host.inspect_graph(&caller, other).await.unwrap();
+    assert!(!inspected.sources.sources.is_empty());
+    assert_eq!(local.graph_bytes(other).await, Err(StoreError::Missing));
     let run_id = local.reserve_run_id().await.unwrap();
     let raw = RunSeed {
         root_scope: ScopeInstanceId::root(&run_id, &limits).unwrap(),
@@ -131,7 +134,12 @@ async fn only_runtime_admission_can_pin_and_start_a_registered_graph() {
     std::fs::remove_file(path).unwrap();
 }
 
-async fn source_checks(host: &Runtime, caller: &HostContext, doc: &CanonicalDocument, fp: Digest) {
+async fn inherit_annotations(
+    host: &Runtime,
+    caller: &HostContext,
+    doc: &CanonicalDocument,
+    fp: Digest,
+) -> Digest {
     let limits = Limits::default();
     let mut source = SourceSidecar {
         provenance: fp,
@@ -180,6 +188,7 @@ async fn source_checks(host: &Runtime, caller: &HostContext, doc: &CanonicalDocu
                 .any(|s| ids.contains(&s.id) && s.sidecar == expected)
         );
     }
+    other
 }
 
 #[tokio::test]
