@@ -336,6 +336,27 @@ pub(crate) enum OperationMode {
 }
 
 impl Connection {
+    // Variable record families can make SQLite reconsider the partial artifact
+    // and tombstone indexes on every bind. The execution owner's hot point
+    // reads already have the complete (run, family, record) primary key.
+    pub(crate) fn stable_execution_plans(&self) -> Result<()> {
+        match self {
+            #[cfg(feature = "sqlite")]
+            Self::Sqlite(db) => {
+                let setting = rusqlite::config::DbConfig::SQLITE_DBCONFIG_ENABLE_QPSG;
+                if db.set_db_config(setting, true)? {
+                    Ok(())
+                } else {
+                    Err(Error::Invalid)
+                }
+            },
+            #[cfg(feature = "postgres")]
+            Self::Postgres(_) => Err(Error::Invalid),
+            #[cfg(not(any(feature = "sqlite", feature = "postgres")))]
+            Self::Disabled => Err(Error::Invalid),
+        }
+    }
+
     #[cfg(feature = "sqlite")]
     pub(crate) fn existing(path: &Path) -> Result<Self> {
         let db = rusqlite::Connection::open_with_flags(
@@ -897,5 +918,39 @@ fn sqlite_value(value: Value) -> rusqlite::types::Value {
         Value::Real(n) => rusqlite::types::Value::Real(n),
         Value::Text(s) => rusqlite::types::Value::Text(s),
         Value::Blob(b) => rusqlite::types::Value::Blob(b),
+    }
+}
+
+#[cfg(all(test, feature = "sqlite"))]
+#[test]
+fn execution_plans_survive_record_family_changes() {
+    let db = Connection::open(":memory:").unwrap();
+    db.stable_execution_plans().unwrap();
+    let inner = match &db {
+        Connection::Sqlite(db) => db,
+        #[cfg(feature = "postgres")]
+        Connection::Postgres(_) => unreachable!(),
+    };
+    inner.execute_batch(super::SCHEMA).unwrap();
+    inner.execute_batch(super::ARTIFACT_SCHEMA).unwrap();
+    inner
+        .execute_batch(
+            "INSERT INTO runs (run_id,fingerprint,root_scope,status,sequence,fence,last_time_ms)
+             VALUES ('r','fingerprint','root','running',1,0,0);
+             INSERT INTO checkpoint_payloads VALUES ('d',X'01');
+             INSERT INTO record_heads VALUES ('r','scope','a',1,0,'d'),('r','invocation','a',2,1,'d');",
+        )
+        .unwrap();
+    let sql = "SELECT revision,final FROM records WHERE run_id=?1 AND family=?2 AND record_id=?3";
+    for (family, revision) in [("scope", 1), ("invocation", 2), ("scope", 1)] {
+        let mut statement = inner.prepare_cached(sql).unwrap();
+        let actual: i64 = statement
+            .query_row(["r", family, "a"], |row| row.get(0))
+            .unwrap();
+        assert_eq!(actual, revision);
+        assert_eq!(
+            statement.get_status(rusqlite::StatementStatus::RePrepare),
+            0
+        );
     }
 }

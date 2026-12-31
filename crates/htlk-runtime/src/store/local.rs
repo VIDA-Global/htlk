@@ -61,6 +61,7 @@ impl ExecutionStore {
             .call(move |db| {
                 db.set_max_field_bytes(maximum);
                 db.busy_timeout(busy)?;
+                db.stable_execution_plans()?;
                 db.pragma_update(None, "foreign_keys", true)?;
                 db.pragma_update(None, "synchronous", "FULL")?;
                 let binding = identity(db, expected.as_deref())?;

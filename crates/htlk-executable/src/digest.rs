@@ -32,7 +32,7 @@ impl fmt::Display for Digest {
         const HEX: &[u8; 16] = b"0123456789abcdef";
         let mut text = [0u8; 71];
         text[..7].copy_from_slice(b"sha256:");
-        for (pair, byte) in text[7..].chunks_exact_mut(2).zip(self.bytes) {
+        for (pair, byte) in text[7..].as_chunks_mut::<2>().0.iter_mut().zip(self.bytes) {
             pair[0] = HEX[usize::from(byte >> 4)];
             pair[1] = HEX[usize::from(byte & 15)];
         }

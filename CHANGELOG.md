@@ -8,6 +8,10 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- SQLite execution owners use stable prepared statement plans on creation and
+  reopen so that changing a checkpoint family does not force recompilation.
+  Schema invalidation, WAL synchronization and transaction boundaries are unchanged.
+
 - `cbor::encoded_len` and `JsonDocument::encoded_len` measure canonical
   representations for evaluation accounting without building a throwaway CBOR
   output or parsing JSON solely to discard it. Lowering shares immutable tables
