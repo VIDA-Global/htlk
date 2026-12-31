@@ -124,7 +124,7 @@ impl Tick<'_> {
             .filter_map(|step| control::earliest(&step.writes))
             .min();
         let retained = working::with(|_| draft.steps.iter().map(scheduling_writes).collect());
-        processing::check()?;
+        processing::check_proposal()?;
         let end = runtime
             .store
             .commit_metered_batch(
@@ -177,7 +177,7 @@ impl Tick<'_> {
                         || cmd.starts_with("iteration-close:")
                 })
         }) {
-            processing::check()?;
+            processing::check_proposal()?;
             if !self.resume_draft().await? {
                 break;
             }
@@ -284,7 +284,7 @@ impl Tick<'_> {
         // Copy the invocation map only if a proposal changes a later probe.
         let mut scope = std::borrow::Cow::Borrowed(original);
         if first.is_none() {
-            processing::check()?;
+            processing::check_proposal()?;
             self.instantiate(original).await?;
             // Use exactly the invocation records proposed by instantiate.
             // No child dispatch can run until its scope is published.
@@ -315,7 +315,7 @@ impl Tick<'_> {
         for step in usize::from(first.is_none())..self.pure_batch_steps.saturating_sub(offset) {
             // Do not start another speculative decision on an expired grant.
             // Publication rechecks the same deadline after planning.
-            processing::check()?;
+            processing::check_proposal()?;
             // The unbatched reducer starts its scan again after each decision.
             // Later guards must observe an earlier sibling's proposed disposition.
             let candidates = if let (0, Some(index)) = (step, first) {

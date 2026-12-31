@@ -79,8 +79,16 @@ impl Runtime {
 
 tokio::task_local! {
     pub(super) static DEADLINE: Instant;
+    pub(super) static STOP: Arc<McpCancellation>;
     static CONTINUATION: Option<McpCancellation>;
     static PUBLISHED: std::cell::Cell<bool>;
+}
+
+pub(super) fn check_proposal() -> Result<(), RuntimeError> {
+    if STOP.try_with(|token| token.is_cancelled()).unwrap_or(false) {
+        return Err(crate::store::StoreError::Fenced.into());
+    }
+    check()
 }
 
 pub(super) fn can_continue() -> bool {
@@ -131,9 +139,16 @@ pub(super) async fn drive(
     stop: Arc<McpCancellation>,
 ) -> Result<Progress, RuntimeError> {
     let Some(budget) = &runtime.processing else {
-        return recovery::drive(runtime, lease, recovering, batch).await;
+        return STOP
+            .scope(stop, recovery::drive(runtime, lease, recovering, batch))
+            .await;
     };
-    let result = metered(&runtime, &lease, recovering, batch, budget.as_ref(), &stop).await?;
+    let result = STOP
+        .scope(
+            stop.clone(),
+            metered(&runtime, &lease, recovering, batch, budget.as_ref(), &stop),
+        )
+        .await?;
     recovery::finish(runtime, lease, result).await
 }
 

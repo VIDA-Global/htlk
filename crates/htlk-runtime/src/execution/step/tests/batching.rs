@@ -412,3 +412,33 @@ async fn uncertain_rotation_never_settles_twice_or_replays_the_committed_batch()
         before + 8
     );
 }
+
+#[actix::test]
+async fn stopped_workers_and_expired_grants_cannot_publish_a_speculative_slice() {
+    let (runtime, _, lease) = start_scope(dependent_chain(), 65536).await;
+    tick(runtime.clone(), lease.clone(), 1).await.unwrap();
+    let scope = root_state(&runtime, &lease).await;
+    let before = runtime.store.run_header(lease.run_id()).await.unwrap();
+    let reducer = Tick {
+        runtime: &runtime,
+        lease: &lease,
+        now: 1000,
+        sequence: before.sequence,
+        pure_batch_steps: 64,
+    };
+    let stop = Arc::new(crate::mcp::McpCancellation::new());
+    stop.cancel();
+    let plan = || reducer.batch_local(&scope, index(&scope, "step0"));
+    assert!(matches!(
+        processing::STOP.scope(stop, plan()).await,
+        Err(RuntimeError::Storage(StoreError::Fenced))
+    ));
+    let result = processing::DEADLINE
+        .scope(std::time::Instant::now(), plan())
+        .await;
+    assert!(matches!(result, Err(e) if e.code() == FailureCode::Budget));
+    assert_eq!(
+        runtime.store.run_header(lease.run_id()).await.unwrap(),
+        before
+    );
+}
