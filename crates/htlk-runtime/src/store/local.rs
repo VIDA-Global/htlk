@@ -86,8 +86,7 @@ impl ExecutionStore {
             .call(move |db| {
                 setup(db)?;
                 db.stable_execution_plans()?;
-                let binding = identity(db, expected.as_deref())?;
-                schema::wal(db)?;
+                let binding = configure_execution(db, expected.as_deref())?;
                 Ok::<_, StoreError>(binding)
             })
             .await
@@ -128,6 +127,31 @@ impl std::ops::Deref for ExecutionStore {
     fn deref(&self) -> &Store {
         &self.0
     }
+}
+
+fn configure_execution(
+    db: &mut db::Connection,
+    expected: Option<&str>,
+) -> Result<Binding, StoreError> {
+    if expected.is_some() && db.pragma_query_value(None, "page_count", |r| r.get::<_, i64>(0))? == 0
+    {
+        // A scattered index update logs the whole page. Choose the size
+        // before the first schema write, never rebuild a file.
+        db.pragma_update(None, "page_size", 2048_i64)?;
+    }
+    let binding = identity(db, expected)?;
+    schema::wal(db)?;
+    // Repeatedly dirty index pages can share one main-file write. Keep the
+    // target in page bytes on every connection, including older databases.
+    // This only changes passive checkpoint cadence. FULL still syncs every
+    // commit, and active readers or large transactions may grow the WAL.
+    const TARGET: i64 = 16 * 1024 * 1024;
+    let page: i64 = db.pragma_query_value(None, "page_size", |r| r.get(0))?;
+    if !(512..=65536).contains(&page) {
+        return Err(StoreError::Schema);
+    }
+    db.pragma_update(None, "wal_autocheckpoint", TARGET / page)?;
+    Ok(binding)
 }
 
 fn identity(db: &mut db::Connection, expected: Option<&str>) -> Result<Binding, StoreError> {
