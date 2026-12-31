@@ -85,6 +85,42 @@ fn negative_guard_entries_obey_both_budgets_and_never_hide_an_oversize_commit() 
 }
 
 #[test]
+fn live_and_negative_records_share_both_capacity_limits() {
+    let limits = Limits::default();
+    let mut set = WorkingSet::new(WorkingLimits {
+        records: 3,
+        bytes: 197,
+        ..Default::default()
+    });
+    let missing = write(RecordFamily::Guard, "a", Value::Null);
+    let mut done = write(RecordFamily::Guard, "b", Value::Null);
+    done.final_record = true;
+    let live = write(RecordFamily::Invocation, "c", Value::Null);
+    set.note_missing_guard(&missing.key, &limits);
+    set.committed(1, vec![done.clone(), live.clone()], &limits);
+    // Two one-byte keys with null payloads and one key without a payload.
+    assert_eq!(set.bytes, 197);
+    assert!(set.missing_guard(&missing.key));
+    assert!(set.get(&done.key).is_some());
+    assert!(set.get(&live.key).is_some());
+    // With space for bytes but no spare slots, a new invocation can only
+    // enter by discarding rebuildable history. The active record must survive.
+    set.budget.bytes = 1024;
+    let next = write(RecordFamily::Invocation, "d", Value::Null);
+    set.committed(2, vec![next.clone()], &limits);
+    assert!(!set.missing_guard(&missing.key));
+    assert!(set.get(&done.key).is_none());
+    assert!(set.get(&live.key).is_some());
+    assert!(set.get(&next.key).is_some());
+    assert_eq!(set.bytes, 132);
+    set.note_missing_guard(&missing.key, &limits);
+    set.committed(3, vec![missing.clone()], &limits);
+    assert!(!set.missing_guard(&missing.key));
+    assert!(set.get(&missing.key).is_some());
+    assert_eq!(set.bytes, 198);
+}
+
+#[test]
 fn coordinator_reset_preserves_independent_cache_budgets() {
     let mut small = WorkingSet::new(WorkingLimits {
         waiting: 1,
