@@ -22,9 +22,22 @@ use std::{
 };
 use values::{decode_row, parameters};
 
-const SCHEMA_VERSION: i64 = 7;
-const APPLICATION_ID: &str = "htlk.runtime.postgres";
-const SCHEMA: &str = include_str!("../../store_postgres.sql");
+struct Layout {
+    application: &'static str,
+    version: i64,
+    sql: &'static str,
+}
+
+const COMBINED: Layout = Layout {
+    application: "htlk.runtime.postgres",
+    version: 7,
+    sql: include_str!("../../store_postgres.sql"),
+};
+const MANAGEMENT: Layout = Layout {
+    application: "htlk.data.postgres",
+    version: 1,
+    sql: include_str!("../data/postgres.sql"),
+};
 
 /// Host-selected PostgreSQL connection settings. Debug output omits credentials.
 #[derive(Clone)]
@@ -157,7 +170,7 @@ impl PostgresStore {
         config: StoreConfig,
         options: StoreOptions,
     ) -> Result<Self, StoreError> {
-        Self::connect(settings, config, options, true).await
+        Self::connect(settings, config, options, true, &COMBINED).await
     }
 
     /// Opens an existing recognized schema without creating database objects.
@@ -178,7 +191,7 @@ impl PostgresStore {
         config: StoreConfig,
         options: StoreOptions,
     ) -> Result<Self, StoreError> {
-        Self::connect(settings, config, options, false).await
+        Self::connect(settings, config, options, false, &COMBINED).await
     }
 
     async fn connect(
@@ -186,13 +199,14 @@ impl PostgresStore {
         config: StoreConfig,
         options: StoreOptions,
         initialize: bool,
+        layout: &'static Layout,
     ) -> Result<Self, StoreError> {
         settings.validate()?;
         super::validate_config(&config, &options)?;
         let maximum =
             i64::try_from(config.limits.max_document_bytes).map_err(StoreError::invalid)?;
         let connection = worker::Connection::start(options.queue_capacity, move || {
-            Database::connect(settings, initialize, maximum)
+            Database::connect(settings, initialize, maximum, layout)
                 .map(|db| store_db::Connection::Postgres(Box::new(db)))
         })
         .await?;
@@ -205,6 +219,47 @@ impl PostgresStore {
     /// Returns a worker shutdown failure.
     pub async fn close(self) -> Result<(), StoreError> {
         self.0.close().await
+    }
+}
+
+impl super::DataStore {
+    /// Initialize an empty PostgreSQL management schema or open an existing
+    /// matching schema. The server must satisfy the usual durability checks.
+    ///
+    /// # Errors
+    /// Returns configuration, layout, connectivity or commit errors.
+    pub async fn initialize_postgres(
+        settings: PostgresConfig,
+        config: StoreConfig,
+    ) -> Result<Self, StoreError> {
+        Self::postgres(settings, config, true).await
+    }
+
+    /// Connect without creating a missing management schema.
+    ///
+    /// # Errors
+    /// Returns configuration, layout, connectivity or commit errors.
+    pub async fn open_postgres(
+        settings: PostgresConfig,
+        config: StoreConfig,
+    ) -> Result<Self, StoreError> {
+        Self::postgres(settings, config, false).await
+    }
+
+    async fn postgres(
+        settings: PostgresConfig,
+        config: StoreConfig,
+        initialize: bool,
+    ) -> Result<Self, StoreError> {
+        let store = PostgresStore::connect(
+            settings,
+            config,
+            StoreOptions::default(),
+            initialize,
+            &MANAGEMENT,
+        )
+        .await?;
+        Self::from_registry(store.0).await
     }
 }
 
@@ -242,8 +297,9 @@ impl Database {
         settings: PostgresConfig,
         initialize: bool,
         maximum_field_bytes: i64,
+        layout: &Layout,
     ) -> store_db::Result<Self> {
-        let client = schema::open(&settings, initialize)?;
+        let client = schema::open(&settings, initialize, layout)?;
         Ok(Self {
             client: RefCell::new(client),
             settings,

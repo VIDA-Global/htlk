@@ -8,7 +8,7 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
-- `DataStore` opens a dedicated SQLite management database, separate from
+- `DataStore` opens a dedicated SQLite or PostgreSQL management database, separate from
   execution journals, artifacts and ownership.
 
 ### Changed

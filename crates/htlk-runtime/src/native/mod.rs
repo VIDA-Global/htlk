@@ -38,6 +38,7 @@ const CORE: &[&[u8]] = &[
     include_bytes!("../store/worker/mod.rs"),
     include_bytes!("../store/data/mod.rs"),
     include_bytes!("../store/data/sqlite.sql"),
+    include_bytes!("../store/data/postgres.sql"),
     include_bytes!("../store/db.rs"),
     include_bytes!("../store/postgres/mod.rs"),
     include_bytes!("../store/postgres/schema.rs"),

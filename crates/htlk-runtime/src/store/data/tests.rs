@@ -1,5 +1,26 @@
 use super::*;
 
+#[cfg(feature = "postgres")]
+#[tokio::test]
+async fn postgres_management_reopens_without_accepting_execution_clients() {
+    let mut settings = PostgresConfig::new(std::env::var("HTLK_TEST_POSTGRES_URL").unwrap());
+    settings.schema = format!("htlk_data_{}", std::process::id());
+    let data = DataStore::initialize_postgres(settings.clone(), Default::default())
+        .await
+        .unwrap();
+    let reader = DataStore::open_postgres(settings.clone(), Default::default())
+        .await
+        .unwrap();
+    assert_eq!(data.namespace(), reader.namespace());
+    assert!(matches!(
+        PostgresStore::initialize(settings, Default::default()).await,
+        Err(StoreError::Schema)
+    ));
+    registration(&data, &reader).await;
+    data.close().await.unwrap();
+    reader.close().await.unwrap();
+}
+
 async fn registration(data: &DataStore, reader: &DataStore) {
     let (graph, bytes) = registration::tests::executable();
     let id = graph.fingerprint();

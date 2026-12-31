@@ -43,7 +43,7 @@ impl DataStore {
         Self::from_registry(Store::from_connection(worker, config, options)).await
     }
 
-    async fn from_registry(registry: Store) -> Result<Self, StoreError> {
+    pub(super) async fn from_registry(registry: Store) -> Result<Self, StoreError> {
         let namespace: String = registry
             .connection
             .read(|db| {
