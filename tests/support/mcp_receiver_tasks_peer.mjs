@@ -1,6 +1,7 @@
 // Independent receiver-task peer: no SDK or shared validators/state machinery.
 import {createInterface} from 'node:readline';
 import {createServer} from 'node:http';
+import {existsSync} from 'node:fs';
 const mode=process.argv[1]??'stdio', scenario=process.argv[2]??'complete', method=process.argv[3]??'sampling/createMessage';
 const related='io.modelcontextprotocol/related-task';
 let emit, original, finish, taskId, acceptanceCount=0, started=false, replayed=false, resultSeen=false, cancelSeen=false;
@@ -9,12 +10,22 @@ let resultReplies=0;
 let getSeen=false, listSeen=false, getAfterSeen=false, released=false;
 const cancelling=scenario==='cancel' || scenario==='saturated';
 const assert=(yes,message)=>{if(!yes)throw new Error(message);};
+function cancelDispatchedWork(){
+  const marker=process.argv[4];
+  // Check the durable condition, not a change event: watchFile can take its
+  // initial sample after dispatch and never report the already-created file.
+  const cancel=()=>{
+    if(!existsSync(marker)){setTimeout(cancel,10).unref();return;}
+    control('cancel','tasks/cancel',{taskId});
+  };
+  cancel();
+}
 function releaseWork(){
   if(released || !getSeen || !listSeen || (scenario==='wait-cancel' && !getAfterSeen))return;
   released=true;
   // A cancellation can legitimately overtake get/list on independent workers.
   // Observe the working state before asking the receiver to make it terminal.
-  if(scenario==='cancel'){control('cancel','tasks/cancel',{taskId});return;}
+  if(scenario==='cancel'){cancelDispatchedWork();return;}
   emit({jsonrpc:'2.0',method:'notifications/message',params:{level:'info',data:'receiver-controls-observed'}});
 }
 function begin(){
@@ -46,7 +57,7 @@ function response(r){
       }
       control('result','tasks/result',{taskId});
       if(scenario==='saturated')control('result2','tasks/result',{taskId});
-      if(scenario==='saturated')setTimeout(()=>control('cancel','tasks/cancel',{taskId}),20);
+      if(scenario==='saturated')cancelDispatchedWork();
       if(scenario==='wait-cancel')setTimeout(()=>emit({jsonrpc:'2.0',method:'notifications/cancelled',params:{requestId:'result'}}),20);
     }
   }else if(r.id==='get' || r.id==='get-after'){
@@ -62,7 +73,7 @@ function response(r){
       control('get-after','tasks/get',{taskId});
       control('result2','tasks/result',{taskId});return;
     }
-    if(cancelling)assert(r.error?.code===-32800,'cancelled task result is terminal error');
+    if(cancelling)assert(r.error?.code===-32800,`cancelled task result expected -32800, got ${r.error?.code}`);
     else {
       assert(!r.error,`unexpected task result error ${r.error?.code}: ${r.error?.message}`);
       if(method==='sampling/createMessage')assert(r.result?.model==='live-model','saved sampling result');
