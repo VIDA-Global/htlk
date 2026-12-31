@@ -222,7 +222,7 @@ impl<'a> Recovery<'a> {
             let (id, origin) = origins::scope(self.runtime, scope, &mut artifacts).await?;
             self.definitions.insert(id, origin);
         }
-        let mut digests = origins::NodeDigests::new();
+        let mut digests = artifacts::take_nodes(&self.runtime.config.limits);
         for node in control::all(self.runtime, self.lease, RecordFamily::Invocation).await? {
             let id = origins::invocation(
                 self.runtime,
@@ -234,6 +234,7 @@ impl<'a> Recovery<'a> {
             .await?;
             self.invocations.insert(id, node);
         }
+        artifacts::remember_nodes(&self.runtime.config.limits, digests);
         Ok(artifacts)
     }
 }

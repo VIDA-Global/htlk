@@ -4,9 +4,8 @@ use super::*;
 mod tests;
 type Origin = (Arc<Executable>, Digest);
 
-// One validation pass can visit the same definition across many iterations.
-// Keys come only from admitted scopes. No checkpoint or authority survives
-// the pass, and each stored identity is still compared independently.
+// Keys come only from admitted scopes. A resident coordinator may retain
+// bounded digests on one lease. Each stored identity is compared independently.
 pub(super) type NodeDigests = BTreeMap<(Digest, Digest, Identifier), Digest>;
 
 pub(super) async fn scope(

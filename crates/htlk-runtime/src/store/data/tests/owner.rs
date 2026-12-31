@@ -44,6 +44,7 @@ async fn execution_binding_is_checked_before_serving_a_reopened_file() {
     );
     assert_ne!(local.owner(), data.namespace());
     let owner = local.owner().to_owned();
+    check_execution_cache(&local).await;
     local.clone().close().await.unwrap();
     assert_eq!(local.inspection_position().await, Err(StoreError::Closed));
     assert!(matches!(
@@ -54,6 +55,7 @@ async fn execution_binding_is_checked_before_serving_a_reopened_file() {
         .await
         .unwrap();
     assert_eq!(reopened.owner(), owner);
+    check_execution_cache(&reopened).await;
     assert_eq!(
         other.publish_changes(&reopened, 1).await,
         Err(StoreError::Conflict)
@@ -77,6 +79,21 @@ async fn execution_binding_is_checked_before_serving_a_reopened_file() {
     std::fs::remove_file(path.with_extension("management")).unwrap();
     std::fs::remove_file(path.with_extension("foreign")).unwrap();
     std::fs::remove_file(path).unwrap();
+}
+
+async fn check_execution_cache(store: &ExecutionStore) {
+    let settings: (i64, i64, i64) = store
+        .connection
+        .read(|db| {
+            Ok::<_, db::Error>((
+                db.pragma_query_value(None, "cache_size", |row| row.get(0))?,
+                db.pragma_query_value(None, "synchronous", |row| row.get(0))?,
+                db.pragma_query_value(None, "foreign_keys", |row| row.get(0))?,
+            ))
+        })
+        .await
+        .unwrap();
+    assert_eq!(settings, (-16384, 2, 1));
 }
 
 #[tokio::test]
