@@ -1,11 +1,9 @@
 //! Whole-document analysis with immutable document ownership.
 use crate::{
-    GraphVerification, GraphVerificationError, LinkageError, NativeSchemaOptions, NativeSchemas,
-    StructuralSummary,
+    DocumentAnalysis, GraphVerification, GraphVerificationError, LinkageError, NativeSchemaOptions,
+    NativeSchemas, StructuralSummary,
 };
-use htlk_executable::{
-    CanonicalDocument, ExecutableEnvelope, PolicyDocument, cbor::Limits, digest::Digest,
-};
+use htlk_executable::{CanonicalDocument, PolicyDocument, cbor::Limits, digest::Digest};
 
 #[cfg(test)]
 mod tests;
@@ -78,97 +76,31 @@ pub fn analyze_document(
     options: NativeSchemaOptions,
     limits: &Limits,
 ) -> Result<AnalyzedDocument, DocumentAnalysisError> {
-    analyze(document, options, limits, None, &mut Default::default()).map(|(doc, _)| doc)
-}
-
-/// Reuse immutable scope plans across declarations in a single compilation.
-/// Every document still receives full linkage, MCP, schema and budget checks.
-/// Dropping this session releases all plans it retained.
-pub struct AnalysisSession {
-    options: NativeSchemaOptions,
-    limits: Limits,
-    cache: crate::graph::PlanCache,
-    checks: crate::type_check::SharedChecks,
-}
-
-impl AnalysisSession {
-    /// Bind a new session to one exact set of schema and representation limits.
-    pub fn new(options: NativeSchemaOptions, limits: &Limits) -> Self {
-        Self {
-            options,
-            limits: limits.clone(),
-            cache: Default::default(),
-            checks: Default::default(),
-        }
-    }
-
-    /// Analyze a declaration using only plans verified under this session.
-    ///
-    /// # Errors
-    /// Returns the same diagnostics as [`analyze_document`].
-    pub fn analyze(
-        &mut self,
-        document: CanonicalDocument,
-    ) -> Result<AnalyzedDocument, DocumentAnalysisError> {
-        self.analyze_with_envelope(document).map(|(doc, _)| doc)
-    }
-
-    /// Return the exact envelope used to identify the analysis to its compiler.
-    /// The runtime still verifies the resulting executable independently.
-    ///
-    /// # Errors
-    /// Returns the same document diagnostics as [`Self::analyze`].
-    pub fn analyze_with_envelope(
-        &mut self,
-        document: CanonicalDocument,
-    ) -> Result<(AnalyzedDocument, ExecutableEnvelope), DocumentAnalysisError> {
-        analyze(
-            document,
-            self.options,
-            &self.limits,
-            Some(&mut self.cache),
-            &mut self.checks,
-        )
-    }
-}
-
-fn analyze(
-    document: CanonicalDocument,
-    options: NativeSchemaOptions,
-    limits: &Limits,
-    cache: Option<&mut crate::graph::PlanCache>,
-    checks: &mut crate::type_check::SharedChecks,
-) -> Result<(AnalyzedDocument, ExecutableEnvelope), DocumentAnalysisError> {
     let (policy, structure) = crate::linkage::verify_located(&document, limits)?;
     crate::linkage::mcp_located(&document, limits)?;
 
-    let schemas = crate::linkage::linked_schemas(&document, options, limits)
+    let schemas = document
+        .native_schemas(options, limits)
         .map_err(|error| schema_error(error, limits))?;
     let document = std::sync::Arc::new(document);
-    let graphs = crate::graph::verify_linked_graphs(
-        std::sync::Arc::clone(&document),
-        &schemas,
-        limits,
-        cache,
-        checks,
-    )?;
-    let envelope = document.envelope(limits).map_err(LinkageError::from)?;
-    let fingerprint = envelope.fingerprint();
+    let graphs =
+        crate::graph::verify_linked_graphs(std::sync::Arc::clone(&document), &schemas, limits)?;
+    let fingerprint = document
+        .envelope(limits)
+        .map_err(LinkageError::from)?
+        .fingerprint();
 
     let diagnostics = writer_diagnostics(&document, &graphs, limits)?;
-    Ok((
-        AnalyzedDocument {
-            document,
-            fingerprint,
-            policy,
-            structure,
-            schemas,
-            graphs,
-            limits: limits.clone(),
-            diagnostics,
-        },
-        envelope,
-    ))
+    Ok(AnalyzedDocument {
+        document,
+        fingerprint,
+        policy,
+        structure,
+        schemas,
+        graphs,
+        limits: limits.clone(),
+        diagnostics,
+    })
 }
 
 fn schema_error(error: LinkageError, limits: &Limits) -> DocumentAnalysisError {

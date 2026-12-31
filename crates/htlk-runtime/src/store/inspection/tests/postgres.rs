@@ -222,21 +222,13 @@ async fn check_pins(
             );
         }
     }
-    // A pinned read must keep its ordinal across the later write and
-    // select the revision at its own position after repeated checkouts.
+    // Each pin must keep selecting its own revision after repeated checkouts.
     let key = write(existing, None, 0).key;
     for _ in 0..8 {
-        let old = store
-            .inspection_record_with_cursor(pinned, &key)
-            .await
-            .unwrap();
-        let new = store
-            .inspection_record_with_cursor(now, &key)
-            .await
-            .unwrap();
-        assert_eq!(old.cursor, new.cursor);
-        assert_eq!((old.record.revision, new.record.revision), (1, 2));
-        assert_eq!(new.record.payload, Value::Integer(2));
+        let old = store.inspection_record(pinned, &key).await.unwrap();
+        let new = store.inspection_record(now, &key).await.unwrap();
+        assert_eq!((old.revision, new.revision), (1, 2));
+        assert_eq!(new.payload, Value::Integer(2));
     }
 }
 

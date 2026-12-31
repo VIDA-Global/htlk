@@ -13,34 +13,6 @@ struct Inspection<'a> {
 }
 
 impl Runtime {
-    /// Resolves just the MCP binding used by an invocation for authorized
-    /// consumers such as usage accounting. This is historical metadata, never
-    /// proof of native availability or authority to dispatch.
-    ///
-    /// # Errors
-    /// Returns current node or graph authorization denials, missing or corrupt
-    /// registrations, mismatched definitions, and non-MCP selections.
-    pub async fn inspect_mcp_binding(
-        &self,
-        context: &HostContext,
-        run: &RunId,
-        invocation: InvocationId,
-    ) -> Result<McpBinding, RuntimeError> {
-        let view = self.inspect_node(context, run, invocation).await?;
-        let fingerprint = view.origin_executable;
-        self.policy
-            .authorize(context, Authorization::InspectGraph { fingerprint })?;
-        // Read the current management registration even with a pinned execution
-        // copy. Only the decode of byte-identical envelopes can be shared.
-        let bytes = self.registrations()?.graph_bytes(fingerprint).await?;
-        let document = self
-            .store
-            .documents
-            .canonical(fingerprint, bytes, &self.config.limits)
-            .map_err(RuntimeError::corrupt)?;
-        binding_for_view(&document, &view, &self.config.limits).cloned()
-    }
-
     /// Reads one explicitly selected MCP attempt's protected original evidence,
     /// with tool-specific extraction when applicable.
     /// Byte limits apply to returned raw/normalization representations, not exact heap
@@ -271,7 +243,7 @@ impl Inspection<'_> {
             result.normalized_truncated = true;
             return Ok(());
         }
-        let executable = match self.runtime.for_reconstruction(origin).await {
+        let executable = match self.runtime.admitted(origin).await {
             Ok(executable) => executable,
             Err(error) => {
                 result.reconstruction_failure = Some(error.code());

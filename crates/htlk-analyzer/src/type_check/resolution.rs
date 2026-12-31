@@ -20,15 +20,12 @@ impl Checker<'_> {
     }
 
     fn validate_inputs(
-        &mut self,
+        &self,
         expression: &Expression,
         expected: Option<&Port>,
     ) -> Result<(), ExpressionTypeError> {
         expression.to_value(self.limits)?;
-        self.environment.validate(
-            self.limits,
-            self.shared.as_deref_mut().map(|cache| &mut cache.libraries),
-        )?;
+        self.environment.validate(self.limits)?;
         if let Some(port) = expected {
             port.to_value(TypeContext::Value, self.limits)?;
         }

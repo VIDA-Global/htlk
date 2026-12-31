@@ -50,7 +50,7 @@ const HELP: &str =
   [--concurrency 16 | --rate 0] [--timeout-s 300] [--micro-samples 30]
   [--history-samples 20] [--readers 0] [--recovery-samples 0] [--cache 16] [--work-dir target]
   [--mix-nodes 0] [--parked-runs 0] adds deep/wide runs and a parked population to a one-node chain.
-  [--pure-batch-steps 1] sets the opt-in eval batch limit (1–8).
+  [--pure-batch-steps 1] sets the opt-in eval batch limit (1–64).
   [--runs 0 --idle-ms 5000] measures an empty engine with no completion reader.
   PostgreSQL requires HTLK_PERF_POSTGRES_URL for a disposable database.
   Process coordination flags are managed by tools/postgres_capacity.py.";
@@ -168,7 +168,7 @@ impl Config {
             || config.cache > 1024
             || config.recovery_samples > 30
             || config.mix_nodes > 64
-            || !(1..=8).contains(&config.pure_batch_steps)
+            || !(1..=64).contains(&config.pure_batch_steps)
             || config.parked_runs > 4096
             || (config.parked_runs > 0 && config.mix_nodes == 0)
             || (config.mix_nodes > 0 && (!config.workload.is_short_chain() || config.runs == 0))

@@ -53,43 +53,6 @@ fn translated_statements_obey_cache_and_query_size_limits() {
     }
 }
 
-#[actix::test]
-async fn envelope_checks_track_replacement_and_removal_even_with_same_fingerprint_and_size() {
-    let config = settings();
-    let store = PostgresStore::initialize(config, StoreConfig::default())
-        .await
-        .unwrap();
-    let id = Digest::from_bytes([7; 32]);
-    let original = htlk_executable::digest::hash_bytes(b"abc");
-    let update = |sql: &'static str| {
-        store
-            .connection
-            .call(move |db| db.execute(sql, [id.to_string()]))
-    };
-    update("INSERT INTO graphs(fingerprint,graph_id,envelope) VALUES(?1,'id','abc')")
-        .await
-        .unwrap();
-    assert!(store.envelope_matches(id, original, 3).await.unwrap());
-    let mut bounded = store.0.clone();
-    bounded.config.limits.max_document_bytes = 3;
-    assert!(bounded.envelope_matches(id, original, 3).await.unwrap());
-    bounded.config.limits.max_document_bytes = 2;
-    assert!(!bounded.envelope_matches(id, original, 3).await.unwrap());
-    drop(bounded);
-    assert!(!store.envelope_matches(id, original, 2).await.unwrap());
-    update("UPDATE graphs SET envelope='def' WHERE fingerprint=?1")
-        .await
-        .unwrap();
-    assert!(!store.envelope_matches(id, original, 3).await.unwrap());
-    assert_eq!(store.graph_bytes(id).await.unwrap(), b"def");
-    update("DELETE FROM graphs WHERE fingerprint=?1")
-        .await
-        .unwrap();
-    assert!(!store.envelope_matches(id, original, 3).await.unwrap());
-    assert_eq!(store.graph_bytes(id).await, Err(StoreError::Missing));
-    store.close().await.unwrap();
-}
-
 #[test]
 fn aggregate_casts_stop_at_each_unquoted_closing_parenthesis() {
     let input = "SELECT 'sum(?1)',sum(length('π'')')+coalesce(n,?1)),sum(m) FROM totals";

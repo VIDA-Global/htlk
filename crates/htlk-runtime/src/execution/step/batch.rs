@@ -42,96 +42,12 @@ impl Tick<'_> {
         if draft.steps.is_empty() {
             return Ok(Some(false));
         }
-        self.publish_local(scope, draft).await?;
+        self.publish(number(&scope.record.payload, "deadline_ms")?, draft)
+            .await?;
         Ok(Some(true))
     }
 
-    async fn publish_local(
-        &self,
-        scope: &ScopeState,
-        draft: PureDraft,
-    ) -> Result<(), RuntimeError> {
-        let remaining = self.pure_batch_steps.saturating_sub(draft.steps.len());
-        let split = draft.needs_visibility;
-        let end = self
-            .publish(number(&scope.record.payload, "deadline_ms")?, draft)
-            .await?;
-        if split && remaining > 0 && processing::can_continue() {
-            Box::pin(self.continue_local(end, remaining)).await?;
-        }
-        processing::published_local();
-        Ok(())
-    }
-
-    // Never hold the transaction across a visibility boundary. Recheck the
-    // durable sequence, clock and stop signal before drafting the next prefix.
-    // Only confirmed commits consume the remaining decision allowance.
-    async fn continue_local(&self, mut end: i64, mut left: usize) -> Result<(), RuntimeError> {
-        for _ in 0..3 {
-            let Some(next) = self.continuation(end, left).await? else {
-                break;
-            };
-            let Some(draft) = next.next_prefix().await? else {
-                break;
-            };
-            left = left.checked_sub(draft.steps.len()).ok_or_else(err)?;
-            let split = draft.needs_visibility;
-            end = next
-                .publish(draft.scope_deadline.ok_or_else(err)?, draft)
-                .await?;
-            if !split {
-                break;
-            }
-        }
-        Ok(())
-    }
-
-    async fn continuation(&self, end: i64, left: usize) -> Result<Option<Tick<'_>>, RuntimeError> {
-        if left == 0
-            || !self.within_slice()
-            || !processing::can_continue()
-            || working::with(|set| set.scopes_complete && set.sequence == end) != Some(true)
-        {
-            return Ok(None);
-        }
-        let page = self
-            .runtime
-            .store
-            .scheduling_page(self.lease.run_id(), self.runtime.clock.now_ms()?, Some(end))
-            .await?;
-        if page.header.sequence != end || page.header.status.is_terminal() {
-            return Ok(None);
-        }
-        let next = Tick {
-            sequence: end,
-            now: page.now,
-            pure_batch_steps: left,
-            ..*self
-        };
-        Ok(Some(next))
-    }
-
-    async fn next_prefix(&self) -> Result<Option<PureDraft>, RuntimeError> {
-        let draft = PureDraft::new(self.runtime);
-        let mut plan = std::pin::pin!(PURE_DRAFT.scope(draft.into(), async {
-            if self.resume_draft().await? {
-                self.plan_more().await?;
-            }
-            Ok::<_, RuntimeError>(())
-        }));
-        let result = plan.as_mut().await;
-        let draft = plan.as_mut().take_value().ok_or_else(err)?.into_inner();
-        if draft.oversize || !processing::can_continue() {
-            return Ok(None);
-        }
-        result?;
-        if draft.steps.is_empty() {
-            return Ok(None);
-        }
-        Ok(Some(draft))
-    }
-
-    async fn publish(&self, original_deadline: i64, draft: PureDraft) -> Result<i64, RuntimeError> {
+    async fn publish(&self, original_deadline: i64, draft: PureDraft) -> Result<(), RuntimeError> {
         let Self {
             runtime, lease, sequence, ..
         } = *self;
@@ -176,7 +92,7 @@ impl Tick<'_> {
             }
             set.note_deadline(hint);
         });
-        Ok(end)
+        Ok(())
     }
 
     async fn plan_local(&self, original: &ScopeState, first: Start) -> Result<(), RuntimeError> {

@@ -3,13 +3,9 @@ use crate::execution::processing::{ProcessingBudget, ProcessingGrant};
 use crate::mcp::{McpCancellation, McpFuture};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-struct SplitPublication(AtomicUsize);
+struct SingleGrant(AtomicUsize);
 
-impl ProcessingBudget for SplitPublication {
-    fn split_local_publication(&self) -> bool {
-        true
-    }
-
+impl ProcessingBudget for SingleGrant {
     fn reserve<'a>(&'a self, _: &'a RunLease) -> McpFuture<'a, Option<ProcessingGrant>> {
         assert_eq!(self.0.fetch_add(1, Ordering::SeqCst), 0);
         Box::pin(async {
@@ -353,9 +349,9 @@ async fn exhausted_and_missing_next_loops_never_publish_proposed_outputs() {
 }
 
 #[actix::test]
-async fn split_local_grant_preserves_visibility_and_total_step_limit() {
+async fn one_grant_publishes_one_bounded_batch_at_the_child_visibility_boundary() {
     let (runtime, _, lease) = nested_graph(false, true, 2).await;
-    let meter = Arc::new(SplitPublication(AtomicUsize::new(0)));
+    let meter = Arc::new(SingleGrant(AtomicUsize::new(0)));
     let runtime = Arc::new(
         Arc::into_inner(runtime)
             .unwrap()
@@ -387,9 +383,6 @@ async fn split_local_grant_preserves_visibility_and_total_step_limit() {
         .sequence;
     assert!((2..=64).contains(&(end - start)));
     let after = pin().await.unwrap().position().number();
-    assert!(
-        (2..=4).contains(&(after - before)),
-        "{before} -> {after}, {start} -> {end}"
-    );
+    assert_eq!(after - before, 1);
     assert_eq!(meter.0.load(Ordering::SeqCst), 2);
 }

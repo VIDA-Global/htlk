@@ -48,26 +48,9 @@ fn connect(settings: &PostgresConfig) -> store_db::Result<Client> {
     if options.get_ssl_mode() != postgres::config::SslMode::Disable {
         options.ssl_mode(postgres::config::SslMode::Require);
     }
-    // The driver takes a TLS factory even when SSL is explicitly disabled.
-    // Only that unused factory may be shared. New TLS connections must pick
-    // up the current trust configuration.
-    static UNUSED: OnceLock<native_tls::TlsConnector> = OnceLock::new();
-    let build = || {
-        native_tls::TlsConnector::builder()
-            .build()
-            .map_err(|_| Error::Database)
-    };
-    let tls = if options.get_ssl_mode() == postgres::config::SslMode::Disable {
-        if let Some(factory) = UNUSED.get() {
-            factory.clone()
-        } else {
-            let factory = build()?;
-            let _ = UNUSED.set(factory.clone());
-            factory
-        }
-    } else {
-        build()?
-    };
+    let tls = native_tls::TlsConnector::builder()
+        .build()
+        .map_err(|_| Error::Database)?;
     let client = Client::connect(
         options,
         postgres_native_tls::MakeTlsConnector::new(tls),

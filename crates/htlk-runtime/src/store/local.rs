@@ -88,10 +88,6 @@ impl ExecutionStore {
                 db.stable_execution_plans()?;
                 let binding = identity(db, expected.as_deref())?;
                 schema::wal(db)?;
-                // One demand-paged cache per execution worker, shared by all
-                // runs. Keep recently committed checkpoints warm for replies.
-                // Negative cache_size is a connection-local target in KiB.
-                db.pragma_update(None, "cache_size", -16384_i64)?;
                 Ok::<_, StoreError>(binding)
             })
             .await
@@ -99,19 +95,6 @@ impl ExecutionStore {
         let mut store = Store::from_connection(worker, config, options.store);
         store.binding = Some(binding);
         Ok(Self(store))
-    }
-
-    /// Verify that the existing execution file belongs to the selected registry
-    /// without creating a new file or changing the binding.
-    ///
-    /// # Errors
-    /// Returns a conflict when the management namespace differs.
-    pub fn verify_registry(&self, data: &DataStore) -> Result<(), StoreError> {
-        if self.0.binding.as_ref().map(|b| b.management.as_str()) == Some(data.namespace()) {
-            Ok(())
-        } else {
-            Err(StoreError::Conflict)
-        }
     }
 
     /// Stable runtime identifier, shared by every run in this database.

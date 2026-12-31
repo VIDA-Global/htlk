@@ -124,7 +124,6 @@ pub(crate) struct Session<'a> {
     pub source_map: Vec<SourceMapEntry>,
     pub documentation: BTreeMap<String, String>,
     pub diagnostics: Vec<Diagnostic>,
-    analysis: crate::analyzer::AnalysisSession,
     budget: FrontendBudget<'a>,
     diagnostic_bytes: usize,
 }
@@ -164,10 +163,6 @@ impl<'a> Session<'a> {
             source_map: vec![],
             documentation: BTreeMap::new(),
             diagnostics: Vec::new(),
-            analysis: crate::analyzer::AnalysisSession::new(
-                compiler.config.schema_options,
-                &compiler.config.limits,
-            ),
             budget: FrontendBudget::new(&compiler.config.frontend),
             diagnostic_bytes: 0,
         })
@@ -297,9 +292,7 @@ impl<'a> Session<'a> {
             DeclKind::Task(_) | DeclKind::Graph(_) => {
                 let id = self.scope_decl(module, &d.name)?;
                 let doc = self.document("compiler.validation", id)?;
-                let out = self
-                    .compiler
-                    .compile_lowered(doc, self.catalogs, &mut self.analysis)?;
+                let out = self.compiler.compile_document(doc, self.catalogs)?;
                 self.collect_diagnostics(out.diagnostics)
             },
         }
@@ -461,7 +454,7 @@ impl<'a> Session<'a> {
         let doc = self.document(&graphs[0].name, root)?;
         let mut success = self
             .compiler
-            .compile_lowered(doc, self.catalogs, &mut self.analysis)
+            .compile_document(doc, self.catalogs)
             .map_err(|e| self.source_error(e))?;
         for d in &mut success.diagnostics {
             self.remap_diagnostic(d);

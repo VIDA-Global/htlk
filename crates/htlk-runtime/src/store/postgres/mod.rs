@@ -32,7 +32,7 @@ struct Layout {
 
 const COMBINED: Layout = Layout {
     application: "htlk.runtime.postgres",
-    version: 8,
+    version: 7,
     sql: include_str!("../../store_postgres.sql"),
 };
 const MANAGEMENT: Layout = Layout {

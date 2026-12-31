@@ -29,11 +29,6 @@ impl RuntimePolicy for Policy {
         context: &HostContext,
         action: Authorization<'_>,
     ) -> Result<(), RuntimeFailure> {
-        if context.principal() == "node-only"
-            && matches!(action, Authorization::InspectGraph { .. })
-        {
-            return Err(RuntimeFailure::new(FailureCode::Policy));
-        }
         if context.principal() == "viewer"
             && matches!(action, Authorization::InspectRun { labels, .. } if !labels.as_slice().is_empty())
         {
@@ -108,12 +103,6 @@ fn url_required_error_is_inspectable_after_shutdown_without_an_adapter_or_recall
         let invocation = InvocationId::new(view.header.root_scope, &"work".parse().unwrap(), &limits).unwrap();
         let attempt = AttemptId::new(invocation, 1, &limits).unwrap();
         let evidence = recovered.inspect_mcp_evidence(&caller, &run.run_id, invocation, attempt, 4096).await.unwrap();
-        let selected = recovered.inspect_mcp_binding(&caller, &run.run_id, invocation).await.unwrap();
-        let graph = recovered.inspect_graph(&caller, compiled.fingerprint).await.unwrap();
-        assert!(graph.document.fields().bindings.values().any(|binding| *binding == selected));
-        let restricted = HostContext::new("node-only".into(), &limits).unwrap();
-        recovered.inspect_node(&restricted, &run.run_id, invocation).await.unwrap();
-        assert_eq!(recovered.inspect_mcp_binding(&restricted, &run.run_id, invocation).await.unwrap_err().code(), FailureCode::Policy);
         assert_eq!(evidence.payload_kind, Some(McpEvidencePayload::ProtocolError), "recorded failure: {:?}", evidence.failure_code);
         assert!(evidence.response_received); assert!(evidence.normalized.is_none());
         assert_eq!(evidence.failure_code, Some(FailureCode::McpProtocol));

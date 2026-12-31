@@ -599,32 +599,17 @@ pub struct Inspector {
     original_bytes: usize,
 }
 
-/// One replaceable, immutable graph decode for a host's inspection readers.
+/// One replaceable, immutable graph decode per store and its clones.
 /// A hit requires the current stored bytes, fingerprint and exact codec limits.
 /// This contains no authority and cannot be used for executable admission.
 #[derive(Clone, Default)]
-pub struct InspectionDocuments(
-    Arc<std::sync::Mutex<Option<Arc<CheckedDocument>>>>,
-    pub(crate) crate::runtime::Reconstruction,
-);
-
-impl Store {
-    /// Share decoded authored metadata with readers of the same store.
-    /// Every operation checks the stored envelope (its generated digest and
-    /// length on PostgreSQL) and authorizes records at its own position.
-    pub fn with_inspection_documents(mut self, documents: InspectionDocuments) -> Self {
-        self.documents = documents;
-        self
-    }
-}
+pub(crate) struct InspectionDocuments(Arc<std::sync::Mutex<Option<Arc<CheckedDocument>>>>);
 
 // A feed page can revisit the same scope and creator many times. Only
 // immutable authored identities may be shared. Records, parent links,
 // permissions, grants and labels are still selected at the requested pin.
 struct CheckedDocument {
     executable: Digest,
-    #[cfg(feature = "postgres")]
-    envelope_digest: Digest,
     limits: Limits,
     bytes: Vec<u8>,
     canonical: Arc<CanonicalDocument>,
@@ -963,15 +948,6 @@ impl Inspector {
     }
 
     async fn document(&self, fingerprint: Digest) -> Result<Arc<CheckedDocument>> {
-        #[cfg(feature = "postgres")]
-        if let Some(hit) = self
-            .store
-            .documents
-            .current(&self.store, fingerprint, self.limits())
-            .await?
-        {
-            return Ok(hit);
-        }
         let bytes = self.store.graph_bytes(fingerprint).await?;
         self.store
             .documents
@@ -980,40 +956,6 @@ impl Inspector {
 }
 
 impl InspectionDocuments {
-    #[cfg(feature = "postgres")]
-    async fn current(
-        &self,
-        store: &Store,
-        fingerprint: Digest,
-        limits: &Limits,
-    ) -> std::result::Result<Option<Arc<CheckedDocument>>, StoreError> {
-        let candidate = self.0.lock().map_err(|_| StoreError::Corrupt)?.clone();
-        if let Some(hit) = candidate
-            && hit.executable == fingerprint
-            && hit.limits.max_depth == limits.max_depth
-            && hit.limits.max_document_bytes == limits.max_document_bytes
-            && store
-                .envelope_matches(fingerprint, hit.envelope_digest, hit.bytes.len())
-                .await?
-        {
-            return Ok(Some(hit));
-        }
-        Ok(None)
-    }
-
-    #[cfg(feature = "postgres")]
-    pub(crate) async fn current_canonical(
-        &self,
-        store: &Store,
-        fingerprint: Digest,
-        limits: &Limits,
-    ) -> std::result::Result<Option<Arc<CanonicalDocument>>, StoreError> {
-        Ok(self
-            .current(store, fingerprint, limits)
-            .await?
-            .map(|doc| Arc::clone(&doc.canonical)))
-    }
-
     pub(crate) fn canonical(
         &self,
         fingerprint: Digest,
@@ -1043,8 +985,6 @@ impl InspectionDocuments {
             .map_err(|_| InspectionError::Corrupt)?;
         let checked = Arc::new(CheckedDocument {
             executable: fingerprint,
-            #[cfg(feature = "postgres")]
-            envelope_digest: hash_bytes(&bytes),
             limits: limits.clone(),
             bytes,
             canonical: Arc::new(canonical),

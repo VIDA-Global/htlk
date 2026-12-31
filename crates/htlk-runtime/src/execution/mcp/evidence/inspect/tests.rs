@@ -28,14 +28,6 @@ async fn evidence_checks_the_authored_path_and_identity_before_classifying_a_non
             .code()
     };
     assert_eq!(classify(&view), FailureCode::Input);
-    assert_eq!(
-        runtime
-            .inspect_mcp_binding(&context, lease.run_id(), record.key.id.parse().unwrap())
-            .await
-            .unwrap_err()
-            .code(),
-        FailureCode::Input
-    );
     let original = view.canonical_path.clone();
     let path = original.to_string();
     for malformed in [

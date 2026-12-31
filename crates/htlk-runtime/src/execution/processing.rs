@@ -29,12 +29,6 @@ pub struct ProcessingGrant {
 /// command atomically. Keep futures nonblocking, bound accounting latency
 /// independently and avoid waiting on the actor handling the command.
 pub trait ProcessingBudget: Send + Sync {
-    /// Permit separate child visibility commits within one strictly bounded
-    /// local slice. The total decisions, deadline and fence remain unchanged.
-    fn split_local_publication(&self) -> bool {
-        false
-    }
-
     /// Reserve for this exact run, owner and fence. Only `Ok(None)` establishes
     /// exhaustion. An error stops local processing without publishing exhaustion.
     fn reserve<'a>(&'a self, lease: &'a RunLease) -> McpFuture<'a, Option<ProcessingGrant>>;
@@ -49,20 +43,6 @@ pub trait ProcessingBudget: Send + Sync {
         grant: ProcessingGrant,
         elapsed: Duration,
     ) -> McpFuture<'a, ()>;
-
-    /// Optionally settle a confirmed local publication and reserve one fresh
-    /// grant atomically under the same owner. Returning no future leaves both
-    /// operations to the ordinary scheduler. A submitted future owns settlement
-    /// even on error. Never retry it or refund an indeterminate transaction.
-    /// Only a confirmed settlement and known exhaustion may yield Ok(None).
-    fn settle_and_reserve<'a>(
-        &'a self,
-        _lease: &'a RunLease,
-        _grant: ProcessingGrant,
-        _elapsed: Duration,
-    ) -> Option<McpFuture<'a, Option<ProcessingGrant>>> {
-        None
-    }
 }
 
 impl Runtime {
@@ -80,8 +60,6 @@ impl Runtime {
 tokio::task_local! {
     pub(super) static DEADLINE: Instant;
     pub(super) static STOP: Arc<McpCancellation>;
-    static CONTINUATION: Option<McpCancellation>;
-    static PUBLISHED: std::cell::Cell<bool>;
 }
 
 pub(super) fn check_proposal() -> Result<(), RuntimeError> {
@@ -89,19 +67,6 @@ pub(super) fn check_proposal() -> Result<(), RuntimeError> {
         return Err(crate::store::StoreError::Fenced.into());
     }
     check()
-}
-
-pub(super) fn can_continue() -> bool {
-    CONTINUATION
-        .try_with(|v| v.as_ref().is_some_and(|stop| !stop.is_cancelled()))
-        .unwrap_or(false)
-        && deadline().is_some_and(|end| {
-            end.saturating_duration_since(Instant::now()) > Duration::from_millis(250)
-        })
-}
-
-pub(super) fn published_local() {
-    let _ = PUBLISHED.try_with(|done| done.set(true));
 }
 
 fn exhausted() -> RuntimeError {
@@ -184,69 +149,25 @@ async fn metered(
     if stop.is_cancelled() {
         return Ok(Ok(Progress::Blocked));
     }
-    let Some(mut grant) = budget.reserve(lease).await? else {
+    let Some(grant) = budget.reserve(lease).await? else {
         return Ok(Err(exhausted()));
     };
-    // Yield between short bursts for fairness. Only confirmed, purely local
-    // publications can request a successor. Every tick has its own deadline.
-    let burst = Instant::now();
-    let mut remaining = 3;
-    loop {
-        let start = Instant::now();
-        let Some(end) = start
-            .checked_add(grant.allowance)
-            .filter(|_| grant.allowance.as_millis() > 0)
-        else {
-            budget.settle(lease, grant, Duration::ZERO).await?;
-            return Err(RuntimeError::failure(FailureCode::Profile));
-        };
-        if stop.is_cancelled() {
-            budget.settle(lease, grant, Duration::ZERO).await?;
-            return Ok(Ok(Progress::Blocked));
-        }
-        let (result, published) =
-            metered_tick(runtime, lease, recovering, batch, end, (budget, stop)).await;
-        let elapsed = start.elapsed();
-        if may_rotate(
-            published,
-            recovering,
-            &result,
-            remaining,
-            stop,
-            burst.elapsed() < runtime.tuning.batch_slice,
-        ) && let Some(rotate) = budget.settle_and_reserve(lease, grant, elapsed)
-        {
-            let Some(next) = rotate.await? else {
-                return Ok(Err(exhausted()));
-            };
-            grant = next;
-            remaining -= 1;
-            continue;
-        }
-        return settle_tick(result, budget.settle(lease, grant, elapsed).await);
+    let start = Instant::now();
+    let Some(end) = start
+        .checked_add(grant.allowance)
+        .filter(|_| grant.allowance.as_millis() > 0)
+    else {
+        budget.settle(lease, grant, Duration::ZERO).await?;
+        return Err(RuntimeError::failure(FailureCode::Profile));
+    };
+    if stop.is_cancelled() {
+        budget.settle(lease, grant, Duration::ZERO).await?;
+        return Ok(Ok(Progress::Blocked));
     }
-}
-
-fn may_rotate(
-    published: bool,
-    recovering: bool,
-    result: &Result<Progress, RuntimeError>,
-    remaining: usize,
-    stop: &McpCancellation,
-    within_slice: bool,
-) -> bool {
-    published
-        && !recovering
-        && matches!(result, Ok(Progress::Changed))
-        && remaining > 0
-        && !stop.is_cancelled()
-        && within_slice
-}
-
-fn settle_tick(
-    result: Result<Progress, RuntimeError>,
-    settlement: Result<(), crate::failure::RuntimeFailure>,
-) -> Result<Result<Progress, RuntimeError>, RuntimeError> {
+    let result = DEADLINE
+        .scope(end, Box::pin(active(runtime, lease, recovering, batch)))
+        .await;
+    let settlement = budget.settle(lease, grant, start.elapsed()).await;
     if settlement.is_err()
         && matches!(
             result,
@@ -259,34 +180,6 @@ fn settle_tick(
     }
     settlement?;
     Ok(result)
-}
-
-async fn metered_tick(
-    runtime: &Arc<Runtime>,
-    lease: &RunLease,
-    recovering: bool,
-    batch: usize,
-    end: Instant,
-    control: (&dyn ProcessingBudget, &McpCancellation),
-) -> (Result<Progress, RuntimeError>, bool) {
-    let (budget, stop) = control;
-    let continuation = (!recovering && batch > 1 && budget.split_local_publication())
-        .then(|| McpCancellation::linked(stop));
-    let (result, published) = PUBLISHED
-        .scope(std::cell::Cell::new(false), async {
-            let result = DEADLINE
-                .scope(
-                    end,
-                    CONTINUATION.scope(
-                        continuation,
-                        Box::pin(active(runtime, lease, recovering, batch)),
-                    ),
-                )
-                .await;
-            (result, PUBLISHED.with(std::cell::Cell::get))
-        })
-        .await;
-    (result, published)
 }
 
 async fn active(

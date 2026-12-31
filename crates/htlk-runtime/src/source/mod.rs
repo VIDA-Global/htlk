@@ -110,15 +110,6 @@ impl Runtime {
         &self,
         fingerprint: Digest,
     ) -> Result<std::sync::Arc<CanonicalDocument>, RuntimeError> {
-        #[cfg(feature = "postgres")]
-        if let Some(doc) = self
-            .store
-            .documents
-            .current_canonical(&self.store, fingerprint, &self.config.limits)
-            .await?
-        {
-            return Ok(doc);
-        }
         let bytes = self.store.graph_bytes(fingerprint).await?;
         self.store
             .documents

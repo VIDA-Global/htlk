@@ -14,47 +14,6 @@ fn analyze(
 }
 
 #[test]
-fn reused_manifests_still_charge_inventory_and_require_an_exact_match() {
-    let mut limits = Limits {
-        max_document_bytes: 512,
-        ..Default::default()
-    };
-    let key = Digest::from_bytes([3; 32]);
-    let make = |name: String| {
-        let port = Port::new(T::builtin(P::Boolean), true);
-        let sig = FunctionSignature::new(vec![], vec![], port, &limits).unwrap();
-        Library::new(
-            name,
-            "1".into(),
-            key,
-            vec![("flag".parse().unwrap(), sig)],
-            &Limits::default(),
-        )
-        .unwrap()
-    };
-    let mut cache = super::super::accounting::Libraries::default();
-    let mut env = ExpressionTypeEnvironment::default();
-    env.libraries.insert(key, make("fixture".into()));
-    env.validate(&limits, Some(&mut cache)).unwrap();
-    env.validate(&limits, Some(&mut cache)).unwrap();
-    let original = env.libraries.insert(key, make("x".repeat(512))).unwrap();
-    let check_rejected = |env: &ExpressionTypeEnvironment, cache: &mut _, bounds: &Limits| {
-        let cold = env.validate(bounds, None);
-        assert!(cold.is_err());
-        assert_eq!(env.validate(bounds, Some(cache)), cold);
-    };
-    check_rejected(&env, &mut cache, &limits);
-    env.libraries.insert(key, original);
-    for i in 0..40 {
-        env.outcomes.insert(format!("outcome{i}").parse().unwrap());
-    }
-    check_rejected(&env, &mut cache, &limits);
-    env.outcomes.clear();
-    limits.max_depth = 2;
-    check_rejected(&env, &mut cache, &limits);
-}
-
-#[test]
 fn declaration_keys_must_match_even_when_the_expression_reads_no_values() {
     let limits = &Limits::default();
     let mut env = ExpressionTypeEnvironment::default();

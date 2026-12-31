@@ -8,40 +8,6 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
-- Checkpoint pagination seeks from the last returned record. Each split
-  SQLite execution worker uses a 16 MiB page cache target shared by its
-  runs, with WAL and full synchronous commits unchanged.
-
-- Reuse exact library declarations and successful literal checks within an
-  analysis session. Short regular expressions can share the existing draft
-  memory allowance. Evaluation charges and executable limits are unchanged.
-
-- Batched execution can settle a previously opened child or loop body after
-  its final node completes separately. Scheduling scans only unfinished waits
-  and invocations for blockers. Recovery still checks the complete history
-  and can reuse admitted node digests under the same lease and limits. The
-  source-derived native identity changes. Regenerate executables.
-
-- SQLite execution owners use stable prepared statement plans on creation and
-  reopen so that changing a checkpoint family does not force recompilation.
-  Schema invalidation, WAL synchronization and transaction boundaries are unchanged.
-
-- `cbor::encoded_len` and `JsonDocument::encoded_len` measure canonical
-  representations for evaluation accounting without building a throwaway CBOR
-  output or parsing JSON solely to discard it. Lowering shares immutable tables
-  and reuses bounded type sizes without reducing work or byte charges.
-
-- `Runtime::inspect_mcp_binding` resolves a single invocation's historical binding
-  under current node and graph permissions. Split runtimes can reuse local
-  verification for an identical management envelope while pinning it durably
-  before execution. Both forms of verification share the configured cache bound.
-
-- Inspect one open wait at an expected sequence and project authorized
-  historical changes for one run and record family using a feed cursor.
-- Hosts can implement `ProcessingBudget::settle_and_reserve` to account for
-  consecutive local batches under one atomic handoff.
-- Historical inspection can return the stable page ordinal with an exact record.
-  Hosts can publish a selected output while the ordered history scan continues.
 - `Runtime::with_tuning` sets inspection and extension attempt counts, the
   batch step ceiling, scheduling slice and guard index allowance.
 - Split execution and management stores accept independent `StoreOptions`
@@ -58,15 +24,14 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Changed
 
-- Hosts can opt into up to 64 local decisions per batch, subject to the
-  configured ceiling and scheduling slice. Larger commits split notices across
-  outbox rows of at most eight. Guard lookup costs count toward the draft budget.
-- Resident SQLite recovery reuses checks of byte-identical artifact metadata
-  and values within one lease. Every recovery still reads and hashes the
-  stored bytes and validates authority, expiry, evidence and producer slots.
-- Authorized MCP evidence reconstruction can borrow a live verified graph
-  after reading the exact local pin under the same registry and limits.
-  The hint cannot admit, dispatch or restart an execution.
+- Local batches now support up to 64 decisions under one processing grant.
+  The default remains one. Larger commits keep separate journal entries and
+  use outbox rows of at most eight notices. A batch can settle a previously
+  opened child or iteration and continue its parent.
+- Reduce repeated scheduling, recovery and inspection work with bounded
+  reuse of unchanged evidence. Use stable SQLite execution plans and
+  group PostgreSQL checkpoint and journal writes under the existing fence.
+  The source-derived native identity changes; recompile new admissions.
 - Raised default compiler, codec, regex, extraction, inference and native MCP
   client budgets. New default extraction and inference policies have new
   identities. Recompile new admissions; existing histories need their original
@@ -86,82 +51,6 @@ User-visible changes and compatibility boundaries are recorded here, following
   has arranged wake-up checks or parked the run.
 - CI runs quality checks and coverage backends in parallel. Mutation testing
   targets 12 mutants per shard and runs up to eight shards concurrently.
-
-- Check repeated regular expressions and built-in signature sizes within bounded
-  local analyses and drafts while charging every use. Resolve a pinned PostgreSQL
-  record and validate the live namespace in one statement snapshot.
-
-- Validate accepted PostgreSQL artifacts in bounded pages under the existing
-  recovery fence. Missing evidence takes the original per-artifact check.
-  Only recovery can restore missing derived producer slots.
-
-- Expose an authorized run outcome for callers that need root results without
-  building historical decision views. Verify the same labels and wait permissions.
-  Reuse immutable analysis inputs and the exact envelope within compilation.
-
-- Combined PostgreSQL layout 8 stores a generated digest of the exact graph
-  envelope for bounded inspection. Existing layouts require their matching
-  runtime. No upgrades in place. The split management layout remains at 1.
-
-- Carry bounded scheduling metadata across a confirmed adjacent tool response
-  or resident customer reply. Keep the projection unavailable during external
-  work and validate the journal position before using it again.
-
-- Allow trusted hosts to receive bounded wakeups after an execution opens a
-  wait or commits a terminal outcome. Inspection and recovery are unchanged.
-
-- Update only changed sibling outcomes and influence while evaluating guards
-  in one draft. Read retained PostgreSQL bytes and their live retention
-  status in one statement. Tombstone audits still use a complete snapshot.
-
-- Publish dependent PostgreSQL outputs in ordered groups. Preserve journal
-  entries when committing the local tail of confirmed tool calls together.
-  Hosts may opt into separate child visibility commits within one bounded
-  grant. The native fingerprint changes and requires recompilation.
-
-- Check PostgreSQL artifact lineage in a single projection after reading
-  canonical metadata. Allow existing stores to open concurrently with writers
-  on independent runs. Initialization still takes the exclusive schema lock.
-
-- Reuse verified scope plans within a source compilation and decoded graph
-  metadata across exact envelope reads. Bound repeated JSON, regex and
-  PostgreSQL translation work. Refresh the native implementation fingerprint.
-  Hosts must recompile source for this runtime.
-
-- Allow local scheduling after a child opens while keeping active and final
-  scope states separately inspectable. Reduce PostgreSQL round trips for
-  point reads and retained content. Reuse shipped library bindings at one
-  additional exact host codec configuration.
-
-- Reuse fixed analyzer and core source contributions and the shipped standard
-  bindings at default limits. Registry conflicts, budgets, linked policies and
-  executable admission are checked independently for each caller.
-- Scheduler visits share immutable scope definitions and skip copying completed
-  scope payloads. Final results remain available to parents and inspection.
-- Use indexed probes for bounded PostgreSQL checkpoint and projection groups.
-  Read-only operations release the snapshot with a confirmed rollback. Writers
-  still use the separate commit fence. A historical record lookup retrieves
-  the ordinal and pinned revision together.
-- Historical inspection reuses one checked executable and up to 64 authored
-  identities per inspector after comparing the exact current envelope bytes.
-  Snapshot records and permissions remain live checks.
-- Coalesce ordinary PostgreSQL checkpoint writes within a local commit.
-  A bounded local batch can continue after a child closes while preserving
-  separate visible opening and settlement. Warm recovery can reuse validated
-  input manifests and still checks their evidence under the current lease.
-- Keep bounded scheduling records across confirmed pure batches. Drop cached
-  records and guard misses on a sequence gap. Recovery verifies accepted values
-  in read snapshots and repairs only missing or stale producer slots.
-  PostgreSQL uses fewer round trips for cursor reads and live artifact checks.
-  Recompile new admissions against the updated source-pinned native identity.
-
-- Allow metered execution to opt into batches of up to 64 pure decisions,
-  including dependent calculations and local scope setup, under one grant.
-  The default remains one.
-  PostgreSQL can insert the journal entries together. Warm replies can reuse
-  input type checks within one lease. Recompile new admissions against the
-  updated source-pinned native identity.
-
 - Clarified processing callback execution contexts. The rustdoc correction
   changes the source-pinned native identity; recompile new admissions.
 - Updated worker and batch future pinning for Rust 1.101. These source changes
@@ -169,12 +58,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Fixed
 
-- Commit tool normalization before evaluating any authored postcondition.
-  A worker killed inside a predicate can recover the original evidence
-  without sending the request again.
-- Prevent a lazy artifact read from parking an execution worker indefinitely
-  when its Tokio cooperative scheduling budget runs out. The processing
-  grant, access policy and database deadlines are unchanged.
+- Prevent lazy artifact reads from stalling when a worker exhausts its
+  cooperative scheduling budget. Persist tool normalization before evaluating
+  an authored postcondition so recovery can reuse the recorded response.
 - Source inheritance follows the registration database's page limit when
   management and execution use different bounds.
 - Authorized cancellation of parked runs verifies durable evidence under a

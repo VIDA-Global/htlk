@@ -468,23 +468,15 @@ pub struct Runtime {
     pub(crate) options: RuntimeOptions,
     pub(crate) tuning: RuntimeTuning,
     pub(crate) clock: Arc<dyn CoordinatorClock>,
-    cache: Mutex<BTreeMap<Digest, CachedExecutable>>,
+    cache: Mutex<BTreeMap<Digest, Arc<VerifiedExecutable<'static>>>>,
     pub(crate) execution: Mutex<Option<actix::WeakAddr<crate::execution::Supervisor>>>,
     pub(crate) processing: Option<Arc<dyn crate::execution::ProcessingBudget>>,
-    pub(crate) boundaries: Option<tokio::sync::mpsc::Sender<crate::execution::ExecutionBoundary>>,
     pub(crate) inspection: Option<crate::Inspector>,
     pub(crate) mcp: Option<Arc<dyn crate::mcp::McpAdapter>>,
     pub(crate) mcp_control: crate::mcp::control::McpControl,
     // Rebuildable scheduler observation: valid only at this exact journal sequence
     // and before the earliest timer. Never serialized or used to execute work.
     pub(crate) quiescent: Mutex<BTreeMap<crate::identity::RunId, (i64, i64)>>,
-}
-
-struct CachedExecutable {
-    graph: Arc<VerifiedExecutable<'static>>,
-    // A verified management registration cannot serve execution or recovery
-    // until its exact envelope has been durably pinned in the execution store.
-    awaiting_pin: Option<Vec<u8>>,
 }
 
 impl RuntimeConfig {
@@ -557,7 +549,6 @@ impl Runtime {
             cache: Mutex::new(BTreeMap::new()),
             execution: Mutex::new(None),
             processing: None,
-            boundaries: None,
             inspection: None,
             mcp: None,
             mcp_control: Default::default(),
@@ -667,8 +658,6 @@ impl Runtime {
             .await?;
         if self.store.binding.is_none() {
             self.cache(admitted)?;
-        } else if self.config.max_cached_executables > 0 {
-            self.remember(admitted, Some(bytes.to_vec()))?;
         }
         Ok(result)
     }
@@ -703,23 +692,7 @@ impl Runtime {
             .graph_bytes(fingerprint)
             .await
             .map_err(graph_error)?;
-        self.verify_registration(fingerprint, &bytes)
-    }
-
-    fn verify_registration(
-        &self,
-        fingerprint: Digest,
-        bytes: &[u8],
-    ) -> Result<Arc<VerifiedExecutable<'static>>, RuntimeError> {
-        {
-            let cache = self.cache.lock().map_err(RuntimeError::invariant)?;
-            if let Some(entry) = cache.get(&fingerprint)
-                && entry.awaiting_pin.as_deref() == Some(bytes)
-            {
-                return Ok(entry.graph.clone());
-            }
-        }
-        self.verify_graph(fingerprint, bytes)
+        self.verify_graph(fingerprint, &bytes)
     }
 
     pub(crate) async fn pin_start(
@@ -747,9 +720,7 @@ impl Runtime {
             .graph_bytes(fingerprint)
             .await
             .map_err(graph_error)?;
-        let graph = self.verify_registration(fingerprint, &bytes)?;
-        let checked = (self.config.max_cached_executables > 0)
-            .then(|| ReconstructionEntry::new(self, &graph, &bytes));
+        let graph = self.verify_graph(fingerprint, &bytes)?;
         self.store
             .pin_graph(
                 fingerprint,
@@ -758,9 +729,6 @@ impl Runtime {
             )
             .await?;
         self.cache(graph.clone())?;
-        if let Some(checked) = checked {
-            self.store.documents.1.remember(checked);
-        }
         Ok(graph)
     }
 
@@ -773,33 +741,7 @@ impl Runtime {
             .lock()
             .map_err(RuntimeError::invariant)?
             .get(&fingerprint)
-            .filter(|entry| entry.awaiting_pin.is_none())
-            .map(|entry| entry.graph.clone()))
-    }
-
-    // Only used for evidence reconstruction. The reader must fetch its own
-    // local pin before borrowing a verified graph. Never install a borrowed
-    // entry in the execution cache or use it to admit or restart work.
-    pub(crate) async fn for_reconstruction(
-        &self,
-        fingerprint: Digest,
-    ) -> Result<Arc<VerifiedExecutable<'static>>, RuntimeError> {
-        if let Some(cached) = self.cached(fingerprint)? {
-            return Ok(cached);
-        }
-        let bytes = self
-            .store
-            .graph_bytes(fingerprint)
-            .await
-            .map_err(graph_error)?;
-        if self.config.max_cached_executables > 0
-            && let Some(graph) = self.store.documents.1.matching(self, fingerprint, &bytes)
-        {
-            return Ok(graph);
-        }
-        let admitted = self.verify_graph(fingerprint, &bytes)?;
-        self.cache(Arc::clone(&admitted))?;
-        Ok(admitted)
+            .cloned())
     }
 
     pub(crate) async fn admitted(
@@ -858,14 +800,6 @@ impl Runtime {
     }
 
     fn cache(&self, executable: Arc<VerifiedExecutable<'static>>) -> Result<(), RuntimeError> {
-        self.remember(executable, None)
-    }
-
-    fn remember(
-        &self,
-        executable: Arc<VerifiedExecutable<'static>>,
-        awaiting_pin: Option<Vec<u8>>,
-    ) -> Result<(), RuntimeError> {
         if self.config.max_cached_executables == 0 {
             return Ok(());
         }
@@ -875,20 +809,7 @@ impl Runtime {
         {
             cache.pop_first();
         }
-        if awaiting_pin.is_some()
-            && cache
-                .get(&executable.fingerprint())
-                .is_some_and(|e| e.awaiting_pin.is_none())
-        {
-            return Ok(());
-        }
-        cache.insert(
-            executable.fingerprint(),
-            CachedExecutable {
-                graph: executable,
-                awaiting_pin,
-            },
-        );
+        cache.insert(executable.fingerprint(), executable);
         Ok(())
     }
 
@@ -1097,58 +1018,5 @@ impl From<crate::ToolNormalizationError> for RuntimeError {
 impl From<htlk_analyzer::InferenceError> for RuntimeError {
     fn from(error: htlk_analyzer::InferenceError) -> Self {
         Self::Inference(Box::new(error))
-    }
-}
-
-// This hint may follow inspection handles, but never owns the resident graph,
-// its native implementations, or the policy. Losing it is a cache miss.
-#[derive(Clone, Default)]
-pub(crate) struct Reconstruction(Arc<Mutex<Option<ReconstructionEntry>>>);
-
-struct ReconstructionEntry {
-    registry: std::sync::Weak<NativeRegistry>,
-    graph: std::sync::Weak<VerifiedExecutable<'static>>,
-    envelope: Digest,
-    limits: Limits,
-}
-
-impl ReconstructionEntry {
-    fn new(runtime: &Runtime, graph: &Arc<VerifiedExecutable<'static>>, bytes: &[u8]) -> Self {
-        Self {
-            registry: Arc::downgrade(&runtime.registry),
-            graph: Arc::downgrade(graph),
-            envelope: htlk_executable::digest::hash_bytes(bytes),
-            limits: runtime.config.limits.clone(),
-        }
-    }
-}
-
-impl Reconstruction {
-    fn remember(&self, entry: ReconstructionEntry) {
-        if let Ok(mut slot) = self.0.lock() {
-            *slot = Some(entry);
-        }
-    }
-
-    fn matching(
-        &self,
-        runtime: &Runtime,
-        fingerprint: Digest,
-        bytes: &[u8],
-    ) -> Option<Arc<VerifiedExecutable<'static>>> {
-        let (graph, envelope) = {
-            let guard = self.0.lock().ok()?;
-            let entry = guard.as_ref()?;
-            if !std::ptr::eq(entry.registry.as_ptr(), Arc::as_ptr(&runtime.registry))
-                || entry.limits.max_depth != runtime.config.limits.max_depth
-                || entry.limits.max_document_bytes != runtime.config.limits.max_document_bytes
-            {
-                return None;
-            }
-            (entry.graph.upgrade()?, entry.envelope)
-        };
-        (graph.fingerprint() == fingerprint
-            && htlk_executable::digest::hash_bytes(bytes) == envelope)
-            .then_some(graph)
     }
 }

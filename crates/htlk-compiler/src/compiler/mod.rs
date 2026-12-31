@@ -5,7 +5,7 @@ use crate::executable::{cbor::Limits, digest::Digest};
 use crate::{Diagnostic, SourceMapEntry};
 use crate::{
     MCPCatalogInputs,
-    analyzer::{AnalysisSession, NativeSchemaOptions},
+    analyzer::{NativeSchemaOptions, analyze_document},
     diagnostic::{Result, analysis, fail},
     executable::*,
 };
@@ -284,43 +284,23 @@ impl Compiler {
         document
             .to_value(l)
             .map_err(crate::diagnostic::serialization)?;
-        self.admit(document.fields(), catalogs)?;
-        self.compile_admitted(document, None)
+        let f = document.fields();
+        self.admit(f, catalogs)?;
+        self.compile_admitted(document)
     }
 
-    // Only for Session::document, which just constructed and bounded the
-    // canonical representation under this compiler's own limits. External
-    // documents always enter through compile_document above.
-    pub(crate) fn compile_lowered(
-        &self,
-        document: CanonicalDocument,
-        catalogs: &MCPCatalogInputs,
-        session: &mut AnalysisSession,
-    ) -> Result<CompilationSuccess> {
-        catalogs.check_limits(&self.config.limits)?;
-        self.admit(document.fields(), catalogs)?;
-        self.compile_admitted(document, Some(session))
-    }
-
-    fn compile_admitted(
-        &self,
-        document: CanonicalDocument,
-        session: Option<&mut AnalysisSession>,
-    ) -> Result<CompilationSuccess> {
+    fn compile_admitted(&self, document: CanonicalDocument) -> Result<CompilationSuccess> {
         let l = &self.config.limits;
         // Analysis consumes its input. Retain the bounded representation for
         // structured error conversion; it never becomes a second authority.
-        let (analyzed, envelope) = match session {
-            Some(session) => session.analyze_with_envelope(document.clone()),
-            None => AnalysisSession::new(self.config.schema_options, l)
-                .analyze_with_envelope(document.clone()),
-        }
-        .map_err(|e| match e.diagnostic(&document, l) {
-            Ok(d) => crate::CompilationFailure {
-                diagnostics: vec![analysis(d)],
+        let analyzed = analyze_document(document.clone(), self.config.schema_options, l).map_err(
+            |e| match e.diagnostic(&document, l) {
+                Ok(d) => crate::CompilationFailure {
+                    diagnostics: vec![analysis(d)],
+                },
+                Err(cause) => fail("C_SERIALIZATION", cause),
             },
-            Err(cause) => fail("C_SERIALIZATION", cause),
-        })?;
+        )?;
         let mut diagnostics = analyzed
             .diagnostics()
             .iter()
@@ -332,6 +312,10 @@ impl Compiler {
         {
             return Err(fail("C_SOURCE_LIMIT", "diagnostic report limit exceeded"));
         }
+        let envelope = analyzed
+            .document()
+            .envelope(l)
+            .map_err(crate::diagnostic::serialization)?;
         let executable_bytes = envelope
             .encode(l)
             .map_err(crate::diagnostic::serialization)?;

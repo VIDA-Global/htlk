@@ -129,14 +129,14 @@ async fn check_records(
     assert_eq!(rest[0].record.key.id, "b");
     for row in [rest.first().unwrap(), &first_page[0]] {
         let exact = store
-            .inspection_record_with_cursor(frozen, &row.record.key)
+            .inspection_record(frozen, &row.record.key)
             .await
             .unwrap();
-        assert_eq!(&exact, row);
+        assert_eq!(exact, row.record);
     }
     assert_eq!(
         store
-            .inspection_record_with_cursor(frozen, &write("c", None, 0).key)
+            .inspection_record(frozen, &write("c", None, 0).key)
             .await,
         Err(StoreError::Missing)
     );

@@ -298,24 +298,6 @@ impl Store {
         snapshot: &InspectionSnapshot,
         key: &RecordKey,
     ) -> Result<StoredRecord, StoreError> {
-        Ok(self
-            .inspection_record_with_cursor(snapshot, key)
-            .await?
-            .record)
-    }
-
-    /// Selects one historical record with the ordinal used by
-    /// [`Self::inspection_record_page`]. This lets a reader process a known key
-    /// ahead of a scan without changing that scan's continuation position.
-    /// No artifact value is read.
-    ///
-    /// # Errors
-    /// Returns missing historical record, invalid pin/key, corruption or database failure.
-    pub async fn inspection_record_with_cursor(
-        &self,
-        snapshot: &InspectionSnapshot,
-        key: &RecordKey,
-    ) -> Result<HistoricalRecord, StoreError> {
         self.check_text(&key.id)?;
         let (snapshot, key, limits) = (snapshot.clone(), key.clone(), self.config.limits.clone());
         #[cfg(feature = "postgres")]
@@ -331,9 +313,7 @@ impl Store {
                         snapshot.header.run_id.as_str(),
                         &key,
                     )?;
-                    let record =
-                        decode_historical_record(key, number, revision, closed, &raw, &limits)?;
-                    Ok(HistoricalRecord { cursor: number, record })
+                    decode_historical_record(key, number, revision, closed, &raw, &limits)
                 })
                 .await
                 .map_err(StoreError::from_worker);
@@ -346,7 +326,7 @@ impl Store {
         snapshot: InspectionSnapshot,
         key: RecordKey,
         limits: Limits,
-    ) -> Result<HistoricalRecord, StoreError> {
+    ) -> Result<StoredRecord, StoreError> {
         self.connection.read(move |db| {
             checked_position(db,Some(&snapshot.position))?;
             // Resolve the ordinal and its exact historical revision together.
@@ -355,8 +335,7 @@ impl Store {
                 "SELECT k.record_number,v.revision,v.final,p.payload FROM inspection_record_keys k JOIN inspection_changes v USING(record_number) LEFT JOIN checkpoint_payloads p USING(payload_digest) WHERE k.run_id=?1 AND k.family=?2 AND k.record_id=?3 AND v.position<=?4 ORDER BY v.position DESC LIMIT 1",
                 params![snapshot.header.run_id.as_str(),key.family.as_str(),key.id,snapshot.position.position],
                 |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get::<_,Vec<u8>>(3)?)))?;
-            let record = decode_historical_record(key,number,revision,closed,&raw,&limits)?;
-            Ok(HistoricalRecord { cursor: number, record })
+            decode_historical_record(key,number,revision,closed,&raw,&limits)
         }).await.map_err(StoreError::from_worker)
     }
 

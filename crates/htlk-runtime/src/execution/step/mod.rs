@@ -168,7 +168,6 @@ struct PureDraft {
     max_bytes: usize,
     guard_bytes: usize,
     scope_deadline: Option<i64>,
-    needs_visibility: bool,
     steps: Vec<Transition>,
     blobs: Vec<PreparedArtifact>,
     bytes: usize,
@@ -321,24 +320,11 @@ async fn commit_one(
     let retained = working::install(|_| scheduling_writes(&transition));
     let sequence = working::with(|set| set.sequence).filter(|sequence| *sequence > 0);
     let hint = super::control::earliest(&transition.writes);
-    let wake = runtime.boundaries.as_ref().and_then(|tx| {
-        use super::ExecutionBoundary::{InputWait, Terminal};
-        if transition.next_status.is_some_and(|s| s.is_terminal()) {
-            Some((tx, Terminal(lease.run_id().clone())))
-        } else if transition.context.command_id.starts_with("wait-open:") {
-            Some((tx, InputWait(lease.run_id().clone())))
-        } else {
-            None
-        }
-    });
     processing::check()?;
     let receipt = runtime
         .store
         .commit_execution(lease, transition, sequence, blobs, processing::deadline())
         .await?;
-    if let Some((tx, boundary)) = wake {
-        let _ = tx.try_send(boundary);
-    }
     if let Some(retained) = retained {
         working::install(|set| {
             set.committed(receipt.sequence, retained, &runtime.config.limits);

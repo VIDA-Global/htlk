@@ -4,9 +4,9 @@ use crate::execution::processing::{ProcessingBudget, ProcessingGrant};
 use crate::mcp::{McpCancellation, McpFuture};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-struct UncertainRotation(AtomicUsize);
+struct UncertainSettlement(AtomicUsize);
 
-impl ProcessingBudget for UncertainRotation {
+impl ProcessingBudget for UncertainSettlement {
     fn reserve<'a>(&'a self, _: &'a RunLease) -> McpFuture<'a, Option<ProcessingGrant>> {
         assert_eq!(self.0.fetch_add(1, Ordering::SeqCst), 0);
         Box::pin(async {
@@ -17,21 +17,15 @@ impl ProcessingBudget for UncertainRotation {
         })
     }
 
-    fn settle<'a>(&'a self, _: &'a RunLease, _: ProcessingGrant, _: Duration) -> McpFuture<'a, ()> {
-        panic!("host already owns the settlement")
-    }
-
-    fn settle_and_reserve<'a>(
+    fn settle<'a>(
         &'a self,
         _: &'a RunLease,
         grant: ProcessingGrant,
         _: Duration,
-    ) -> Option<McpFuture<'a, Option<ProcessingGrant>>> {
+    ) -> McpFuture<'a, ()> {
         assert_eq!(grant.id, 1);
         assert_eq!(self.0.fetch_add(1, Ordering::SeqCst), 1);
-        Some(Box::pin(async {
-            Err(RuntimeFailure::new(FailureCode::Policy))
-        }))
+        Box::pin(async { Err(RuntimeFailure::new(FailureCode::Policy)) })
     }
 }
 
@@ -646,10 +640,10 @@ async fn incomplete_or_unaffordable_response_tails_cannot_publish_partial_releas
 }
 
 #[actix::test]
-async fn uncertain_rotation_never_settles_twice_or_replays_the_committed_batch() {
+async fn uncertain_settlement_never_retries_or_replays_the_committed_batch() {
     let (runtime, _, lease) = start_scope(dependent_chain(), 65536).await;
     tick(runtime.clone(), lease.clone(), 1).await.unwrap();
-    let meter = Arc::new(UncertainRotation(AtomicUsize::new(0)));
+    let meter = Arc::new(UncertainSettlement(AtomicUsize::new(0)));
     let runtime = Arc::new(
         Arc::into_inner(runtime)
             .unwrap()
@@ -680,88 +674,6 @@ async fn uncertain_rotation_never_settles_twice_or_replays_the_committed_batch()
             .sequence,
         before + 8
     );
-}
-
-struct Rotation {
-    settled: std::sync::Mutex<Vec<i64>>,
-    stop: Arc<McpCancellation>,
-    cancel_on_rotation: bool,
-}
-
-impl ProcessingBudget for Rotation {
-    fn reserve<'a>(&'a self, _: &'a RunLease) -> McpFuture<'a, Option<ProcessingGrant>> {
-        Box::pin(async {
-            Ok(Some(ProcessingGrant {
-                id: 1,
-                allowance: Duration::from_secs(10),
-            }))
-        })
-    }
-
-    fn settle<'a>(
-        &'a self,
-        _: &'a RunLease,
-        grant: ProcessingGrant,
-        elapsed: Duration,
-    ) -> McpFuture<'a, ()> {
-        if self.cancel_on_rotation {
-            assert_eq!(elapsed, Duration::ZERO);
-        }
-        self.settled.lock().unwrap().push(grant.id);
-        Box::pin(async { Ok(()) })
-    }
-
-    fn settle_and_reserve<'a>(
-        &'a self,
-        _: &'a RunLease,
-        grant: ProcessingGrant,
-        _: Duration,
-    ) -> Option<McpFuture<'a, Option<ProcessingGrant>>> {
-        self.settled.lock().unwrap().push(grant.id);
-        if self.cancel_on_rotation {
-            self.stop.cancel();
-        }
-        Some(Box::pin(async move {
-            Ok(Some(ProcessingGrant {
-                id: grant.id + 1,
-                ..grant
-            }))
-        }))
-    }
-}
-
-#[actix::test]
-async fn grant_rotation_yields_at_the_burst_limit_and_settles_unused_successors() {
-    for (slice, cancel, grants, decisions) in [
-        (Duration::from_secs(10), false, 4, 8),
-        (Duration::from_secs(10), true, 2, 2),
-        (Duration::ZERO, false, 1, 1),
-    ] {
-        let (mut runtime, _, lease) = start_scope(dependent_chain(), 65536).await;
-        tick(runtime.clone(), lease.clone(), 1).await.unwrap();
-        Arc::get_mut(&mut runtime).unwrap().tuning.batch_slice = slice;
-        let meter = Arc::new(Rotation {
-            settled: Default::default(),
-            stop: Arc::new(McpCancellation::new()),
-            cancel_on_rotation: cancel,
-        });
-        let runtime = Arc::new(
-            Arc::into_inner(runtime)
-                .unwrap()
-                .with_processing_budget(meter.clone()),
-        );
-        let header = || runtime.store.run_header(lease.run_id());
-        let start = header().await.unwrap().sequence;
-        processing::drive(runtime.clone(), lease.clone(), false, 2, meter.stop.clone())
-            .await
-            .unwrap();
-        assert_eq!(
-            *meter.settled.lock().unwrap(),
-            (1..=grants).collect::<Vec<_>>()
-        );
-        assert_eq!(header().await.unwrap().sequence, start + decisions);
-        assert_replay(&runtime, &lease).await;
-    }
 }
 
 #[actix::test]
