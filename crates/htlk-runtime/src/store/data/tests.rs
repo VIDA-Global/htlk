@@ -5,14 +5,36 @@ mod owner;
 #[cfg(feature = "postgres")]
 #[tokio::test]
 async fn postgres_management_reopens_without_accepting_execution_clients() {
-    let mut settings = PostgresConfig::new(std::env::var("HTLK_TEST_POSTGRES_URL").unwrap());
+    let mut settings = PostgresConfig::new(std::env::var("HTLK_TEST_POSTGRES_URL").unwrap())
+        .with_max_mcp_ancestry(7);
     settings.schema = format!("htlk_data_{}", std::process::id());
-    let data = DataStore::initialize_postgres(settings.clone(), Default::default())
+    let config = StoreConfig {
+        busy_timeout: Duration::from_secs(65),
+        ..Default::default()
+    };
+    let options = StoreOptions {
+        max_busy_timeout: config.busy_timeout,
+        queue_capacity: 3,
+        ..Default::default()
+    };
+    let data = DataStore::initialize_postgres_with_options(
+        settings.clone(),
+        config.clone(),
+        options.clone(),
+    )
+    .await
+    .unwrap();
+    let reader = DataStore::open_postgres_with_options(settings.clone(), config, options)
         .await
         .unwrap();
-    let reader = DataStore::open_postgres(settings.clone(), Default::default())
+    assert_eq!(reader.options().queue_capacity, 3);
+    let ancestry = reader
+        .registry
+        .connection
+        .call(|db| Ok::<_, StoreError>(db.max_mcp_ancestry()))
         .await
         .unwrap();
+    assert_eq!(ancestry, 7);
     assert_eq!(data.namespace(), reader.namespace());
     assert!(matches!(
         PostgresStore::initialize(settings, Default::default()).await,
@@ -22,6 +44,93 @@ async fn postgres_management_reopens_without_accepting_execution_clients() {
     data.close().await.unwrap();
     reader.registry.graph_bytes(graph).await.unwrap();
     reader.close().await.unwrap();
+}
+
+async fn cached(store: &Store) -> bool {
+    store
+        .connection
+        .call(|db| {
+            #[cfg(not(feature = "postgres"))]
+            let db::Connection::Sqlite(sqlite) = db;
+            #[cfg(feature = "postgres")]
+            let db::Connection::Sqlite(sqlite) = db else {
+                unreachable!()
+            };
+            let query = "SELECT 987";
+            sqlite
+                .prepare_cached(query)
+                .unwrap()
+                .query_row([], |_| Ok(()))
+                .unwrap();
+            let count = sqlite
+                .prepare_cached(query)
+                .unwrap()
+                .get_status(::rusqlite::StatementStatus::Run);
+            Ok::<_, StoreError>(count > 0)
+        })
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn split_connection_budgets_are_independent_and_checked_before_creation() {
+    let path = std::env::temp_dir().join(format!("htlk-options-{}.sqlite", std::process::id()));
+    let config = StoreConfig {
+        max_page_size: 8000,
+        busy_timeout: Duration::from_secs(61),
+        ..Default::default()
+    };
+    let options = StoreOptions {
+        max_busy_timeout: config.busy_timeout,
+        queue_capacity: 7,
+        ..Default::default()
+    };
+    let management = path.with_extension("data");
+    let data = DataStore::open_sqlite_with_options(&management, config.clone(), options.clone())
+        .await
+        .unwrap();
+    assert!(data.summaries(None, 8000).await.unwrap().is_empty());
+    let small = StoreOptions {
+        page_ceiling: 2,
+        queue_capacity: 1,
+        ..options.clone()
+    };
+    assert!(matches!(
+        ExecutionStore::initialize_with_options(&path, config.clone(), &data, small.clone()).await,
+        Err(StoreError::Invalid)
+    ));
+    assert!(!path.exists());
+    let local = ExecutionStore::initialize_with_options(
+        &path,
+        StoreConfig {
+            max_page_size: 2,
+            ..config.clone()
+        },
+        &data,
+        SqliteOptions {
+            store: small,
+            statement_cache_capacity: 0,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(local.pending_outbox(3).await, Err(StoreError::Invalid));
+    assert!(!cached(&local).await);
+    assert_eq!(local.options().queue_capacity, 1);
+    assert_eq!(data.options().queue_capacity, 7);
+    let owner = local.owner().to_owned();
+    local.close().await.unwrap();
+    data.close().await.unwrap();
+    let reopened = ExecutionStore::open_with_options(&path, config, options)
+        .await
+        .unwrap();
+    assert_eq!(reopened.owner(), owner);
+    assert!(cached(&reopened).await);
+    assert!(reopened.pending_outbox(8000).await.unwrap().is_empty());
+    reopened.close().await.unwrap();
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_file(management).unwrap();
 }
 
 async fn registration(data: &DataStore, reader: &DataStore) -> Digest {

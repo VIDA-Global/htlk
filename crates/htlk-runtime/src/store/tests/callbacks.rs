@@ -127,11 +127,23 @@ impl Run {
         scope: ScopeInstanceId,
         change: impl FnOnce(&mut Vec<RecordWrite>),
     ) -> Self {
-        let db = SqliteStore::in_memory(StoreConfig {
-            limits: limits.clone(),
-            max_page_size: 1,
-            ..Default::default()
-        })
+        Self::configured(limits, scope, Default::default(), change).await
+    }
+
+    async fn configured(
+        limits: Limits,
+        scope: ScopeInstanceId,
+        options: SqliteOptions,
+        change: impl FnOnce(&mut Vec<RecordWrite>),
+    ) -> Self {
+        let db = SqliteStore::in_memory_with_sqlite_options(
+            StoreConfig {
+                limits: limits.clone(),
+                max_page_size: 1,
+                ..Default::default()
+            },
+            options,
+        )
         .await
         .unwrap();
         let seed = seed("callbacks");
@@ -190,6 +202,32 @@ impl Run {
             )
             .await
     }
+}
+
+#[actix::test]
+async fn callback_ancestry_must_fit_before_publication_or_charging() {
+    let run = |max_mcp_ancestry| {
+        Run::configured(
+            Limits::default(),
+            seed("callbacks").root_scope,
+            SqliteOptions {
+                max_mcp_ancestry,
+                ..Default::default()
+            },
+            |_| {},
+        )
+    };
+    let limited = run(0).await;
+    let before = limited.db.inspection_position().await.unwrap();
+    assert_eq!(limited.sample().await.unwrap_err(), StoreError::Budget);
+    assert_eq!(limited.db.inspection_position().await.unwrap(), before);
+    let exact = run(1).await;
+    let id = exact.sample().await.unwrap().id;
+    exact
+        .db
+        .begin_mcp_work(&exact.owner, id, 5, 8, 8)
+        .await
+        .unwrap();
 }
 
 #[actix::test]

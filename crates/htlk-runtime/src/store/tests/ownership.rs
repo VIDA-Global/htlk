@@ -137,7 +137,7 @@ async fn opening_a_store_enforces_page_and_busy_limits_at_the_inclusive_boundary
             ..maximum.clone()
         },
         StoreConfig {
-            max_page_size: 4097,
+            max_page_size: 65_536,
             ..maximum.clone()
         },
         StoreConfig {

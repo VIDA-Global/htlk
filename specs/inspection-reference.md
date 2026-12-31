@@ -133,7 +133,7 @@ link. A recognized relation can have no applicable or visible targets.
 
 Page size counts candidates **before** filtering. It defaults to one and must
 be positive, at most the smaller of the store maximum and inspection ceiling
-(default 256). For ordinary pages pass `next` as `cursor` with identical
+(default 4096). For ordinary pages pass `next` as `cursor` with identical
 selectors and pin until `next` is absent. A run listing cursor carries the pin.
 An empty page can still advance.
 
@@ -160,7 +160,7 @@ Denied candidates are omitted. Traversal checks both endpoints.
   it returns the verified stored bytes without re-encoding.
 
 `max_bytes` bounds encoded content, including wrappers. It must be positive
-and fit the configured inspection content ceiling (default 1 MiB) and codec
+and fit the configured inspection content ceiling (default 64 MiB) and codec
 limits. Only `available` includes `data` and `protection`. `expired`,
 `not_retained` and `too_large` omit both. Pins do not retain blobs.
 

@@ -243,7 +243,7 @@ async fn workflow_artifact_content_requires_current_grant_and_accumulates_source
         r.query(Q::ReadOriginalArtifact, &args).await.unwrap_err(),
         FailureCode::Policy
     );
-    for n in [-1, 0, 1_048_577] {
+    for n in [-1, 0, 64 * 1024 * 1024 + 1] {
         args[2].1 = Value::Integer(n);
         assert_eq!(
             r.query(Q::ReadOriginalArtifact, &args).await.unwrap_err(),
@@ -382,7 +382,7 @@ async fn workflow_rejects_extra_authority_fields_bad_bounds_and_false_identities
             FailureCode::Input
         );
     }
-    for n in [0, 257, i64::MAX] {
+    for n in [0, 4097, i64::MAX] {
         assert_eq!(
             r.query(Q::ListRuns, &[("page_size", Value::Integer(n))])
                 .await

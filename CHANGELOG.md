@@ -8,6 +8,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Split execution and management stores accept independent `StoreOptions`
+  on initialization and reopen. `SqliteOptions` controls prepared statement reuse.
+  Both execution backends support an explicit MCP callback ancestry budget.
 - `DataStore` opens a dedicated SQLite or PostgreSQL management database, separate from
   execution journals, artifacts and ownership.
 - `ExecutionStore` binds one SQLite database to a runtime and its management
@@ -19,6 +22,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Changed
 
+- Store queues and read pages default to 4096 entries, with up to 64 MiB of
+  inspection content within codec limits. Recompile for the new native identity.
 - Opt-in pure batches can now consume dependent results in a bounded
   private working set before atomic publication.
 - Pure scope setup and completion may share a publication with local

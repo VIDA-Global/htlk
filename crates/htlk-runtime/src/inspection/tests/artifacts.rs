@@ -53,10 +53,22 @@ async fn wait_request_links_require_target_visibility_but_never_read_artifact_co
     assert!(follow().await.unwrap().items.is_empty());
 }
 
+async fn store_with_tight_content_limit() -> Store {
+    Store::in_memory_with_options(
+        StoreConfig::default(),
+        crate::store::StoreOptions {
+            inspection_content_bytes: 1_048_576,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap()
+}
+
 #[test]
 fn selected_artifact_bytes_are_separate_and_current_expiry_survives_an_old_pin() {
     actix::System::new().block_on(async {
-        let store = Store::in_memory(StoreConfig::default()).await.unwrap();
+        let store = store_with_tight_content_limit().await;
         let admitted = graph(&store, "artifact.test").await;
         let run = run(&store, &admitted, "artifact-run").await;
         let l = Limits::default();

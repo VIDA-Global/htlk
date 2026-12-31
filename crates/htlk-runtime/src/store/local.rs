@@ -25,9 +25,22 @@ impl ExecutionStore {
         config: StoreConfig,
         data: &DataStore,
     ) -> Result<Self, StoreError> {
-        let options = StoreOptions::default();
-        validate_config(&config, &options)?;
-        let worker = Connection::open(path, options.queue_capacity).await?;
+        Self::initialize_with_options(path, config, data, SqliteOptions::default()).await
+    }
+
+    /// Provisions or verifies a bound execution file with explicit connection budgets.
+    ///
+    /// # Errors
+    /// Rejects foreign files, mismatched namespaces and invalid budgets.
+    pub async fn initialize_with_options(
+        path: impl AsRef<Path>,
+        config: StoreConfig,
+        data: &DataStore,
+        options: impl Into<SqliteOptions>,
+    ) -> Result<Self, StoreError> {
+        let options = options.into();
+        validate_config(&config, &options.store)?;
+        let worker = Connection::open(path, options.store.queue_capacity).await?;
         Self::bind(worker, config, options, Some(data.namespace().to_owned())).await
     }
 
@@ -39,10 +52,23 @@ impl ExecutionStore {
     /// Rejects missing, incompatible or unbound files and invalid budgets.
     #[cfg(feature = "sqlite")]
     pub async fn open(path: impl AsRef<Path>, config: StoreConfig) -> Result<Self, StoreError> {
-        let options = StoreOptions::default();
-        validate_config(&config, &options)?;
+        Self::open_with_options(path, config, SqliteOptions::default()).await
+    }
+
+    /// Reopens an existing file offline with explicit connection budgets.
+    ///
+    /// # Errors
+    /// Rejects missing, incompatible or unbound files and invalid budgets.
+    #[cfg(feature = "sqlite")]
+    pub async fn open_with_options(
+        path: impl AsRef<Path>,
+        config: StoreConfig,
+        options: impl Into<SqliteOptions>,
+    ) -> Result<Self, StoreError> {
+        let options = options.into();
+        validate_config(&config, &options.store)?;
         let path = path.as_ref().to_owned();
-        let worker = Connection::start(options.queue_capacity, move || {
+        let worker = Connection::start(options.store.queue_capacity, move || {
             db::Connection::existing(&path)
         })
         .await?;
@@ -52,24 +78,20 @@ impl ExecutionStore {
     async fn bind(
         worker: Connection,
         config: StoreConfig,
-        options: StoreOptions,
+        options: SqliteOptions,
         expected: Option<String>,
     ) -> Result<Self, StoreError> {
-        let busy = config.busy_timeout;
-        let maximum = config.limits.max_document_bytes;
+        let setup = schema::sqlite_setup(&config, &options);
         let binding = worker
             .call(move |db| {
-                db.set_max_field_bytes(maximum);
-                db.busy_timeout(busy)?;
-                db.pragma_update(None, "foreign_keys", true)?;
-                db.pragma_update(None, "synchronous", "FULL")?;
+                setup(db)?;
                 let binding = identity(db, expected.as_deref())?;
                 schema::wal(db)?;
                 Ok::<_, StoreError>(binding)
             })
             .await
             .map_err(StoreError::from_worker)?;
-        let mut store = Store::from_connection(worker, config, options);
+        let mut store = Store::from_connection(worker, config, options.store);
         store.binding = Some(binding);
         Ok(Self(store))
     }

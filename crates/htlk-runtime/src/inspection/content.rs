@@ -35,7 +35,7 @@ pub enum OriginalArtifactResult {
 
 impl Inspector {
     /// Explicitly replace the store inspection ceiling for original bytes only.
-    /// This trusted host choice can raise the default 1 MiB up to the codec limit.
+    /// This trusted host choice can replace the default 64 MiB up to the codec limit.
     /// It grants no discovery or content authority and changes no stored state.
     ///
     /// # Errors

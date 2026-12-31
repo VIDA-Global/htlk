@@ -70,7 +70,7 @@ own later commits indefinitely.
 At a fixed upper bound, stop when `next` equals the `after` token you supplied.
 
 The default request examines one candidate. The configured store caps pages
-(default inspection ceiling 256), content (default 1 MiB) and codec size.
+(default inspection ceiling 4096), content (default 64 MiB) and codec size.
 Reference and cursor tokens are bounded to 16 KiB or the smaller codec limit.
 Each node performs a single selection or page under normal execution limits
 and the current processing grant.
