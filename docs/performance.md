@@ -119,6 +119,58 @@ include lock waits during timed statements but do not capture all client/server
 round trips. For runtime CPU attribution, attach a sampling profiler to the release
 driver during a long trial and inspect the database process separately.
 
+## Runtime-local SQLite qualification
+
+The [split deployment](runtime-guide.md#separate-execution-from-registration)
+uses one SQLite execution file per runtime. The database named in each split
+column holds management data only. The combined columns use a single SQLite
+file for both roles. Compare the split columns to the **current combined**
+column to see the cost of separation; comparing to the baseline also includes
+batching changes and prepared statement reuse.
+
+On an Apple M4 Max (14 CPUs, macOS 26.6.2 arm64, Rust 1.98.0), the clean
+release builds were `7bef0bc` (baseline) and `6fb58e9` (current). PostgreSQL
+18.7 ran in Docker over loopback with fsync and synchronous commit enabled.
+SQLite used WAL and FULL synchronization. Reproduce with the ten cases
+[above](#reproduce-a-campaign), changing `--backend` and `--output` for
+each column. Each trial used eight warmups, 32 measured starts, an eight-step
+pure batch limit and no administrative reporter. Each cell gives **runs/s
+and p95 milliseconds**, medians of three separate trials. The final column
+counts local journal publications per run, baseline → current, excluding
+management writes.
+
+| Workload | Baseline | Current combined | Split SQLite | Split PostgreSQL | Publications |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `serial` | 83.75 / 12.84 | 83.55 / 12.93 | 84.20 / 12.74 | 85.30 / 12.67 | 6 → 4 |
+| `parallel` | 318.77 / 56.19 | 572.11 / 33.82 | 405.47 / 44.48 | 475.52 / 44.33 | 6 → 4 |
+| `mixed_reads` | 317.48 / 56.30 | 463.54 / 34.60 | 476.55 / 44.50 | 412.05 / 54.69 | 6 → 4 |
+| `chain_8` | 92.38 / 178.62 | 178.40 / 90.16 | 157.30 / 111.80 | 178.20 / 111.17 | 13 → 7 |
+| `guards_8` | 67.71 / 246.70 | 114.64 / 144.01 | 108.96 / 147.53 | 102.39 / 168.31 | 13 → 12 |
+| `wide_8` | 67.96 / 245.34 | 124.36 / 134.37 | 130.83 / 133.06 | 109.76 / 157.36 | 14 → 8 |
+| `artifact_16k` | 279.88 / 57.91 | 474.41 / 34.19 | 461.53 / 35.45 | 408.51 / 55.49 | 6 → 4 |
+| `wait` | 167.75 / 103.79 | 188.62 / 86.67 | 196.29 / 81.94 | 167.85 / 112.25 | 12.5 → 13 |
+| `loop_3` | 49.32 / 367.78 | 77.56 / 212.45 | 77.93 / 211.30 | 70.21 / 244.08 | 30 → 24 |
+| `http_0ms` | 114.36 / 43.41 | 118.14 / 34.51 | 128.76 / 34.71 | 119.07 / 34.93 | 14 → 12 |
+
+Across 120 trials (3,840 measured starts), an independent pass over the raw
+CSV recomputed throughput from the last observation, p95 from the 31st sorted
+planned-to-observed latency, and publication counts from the difference
+between inspection positions. The early pin stayed fixed. The short graph
+still ended at journal sequence 10 and the chain at 38. Each HTTP trial
+recorded 40 calls including warmup. Each split trial added exactly 32 timed
+management writes for start assignments. Publication counts are not counts
+of all transactions or disk flushes.
+
+Relative to baseline, split parallel throughput rose 27% and 49% respectively,
+with p95 down about 21% for both. Chain throughput rose 70% and 93%.
+The short, chain and wide workloads reduced local publications by at least
+30%; guards did not. Serial throughput changed little, and PostgreSQL-managed
+wait p95 rose 8%. The current combined store was faster than either split
+configuration on short parallel runs. These are short local trials: split
+parallel throughput ranged from 398–479 runs/s with SQLite management and
+412–482 with PostgreSQL. The ranges overlap; these results do not establish
+a backend ranking or sustained capacity.
+
 ## PostgreSQL horizontal capacity
 
 Use [the capacity runner](../tools/postgres_capacity.py) on a dedicated,
