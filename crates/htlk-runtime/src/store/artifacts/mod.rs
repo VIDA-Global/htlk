@@ -3,7 +3,11 @@ use super::*;
 use crate::artifact::{ArtifactError, ArtifactMetadata, ArtifactProducer, PreparedArtifact};
 use crate::identity::ArtifactId;
 
+#[cfg(feature = "postgres")]
+mod ordered;
 mod publication;
+#[cfg(feature = "postgres")]
+pub(super) use ordered::OutputGroup;
 mod recovery;
 pub(super) use publication::{check_artifact_write, check_output_publication};
 

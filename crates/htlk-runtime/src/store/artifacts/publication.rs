@@ -140,7 +140,7 @@ fn load_invocation(
     Ok(invocation)
 }
 
-fn verify_output(
+pub(super) fn verify_output(
     invocation: &cbor::Map,
     port: &str,
     metadata: &ArtifactMetadata,
@@ -271,7 +271,7 @@ fn published_outputs(
     Ok(())
 }
 
-fn publication_id(entry: &Value) -> Result<Option<&str>, StoreError> {
+pub(super) fn publication_id(entry: &Value) -> Result<Option<&str>, StoreError> {
     let Value::Map(entry) = entry else {
         return Err(StoreError::Corrupt);
     };

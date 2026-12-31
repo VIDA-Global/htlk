@@ -8,6 +8,7 @@ pub(super) async fn operate(
     scope: &ScopeState,
     node: &Node,
     record: &StoredRecord,
+    response_sequence: Option<i64>,
 ) -> Result<bool, RuntimeError> {
     let result = match &node.fields().operation {
         Operation::Eval(_) => return evaluate(runtime, lease, scope, node, record).await,
@@ -18,7 +19,9 @@ pub(super) async fn operate(
             return composite::operate(runtime, lease, scope, node, record).await;
         },
         Operation::Wait { .. } => waits::operate(runtime, lease, scope, node, record).await,
-        Operation::Mcp { .. } => mcp::operate(runtime, lease, scope, node, record).await,
+        Operation::Mcp { .. } => {
+            mcp::operate(runtime, lease, scope, node, record, response_sequence).await
+        },
     };
     settle(runtime, lease, record, result).await
 }

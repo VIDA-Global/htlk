@@ -317,3 +317,58 @@ async fn input_metadata_is_final_and_bound_to_the_exact_run_and_storage_identity
         Err(StoreError::Terminal)
     );
 }
+
+#[cfg(feature = "postgres")]
+#[actix::test]
+async fn ordered_group_checks_parent_at_each_prefix_and_rolls_back_on_miss() {
+    let mut config = PostgresConfig::new(std::env::var("HTLK_TEST_POSTGRES_URL").unwrap());
+    config.schema = format!("htlk_group_{}", std::process::id());
+    let pg = PostgresStore::initialize(config, Default::default())
+        .await
+        .unwrap();
+    let (store, [input], lease) = setup_on(pg.into()).await;
+    store.stage_artifact(&input).await.unwrap();
+    store
+        .commit(&lease, transition("input", vec![write(&input)]))
+        .await
+        .unwrap();
+    let first = invocation(&lease, "first");
+    let one = node_output(&input, first, "value");
+    let second = invocation(&lease, "second");
+    let two = node_output(&one, second, "value");
+    let steps = vec![
+        transition(
+            "first",
+            vec![node(first, success_payload(&one)), write(&one)],
+        ),
+        transition(
+            "second",
+            vec![node(second, success_payload(&two)), write(&two)],
+        ),
+    ];
+    let mut group = OutputGroup::default();
+    for step in &steps {
+        group.add(&step.writes, &Limits::default()).unwrap();
+    }
+    assert_eq!(group.outputs.len(), 2);
+    assert_eq!(group.parents.len(), 1);
+    let header = store.run_header(lease.run_id()).await.unwrap();
+    let batch = |steps| PureBatch {
+        sequence: header.sequence,
+        observed: 1,
+        deadline: 80,
+        steps,
+        blobs: vec![
+            node_output(&input, first, "value"),
+            node_output(&one, second, "value"),
+        ],
+    };
+    let reversed = steps.iter().rev().cloned().collect();
+    assert_eq!(
+        store.commit_pure_batch(&lease, batch(reversed)).await,
+        Err(StoreError::Missing)
+    );
+    assert_eq!(store.run_header(lease.run_id()).await.unwrap(), header);
+    store.commit_pure_batch(&lease, batch(steps)).await.unwrap();
+    store.verify_artifacts(&lease, vec![], 1).await.unwrap();
+}

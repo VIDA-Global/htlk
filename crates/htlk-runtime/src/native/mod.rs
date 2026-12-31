@@ -80,6 +80,7 @@ const CORE: &[&[u8]] = &[
     include_bytes!("../artifact/mod.rs"),
     include_bytes!("../store/artifacts/mod.rs"),
     include_bytes!("../store/artifacts/publication.rs"),
+    include_bytes!("../store/artifacts/ordered.rs"),
     include_bytes!("../store/artifacts/recovery.rs"),
     include_bytes!("../store/artifacts/tests.rs"),
     include_bytes!("../store_artifacts.sql"),

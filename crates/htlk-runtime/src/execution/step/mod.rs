@@ -12,6 +12,7 @@ pub(super) use diagnostics::{
     DiagnosticSite, binding_writes, condition_error, contract_diagnostic, validation_diagnostics,
 };
 mod batch;
+pub(super) use batch::fold_response;
 mod schedule;
 pub(super) use schedule::tick;
 #[cfg(all(test, feature = "sqlite"))]
@@ -165,6 +166,7 @@ struct PureDraft {
     checks: LocalChecks,
     max_bytes: usize,
     scope_deadline: Option<i64>,
+    needs_visibility: bool,
     steps: Vec<Transition>,
     blobs: Vec<PreparedArtifact>,
     bytes: usize,

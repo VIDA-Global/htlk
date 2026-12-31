@@ -630,7 +630,12 @@ the exact run, owner and fence before each worker recovery or execution step.
 This includes parked wakes for replies, approvals and extensions. Read-only
 receipt reconciliation and cancellation-only control MUST NOT reserve or
 settle execution grants. A local execution step MAY group up to the configured
-one to 64 pure decisions within a single physical commit. With a complete
+one to 64 pure decisions within a single physical commit. A host MAY opt
+into splitting that same allowance across up to four commits to expose
+child activation. After each commit the worker MUST check the new run
+sequence and coordinator time. A changed sequence, incomplete working set or
+cancellation MUST end continuation. Committed prefixes survive later failure.
+The decision count and grant deadline MUST NOT restart between commits. With a complete
 sequence-matched working set, the scheduler MAY continue in canonical order
 after opening or closing a child. Local decisions in a newly opened scope
 MAY share the opening commit. A child opening MUST be visible at a separate commit
@@ -638,7 +643,10 @@ before settlement. A root terminal transition MUST remain separate. One
 grant covers that entire batch. Check its monotonic deadline before each
 decision and before publication. Expiry MUST discard the unpublished draft.
 Flush before external effects and control operations. Preserve each logical
-journal decision. The default remains one decision. A parked wait holds no grant. A successor or resumed run MUST obtain a fresh reservation. The
+journal decision. After independently persisting a confirmed tool reply,
+a batch of at least three MAY publish reservation release, normalization
+evidence and accepted output together with separate journal entries.
+Uncertain delivery, failure and retry MUST retain individual processing. The default remains one decision. A parked wait holds no grant. A successor or resumed run MUST obtain a fresh reservation. The
 provider owns atomic ownership checks, idempotent accounting and recovery
 of missing or uncertain settlements. Refusal with no grant confirms exhaustion;
 an error stops local progression without asserting exhaustion.

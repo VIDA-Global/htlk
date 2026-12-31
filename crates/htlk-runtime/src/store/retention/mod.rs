@@ -76,6 +76,18 @@ pub(super) fn check_references(
     writes: &[RecordWrite],
     limits: &Limits,
 ) -> Result<(), StoreError> {
+    visit_references(writes, |id| {
+        if expired(tx, id, limits)?.is_some() {
+            return Err(StoreError::Expired);
+        }
+        Ok(())
+    })
+}
+
+pub(super) fn visit_references(
+    writes: &[RecordWrite],
+    mut visit: impl FnMut(ArtifactId) -> Result<(), StoreError>,
+) -> Result<(), StoreError> {
     for write in writes
         .iter()
         .filter(|w| matches!(w.key.family, RecordFamily::Scope | RecordFamily::Invocation))
@@ -87,16 +99,15 @@ pub(super) fn check_references(
             let Some(Value::Map(manifest)) = payload.get(name) else {
                 continue;
             };
-            check_manifest(tx, manifest, limits)?;
+            check_manifest(manifest, &mut visit)?;
         }
     }
     Ok(())
 }
 
 fn check_manifest(
-    tx: &rusqlite::Transaction<'_>,
     manifest: &cbor::Map,
-    limits: &Limits,
+    visit: &mut impl FnMut(ArtifactId) -> Result<(), StoreError>,
 ) -> Result<(), StoreError> {
     for (_, entry) in manifest.iter() {
         let Value::Map(entry) = entry else {
@@ -104,9 +115,7 @@ fn check_manifest(
         };
         if let Some(Value::Text(id)) = entry.get("artifact_id") {
             let id: ArtifactId = id.parse().map_err(StoreError::corrupt)?;
-            if expired(tx, id, limits)?.is_some() {
-                return Err(StoreError::Expired);
-            }
+            visit(id)?;
         }
     }
     Ok(())

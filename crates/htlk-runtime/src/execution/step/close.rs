@@ -10,7 +10,12 @@ pub(super) async fn close_scope(
     // An inspection position exposes only the last revision per key. Both
     // ordinary and iteration scopes must be visible as active before closing.
     if PURE_DRAFT
-        .try_with(|draft| draft.borrow().opens(&scope.record.key))
+        .try_with(|draft| {
+            let mut d = draft.borrow_mut();
+            let opens = d.opens(&scope.record.key);
+            d.needs_visibility |= opens;
+            opens
+        })
         .unwrap_or(false)
     {
         return Ok(false);

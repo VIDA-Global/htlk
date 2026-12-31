@@ -34,12 +34,75 @@ impl Tick<'_> {
         if draft.steps.is_empty() {
             return Ok(Some(false));
         }
-        self.publish(scope, draft).await?;
+        let remaining = self.pure_batch_steps.saturating_sub(draft.steps.len());
+        let split = draft.needs_visibility;
+        let end = self
+            .publish(number(&scope.record.payload, "deadline_ms")?, draft)
+            .await?;
+        if split && remaining > 0 && processing::can_continue() {
+            Box::pin(self.continue_local(end, remaining)).await?;
+        }
         processing::published_local();
         Ok(Some(true))
     }
 
-    async fn publish(&self, scope: &ScopeState, draft: PureDraft) -> Result<(), RuntimeError> {
+    // Never hold the transaction across a visibility boundary. Recheck the
+    // durable sequence, clock and stop signal before drafting the next prefix.
+    // Only confirmed commits consume the remaining decision allowance.
+    async fn continue_local(&self, mut end: i64, mut left: usize) -> Result<(), RuntimeError> {
+        for _ in 0..3 {
+            if left == 0
+                || !processing::can_continue()
+                || working::with(|set| set.scopes_complete && set.sequence == end) != Some(true)
+            {
+                break;
+            }
+            let page = self
+                .runtime
+                .store
+                .scheduling_page(self.lease.run_id(), self.runtime.clock.now_ms()?, Some(end))
+                .await?;
+            if page.header.sequence != end || page.header.status.is_terminal() {
+                break;
+            }
+            let next = Tick {
+                sequence: end,
+                now: page.now,
+                pure_batch_steps: left,
+                ..*self
+            };
+            let draft = PureDraft {
+                max_bytes: self.runtime.options.max_draft_bytes,
+                ..Default::default()
+            };
+            let mut plan = std::pin::pin!(PURE_DRAFT.scope(draft.into(), async {
+                if next.resume_draft().await? {
+                    next.plan_more().await?;
+                }
+                Ok::<_, RuntimeError>(())
+            }));
+            let result = plan.as_mut().await;
+            let draft = plan.as_mut().take_value().ok_or_else(err)?.into_inner();
+            if draft.oversize || !processing::can_continue() {
+                break;
+            }
+            result?;
+            if draft.steps.is_empty() {
+                break;
+            }
+            left = left.checked_sub(draft.steps.len()).ok_or_else(err)?;
+            let split = draft.needs_visibility;
+            end = next
+                .publish(draft.scope_deadline.ok_or_else(err)?, draft)
+                .await?;
+            if !split {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    async fn publish(&self, original_deadline: i64, draft: PureDraft) -> Result<i64, RuntimeError> {
         let Self {
             runtime, lease, sequence, ..
         } = *self;
@@ -51,7 +114,7 @@ impl Tick<'_> {
                 .max()
                 .ok_or_else(err)?,
         );
-        let original_deadline = number(&scope.record.payload, "deadline_ms")?;
+
         let deadline = draft
             .scope_deadline
             .map_or(original_deadline, |d| d.min(original_deadline));
@@ -84,7 +147,7 @@ impl Tick<'_> {
             }
             set.note_deadline(hint);
         });
-        Ok(())
+        Ok(end)
     }
 
     async fn plan_local(
@@ -93,6 +156,10 @@ impl Tick<'_> {
         first: Option<usize>,
     ) -> Result<(), RuntimeError> {
         self.plan(original, first).await?;
+        self.plan_more().await
+    }
+
+    async fn plan_more(&self) -> Result<(), RuntimeError> {
         // An opening must reach the inspection feed before a child can
         // settle. A commit only exposes the last revision of each key.
         // Resume in canonical order after changing the runnable set. New
@@ -290,7 +357,7 @@ impl Tick<'_> {
             } else {
                 match node.fields().operation {
                     Operation::Eval(_) => {
-                        if !operate(self.runtime, self.lease, scope, node, record).await? {
+                        if !operate(self.runtime, self.lease, scope, node, record, None).await? {
                             return Ok(false);
                         }
                         true
@@ -333,4 +400,51 @@ impl Tick<'_> {
         }
         Ok(false)
     }
+}
+
+/// Keep the response itself independently recoverable. Publish only a complete
+/// successful tail. On any other shape the caller commits just the release,
+/// leaving failure, retry and recovery to the ordinary state machine.
+pub(in crate::execution) async fn fold_response(
+    runtime: &Arc<Runtime>,
+    lease: &RunLease,
+    scope: &ScopeState,
+    sequence: i64,
+    tail: impl Future<Output = Result<bool, RuntimeError>>,
+) -> Result<bool, RuntimeError> {
+    let draft = PureDraft {
+        max_bytes: runtime.options.max_draft_bytes,
+        ..Default::default()
+    };
+    let mut plan = std::pin::pin!(PURE_DRAFT.scope(draft.into(), tail));
+    let result = plan.as_mut().await;
+    let draft = plan.as_mut().take_value().ok_or_else(err)?.into_inner();
+    if draft.oversize {
+        return Ok(false);
+    }
+    match result {
+        Err(error @ RuntimeError::Storage(_)) => return Err(error),
+        Ok(true) => {},
+        _ => return Ok(false),
+    }
+    let prefixes = ["release:", "normalize:", "succeed:"];
+    if draft.steps.len() != prefixes.len()
+        || !draft
+            .steps
+            .iter()
+            .zip(prefixes)
+            .all(|(step, prefix)| step.context.command_id.starts_with(prefix))
+    {
+        return Ok(false);
+    }
+    let tick = Tick {
+        runtime,
+        lease,
+        sequence,
+        now: runtime.clock.now_ms()?,
+        pure_batch_steps: 3,
+    };
+    tick.publish(number(&scope.record.payload, "deadline_ms")?, draft)
+        .await?;
+    Ok(true)
 }

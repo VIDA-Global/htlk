@@ -94,11 +94,10 @@ pub(in crate::execution) async fn nested_wait() -> (Arc<Runtime>, RunLease, Scop
     (runtime, lease, scope)
 }
 
-async fn nested(
+async fn nested_graph(
     seed: bool,
     enabled: bool,
     max_iterations: u64,
-    batch: usize,
 ) -> (Arc<Runtime>, HostContext, RunLease) {
     let limits = &Limits::default();
     let body = body(enabled, limits);
@@ -125,8 +124,16 @@ async fn nested(
         Operation::Scope(repeat.digest(limits).unwrap()),
         limits,
     );
-    let (runtime, context, lease) =
-        start_graph(root, vec![repeat, body], Value::Bool(seed), 65536).await;
+    start_graph(root, vec![repeat, body], Value::Bool(seed), 65536).await
+}
+
+async fn nested(
+    seed: bool,
+    enabled: bool,
+    max_iterations: u64,
+    batch: usize,
+) -> (Arc<Runtime>, HostContext, RunLease) {
+    let (runtime, context, lease) = nested_graph(seed, enabled, max_iterations).await;
     for _ in 0..80 {
         match tick(runtime.clone(), lease.clone(), batch).await.unwrap() {
             Progress::Changed => (),
@@ -268,4 +275,74 @@ async fn exhausted_and_missing_next_loops_never_publish_proposed_outputs() {
             );
         }
     }
+}
+
+#[actix::test]
+async fn split_local_grant_preserves_visibility_and_total_step_limit() {
+    use crate::execution::processing::{ProcessingBudget, ProcessingGrant};
+    use crate::mcp::{McpCancellation, McpFuture};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Meter(AtomicUsize);
+    impl ProcessingBudget for Meter {
+        fn split_local_publication(&self) -> bool {
+            true
+        }
+        fn reserve<'a>(&'a self, _: &'a RunLease) -> McpFuture<'a, Option<ProcessingGrant>> {
+            assert_eq!(self.0.fetch_add(1, Ordering::SeqCst), 0);
+            Box::pin(async {
+                Ok(Some(ProcessingGrant {
+                    id: 1,
+                    allowance: Duration::from_secs(10),
+                }))
+            })
+        }
+        fn settle<'a>(
+            &'a self,
+            _: &'a RunLease,
+            grant: ProcessingGrant,
+            _: Duration,
+        ) -> McpFuture<'a, ()> {
+            assert_eq!(grant.id, 1);
+            assert_eq!(self.0.fetch_add(1, Ordering::SeqCst), 1);
+            Box::pin(async { Ok(()) })
+        }
+    }
+    let (runtime, _, lease) = nested_graph(false, true, 2).await;
+    let meter = Arc::new(Meter(AtomicUsize::new(0)));
+    let runtime = Arc::new(
+        Arc::into_inner(runtime)
+            .unwrap()
+            .with_processing_budget(meter.clone()),
+    );
+    let pin = || runtime.store.open_inspection_snapshot(lease.run_id(), None);
+    let before = pin().await.unwrap().position().number();
+    let start = runtime
+        .store
+        .run_header(lease.run_id())
+        .await
+        .unwrap()
+        .sequence;
+    let set = working::WorkingSet::new(crate::execution::WorkingLimits::default());
+    let run = processing::drive(
+        runtime.clone(),
+        lease.clone(),
+        false,
+        64,
+        Arc::new(McpCancellation::new()),
+    );
+    let result = working::WORKING.scope(Some(set).into(), run).await.unwrap();
+    assert!(matches!(result, Progress::Changed));
+    let end = runtime
+        .store
+        .run_header(lease.run_id())
+        .await
+        .unwrap()
+        .sequence;
+    assert!((2..=64).contains(&(end - start)));
+    let after = pin().await.unwrap().position().number();
+    assert!(
+        (2..=4).contains(&(after - before)),
+        "{before} -> {after}, {start} -> {end}"
+    );
+    assert_eq!(meter.0.load(Ordering::SeqCst), 2);
 }

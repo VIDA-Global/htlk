@@ -177,20 +177,13 @@ impl PreparedBatch {
         for (index, step) in self.steps.iter().enumerate() {
             step.check_header(header)?;
             if staged == 0 {
-                staged = group_checkpoints(pg, run, &self.steps[index..], header, now)?;
+                staged = group_checkpoints(pg, run, &self.steps[index..], header, now, limits)?;
             }
             if staged == 0 {
                 step.apply_records(tx, lease, now, limits)?;
             } else {
-                // Neither check reads ordinary heads. Artifact and retention
-                // records cannot change inside a group.
-                retention::check_references(tx, &step.transition.writes, limits)?;
-                artifacts::check_output_publication(
-                    tx,
-                    &lease.run_id,
-                    &step.transition.writes,
-                    limits,
-                )?;
+                // The ordered reducer has checked every revision, producer
+                // manifest, parent and retention dependency in this group.
                 staged -= 1;
             }
             sequence = sequence.checked_add(1).ok_or(StoreError::Invalid)?;
@@ -216,6 +209,7 @@ fn group_checkpoints(
     steps: &[PreparedTransition],
     header: &RunHeader,
     now: i64,
+    limits: &Limits,
 ) -> Result<usize, StoreError> {
     // Never let a producer check observe the future. In particular, the
     // artifact it publishes must see exactly its own invocation revision.
@@ -240,6 +234,9 @@ fn group_checkpoints(
                         | RecordFamily::Scope
                         | RecordFamily::Invocation
                         | RecordFamily::Usage
+                        | RecordFamily::Reservation
+                        | RecordFamily::Observation
+                        | RecordFamily::Artifact
                 ) && check_acceptance_deadline(w, now).is_ok()
             })
         {
@@ -251,6 +248,15 @@ fn group_checkpoints(
     if count < 2 {
         return Ok(0);
     }
+    let mut group = artifacts::OutputGroup::default();
+    for step in &steps[..end] {
+        if group.add(&step.transition.writes, limits).is_none() {
+            return Ok(0);
+        }
+    }
+    if !pg.check_dependencies(&group)? {
+        return Ok(0);
+    }
     let writes = steps[..end].iter().flat_map(|s| {
         s.transition
             .writes
@@ -258,6 +264,7 @@ fn group_checkpoints(
             .zip(s.writes.iter().map(Vec::as_slice))
     });
     Ok(if pg.publish_checkpoints(run, writes)? {
+        pg.publish_slots(run, &group)?;
         end
     } else {
         0

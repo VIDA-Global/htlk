@@ -2,6 +2,7 @@
 //! Each logical revision remains in its journal entry and retains its payload.
 use super::*;
 use crate::store::RecordWrite;
+use crate::store::artifacts::OutputGroup;
 
 struct Head {
     expected: Option<i64>,
@@ -46,6 +47,85 @@ impl<'a> Changes<'a> {
 }
 
 impl Database {
+    // Read all foreign dependencies before advancing any head in the
+    // proposal. A positive tombstone or conflicting slot delegates to the
+    // sequential reducer for diagnostics. SQL errors never authorize retry.
+    pub(in crate::store) fn check_dependencies(
+        &self,
+        group: &OutputGroup,
+    ) -> store_db::Result<bool> {
+        if group.references.is_empty() && group.outputs.is_empty() {
+            return Ok(true);
+        }
+        let references: Vec<_> = group.references.iter().map(Vec::as_slice).collect();
+        let parents: Vec<_> = group.parents.iter().map(Vec::as_slice).collect();
+        let profiles: Vec<_> = group.outputs.iter().map(|v| v.profile.as_str()).collect();
+        let digests: Vec<_> = group.outputs.iter().map(|v| v.digest.as_str()).collect();
+        let producers: Vec<_> = group
+            .outputs
+            .iter()
+            .map(|v| v.invocation.as_bytes())
+            .collect();
+        let ports: Vec<_> = group.outputs.iter().map(|v| v.port.as_bytes()).collect();
+        let ids: Vec<_> = group.outputs.iter().map(|v| v.id.as_str()).collect();
+        const CHECK: &str = "SELECT NOT EXISTS (
+          SELECT FROM unnest($1::bytea[]) w(id) WHERE
+            (SELECT true FROM record_heads h WHERE h.family='tombstone'
+              AND h.record_key=sha256(w.id) AND h.record_id=w.id LIMIT 1))
+          AND NOT EXISTS (
+            SELECT FROM unnest($2::bytea[]) w(id) WHERE
+              (SELECT true FROM record_heads h WHERE h.family='artifact'
+                AND h.record_key=sha256(w.id) AND h.record_id=w.id AND h.final=1 LIMIT 1) IS NOT TRUE)
+          AND NOT EXISTS (
+            SELECT FROM unnest($3::text[], $4::text[], $5::bytea[], $6::bytea[], $7::text[])
+              AS w(profile,digest,producer,port,id)
+            WHERE (SELECT true FROM graphs WHERE fingerprint=w.profile LIMIT 1) IS NOT TRUE
+              OR (SELECT true FROM value_blobs WHERE blob_digest=w.digest LIMIT 1) IS NOT TRUE
+              OR (SELECT true FROM artifact_producers p WHERE p.artifact_id=w.id LIMIT 1)
+              OR (SELECT true FROM artifact_producers p WHERE p.producer_kind='node_output'
+                AND p.producer_key=sha256(w.producer) AND p.producer_id=w.producer
+                AND p.extension_number=0 AND p.port_key=sha256(w.port) AND p.port=w.port LIMIT 1))";
+        self.check_group(
+            CHECK,
+            &[
+                &references,
+                &parents,
+                &profiles,
+                &digests,
+                &producers,
+                &ports,
+                &ids,
+            ],
+        )
+    }
+
+    pub(in crate::store) fn publish_slots(
+        &self,
+        run: &str,
+        group: &OutputGroup,
+    ) -> store_db::Result<()> {
+        if group.outputs.is_empty() {
+            return Ok(());
+        }
+        let producers: Vec<_> = group
+            .outputs
+            .iter()
+            .map(|v| v.invocation.as_bytes())
+            .collect();
+        let ports: Vec<_> = group.outputs.iter().map(|v| v.port.as_bytes()).collect();
+        let ids: Vec<_> = group.outputs.iter().map(|v| v.id.as_str()).collect();
+        const INSERT: &str = "INSERT INTO artifact_producers
+          (producer_kind,producer_id,extension_number,port,artifact_id,run_id)
+          SELECT 'node_output',producer,0,port,id,$1
+          FROM unnest($2::bytea[], $3::bytea[], $4::text[]) AS w(producer,port,id)";
+        if self.execute_group(INSERT, &[&run.as_bytes(), &producers, &ports, &ids])?
+            != ids.len() as u64
+        {
+            return Err(Error::Database);
+        }
+        Ok(())
+    }
+
     /// Return false before changing any heads if the original reducer must
     /// establish which revision or terminal-state error comes first.
     pub(crate) fn publish_checkpoints<'a>(

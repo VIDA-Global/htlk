@@ -272,7 +272,15 @@ impl Tick<'_> {
         if pending {
             admit(runtime, lease, scope, definition, record).await
         } else {
-            operate(runtime, lease, scope, definition, record).await
+            operate(
+                runtime,
+                lease,
+                scope,
+                definition,
+                record,
+                (pure_batch_steps >= 3).then_some(self.sequence),
+            )
+            .await
         }
     }
 

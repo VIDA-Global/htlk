@@ -29,6 +29,12 @@ pub struct ProcessingGrant {
 /// command atomically. Keep futures nonblocking, bound accounting latency
 /// independently and avoid waiting on the actor handling the command.
 pub trait ProcessingBudget: Send + Sync {
+    /// Permit separate child visibility commits within one strictly bounded
+    /// local slice. The total decisions, deadline and fence remain unchanged.
+    fn split_local_publication(&self) -> bool {
+        false
+    }
+
     /// Reserve for this exact run, owner and fence. Only `Ok(None)` establishes
     /// exhaustion. An error stops local processing without publishing exhaustion.
     fn reserve<'a>(&'a self, lease: &'a RunLease) -> McpFuture<'a, Option<ProcessingGrant>>;
@@ -73,7 +79,17 @@ impl Runtime {
 
 tokio::task_local! {
     pub(super) static DEADLINE: Instant;
+    static CONTINUATION: Option<McpCancellation>;
     static PUBLISHED: std::cell::Cell<bool>;
+}
+
+pub(super) fn can_continue() -> bool {
+    CONTINUATION
+        .try_with(|v| v.as_ref().is_some_and(|stop| !stop.is_cancelled()))
+        .unwrap_or(false)
+        && deadline().is_some_and(|end| {
+            end.saturating_duration_since(Instant::now()) > Duration::from_millis(250)
+        })
 }
 
 pub(super) fn published_local() {
@@ -173,10 +189,18 @@ async fn metered(
             budget.settle(lease, grant, Duration::ZERO).await?;
             return Ok(Ok(Progress::Blocked));
         }
+        let continuation = (!recovering && batch > 1 && budget.split_local_publication())
+            .then(|| McpCancellation::linked(stop));
         let (result, published) = PUBLISHED
             .scope(std::cell::Cell::new(false), async {
                 let result = DEADLINE
-                    .scope(end, Box::pin(active(runtime, lease, recovering, batch)))
+                    .scope(
+                        end,
+                        CONTINUATION.scope(
+                            continuation,
+                            Box::pin(active(runtime, lease, recovering, batch)),
+                        ),
+                    )
                     .await;
                 (result, PUBLISHED.with(std::cell::Cell::get))
             })

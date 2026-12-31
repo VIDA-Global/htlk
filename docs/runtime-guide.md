@@ -374,6 +374,13 @@ before granting further capacity. Return `Ok(None)` only for known exhaustion,
 and an error when accounting is uncertain. Install with
 `runtime.with_processing_budget(meter)` before sharing the runtime.
 With `pure_batch_steps` above one, each bounded pure batch spends one grant.
+To keep child activation visible, a host can return true from
+`ProcessingBudget::split_local_publication`. This permits up to four commits
+inside the original step and time limits. A failed suffix leaves all earlier
+commits durable. The default is false. With a batch bound of at least three,
+a confirmed tool reply can have its release, normalization evidence and output
+committed together after the response is independently durable. Dispatch and
+retry keep their own boundaries.
 The engine checks the same deadline before each decision and publication.
 It settles elapsed time once for the batch, including discarded speculation.
 Recovery and external work remain separate. Dormant waits hold no grant. Active time includes

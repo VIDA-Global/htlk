@@ -6,6 +6,11 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ## [Unreleased]
 
+- Publish dependent PostgreSQL outputs in ordered groups. Preserve journal
+  entries when committing the local tail of confirmed tool calls together.
+  Hosts may opt into separate child visibility commits within one bounded
+  grant. The native fingerprint changes and requires recompilation.
+
 - Check PostgreSQL artifact lineage in a single projection after reading
   canonical metadata. Allow existing stores to open concurrently with writers
   on independent runs. Initialization still takes the exclusive schema lock.
