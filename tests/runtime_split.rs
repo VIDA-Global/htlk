@@ -551,8 +551,6 @@ mod process_loss {
 
     // Spawned by the parent below. Only the parent can end this process
     // after it observes the committed wait. No clean shutdown or checkpoint.
-    #[actix::test]
-    #[ignore = "subprocess helper for kill_at_wait_recovers_without_management"]
     async fn park_child() {
         assert_eq!(std::env::var("HTLK_PARK_CHILD").as_deref(), Ok("1"));
         let (compiler, registry) = support::native_compiler();
@@ -613,12 +611,14 @@ mod process_loss {
     #[actix::test]
     async fn kill_at_wait_recovers_without_management() {
         use std::os::unix::process::ExitStatusExt;
+        if std::env::var("HTLK_PARK_CHILD").as_deref() == Ok("1") {
+            return park_child().await;
+        }
         let root = Root::new("kill");
         let mut child = Command::new(std::env::current_exe().unwrap())
             .args([
-                "--ignored",
                 "--exact",
-                "process_loss::park_child",
+                "process_loss::kill_at_wait_recovers_without_management",
                 "--nocapture",
             ])
             .current_dir(&root.0)

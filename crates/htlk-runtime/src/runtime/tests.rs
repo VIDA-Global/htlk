@@ -91,6 +91,7 @@ impl Runtime {
             .1
             .remember(ReconstructionEntry::new(self, graph, bytes));
     }
+
     pub(crate) fn inspection_hit(&self, id: Digest, bytes: &[u8]) -> bool {
         self.store.documents.1.matching(self, id, bytes).is_some()
     }
