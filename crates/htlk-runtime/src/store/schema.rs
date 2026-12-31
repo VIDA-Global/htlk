@@ -41,7 +41,7 @@ fn schema(db: &mut rusqlite::Connection) -> Result<(), StoreError> {
     Ok(())
 }
 
-fn initialize_empty(tx: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
+pub(super) fn initialize_empty(tx: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
     let tables: i64 = tx.query_row(
         "SELECT count(*) FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'",
         [],

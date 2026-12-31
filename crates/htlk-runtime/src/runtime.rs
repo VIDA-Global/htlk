@@ -431,6 +431,7 @@ pub struct GraphRegistration {
 /// on the same admitted-cache/storage boundary.
 pub struct Runtime {
     pub(crate) store: Store,
+    pub(crate) data: Option<crate::store::DataStore>,
     pub(crate) registry: Arc<NativeRegistry>,
     pub(crate) policy: Arc<dyn RuntimePolicy>,
     pub(crate) config: RuntimeConfig,
@@ -508,6 +509,7 @@ impl Runtime {
         Ok(Self {
             options,
             store: store.into(),
+            data: None,
             registry,
             policy,
             config,
@@ -520,6 +522,28 @@ impl Runtime {
             mcp_control: Default::default(),
             quiescent: Mutex::new(BTreeMap::new()),
         })
+    }
+
+    /// Attach the registration and routing database bound to this execution
+    /// owner. Without it a split runtime can recover and inspect accepted runs,
+    /// but cannot accept new work or register executable definitions.
+    ///
+    /// # Errors
+    /// Rejects a different management namespace or a combined legacy store.
+    pub fn with_data_store(mut self, data: crate::store::DataStore) -> Result<Self, RuntimeError> {
+        if self.store.binding.as_ref().map(|b| b.management.as_str()) != Some(data.namespace()) {
+            return Err(StoreError::Conflict.into());
+        }
+        self.data = Some(data);
+        Ok(self)
+    }
+
+    pub(crate) fn registrations(&self) -> Result<&Store, RuntimeError> {
+        match (&self.store.binding, &self.data) {
+            (None, _) => Ok(&self.store),
+            (Some(_), Some(data)) => Ok(&data.registry),
+            (Some(_), None) => Err(StoreError::Closed.into()),
+        }
     }
 
     /// Selects an explicit trusted clock before sharing the service with actors.
@@ -582,8 +606,12 @@ impl Runtime {
             fingerprint: admitted.fingerprint(),
             graph_id: admitted.document().fields().graph_id.clone(),
         };
-        self.store.store_graph(&admitted, bytes, &evidence).await?;
-        self.cache(admitted)?;
+        self.registrations()?
+            .store_graph(&admitted, bytes, &evidence)
+            .await?;
+        if self.store.binding.is_none() {
+            self.cache(admitted)?;
+        }
         Ok(result)
     }
 
@@ -602,38 +630,93 @@ impl Runtime {
     ) -> Result<Arc<VerifiedExecutable<'static>>, RuntimeError> {
         self.policy
             .authorize(context, Authorization::InspectGraph { fingerprint })?;
-        self.admitted(fingerprint).await
+        self.registered(fingerprint).await
+    }
+
+    pub(crate) async fn registered(
+        &self,
+        fingerprint: Digest,
+    ) -> Result<Arc<VerifiedExecutable<'static>>, RuntimeError> {
+        if self.store.binding.is_none() {
+            return self.admitted(fingerprint).await;
+        }
+        let bytes = self
+            .registrations()?
+            .graph_bytes(fingerprint)
+            .await
+            .map_err(graph_error)?;
+        self.verify_graph(fingerprint, &bytes)
+    }
+
+    pub(crate) async fn pin(
+        &self,
+        fingerprint: Digest,
+    ) -> Result<Arc<VerifiedExecutable<'static>>, RuntimeError> {
+        let registry = self.registrations()?;
+        if self.store.binding.is_none() {
+            return self.admitted(fingerprint).await;
+        }
+        if let Some(graph) = self.cached(fingerprint)? {
+            return Ok(graph);
+        }
+        let bytes = registry
+            .graph_bytes(fingerprint)
+            .await
+            .map_err(graph_error)?;
+        let graph = self.verify_graph(fingerprint, &bytes)?;
+        self.store
+            .pin_graph(
+                fingerprint,
+                graph.document().fields().graph_id.clone(),
+                bytes,
+            )
+            .await?;
+        self.cache(graph.clone())?;
+        Ok(graph)
+    }
+
+    fn cached(
+        &self,
+        fingerprint: Digest,
+    ) -> Result<Option<Arc<VerifiedExecutable<'static>>>, RuntimeError> {
+        Ok(self
+            .cache
+            .lock()
+            .map_err(RuntimeError::invariant)?
+            .get(&fingerprint)
+            .cloned())
     }
 
     pub(crate) async fn admitted(
         &self,
         fingerprint: Digest,
     ) -> Result<Arc<VerifiedExecutable<'static>>, RuntimeError> {
-        if let Some(cached) = self
-            .cache
-            .lock()
-            .map_err(RuntimeError::invariant)?
-            .get(&fingerprint)
-            .cloned()
-        {
+        if let Some(cached) = self.cached(fingerprint)? {
             return Ok(cached);
         }
-        let bytes = self.store.graph_bytes(fingerprint).await.map_err(|e| {
-            if e == StoreError::Missing {
-                Self::missing_graph()
-            } else {
-                RuntimeError::from(e)
-            }
-        })?;
+        let bytes = self
+            .store
+            .graph_bytes(fingerprint)
+            .await
+            .map_err(graph_error)?;
+        let admitted = self.verify_graph(fingerprint, &bytes)?;
+        self.cache(Arc::clone(&admitted))?;
+        Ok(admitted)
+    }
+
+    fn verify_graph(
+        &self,
+        fingerprint: Digest,
+        bytes: &[u8],
+    ) -> Result<Arc<VerifiedExecutable<'static>>, RuntimeError> {
         let admitted = Arc::new(verify_executable_owned(
-            &bytes,
+            bytes,
             Arc::clone(&self.registry),
             &self.config.limits,
         )?);
         if admitted.fingerprint() != fingerprint {
             return Err(RuntimeError::failure(FailureCode::Digest));
         }
-        self.cache(Arc::clone(&admitted))?;
         Ok(admitted)
     }
 
@@ -675,6 +758,14 @@ impl Runtime {
 
     fn missing_graph() -> RuntimeError {
         RuntimeError::failure(FailureCode::Executable)
+    }
+}
+
+fn graph_error(error: StoreError) -> RuntimeError {
+    if error == StoreError::Missing {
+        Runtime::missing_graph()
+    } else {
+        error.into()
     }
 }
 

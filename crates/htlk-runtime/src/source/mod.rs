@@ -83,11 +83,27 @@ pub struct SourcePage {
 }
 
 impl Runtime {
+    pub(crate) async fn registered_document(
+        &self,
+        fingerprint: Digest,
+    ) -> Result<(Vec<u8>, CanonicalDocument), RuntimeError> {
+        let bytes = self.registrations()?.graph_bytes(fingerprint).await?;
+        self.decode_document(fingerprint, bytes)
+    }
+
     pub(crate) async fn source_document(
         &self,
         fingerprint: Digest,
     ) -> Result<(Vec<u8>, CanonicalDocument), RuntimeError> {
         let bytes = self.store.graph_bytes(fingerprint).await?;
+        self.decode_document(fingerprint, bytes)
+    }
+
+    fn decode_document(
+        &self,
+        fingerprint: Digest,
+        bytes: Vec<u8>,
+    ) -> Result<(Vec<u8>, CanonicalDocument), RuntimeError> {
         let envelope = ExecutableEnvelope::decode(&bytes, &self.config.limits)
             .map_err(RuntimeError::corrupt)?;
         if envelope.fingerprint() != fingerprint {

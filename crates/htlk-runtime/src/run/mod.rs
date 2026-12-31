@@ -197,7 +197,7 @@ impl Runtime {
         if let Some(run_id) = self.store.host_receipt(&request, now).await? {
             return Ok(RunStarted { run_id });
         }
-        let executable = self.admitted(start.fingerprint).await?;
+        let executable = self.pin(start.fingerprint).await?;
         let admission = Admission {
             runtime: self,
             executable: &executable,

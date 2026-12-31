@@ -66,6 +66,8 @@ mod artifacts;
 mod data;
 mod registration;
 pub use data::DataStore;
+mod local;
+pub use local::ExecutionStore;
 
 mod replay;
 mod transitions;
@@ -143,6 +145,7 @@ impl Default for StoreConfig {
 /// independently opened handles arbitrate authority through database transactions.
 #[derive(Clone)]
 pub struct Store {
+    pub(crate) binding: Option<local::Binding>,
     pub(crate) connection: Connection,
     pub(crate) config: StoreConfig,
     pub(crate) options: StoreOptions,
@@ -243,6 +246,7 @@ impl Store {
         options: StoreOptions,
     ) -> Self {
         Self {
+            binding: None,
             connection,
             config,
             options,
@@ -313,6 +317,9 @@ impl Store {
     }
 
     fn validate_seed(&self, seed: &RunSeed) -> Result<(), StoreError> {
+        if self.binding.is_some() {
+            return Err(StoreError::Invalid);
+        }
         timestamp(seed.timestamp_ms)?;
         self.check_text(seed.run_id.as_str())?;
         self.check_text(&seed.actor)?;

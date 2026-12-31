@@ -254,7 +254,7 @@ async fn install_at(
         },
     )?;
     let old = runtime.admitted(header.fingerprint).await?;
-    let new = runtime.admitted(request.composed_fingerprint).await?;
+    let new = runtime.pin(request.composed_fingerprint).await?;
     let (root, candidates) = shape(old.document(), new.document())?;
     check_limits(new.document())?;
     let attempt = Attempt {
