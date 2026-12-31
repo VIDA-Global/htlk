@@ -603,7 +603,10 @@ pub struct Inspector {
 /// A hit requires the current stored bytes, fingerprint and exact codec limits.
 /// This contains no authority and cannot be used for executable admission.
 #[derive(Clone, Default)]
-pub struct InspectionDocuments(Arc<std::sync::Mutex<Option<Arc<CheckedDocument>>>>);
+pub struct InspectionDocuments(
+    Arc<std::sync::Mutex<Option<Arc<CheckedDocument>>>>,
+    pub(crate) crate::runtime::Reconstruction,
+);
 
 impl Store {
     /// Share decoded authored metadata with readers of the same store.

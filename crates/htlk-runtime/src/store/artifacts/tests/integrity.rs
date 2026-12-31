@@ -251,3 +251,43 @@ async fn recovery_and_point_reads_require_final_metadata_under_its_exact_identit
         assert_eq!(slots, i64::from(key == id && final_record));
     }
 }
+
+#[actix::test]
+async fn warm_recovery_rehashes_blobs_and_rechecks_the_producer_index() {
+    let (store, artifact, lease) = setup().await;
+    store.stage_artifact(&artifact).await.unwrap();
+    store
+        .commit(&lease, transition("accept", vec![write(&artifact)]))
+        .await
+        .unwrap();
+    let mut checks = RecoveryChecks::default();
+    checks.capacity = 1;
+    let checks = store
+        .recover_artifacts(&lease, vec![], 1, None, checks)
+        .await
+        .unwrap();
+    assert_eq!(checks.verified_count(), 1);
+    store
+        .connection
+        .call(|db| db.execute_batch("DELETE FROM artifact_producers"))
+        .await
+        .unwrap();
+    let checks = store
+        .recover_artifacts(&lease, vec![], 1, None, checks)
+        .await
+        .unwrap();
+    store.verify_artifacts(&lease, vec![], 1).await.unwrap();
+    store
+        .connection
+        .call(|db| {
+            db.execute_batch("UPDATE value_blobs SET value_bytes=zeroblob(length(value_bytes))")
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .recover_artifacts(&lease, vec![], 1, None, checks)
+            .await,
+        Err(StoreError::Corrupt)
+    );
+}

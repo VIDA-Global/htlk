@@ -701,6 +701,8 @@ impl Runtime {
             .await
             .map_err(graph_error)?;
         let graph = self.verify_registration(fingerprint, &bytes)?;
+        let checked = (self.config.max_cached_executables > 0)
+            .then(|| ReconstructionEntry::new(self, &graph, &bytes));
         self.store
             .pin_graph(
                 fingerprint,
@@ -709,6 +711,9 @@ impl Runtime {
             )
             .await?;
         self.cache(graph.clone())?;
+        if let Some(checked) = checked {
+            self.store.documents.1.remember(checked);
+        }
         Ok(graph)
     }
 
@@ -723,6 +728,31 @@ impl Runtime {
             .get(&fingerprint)
             .filter(|entry| entry.awaiting_pin.is_none())
             .map(|entry| entry.graph.clone()))
+    }
+
+    // Only used for evidence reconstruction. The reader must fetch its own
+    // local pin before borrowing a verified graph. Never install a borrowed
+    // entry in the execution cache or use it to admit or restart work.
+    pub(crate) async fn for_reconstruction(
+        &self,
+        fingerprint: Digest,
+    ) -> Result<Arc<VerifiedExecutable<'static>>, RuntimeError> {
+        if let Some(cached) = self.cached(fingerprint)? {
+            return Ok(cached);
+        }
+        let bytes = self
+            .store
+            .graph_bytes(fingerprint)
+            .await
+            .map_err(graph_error)?;
+        if self.config.max_cached_executables > 0
+            && let Some(graph) = self.store.documents.1.matching(self, fingerprint, &bytes)
+        {
+            return Ok(graph);
+        }
+        let admitted = self.verify_graph(fingerprint, &bytes)?;
+        self.cache(Arc::clone(&admitted))?;
+        Ok(admitted)
     }
 
     pub(crate) async fn admitted(
@@ -1020,5 +1050,58 @@ impl From<crate::ToolNormalizationError> for RuntimeError {
 impl From<htlk_analyzer::InferenceError> for RuntimeError {
     fn from(error: htlk_analyzer::InferenceError) -> Self {
         Self::Inference(Box::new(error))
+    }
+}
+
+// This hint may follow inspection handles, but never owns the resident graph,
+// its native implementations, or the policy. Losing it is a cache miss.
+#[derive(Clone, Default)]
+pub(crate) struct Reconstruction(Arc<Mutex<Option<ReconstructionEntry>>>);
+
+struct ReconstructionEntry {
+    registry: std::sync::Weak<NativeRegistry>,
+    graph: std::sync::Weak<VerifiedExecutable<'static>>,
+    envelope: Digest,
+    limits: Limits,
+}
+
+impl ReconstructionEntry {
+    fn new(runtime: &Runtime, graph: &Arc<VerifiedExecutable<'static>>, bytes: &[u8]) -> Self {
+        Self {
+            registry: Arc::downgrade(&runtime.registry),
+            graph: Arc::downgrade(graph),
+            envelope: htlk_executable::digest::hash_bytes(bytes),
+            limits: runtime.config.limits.clone(),
+        }
+    }
+}
+
+impl Reconstruction {
+    fn remember(&self, entry: ReconstructionEntry) {
+        if let Ok(mut slot) = self.0.lock() {
+            *slot = Some(entry);
+        }
+    }
+
+    fn matching(
+        &self,
+        runtime: &Runtime,
+        fingerprint: Digest,
+        bytes: &[u8],
+    ) -> Option<Arc<VerifiedExecutable<'static>>> {
+        let (graph, envelope) = {
+            let guard = self.0.lock().ok()?;
+            let entry = guard.as_ref()?;
+            if !std::ptr::eq(entry.registry.as_ptr(), Arc::as_ptr(&runtime.registry))
+                || entry.limits.max_depth != runtime.config.limits.max_depth
+                || entry.limits.max_document_bytes != runtime.config.limits.max_document_bytes
+            {
+                return None;
+            }
+            (entry.graph.upgrade()?, entry.envelope)
+        };
+        (graph.fingerprint() == fingerprint
+            && htlk_executable::digest::hash_bytes(bytes) == envelope)
+            .then_some(graph)
     }
 }

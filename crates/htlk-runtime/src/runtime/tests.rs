@@ -77,3 +77,21 @@ fn public_failure_codes_distinguish_inference_capacity_and_document_integrity() 
         assert!(!error.to_string().contains("secret"));
     }
 }
+
+// The execution fixtures build fully admitted native graphs. Expose the
+// post-pin hint to those fixtures without adding a production setter.
+impl Runtime {
+    pub(crate) fn remember_for_inspection(
+        &self,
+        graph: &Arc<VerifiedExecutable<'static>>,
+        bytes: &[u8],
+    ) {
+        self.store
+            .documents
+            .1
+            .remember(ReconstructionEntry::new(self, graph, bytes));
+    }
+    pub(crate) fn inspection_hit(&self, id: Digest, bytes: &[u8]) -> bool {
+        self.store.documents.1.matching(self, id, bytes).is_some()
+    }
+}

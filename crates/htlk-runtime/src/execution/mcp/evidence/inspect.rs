@@ -271,7 +271,7 @@ impl Inspection<'_> {
             result.normalized_truncated = true;
             return Ok(());
         }
-        let executable = match self.runtime.admitted(origin).await {
+        let executable = match self.runtime.for_reconstruction(origin).await {
             Ok(executable) => executable,
             Err(error) => {
                 result.reconstruction_failure = Some(error.code());

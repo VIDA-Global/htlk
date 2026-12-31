@@ -408,9 +408,11 @@ async fn postgres_artifact_evidence_validates_the_last_page_and_binds_the_accept
     store.verify_artifacts(&lease, vec![], 1).await.unwrap();
     let last = *ids.iter().max().unwrap();
     let wrong = htlk_executable::digest::hash_bytes(b"another metadata record");
+    let mut checks = RecoveryChecks::default();
+    checks.required.insert(last, wrong);
     assert_eq!(
         store
-            .recover_artifacts(&lease, vec![], 1, None, [(last, wrong)].into())
+            .recover_artifacts(&lease, vec![], 1, None, checks)
             .await,
         Err(StoreError::Corrupt)
     );

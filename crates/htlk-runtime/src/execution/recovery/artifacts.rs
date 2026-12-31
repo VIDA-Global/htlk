@@ -25,6 +25,7 @@ pub(in crate::execution) struct VerifiedInputs {
     lease: Option<RunLease>,
     entries: BTreeMap<Key, Digest>,
     manifests: Manifests,
+    values: crate::store::RecoveryChecks,
 }
 
 #[derive(Default)]
@@ -33,6 +34,7 @@ struct Checks {
     entries: BTreeMap<Key, Digest>,
     required: BTreeMap<ArtifactId, Digest>,
     manifests: Manifests,
+    values: crate::store::RecoveryChecks,
 }
 
 tokio::task_local! { static CHECKS: RefCell<Checks>; }
@@ -51,12 +53,14 @@ impl VerifiedInputs {
         {
             self.entries.clear();
             self.manifests = Manifests::default();
+            self.values = Default::default();
         }
         self.lease = Some(lease);
         let state = Checks {
             capacity: capacity.min(2048),
             entries: std::mem::take(&mut self.entries),
             manifests: std::mem::take(&mut self.manifests),
+            values: std::mem::take(&mut self.values),
             required: Default::default(),
         };
         let mut scoped = std::pin::pin!(CHECKS.scope(RefCell::new(state), work));
@@ -65,9 +69,27 @@ impl VerifiedInputs {
             let checks = checks.into_inner();
             self.entries = checks.entries;
             self.manifests = checks.manifests;
+            self.values = checks.values;
         }
         output
     }
+}
+
+pub(super) fn begin() -> crate::store::RecoveryChecks {
+    let required = expected();
+    CHECKS
+        .try_with(|state| {
+            let mut state = state.borrow_mut();
+            let mut values = std::mem::take(&mut state.values);
+            values.capacity = state.capacity;
+            values.required = required;
+            values
+        })
+        .unwrap_or_default()
+}
+
+pub(super) fn confirmed(values: crate::store::RecoveryChecks) {
+    let _ = CHECKS.try_with(|state| state.borrow_mut().values = values);
 }
 
 pub(super) fn expected() -> BTreeMap<ArtifactId, Digest> {

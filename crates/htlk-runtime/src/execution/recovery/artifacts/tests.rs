@@ -175,6 +175,7 @@ async fn warm_input_check_revalidates_metadata_and_forgets_on_handoff() {
         .unwrap();
     assert!(!memo.entries.is_empty());
     assert!(!memo.manifests.entries.is_empty());
+    assert!(memo.values.verified_count() > 0);
     let header = runtime.store.run_header(lease.run_id()).await.unwrap();
     memo.resume(lease.clone(), 32, async {
         let mut recovery = Recovery::load(&runtime, &lease, header.fence, header.root_scope)
@@ -206,6 +207,12 @@ async fn warm_input_check_revalidates_metadata_and_forgets_on_handoff() {
     memo.resume(renewed, 32, async {
         CHECKS.with(|state| assert!(state.borrow().entries.is_empty()));
         CHECKS.with(|state| assert!(state.borrow().manifests.entries.is_empty()));
+        CHECKS.with(|state| {
+            assert_eq!(
+                state.borrow().values,
+                crate::store::RecoveryChecks::default()
+            )
+        });
     })
     .await;
 }
@@ -251,4 +258,46 @@ async fn cached_manifest_rejects_each_altered_field_and_rechecks_dependency_root
         }
     })
     .await;
+}
+
+#[actix::test]
+async fn reconstruction_borrows_only_an_exact_live_pin_without_authorizing_admission() {
+    let (owner, _, lease, _) = step::tests::waiting_run().await;
+    let id = owner
+        .store
+        .run_header(lease.run_id())
+        .await
+        .unwrap()
+        .fingerprint;
+    let graph = owner.admitted(id).await.unwrap();
+    let bytes = owner.store.graph_bytes(id).await.unwrap();
+    let mut observer = Runtime::new(
+        owner.store.clone(),
+        owner.registry.clone(),
+        owner.policy.clone(),
+        Default::default(),
+    )
+    .unwrap();
+    owner.remember_for_inspection(&graph, &bytes);
+    assert!(Arc::ptr_eq(
+        &graph,
+        &observer.for_reconstruction(id).await.unwrap()
+    ));
+    assert!(!observer.inspection_hit(id, &bytes[1..]));
+    assert!(!observer.inspection_hit(Digest::from_bytes([0; 32]), &bytes));
+    observer.config.limits.max_depth -= 1;
+    assert!(!observer.inspection_hit(id, &bytes));
+    observer.config.limits.max_depth += 1;
+    let other = Runtime::new(
+        owner.store.clone(),
+        Arc::new(crate::NativeRegistry::new(&Limits::default()).unwrap()),
+        owner.policy.clone(),
+        Default::default(),
+    )
+    .unwrap();
+    assert!(!other.inspection_hit(id, &bytes));
+    assert!(!Arc::ptr_eq(&graph, &observer.admitted(id).await.unwrap()));
+    drop(graph);
+    drop(owner);
+    assert!(!observer.inspection_hit(id, &bytes));
 }

@@ -33,6 +33,12 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Changed
 
+- Resident SQLite recovery reuses checks of byte-identical artifact metadata
+  and values within one lease. Every recovery still reads and hashes the
+  stored bytes and validates authority, expiry, evidence and producer slots.
+- Authorized MCP evidence reconstruction can borrow a live verified graph
+  after reading the exact local pin under the same registry and limits.
+  The hint cannot admit, dispatch or restart an execution.
 - Opt-in pure batches can now consume dependent results in a bounded
   private working set before atomic publication.
 - Pure scope setup and completion may share a publication with local

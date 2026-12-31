@@ -110,16 +110,17 @@ pub(super) async fn validate(runtime: &Arc<Runtime>, lease: &RunLease) -> Result
     let Some((artifacts, now)) = evidence(runtime, lease).await? else {
         return Ok(());
     };
-    runtime
+    let verified = runtime
         .store
         .recover_artifacts(
             lease,
             artifacts,
             now,
             super::processing::deadline(),
-            artifacts::expected(),
+            artifacts::begin(),
         )
         .await?;
+    artifacts::confirmed(verified);
     Ok(())
 }
 
