@@ -29,6 +29,50 @@ fn manifest(entry: &str) -> Value {
 #[actix::test]
 async fn invalid_producer_evidence_rolls_back_metadata_and_allows_exact_slot_retry() {
     let (store, input, lease) = setup().await;
+    exercise_producer(store, input, lease).await;
+}
+
+#[cfg(feature = "postgres")]
+#[actix::test]
+async fn postgres_artifact_evidence_checks_links_and_restores_only_derived_slots() {
+    let mut config = PostgresConfig::new(std::env::var("HTLK_TEST_POSTGRES_URL").unwrap());
+    config.schema = format!("htlk_evidence_{}", std::process::id());
+    let store = PostgresStore::initialize(config, Default::default())
+        .await
+        .unwrap();
+    let (store, [input], lease) = setup_on(store.into()).await;
+    exercise_producer(store.clone(), input, lease.clone()).await;
+    store.verify_artifacts(&lease, vec![], 1).await.unwrap();
+    store
+        .connection
+        .call(|db| {
+            db.execute_batch("DELETE FROM artifact_producers WHERE producer_kind='node_output'")
+        })
+        .await
+        .unwrap();
+    assert!(matches!(
+        store.verify_artifacts(&lease, vec![], 1).await,
+        Err(StoreError::Corrupt)
+    ));
+    store
+        .recover_artifacts(&lease, vec![], 1, None, Default::default())
+        .await
+        .unwrap();
+    store.verify_artifacts(&lease, vec![], 1).await.unwrap();
+    store
+        .connection
+        .call(|db| db.execute_batch("UPDATE value_blobs SET value_bytes=decode('f6','hex')"))
+        .await
+        .unwrap();
+    assert!(
+        store
+            .recover_artifacts(&lease, vec![], 1, None, Default::default())
+            .await
+            .is_err()
+    );
+}
+
+async fn exercise_producer(store: Store, input: PreparedArtifact, lease: RunLease) {
     let id = invocation(&lease, "work");
     let output = node_output(&input, id, "value");
     store.stage_artifact(&output).await.unwrap();

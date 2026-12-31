@@ -250,6 +250,11 @@ pub(crate) struct Database {
 
 type RetainedValue = (bool, Option<i64>, Option<Vec<u8>>);
 
+pub(super) struct ArtifactEvidence {
+    pub value: Option<Vec<u8>>,
+    pub invocation: Option<Vec<u8>>,
+}
+
 impl Database {
     fn connect(
         settings: PostgresConfig,
@@ -413,6 +418,71 @@ impl Database {
                 .set(self.affected_rows.get().saturating_add(count));
             usize::try_from(count).map_err(|_| Error::Invalid)
         }
+    }
+
+    // Project the common successful case together. Parameters come from
+    // canonical metadata, never from the derived producer index. All key
+    // comparisons include the preimage. The caller checks the returned CBOR.
+    pub(super) fn artifact_evidence(
+        &self,
+        run: &str,
+        metadata: &crate::artifact::ArtifactMetadata,
+        slot: (&str, String, i64, &str),
+        recovery: bool,
+    ) -> store_db::Result<Option<ArtifactEvidence>> {
+        const SQL: &str = "SELECT CASE WHEN $10 THEN htlk_field(b.value_bytes,$11) END,
+                  htlk_field(i.payload,$11)
+            FROM value_blobs b
+            LEFT JOIN records i ON $4='node_output' AND i.family='invocation'
+                 AND i.run_key=sha256($1::bytea) AND i.run_id=$1
+                 AND i.record_key=sha256($5::bytea) AND i.record_id=$5 AND i.final=1
+            WHERE b.blob_digest=$2 AND EXISTS (SELECT FROM graphs WHERE fingerprint=$3)
+              AND ($4='run_input' OR i.payload IS NOT NULL)
+              AND NOT EXISTS (SELECT FROM unnest($9::bytea[]) w(id)
+                WHERE (SELECT true FROM records a WHERE a.family='artifact'
+                  AND a.record_key=sha256(w.id) AND a.record_id=w.id AND a.final=1 LIMIT 1) IS NOT TRUE)
+              AND (NOT $10 OR (
+                NOT EXISTS (SELECT FROM records t WHERE t.family='tombstone'
+                    AND t.record_key=sha256(htlk_utf8($8)) AND t.record_id=htlk_utf8($8))
+                AND EXISTS (SELECT FROM artifact_producers p WHERE p.artifact_id=$8
+                    AND p.run_id=$1 AND p.producer_kind=$4 AND p.producer_id=$5
+                    AND p.extension_number=$6 AND p.port=$7)))";
+        let (kind, producer, extension, port) = slot;
+        let parents: Vec<_> = metadata
+            .input_artifact_ids()
+            .iter()
+            .map(|p| p.to_string().into_bytes())
+            .collect();
+        self.deadline()?;
+        let mut client = self.client.borrow_mut();
+        let statement = self.prepare(&mut client, SQL)?;
+        self.statements_issued
+            .set(self.statements_issued.get().wrapping_add(1));
+        let Some(row) = client
+            .query_opt(
+                &statement,
+                &[
+                    &run.as_bytes(),
+                    &metadata.storage_reference().to_string(),
+                    &metadata.validation_profile().to_string(),
+                    &kind,
+                    &producer.as_bytes(),
+                    &extension,
+                    &port.as_bytes(),
+                    &metadata.artifact_id().to_string(),
+                    &parents,
+                    &recovery,
+                    &self.maximum_field_bytes,
+                ],
+            )
+            .map_err(pg_error)?
+        else {
+            return Ok(None);
+        };
+        Ok(Some(ArtifactEvidence {
+            value: row.try_get(0).map_err(pg_error)?,
+            invocation: row.try_get(1).map_err(pg_error)?,
+        }))
     }
 
     /// A single snapshot projects bytes only for live values within both

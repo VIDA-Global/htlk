@@ -63,6 +63,18 @@ fn change(id: &str, revision: Option<i64>) -> Transition {
 }
 
 #[test]
+fn inspection_open_coexists_with_run_writer_but_initialization_waits() {
+    let mut config = settings();
+    let db = Database::connect(config.clone(), true, 65536).unwrap();
+    db.begin(OperationMode::Run("active".into())).unwrap();
+    config.lock_timeout = Duration::from_millis(200);
+    Database::connect(config.clone(), false, 65536).unwrap();
+    assert!(Database::connect(config.clone(), true, 65536).is_err());
+    db.finish(false).unwrap();
+    Database::connect(config, true, 65536).unwrap();
+}
+
+#[test]
 fn point_reads_have_one_read_only_snapshot_and_do_not_change_writers() {
     let db = Database::connect(settings(), true, 65536).unwrap();
     db.begin(OperationMode::PointRead).unwrap();

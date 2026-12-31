@@ -36,6 +36,14 @@ normal deterministic evaluation charges. The PostgreSQL statement cache can
 also remember bounded SQL translations on the same connection. Setting the
 statement capacity to zero disables both kinds of SQL caching.
 
+Opening an existing PostgreSQL store takes a shared layout lock. Only
+initialization can create layout objects and it still excludes concurrent
+openers and run writers. When accepting or recovering an artifact, the common
+PostgreSQL path projects the live producer and evidence together. Recovery
+still checks content bytes, final producer outputs and exact slot ownership.
+Missing evidence follows the original validation path, including repair of a
+derived slot only after all authoritative evidence has passed.
+
 For pure expression helpers, [link selected standard libraries or all categories](function-library.md#link-libraries-in-rust)
 before constructing the compiler and runtime.
 

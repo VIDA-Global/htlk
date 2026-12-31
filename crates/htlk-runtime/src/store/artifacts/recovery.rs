@@ -137,6 +137,10 @@ fn check_slot(
     if metadata.artifact_id() != id {
         return Err(StoreError::Corrupt);
     }
+    #[cfg(feature = "postgres")]
+    if publication::projected_evidence(tx, &run, &metadata, limits, true)? {
+        return Ok(());
+    }
     if retention::expired(tx, id, limits)?.is_some() {
         return Err(StoreError::Expired);
     }

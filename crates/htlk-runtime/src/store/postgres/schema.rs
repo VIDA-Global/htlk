@@ -10,7 +10,16 @@ pub(super) fn open(settings: &PostgresConfig, initialize: bool) -> store_db::Res
             settings.lock_timeout.as_millis(), settings.statement_timeout.as_millis(), settings.operation_timeout.as_millis()
         )).map_err(pg_error)?;
     client.batch_execute("BEGIN").map_err(pg_error)?;
-    client.query_one("SELECT pg_advisory_xact_lock(hashtextextended(current_database() || ':' || $1, 1213484107))", &[&settings.schema]).map_err(pg_error)?;
+    // Open only inspects layout and can coexist with active run writers.
+    // Initialization retains the exclusive gate across DDL and validation.
+    let lock = if initialize {
+        "SELECT pg_advisory_xact_lock(hashtextextended(current_database() || ':' || $1, 1213484107))"
+    } else {
+        "SELECT pg_advisory_xact_lock_shared(hashtextextended(current_database() || ':' || $1, 1213484107))"
+    };
+    client
+        .query_one(lock, &[&settings.schema])
+        .map_err(pg_error)?;
     select_schema(&client, settings, initialize)?;
     initialize_schema(&client, settings, initialize)?;
     check_layout(&client)?;

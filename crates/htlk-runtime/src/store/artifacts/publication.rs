@@ -21,8 +21,53 @@ pub(in crate::store) fn check_artifact_write(
         return Err(StoreError::Corrupt);
     }
 
+    #[cfg(feature = "postgres")]
+    if projected_evidence(tx, run, &metadata, limits, false)? {
+        return reserve(tx, run, &metadata);
+    }
     check_evidence(tx, run, &metadata, limits)?;
     reserve(tx, run, &metadata)
+}
+
+// A missing or inconsistent row takes the ordinary path so the original
+// validation order, tombstone handling and slot repair still apply. A database
+// error always propagates and can never authorize a repair.
+#[cfg(feature = "postgres")]
+pub(super) fn projected_evidence(
+    tx: &Transaction<'_>,
+    run: &RunId,
+    metadata: &ArtifactMetadata,
+    limits: &Limits,
+    recovery: bool,
+) -> Result<bool, StoreError> {
+    let Some(pg) = tx.postgres() else {
+        return Ok(false);
+    };
+    let Some(evidence) = pg.artifact_evidence(run.as_str(), metadata, slot(metadata)?, recovery)?
+    else {
+        return Ok(false);
+    };
+    if recovery {
+        metadata
+            .verify_value(
+                evidence.value.as_deref().ok_or(StoreError::Corrupt)?,
+                limits,
+            )
+            .map_err(StoreError::corrupt)?;
+    }
+    match metadata.producer() {
+        ArtifactProducer::RunInput { run_id, .. } => Ok(run_id == run),
+        ArtifactProducer::NodeOutput { port, .. } => {
+            let bytes = evidence.invocation.ok_or(StoreError::Corrupt)?;
+            let Value::Map(invocation) =
+                cbor::decode(&bytes, limits).map_err(StoreError::corrupt)?
+            else {
+                return Err(StoreError::Corrupt);
+            };
+            verify_output(&invocation, port.as_str(), metadata)?;
+            Ok(true)
+        },
+    }
 }
 
 pub(super) fn check_evidence(
@@ -248,18 +293,14 @@ fn published_metadata(
     id: &str,
     limits: &Limits,
 ) -> Result<ArtifactMetadata, StoreError> {
-    let mut statement = tx.prepare(
+    let (bytes, finalized): (Vec<u8>, bool) = tx.query_row(
         "SELECT payload,final FROM records WHERE run_id=?1 AND family='artifact' AND record_id=?2",
-    )?;
-    let mut rows = statement.query(params![run.as_str(), id])?;
-    let row = rows.next()?.ok_or(StoreError::Missing)?;
-    if !row.get::<_, bool>(1)? {
+        params![run.as_str(), id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    ).optional()?.ok_or(StoreError::Missing)?;
+    if !finalized {
         return Err(StoreError::Corrupt);
     }
-    let value = cbor::decode(
-        row.get_ref(0)?.as_blob().map_err(StoreError::corrupt)?,
-        limits,
-    )
-    .map_err(StoreError::corrupt)?;
+    let value = cbor::decode(&bytes, limits).map_err(StoreError::corrupt)?;
     ArtifactMetadata::from_value(&value, limits).map_err(artifact_error)
 }

@@ -6,6 +6,10 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ## [Unreleased]
 
+- Check PostgreSQL artifact lineage in a single projection after reading
+  canonical metadata. Allow existing stores to open concurrently with writers
+  on independent runs. Initialization still takes the exclusive schema lock.
+
 - Reuse verified scope plans within a source compilation and decoded graph
   metadata across exact envelope reads. Bound repeated JSON, regex and
   PostgreSQL translation work. Refresh the native implementation fingerprint.
