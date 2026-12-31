@@ -339,13 +339,11 @@ impl Tick<'_> {
             return Ok(Progress::Changed);
         }
         if external {
-            let mut observations = runtime.quiescent.lock().map_err(RuntimeError::invariant)?;
-            if observations.len() >= runtime.options.max_quiescent_runs
-                && !observations.contains_key(lease.run_id())
-            {
-                observations.pop_first();
+            // A metered worker cannot promise wake validation until the
+            // coordinator has parked the run or entered its retained wait.
+            if runtime.processing.is_none() {
+                runtime.observe_quiescence(lease.run_id(), sequence, wake_at)?;
             }
-            observations.insert(lease.run_id().clone(), (sequence, wake_at));
             return Ok(Progress::Quiescent { sequence, wake_at });
         }
         Err(RuntimeError::failure(FailureCode::Invariant))

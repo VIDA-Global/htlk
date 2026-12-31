@@ -21,6 +21,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 - Opt-in pure batches can now consume dependent results in a bounded
   private working set before atomic publication.
+- Metered execution advertises a blocked wait only after the coordinator
+  has arranged wake-up checks or parked the run.
 - CI runs quality checks and coverage backends in parallel. Mutation testing
   targets 12 mutants per shard and runs up to eight shards concurrently.
 - Clarified processing callback execution contexts. The rustdoc correction
