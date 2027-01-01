@@ -1,7 +1,7 @@
 //! Coordinate lease renewal, worker progress and sequence-fenced parking.
 use super::*;
 #[cfg(all(test, feature = "sqlite"))]
-mod tests;
+pub(super) mod tests;
 
 impl Coordinator {
     fn wake_deadline(&mut self, ctx: &mut Context<Self>, delay: Duration) {
@@ -217,7 +217,7 @@ impl Handler<Pulse> for Coordinator {
 }
 
 impl Coordinator {
-    fn restore(&mut self, ctx: &mut Context<Self>, working: &mut working::Slot) {
+    pub(super) fn restore(&mut self, ctx: &mut Context<Self>, working: &mut working::Slot) {
         if let Some(at) = working.as_mut().and_then(|set| set.deadline_hint.take()) {
             if self.checking {
                 self.deadline_hint = self.deadline_hint.into_iter().chain(Some(at)).min();

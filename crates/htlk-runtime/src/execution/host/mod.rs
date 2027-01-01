@@ -92,6 +92,35 @@ impl Handler<Command> for Supervisor {
     }
 }
 
+impl Coordinator {
+    fn can_resume(&self, waiting: bool, msg: &Command) -> bool {
+        waiting && !self.busy && matches!(msg.operation, Operation::Reply { .. })
+    }
+
+    fn after_command(
+        &mut self,
+        ctx: &mut Context<Self>,
+        waiting: bool,
+        cancel: bool,
+        result: &Result<Value, RuntimeError>,
+    ) {
+        let lost = matches!(
+            result,
+            Err(RuntimeError::Storage(
+                StoreError::Fenced | StoreError::CommitUnknown | StoreError::Terminal
+            ))
+        );
+        if (cancel && result.is_ok()) || (waiting && lost) {
+            ctx.stop();
+        } else if result.is_ok() {
+            if let CoordinationState::Waiting { lease, .. } = &self.state {
+                self.state = CoordinationState::Ready(lease.clone());
+            }
+            ctx.notify(super::Pulse);
+        }
+    }
+}
+
 impl Handler<Command> for Coordinator {
     type Result = AtomicResponse<Self, Result<Value, RuntimeError>>;
 
@@ -106,31 +135,45 @@ impl Handler<Command> for Coordinator {
         let waiting = matches!(self.state, CoordinationState::Waiting { .. });
         let cancel = matches!(msg.operation, Operation::Cancel { .. });
         let stop = self.stop.clone();
+        let mut inputs = std::mem::take(&mut self.verified_inputs);
+        // A resident waiting coordinator owns its projection exclusively.
+        // Keep it out of wake validation and reply authorization. Only the
+        // exact adjacent reply receipt can advance it to a new sequence.
+        let resume = self.can_resume(waiting, &msg);
+        let projection = resume.then(|| self.working.take()).flatten();
+        let capacity = self
+            .options
+            .working
+            .records
+            .min(self.options.working.bytes / 256);
         AtomicResponse::new(Box::pin(
             async move {
-                let lease = lease.ok_or_else(err)?;
-                if waiting {
-                    wake::validate_and_apply(runtime, lease, msg, &stop).await
-                } else {
-                    apply(runtime, lease, msg).await
-                }
+                let work = async move {
+                    let result = match lease {
+                        None => Err(err()),
+                        Some(lease) if waiting && !cancel => {
+                            let work = wake::validate_and_apply(runtime, lease.clone(), msg, &stop);
+                            inputs.resume(lease, capacity, work).await
+                        },
+                        Some(lease) if waiting => {
+                            wake::validate_and_apply(runtime, lease, msg, &stop).await
+                        },
+                        Some(lease) => apply(runtime, lease, msg).await,
+                    };
+                    (result, inputs)
+                };
+                super::working::detached(projection, work).await
             }
             .into_actor(self)
-            .map(move |result, actor, ctx| {
-                let lost = matches!(
-                    result,
-                    Err(RuntimeError::Storage(
-                        StoreError::Fenced | StoreError::CommitUnknown | StoreError::Terminal
-                    ))
-                );
-                if (cancel && result.is_ok()) || (waiting && lost) {
-                    ctx.stop();
-                } else if result.is_ok() {
-                    if let CoordinationState::Waiting { lease, .. } = &actor.state {
-                        actor.state = CoordinationState::Ready(lease.clone());
-                    }
-                    ctx.notify(super::Pulse);
+            .map(move |((result, inputs), mut projection), actor, ctx| {
+                if resume && result.is_ok() {
+                    actor.restore(ctx, &mut projection);
+                    actor.working = projection;
                 }
+                if result.is_ok() {
+                    actor.verified_inputs = inputs;
+                }
+                actor.after_command(ctx, waiting, cancel, &result);
                 result
             }),
         ))

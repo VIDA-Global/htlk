@@ -1,5 +1,182 @@
 use super::*;
 
+async fn statement_count(store: &Store) -> u64 {
+    store
+        .connection
+        .read(|db| Ok::<_, StoreError>(db.postgres().unwrap().statements_issued()))
+        .await
+        .unwrap()
+}
+
+// The grouping limits bound work per statement, not what may be committed.
+// Crossing either limit should require more statements while still publishing
+// both journal events and the last checkpoint in one commit.
+async fn grouped_publication(store: &Store, name: &str, count: usize, bytes: usize) -> u64 {
+    let run = seed(name);
+    store.create_run(run.clone()).await.unwrap();
+    let lease = store
+        .acquire(&run.run_id, "owner".into(), 20, 100)
+        .await
+        .unwrap();
+    let sequence = store.run_header(&run.run_id).await.unwrap().sequence;
+    let mut writes: Vec<_> = (0..count)
+        .map(|i| write(&format!("key-{i:03}"), None, 1))
+        .collect();
+    // All keys are seven bytes, small integers take one byte, and the
+    // final byte string uses a five-byte CBOR header.
+    let last = writes.last_mut().unwrap();
+    last.payload = Value::Bytes(vec![1; bytes - 8 * count - 4]);
+    let expected = last.clone();
+    let tail = writes.split_off(count / 2);
+    let batch = PureBatch {
+        sequence,
+        observed: 21,
+        deadline: 80,
+        blobs: vec![],
+        steps: vec![
+            transition("first", writes, 21),
+            transition("last", tail, 21),
+        ],
+    };
+    let initial = statement_count(store).await;
+    let before = store.publication_metrics();
+    assert_eq!(
+        store.commit_pure_batch(&lease, batch).await.unwrap(),
+        sequence + 2
+    );
+    let after = store.publication_metrics();
+    let issued = statement_count(store).await - initial;
+    assert_eq!(after.commits - before.commits, 1);
+    let snapshot = store
+        .open_inspection_snapshot(&run.run_id, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .inspection_record(&snapshot, &expected.key)
+            .await
+            .unwrap()
+            .payload,
+        expected.payload
+    );
+    assert_eq!(
+        store.journal(&run.run_id, sequence, 2).await.unwrap().len(),
+        2
+    );
+    issued
+}
+
+async fn checkpoint_group_limits(store: &Store) {
+    let limit = 2 * 1024 * 1024;
+    // Prime the shared small integer payload before comparing statement counts.
+    grouped_publication(store, "prime", 2, limit / 4).await;
+    let small = grouped_publication(store, "small", 2, limit / 2).await;
+    let exact = grouped_publication(store, "exact", 2, limit).await;
+    let over = grouped_publication(store, "over", 2, limit + 1).await;
+    assert_eq!(small, exact);
+    assert!(exact < over, "{exact} vs {over}");
+    let full = grouped_publication(store, "full", 256, limit / 2).await;
+    let split = grouped_publication(store, "split", 257, limit / 2).await;
+    // The wide group needs three extra 64-key projection chunks. One
+    // more checkpoint adds both a projection chunk and another head group.
+    assert_eq!(full, small + 3);
+    assert!(split > full + 1);
+}
+
+async fn reject_conflicting_payload(store: &Store, lease: &RunLease, batch: PureBatch) {
+    let before = store.run_header(lease.run_id()).await.unwrap();
+    let position = store.inspection_position().await.unwrap();
+    let write = &batch.steps[1].writes[0];
+    let bytes = cbor::encode(&write.payload, &Limits::default()).unwrap();
+    let digest = htlk_executable::digest::hash_bytes(&bytes).to_string();
+    let replace = async |payload: Vec<u8>| {
+        let key = digest.clone();
+        let changed = store
+            .connection
+            .call(move |db| {
+                db.execute(
+                    "UPDATE checkpoint_payloads SET payload=?2 WHERE payload_digest=?1",
+                    params![key, payload],
+                )
+            })
+            .await
+            .unwrap();
+        assert_eq!(changed, 1);
+    };
+    replace(vec![0]).await;
+    assert_eq!(
+        store.commit_pure_batch(lease, batch).await,
+        Err(StoreError::Corrupt)
+    );
+    assert_eq!(store.run_header(lease.run_id()).await.unwrap(), before);
+    assert_eq!(store.inspection_position().await.unwrap(), position);
+    replace(bytes).await;
+}
+
+async fn checkpoint_groups(store: &Store) {
+    let run = seed("bulk-checkpoints");
+    store.create_run(run.clone()).await.unwrap();
+    let lease = store
+        .acquire(&run.run_id, "owner".into(), 20, 100)
+        .await
+        .unwrap();
+    let before = store.run_header(&run.run_id).await.unwrap().sequence;
+    let proposal = |seq, expected, closed| {
+        let mut state = write("repeated\0é", expected, 21);
+        state.key.family = RecordFamily::Guard;
+        state.final_record = closed;
+        let mut second = state.clone();
+        second.expected_revision = Some(expected.unwrap_or(0) + 1);
+        second.payload = Value::Integer(42);
+        let mut sibling = write(&format!("sibling-{seq}"), None, 21);
+        sibling.key.family = RecordFamily::Guard;
+        PureBatch {
+            sequence: seq,
+            observed: 21,
+            deadline: 80,
+            blobs: vec![],
+            steps: vec![
+                transition(&format!("first-{seq}"), vec![state, sibling], 21),
+                transition(&format!("last-{seq}"), vec![second], 21),
+            ],
+        }
+    };
+    let end = store
+        .commit_pure_batch(&lease, proposal(before, None, false))
+        .await
+        .unwrap();
+    assert_eq!(end, before + 2);
+    reject_conflicting_payload(store, &lease, proposal(end, Some(2), false)).await;
+    assert_eq!(
+        store
+            .commit_pure_batch(&lease, proposal(end, Some(1), false))
+            .await,
+        Err(StoreError::Conflict)
+    );
+    assert_eq!(
+        store
+            .commit_pure_batch(&lease, proposal(end, Some(2), true))
+            .await,
+        Err(StoreError::Terminal)
+    );
+    assert_eq!(store.run_header(&run.run_id).await.unwrap().sequence, end);
+    let next = store
+        .commit_pure_batch(&lease, proposal(end, Some(2), false))
+        .await
+        .unwrap();
+    assert_eq!(next, end + 2);
+    let key = RecordKey {
+        family: RecordFamily::Guard,
+        id: "repeated\0é".into(),
+    };
+    let head = store.record(&run.run_id, &key).await.unwrap();
+    assert_eq!((head.revision, head.payload), (4, Value::Integer(42)));
+    assert_eq!(
+        store.journal(&run.run_id, before, 10).await.unwrap().len(),
+        4
+    );
+}
+
 async fn postgres_projection_batches(store: &Store) {
     let run = seed("bulk-projection");
     store.create_run(run.clone()).await.unwrap();
@@ -53,7 +230,37 @@ async fn postgres_projection_batches(store: &Store) {
             .await,
         Err(StoreError::Missing)
     );
+    check_pins(store, &pinned, &now, existing).await;
     check_changes(store, &run, &pinned, &now, &ids).await;
+}
+
+async fn check_pins(
+    store: &Store,
+    pinned: &InspectionSnapshot,
+    now: &InspectionSnapshot,
+    existing: &str,
+) {
+    // The authorization pin must be checked even when no record exists.
+    let mut foreign = pinned.clone();
+    foreign.position.namespace = "not-this-store".into();
+    let mut future = now.clone();
+    future.position.position += 1;
+    for snap in [&foreign, &future] {
+        for id in [existing, "never-published"] {
+            assert_eq!(
+                store.inspection_record(snap, &write(id, None, 0).key).await,
+                Err(StoreError::Invalid)
+            );
+        }
+    }
+    // Each pin must keep selecting its own revision after repeated checkouts.
+    let key = write(existing, None, 0).key;
+    for _ in 0..8 {
+        let old = store.inspection_record(pinned, &key).await.unwrap();
+        let new = store.inspection_record(now, &key).await.unwrap();
+        assert_eq!((old.revision, new.revision), (1, 2));
+        assert_eq!(new.payload, Value::Integer(2));
+    }
 }
 
 async fn check_changes(
@@ -278,6 +485,8 @@ fn postgres_historical_storage_contract() {
         frozen_contract(&store).await;
         batch_abort_contract(&store).await;
         postgres_projection_batches(&store).await;
+        checkpoint_groups(&store).await;
+        checkpoint_group_limits(&store).await;
         uncertain_commit(&store, &settings).await;
         rollback(&store).await;
         let before = store.inspection_position().await.unwrap();

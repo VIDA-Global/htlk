@@ -503,9 +503,9 @@ impl<'a> EvaluationMeter<'a> {
     }
 
     pub(crate) fn inspect(&mut self, value: &Value) -> Result<usize, EvaluationError> {
-        // The codec enforces max_value_bytes during encoding, before allocation
-        // can exceed the per-value allowance.
-        let size = htlk_cbor::encode(value, &self.codec)?.len();
+        // Count with the canonical encoder. Never allocate a second copy just
+        // to charge the full value on every visit.
+        let size = htlk_cbor::encoded_len(value, &self.codec)?;
         self.usage.value_bytes = self
             .usage
             .value_bytes
@@ -773,18 +773,91 @@ pub(crate) fn compile_regex_for_match(
     // Reserve the configured compiler-size allowance before native work;
     // this deterministic upper-bound charge is independent of caches.
     meter.charge(meter.policy.max_regex_compiled_bytes)?;
-    htlk_analyzer::compile_regex(
-        pattern,
-        flags,
-        htlk_analyzer::RegexOptions {
-            max_pattern_bytes: usize::try_from(meter.policy.max_regex_bytes).unwrap_or(usize::MAX),
-            max_compiled_bytes: compiled_limit,
-        },
-    )
-    .map_err(|e| match e {
+    let options = htlk_analyzer::RegexOptions {
+        max_pattern_bytes: usize::try_from(meter.policy.max_regex_bytes).unwrap_or(usize::MAX),
+        max_compiled_bytes: compiled_limit,
+    };
+
+    if let Some(regex) = draft_matcher(pattern, flags, options) {
+        return Ok(regex);
+    }
+    let regex = htlk_analyzer::compile_regex(pattern, flags, options).map_err(|e| match e {
         htlk_analyzer::RegexError::CompiledLimit => EvaluationError::Limit("regex compiled bytes"),
         _ => EvaluationError::Regex,
-    })
+    })?;
+    remember_matcher(pattern, flags, options, compiled_limit, &regex);
+    Ok(regex)
+}
+
+fn draft_matcher(
+    pattern: &str,
+    flags: &str,
+    options: htlk_analyzer::RegexOptions,
+) -> Option<regex::Regex> {
+    let cached = crate::execution::with_checks(|cache| {
+        cache.regex.iter().rev().find_map(|m| {
+            (m.pattern == pattern && m.flags == flags && m.options == options)
+                .then(|| m.regex.clone())
+        })
+    })?;
+    // A common policy allows one matcher to consume the entire draft budget.
+    // Try a smaller engine for short patterns. Always fall back to the exact
+    // policy on failure, preserving admission and the full charge above.
+    const SMALL: usize = 1024 * 1024;
+    if cached.is_some() || pattern.len() > 1024 || options.max_compiled_bytes <= SMALL {
+        return cached;
+    }
+    let small = htlk_analyzer::RegexOptions {
+        max_compiled_bytes: SMALL,
+        ..options
+    };
+    let regex = htlk_analyzer::compile_regex(pattern, flags, small).ok()?;
+    remember_matcher(pattern, flags, options, SMALL, &regex);
+    Some(regex)
+}
+
+pub(crate) struct DraftMatcher {
+    pattern: String,
+    flags: String,
+    options: htlk_analyzer::RegexOptions,
+    ceiling: usize,
+    regex: regex::Regex,
+}
+
+fn remember_matcher(
+    pattern: &str,
+    flags: &str,
+    options: htlk_analyzer::RegexOptions,
+    compiled_limit: usize,
+    regex: &regex::Regex,
+) {
+    use crate::execution::with_checks;
+    if pattern.len() <= 64 * 1024 && compiled_limit <= 16 * 1024 * 1024 {
+        with_checks(|cache| {
+            // Keep the previous single-entry ceilings across all matchers.
+            // Hitting a matcher never avoids the admission charges above.
+            let mut size = compiled_limit;
+            let mut text = pattern.len();
+            for matcher in &cache.regex {
+                size += matcher.ceiling;
+                text += matcher.pattern.len();
+            }
+            while cache.regex.len() >= 16 || size > 16 * 1024 * 1024 || text > 64 * 1024 {
+                let Some(matcher) = cache.regex.pop_front() else {
+                    break;
+                };
+                size -= matcher.ceiling;
+                text -= matcher.pattern.len();
+            }
+            cache.regex.push_back(DraftMatcher {
+                pattern: pattern.to_owned(),
+                flags: flags.to_owned(),
+                options,
+                ceiling: compiled_limit,
+                regex: regex.clone(),
+            });
+        });
+    }
 }
 
 fn outcome(

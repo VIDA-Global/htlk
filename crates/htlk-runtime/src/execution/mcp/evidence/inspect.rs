@@ -43,7 +43,7 @@ impl Runtime {
             remaining: maximum_bytes,
         };
         let selected = inspection.selected(&view)?;
-        let (_, document) = self.source_document(view.origin_executable).await?;
+        let document = self.source_document(view.origin_executable).await?;
         let binding = binding_for_view(&document, &view, &self.config.limits)?;
         let result = inspection.view(&view, selected, binding);
         if selected.dispatch_state != "response_recorded" || selected.delivery.is_none() {

@@ -29,6 +29,56 @@ fn manifest(entry: &str) -> Value {
 #[actix::test]
 async fn invalid_producer_evidence_rolls_back_metadata_and_allows_exact_slot_retry() {
     let (store, input, lease) = setup().await;
+    exercise_producer(store, input, lease).await;
+}
+
+#[cfg(feature = "postgres")]
+pub(super) async fn postgres_input(schema: &str) -> (Store, PreparedArtifact, RunLease) {
+    let mut config = PostgresConfig::new(std::env::var("HTLK_TEST_POSTGRES_URL").unwrap());
+    config.schema = format!("htlk_{schema}_{}", std::process::id());
+    let store = PostgresStore::initialize(config, Default::default())
+        .await
+        .unwrap();
+    let (store, [input], lease) = setup_on(store.into()).await;
+    (store, input, lease)
+}
+
+#[cfg(feature = "postgres")]
+#[actix::test]
+async fn postgres_artifact_evidence_checks_links_and_restores_only_derived_slots() {
+    let (store, input, lease) = postgres_input("evidence").await;
+    exercise_producer(store.clone(), input, lease.clone()).await;
+    store.verify_artifacts(&lease, vec![], 1).await.unwrap();
+    store
+        .connection
+        .call(|db| {
+            db.execute_batch("DELETE FROM artifact_producers WHERE producer_kind='node_output'")
+        })
+        .await
+        .unwrap();
+    assert!(matches!(
+        store.verify_artifacts(&lease, vec![], 1).await,
+        Err(StoreError::Corrupt)
+    ));
+    store
+        .recover_artifacts(&lease, vec![], 1, None, Default::default())
+        .await
+        .unwrap();
+    store.verify_artifacts(&lease, vec![], 1).await.unwrap();
+    store
+        .connection
+        .call(|db| db.execute_batch("UPDATE value_blobs SET value_bytes=decode('f6','hex')"))
+        .await
+        .unwrap();
+    assert!(
+        store
+            .recover_artifacts(&lease, vec![], 1, None, Default::default())
+            .await
+            .is_err()
+    );
+}
+
+async fn exercise_producer(store: Store, input: PreparedArtifact, lease: RunLease) {
     let id = invocation(&lease, "work");
     let output = node_output(&input, id, "value");
     store.stage_artifact(&output).await.unwrap();
@@ -272,4 +322,191 @@ async fn input_metadata_is_final_and_bound_to_the_exact_run_and_storage_identity
             .await,
         Err(StoreError::Terminal)
     );
+}
+
+#[cfg(feature = "postgres")]
+#[actix::test]
+async fn ordered_publication_requires_unique_final_claims_from_the_exact_producer() {
+    let (_, input, lease) = setup().await;
+    let owner = invocation(&lease, "owner");
+    let other = invocation(&lease, "other");
+    let output = node_output(&input, owner, "value");
+    let wrong_port = node_output(&input, owner, "another");
+    let success = node(owner, success_payload(&output));
+    let metadata = write(&output);
+    let mut provisional = metadata.clone();
+    provisional.final_record = false;
+    let mut pending = success.clone();
+    pending.final_record = false;
+    let mut replacement = metadata.clone();
+    replacement.expected_revision = Some(1);
+    let mut rekeyed = metadata.clone();
+    rekeyed.key = write(&wrong_port).key;
+    let malformed = Value::Map(
+        Map::try_from_entries([
+            ("status".into(), Value::Text("succeeded".into())),
+            ("outputs".into(), Value::Null),
+        ])
+        .unwrap(),
+    );
+    let limits = Limits::default();
+    for writes in [
+        vec![success.clone()],
+        vec![success.clone(), provisional],
+        vec![pending, metadata.clone()],
+        vec![success.clone(), replacement],
+        vec![node(owner, Value::Null), metadata.clone()],
+        vec![node(owner, malformed)],
+        vec![node(owner, success_payload(&input)), write(&input)],
+        vec![node(other, success_payload(&output)), metadata.clone()],
+        vec![
+            node(owner, success_payload(&wrong_port)),
+            write(&wrong_port),
+        ],
+        vec![
+            success.clone(),
+            node(other, success_payload(&output)),
+            metadata.clone(),
+        ],
+        vec![node(owner, success_payload(&wrong_port)), rekeyed],
+    ] {
+        assert!(OutputGroup::default().add(&writes, &limits).is_none());
+    }
+    let mut group = OutputGroup::default();
+    let pair = [success, metadata];
+    group.add(&pair, &limits).unwrap();
+    assert!(group.add(&pair, &limits).is_none());
+    assert_eq!(group.outputs.len(), 1);
+    assert_eq!(
+        group.outputs[0].id,
+        output.metadata().artifact_id().to_string()
+    );
+}
+
+#[cfg(feature = "postgres")]
+#[actix::test]
+async fn ordered_group_checks_parent_at_each_prefix_and_rolls_back_on_miss() {
+    let (store, input, lease) = postgres_input("group").await;
+    store.stage_artifact(&input).await.unwrap();
+    store
+        .commit(&lease, transition("input", vec![write(&input)]))
+        .await
+        .unwrap();
+    let first = invocation(&lease, "first");
+    let one = node_output(&input, first, "value");
+    let second = invocation(&lease, "second");
+    let two = node_output(&one, second, "value");
+    let steps = vec![
+        transition(
+            "first",
+            vec![node(first, success_payload(&one)), write(&one)],
+        ),
+        transition(
+            "second",
+            vec![node(second, success_payload(&two)), write(&two)],
+        ),
+    ];
+    let mut group = OutputGroup::default();
+    for step in &steps {
+        group.add(&step.writes, &Limits::default()).unwrap();
+    }
+    assert_eq!(group.outputs.len(), 2);
+    assert_eq!(group.parents.len(), 1);
+    let header = store.run_header(lease.run_id()).await.unwrap();
+    let batch = |steps| PureBatch {
+        sequence: header.sequence,
+        observed: 1,
+        deadline: 80,
+        steps,
+        blobs: vec![
+            node_output(&input, first, "value"),
+            node_output(&one, second, "value"),
+        ],
+    };
+    let reversed = steps.iter().rev().cloned().collect();
+    assert_eq!(
+        store.commit_pure_batch(&lease, batch(reversed)).await,
+        Err(StoreError::Missing)
+    );
+    assert_eq!(store.run_header(lease.run_id()).await.unwrap(), header);
+    store.commit_pure_batch(&lease, batch(steps)).await.unwrap();
+    store.verify_artifacts(&lease, vec![], 1).await.unwrap();
+}
+
+#[cfg(feature = "postgres")]
+async fn recovery_statements(store: &Store, lease: &RunLease) -> u64 {
+    let count = async || {
+        store
+            .connection
+            .read(|db| Ok::<_, StoreError>(db.postgres().unwrap().statements_issued()))
+            .await
+            .unwrap()
+    };
+    let before = count().await;
+    store.verify_artifacts(lease, vec![], 1).await.unwrap();
+    count().await - before
+}
+
+#[cfg(feature = "postgres")]
+#[actix::test]
+async fn postgres_artifact_evidence_validates_the_last_page_and_binds_the_accepted_metadata() {
+    let (store, input, lease) = postgres_input("paged").await;
+    store.stage_artifact(&input).await.unwrap();
+    store
+        .commit(&lease, transition("input", vec![write(&input)]))
+        .await
+        .unwrap();
+    let mut ids = vec![input.metadata().artifact_id()];
+    let single = recovery_statements(&store, &lease).await;
+    for i in 0..=RECOVERY_PAGE {
+        let name = format!("output_{i}");
+        let id = invocation(&lease, &name);
+        let output = node_output(&input, id, "value");
+        store.stage_artifact(&output).await.unwrap();
+        store
+            .commit(
+                &lease,
+                transition(
+                    &name,
+                    vec![node(id, success_payload(&output)), write(&output)],
+                ),
+            )
+            .await
+            .unwrap();
+        ids.push(output.metadata().artifact_id());
+        if ids.len() == RECOVERY_PAGE {
+            assert_eq!(recovery_statements(&store, &lease).await, single);
+        }
+    }
+    // Crossing a page adds one ordered metadata read and one evidence read.
+    assert_eq!(recovery_statements(&store, &lease).await, single + 2);
+    let last = *ids.iter().max().unwrap();
+    let wrong = htlk_executable::digest::hash_bytes(b"another metadata record");
+    let mut checks = RecoveryChecks::default();
+    checks.required.insert(last, wrong);
+    assert_eq!(
+        store
+            .recover_artifacts(&lease, vec![], 1, None, checks)
+            .await,
+        Err(StoreError::Corrupt)
+    );
+    store
+        .connection
+        .call(move |db| {
+            db.execute(
+                "DELETE FROM artifact_producers WHERE artifact_id=?1",
+                [last.to_string()],
+            )
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        store.verify_artifacts(&lease, vec![], 1).await,
+        Err(StoreError::Corrupt)
+    );
+    store
+        .recover_artifacts(&lease, vec![], 1, None, Default::default())
+        .await
+        .unwrap();
+    store.verify_artifacts(&lease, ids, 1).await.unwrap();
 }

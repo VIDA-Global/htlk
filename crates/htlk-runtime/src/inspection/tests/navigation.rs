@@ -3,6 +3,26 @@ mod identity;
 mod links;
 mod summaries;
 
+#[actix::test]
+async fn inspection_cache_requires_the_durable_bytes_and_exact_bounds() {
+    let store = Store::in_memory(StoreConfig::default()).await.unwrap();
+    let admitted = graph(&store, "cache.original").await;
+    let id = admitted.fingerprint();
+    let cache = InspectionDocuments::default();
+    let limits = Limits::default();
+    let mut bytes = store.graph_bytes(id).await.unwrap();
+    let a = cache.canonical(id, bytes.clone(), &limits).unwrap();
+    let b = cache.clone().canonical(id, bytes.clone(), &limits).unwrap();
+    assert!(Arc::ptr_eq(&a, &b));
+    let strict = Limits {
+        max_depth: 0,
+        ..limits.clone()
+    };
+    assert!(cache.canonical(id, bytes.clone(), &strict).is_err());
+    bytes[0] ^= 1;
+    assert!(cache.canonical(id, bytes, &limits).is_err());
+}
+
 #[test]
 fn authored_edges_recorded_selection_loops_and_extension_origins_stay_distinct() {
     actix::System::new().block_on(async {

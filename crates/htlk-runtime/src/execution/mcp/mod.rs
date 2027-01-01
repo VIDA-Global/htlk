@@ -44,8 +44,9 @@ pub(super) async fn operate(
     scope: &ScopeState,
     node: &Node,
     record: &StoredRecord,
+    response_sequence: Option<i64>,
 ) -> Result<bool, RuntimeError> {
-    match operate_inner(runtime, lease, scope, node, record).await {
+    match operate_inner(runtime, lease, scope, node, record, response_sequence).await {
         Err(RuntimeError::Failure(failure)) => {
             step::finish_failure(
                 runtime,
@@ -67,6 +68,7 @@ async fn operate_inner(
     scope: &ScopeState,
     node: &Node,
     record: &StoredRecord,
+    response_sequence: Option<i64>,
 ) -> Result<bool, RuntimeError> {
     let Operation::Mcp {
         binding: binding_id,
@@ -84,6 +86,7 @@ async fn operate_inner(
         .ok_or_else(err)?;
     let invocation: InvocationId = record.key.id.parse().map_err(RuntimeError::invariant)?;
     Call {
+        response_sequence,
         runtime,
         lease,
         scope,
@@ -98,6 +101,7 @@ async fn operate_inner(
 }
 
 struct Call<'a> {
+    response_sequence: Option<i64>,
     runtime: &'a Arc<Runtime>,
     lease: &'a RunLease,
     scope: &'a ScopeState,

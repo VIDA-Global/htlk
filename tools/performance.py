@@ -220,7 +220,7 @@ def main():
     parser.add_argument("--cases", help="optional comma-separated subset of cases")
     parser.add_argument("--runs", type=int, help="override measured run count per selected trial")
     parser.add_argument("--trials", type=int, default=3)
-    parser.add_argument("--pure-batch-steps", type=int, choices=range(1, 9))
+    parser.add_argument("--pure-batch-steps", type=int, choices=range(1, 65))
     parser.add_argument("--postgres-container", help="dedicated local container for optional database/WAL statistics")
     parser.add_argument("--postgres-database", default="htlk_perf")
     parser.add_argument("--postgres-statements", action="store_true",

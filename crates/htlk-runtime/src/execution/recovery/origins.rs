@@ -4,6 +4,10 @@ use super::*;
 mod tests;
 type Origin = (Arc<Executable>, Digest);
 
+// Keys come only from admitted scopes. A resident coordinator may retain
+// bounded digests on one lease. Each stored identity is compared independently.
+pub(super) type NodeDigests = BTreeMap<(Digest, Digest, Identifier), Digest>;
+
 pub(super) async fn scope(
     runtime: &Runtime,
     scope: &StoredRecord,
@@ -121,14 +125,14 @@ fn identity(
     scope: ScopeInstanceId,
     executable: &Executable,
     definition: &Node,
+    expected: Digest,
     node: &StoredRecord,
     limits: &Limits,
 ) -> Result<InvocationId, RuntimeError> {
     let id = InvocationId::new(scope, definition.id(), limits).map_err(RuntimeError::corrupt)?;
     if id.to_string() != node.key.id
         || digest(&node.payload, "origin_executable")? != executable.fingerprint()
-        || digest(&node.payload, "definition_digest")?
-            != definition.digest(limits).map_err(RuntimeError::corrupt)?
+        || digest(&node.payload, "definition_digest")? != expected
     {
         return Err(corrupt());
     }
@@ -138,11 +142,14 @@ fn identity(
 pub(super) async fn invocation(
     runtime: &Runtime,
     definitions: &Definitions,
+    digests: &mut NodeDigests,
     node: &StoredRecord,
     artifacts: &mut BTreeSet<ArtifactId>,
 ) -> Result<InvocationId, RuntimeError> {
     let (scope, executable, definition) = resolve(definitions, node)?;
-    let id = identity(scope, executable, definition, node, &runtime.config.limits)?;
+    let limits = &runtime.config.limits;
+    let expected = node_digest(digests, &definitions[&scope], definition, limits)?;
+    let id = identity(scope, executable, definition, expected, node, limits)?;
     invocation_inputs(
         runtime,
         node,
@@ -153,12 +160,33 @@ pub(super) async fn invocation(
     .await?;
     labels(&node.payload, &runtime.config.limits)?;
     collect(&node.payload, artifacts)?;
+    check_child(definitions, node)?;
+    Ok(id)
+}
+
+fn node_digest(
+    digests: &mut NodeDigests,
+    origin: &Origin,
+    node: &Node,
+    limits: &Limits,
+) -> Result<Digest, RuntimeError> {
+    use std::collections::btree_map::Entry;
+    let key = (origin.0.fingerprint(), origin.1, node.id().clone());
+    match digests.entry(key) {
+        Entry::Occupied(entry) => Ok(*entry.get()),
+        Entry::Vacant(entry) => {
+            Ok(*entry.insert(node.digest(limits).map_err(RuntimeError::corrupt)?))
+        },
+    }
+}
+
+fn check_child(definitions: &Definitions, node: &StoredRecord) -> Result<(), RuntimeError> {
     if let Some(Value::Text(child)) = map(&node.payload)?.get("child_scope")
         && !definitions.contains_key(&child.parse().map_err(RuntimeError::corrupt)?)
     {
         return Err(corrupt());
     }
-    Ok(id)
+    Ok(())
 }
 
 async fn invocation_inputs(

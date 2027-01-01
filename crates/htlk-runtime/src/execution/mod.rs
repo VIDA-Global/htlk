@@ -19,6 +19,7 @@ pub use mcp::{
 mod processing;
 mod recovery;
 pub use processing::{ProcessingBudget, ProcessingGrant};
+pub(crate) use step::with_checks;
 mod retry;
 pub use inspection::{
     AttemptView, DecisionView, GraphView, HistoryEntry, HistoryPage, NodeView, RunView, ScopeView,
@@ -58,6 +59,8 @@ pub enum ExecutionScope {
     Attached,
 }
 
+pub(crate) const MAX_PURE_STEPS: usize = 64;
+
 /// Finite worker, mailbox, ownership and polling settings.
 #[derive(Clone, Debug)]
 pub struct ExecutionConfig {
@@ -77,7 +80,8 @@ pub struct ExecutionConfig {
     pub poll_interval: Duration,
     /// Maximum ready local decisions committed together within a scope.
     /// Includes scope setup and settlement, guards, admission, skips and pure eval completion.
-    /// One preserves independently pinnable transitions; two through eight opt in.
+    /// One preserves independently pinnable transitions; two through 64 opt in.
+    /// With processing accounting, one grant covers one bounded local batch.
     pub pure_batch_steps: usize,
 }
 
@@ -176,7 +180,6 @@ impl ExecutionEngine {
         if System::try_current().is_none()
             || !config.valid(&options)
             || config.pure_batch_steps > runtime.tuning.max_pure_batch_steps
-            || (runtime.processing.is_some() && config.pure_batch_steps != 1)
         {
             return Err(RuntimeError::failure(FailureCode::Profile));
         }
@@ -287,16 +290,14 @@ impl Handler<Work> for Worker {
             return MessageResult((Ok(step::Progress::Blocked), None));
         }
         let cell = std::cell::RefCell::new(msg.working);
-        let mut run = std::pin::pin!(working::WORKING.scope(
-            cell,
-            processing::drive(
-                msg.runtime,
-                msg.lease,
-                msg.recovering,
-                msg.pure_batch_steps,
-                msg.stop,
-            ),
+        let work = Box::pin(processing::drive(
+            msg.runtime,
+            msg.lease,
+            msg.recovering,
+            msg.pure_batch_steps,
+            msg.stop,
         ));
+        let mut run = std::pin::pin!(working::WORKING.scope(cell, work));
         let result = System::new().block_on(run.as_mut());
         let cache = run
             .as_mut()
@@ -447,6 +448,7 @@ struct Coordinator {
     deadlines: Option<DeadlineObservation>,
     deadline_wake: Option<(Instant, SpawnHandle)>,
     deadline_hint: Option<i64>,
+    verified_inputs: recovery::VerifiedInputs,
     working: working::Slot,
     _lifetime: tokio::sync::watch::Sender<()>,
 }

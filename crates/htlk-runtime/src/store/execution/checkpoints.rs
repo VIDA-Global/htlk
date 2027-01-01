@@ -8,28 +8,59 @@ const FIND: &str =
 const INVOCATIONS: &str =
     "SELECT record_id,revision,final,payload FROM records WHERE run_id=?1 AND family='invocation'";
 
+// A nullable cursor in an OR prevents SQLite from seeking on the third
+// column of (run_id, family, record_id). Keep the first page inclusive of
+// every key, including malformed rows that must still reach the decoder.
+fn checkpoint_sql(unfinished: bool, after: Option<&str>) -> &'static str {
+    match (unfinished, after.is_some()) {
+        (false, false) => {
+            "SELECT record_id,revision,final,payload FROM records WHERE run_id=?1 AND family=?2 AND (?3 IS NULL OR record_id>?3) ORDER BY record_id LIMIT ?4"
+        },
+        (false, true) => {
+            "SELECT record_id,revision,final,payload FROM records WHERE run_id=?1 AND family=?2 AND record_id>?3 ORDER BY record_id LIMIT ?4"
+        },
+        (true, false) => {
+            "SELECT record_id,revision,final,payload FROM records WHERE run_id=?1 AND family=?2 AND final=0 AND (?3 IS NULL OR record_id>?3) ORDER BY record_id LIMIT ?4"
+        },
+        (true, true) => {
+            "SELECT record_id,revision,final,payload FROM records WHERE run_id=?1 AND family=?2 AND final=0 AND record_id>?3 ORDER BY record_id LIMIT ?4"
+        },
+    }
+}
+
 impl SqliteStore {
-    /// A bounded presence index lets the reducer prove absence without reading
-    /// any guard's payload. On overflow the ordinary point-read path is used.
-    pub(crate) async fn guard_keys(
+    // Only unfinished checkpoints can block scheduling. Keep recovery and
+    // inspection on the complete history. The scheduler checks the run
+    // sequence again after scanning both families, including empty pages.
+    pub(crate) async fn unfinished(
         &self,
         run: &RunId,
-        budget: usize,
-    ) -> Result<Option<(std::collections::BTreeSet<String>, usize)>, StoreError> {
-        let run = run.clone();
-        self.connection.read(move |db| {
-            let mut stmt=db.prepare("SELECT record_id FROM records WHERE run_id=?1 AND family='guard' ORDER BY record_id")?;
-            let mut rows=stmt.query([run.as_str()])?;
-            let mut keys=std::collections::BTreeSet::new();
-            let mut remaining=budget;
-            while let Some(row)=rows.next()? {
-                let id:String=row.get(0)?;
-                let Some(left)=remaining.checked_sub(id.len().saturating_add(96)) else {return Ok(None)};
-                remaining=left;
-                keys.insert(id);
+        family: RecordFamily,
+    ) -> Result<Vec<StoredRecord>, StoreError> {
+        let mut records = Vec::<StoredRecord>::new();
+        loop {
+            let run = run.clone();
+            let config = self.config.clone();
+            let after = records.last().map(|r| r.key.id.clone());
+            let rows = self
+                .connection
+                .read(move |db| {
+                    let mut statement = db.prepare(checkpoint_sql(true, after.as_deref()))?;
+                    let mut rows = statement.query(params![
+                        run.as_str(),
+                        family.as_str(),
+                        after,
+                        config.max_page_size as i64
+                    ])?;
+                    page(&mut rows, family, after.as_deref(), &config.limits)
+                })
+                .await
+                .map_err(StoreError::from_worker)?;
+            if rows.is_empty() {
+                return Ok(records);
             }
-            Ok(Some((keys, budget - remaining)))
-        }).await.map_err(StoreError::from_worker)
+            records.extend(rows);
+        }
     }
 
     /// Load one small group of exact checkpoint IDs, never their artifact bytes.
@@ -85,9 +116,11 @@ impl SqliteStore {
         let run = run.clone();
         let limits = self.config.limits.clone();
         self.connection
-            .call(move |db| -> Result<_, StoreError> {
+            .read(move |db| -> Result<_, StoreError> {
                 let mut labels = SecurityLabels::default();
-                let mut statement = db.prepare("SELECT payload FROM records WHERE run_id=?1")?;
+                // Union is idempotent. Resolve every distinct current payload
+                // once, preserving a NULL for missing data so decoding fails.
+                let mut statement = db.prepare("SELECT p.payload FROM (SELECT DISTINCT payload_digest FROM record_heads WHERE run_id=?1) wanted LEFT JOIN checkpoint_payloads p USING(payload_digest)")?;
                 let mut rows = statement.query([run.as_str()])?;
                 while let Some(row) = rows.next()? {
                     labels = include_protection(row, labels, &limits)?;
@@ -117,7 +150,7 @@ impl SqliteStore {
         let run = run.clone();
         let limits = self.config.limits.clone();
         self.connection
-            .call(move |db| -> Result<_, StoreError> {
+            .read(move |db| -> Result<_, StoreError> {
                 let mut statement = db.prepare(FAMILY)?;
                 let mut rows = statement.query(params![run.as_str(), family.as_str()])?;
                 let mut result = Vec::new();
@@ -217,7 +250,7 @@ pub(super) fn record_page(
     page_size: usize,
     limits: &Limits,
 ) -> Result<Vec<StoredRecord>, StoreError> {
-    let mut statement = db.prepare("SELECT record_id,revision,final,payload FROM records WHERE run_id=?1 AND family=?2 AND (?3 IS NULL OR record_id>?3) ORDER BY record_id LIMIT ?4")?;
+    let mut statement = db.prepare(checkpoint_sql(false, after))?;
     let mut rows = statement.query(params![
         run.as_str(),
         family.as_str(),

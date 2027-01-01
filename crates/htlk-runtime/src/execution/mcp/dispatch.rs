@@ -338,7 +338,7 @@ impl Dispatch<'_> {
         let Some(plan) = self.reserve(now, policy, protocol_key).await? else {
             return Ok(true);
         };
-        self.invoke(connection, token, plan).await
+        crate::execution::working::in_flight(self.invoke(connection, token, plan)).await
     }
 
     async fn reserve(
@@ -375,10 +375,8 @@ impl Dispatch<'_> {
             None,
         )
         .await?;
-        // A host command or callback can advance the run while this send is in
-        // flight. Persist the response against its own authoritative attempt, not
-        // the scheduling snapshot that preceded dispatch.
-        crate::execution::working::with(|set| set.reset(0));
+        // The send detaches the projection. Response persistence still uses
+        // its own attempt and never fences on the pre-send sequence.
         let timeout = remaining_timeout(runtime, now, dispatch_deadline).await?;
         Ok(Some(SendPlan {
             policy,

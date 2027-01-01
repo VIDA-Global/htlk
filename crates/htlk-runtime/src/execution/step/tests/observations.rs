@@ -93,7 +93,7 @@ async fn stale_snapshot_proposal_cannot_commit_and_replay_never_reissues_the_que
     let record = &state.nodes[node.id()];
     let before = runtime.store.run_header(lease.run_id()).await.unwrap();
     assert_eq!(grants.calls.load(Ordering::SeqCst), 0);
-    operate(&runtime, &lease, &state, node, record)
+    operate(&runtime, &lease, &state, node, record, None)
         .await
         .unwrap();
     let committed = runtime.store.run_header(lease.run_id()).await.unwrap();
@@ -101,7 +101,7 @@ async fn stale_snapshot_proposal_cannot_commit_and_replay_never_reissues_the_que
     assert_eq!(grants.calls.load(Ordering::SeqCst), 1);
     assert_replay(&runtime, &lease).await;
     assert_eq!(grants.calls.load(Ordering::SeqCst), 1);
-    let stale = operate(&runtime, &lease, &state, node, record).await;
+    let stale = operate(&runtime, &lease, &state, node, record, None).await;
     assert!(stale.is_err());
     assert_eq!(
         runtime.store.run_header(lease.run_id()).await.unwrap(),
@@ -122,7 +122,7 @@ async fn expired_processing_cannot_dispatch_and_a_replaced_owner_cannot_publish(
     let (runtime, lease, grants, state) = ready(labels).await;
     let node = &state.definition.fields().nodes[0];
     let record = &state.nodes[node.id()];
-    let attempt = || operate(&runtime, &lease, &state, node, record);
+    let attempt = || operate(&runtime, &lease, &state, node, record, None);
     let before = runtime.store.inspection_position().await.unwrap();
     let expired = processing::DEADLINE
         .scope(std::time::Instant::now(), attempt())
@@ -166,7 +166,7 @@ async fn cancelling_before_acceptance_fences_the_in_flight_observation() {
     .unwrap();
     let cancelled = runtime.store.inspection_position().await.unwrap();
     assert!(
-        operate(&runtime, &lease, &state, node, record)
+        operate(&runtime, &lease, &state, node, record, None)
             .await
             .is_err()
     );
@@ -181,9 +181,16 @@ async fn cancelling_before_acceptance_fences_the_in_flight_observation() {
 async fn empty_host_classification_cannot_publish_even_an_own_run_pin() {
     let (runtime, lease, grants, state) = ready(SecurityLabels::default()).await;
     let node = &state.definition.fields().nodes[0];
-    operate(&runtime, &lease, &state, node, &state.nodes[node.id()])
-        .await
-        .unwrap();
+    operate(
+        &runtime,
+        &lease,
+        &state,
+        node,
+        &state.nodes[node.id()],
+        None,
+    )
+    .await
+    .unwrap();
     let saved = root_state(&runtime, &lease).await;
     let payload = &saved.nodes[node.id()].payload;
     assert_eq!(

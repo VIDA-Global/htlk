@@ -528,3 +528,145 @@ async fn verify_reporting(file: &ExecutionStore, data: DataStore) {
     assert!(data.publish_changes(file, 1).await.is_err());
     file.clone().close().await.unwrap();
 }
+
+#[cfg(unix)]
+mod process_loss {
+    use super::*;
+    use htlk::runtime::{execution::ExecutionConfig, identity::RunId};
+    use std::{process::Command, time::Duration};
+
+    const PARK: &str = r#"ir_version="0.1" graph test.park {
+      inputs={} outputs={value=boolean}
+      nodes {
+        question=eval(json,{})
+        reply=wait(boolean){topic="recover" timeout_ms=20000}
+      }
+      edges {
+        edge ask {from=question.outputs.value to=reply.inputs.request}
+        edge value {from=reply.outputs.value to=outputs.value}
+      }
+    }"#;
+
+    // Spawned by the parent below. Only the parent can end this process
+    // after it observes the committed wait. No clean shutdown or checkpoint.
+    async fn park_child() {
+        assert_eq!(std::env::var("HTLK_PARK_CHILD").as_deref(), Ok("1"));
+        let (compiler, registry) = support::native_compiler();
+        let graph = compiler.compile_source(PARK, &support::catalogs()).unwrap();
+        let data = DataStore::open_sqlite("registry", Default::default())
+            .await
+            .unwrap();
+        let local = ExecutionStore::initialize("executor", Default::default(), &data)
+            .await
+            .unwrap();
+        let rt = Arc::new(
+            runtime(&local, &Arc::new(registry))
+                .with_data_store(data)
+                .unwrap(),
+        );
+        let caller = e2e::caller();
+        rt.register_graph(&caller, &graph.executable_bytes, &[])
+            .await
+            .unwrap();
+        let run = rt
+            .start_run(
+                &caller,
+                graph.fingerprint,
+                &Default::default(),
+                "park",
+                None,
+            )
+            .await
+            .unwrap()
+            .run_id;
+        let _engine = ExecutionEngine::launch(
+            rt.clone(),
+            ExecutionConfig {
+                pure_batch_steps: 64,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        loop {
+            let view = e2e::inspect(&rt, &run).await;
+            assert!(!view.header.status.is_terminal(), "{:?}", view.failure);
+            if view.blocked
+                && view.header.owner.is_none()
+                && let [wait] = view.waits.as_slice()
+            {
+                std::fs::write(
+                    "pending",
+                    format!("{run}\n{}\n{}", wait.wait_id, view.header.sequence),
+                )
+                .unwrap();
+                std::fs::rename("pending", "ready").unwrap();
+                std::future::pending::<()>().await;
+            }
+            actix::clock::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    #[actix::test]
+    async fn kill_at_wait_recovers_without_management() {
+        use std::os::unix::process::ExitStatusExt;
+        if std::env::var("HTLK_PARK_CHILD").as_deref() == Ok("1") {
+            return park_child().await;
+        }
+        let root = Root::new("kill");
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "process_loss::kill_at_wait_recovers_without_management",
+                "--nocapture",
+            ])
+            .current_dir(&root.0)
+            .env("HTLK_PARK_CHILD", "1")
+            .spawn()
+            .unwrap();
+        let ready = root.0.join("ready");
+        let end = e2e::observation_deadline();
+        while !ready.is_file() && std::time::Instant::now() < end {
+            assert!(
+                child.try_wait().unwrap().is_none(),
+                "child failed before parking"
+            );
+            actix::clock::sleep(Duration::from_millis(10)).await;
+        }
+        child.kill().unwrap();
+        assert_eq!(child.wait().unwrap().signal(), Some(9));
+        let saved = std::fs::read_to_string(ready).unwrap();
+        let mut lines = saved.lines();
+        let run = RunId::new(lines.next().unwrap().to_string(), &Default::default()).unwrap();
+        let db = ExecutionStore::open(root.0.join("executor"), Default::default())
+            .await
+            .unwrap();
+        let rt = Arc::new(runtime(&db, &Arc::new(support::native_compiler().1)));
+        let view = e2e::inspect(&rt, &run).await;
+        assert_eq!(view.waits.len(), 1);
+        let wait = view.waits[0].wait_id;
+        assert_eq!(lines.next().unwrap(), wait.to_string());
+        assert_eq!(lines.next().unwrap(), view.header.sequence.to_string());
+        let caller = e2e::caller();
+        let reply = || rt.submit_reply(&caller, wait, Value::Bool(true), "retry");
+        // Inspection does not grant execution authority. A new engine must
+        // acquire and validate the original run before accepting the reply.
+        assert_eq!(reply().await.unwrap_err().code(), FailureCode::Fenced);
+        let engine = ExecutionEngine::launch(rt.clone(), Default::default()).unwrap();
+        let end = e2e::observation_deadline();
+        let receipt = loop {
+            match reply().await {
+                Ok(receipt) => break receipt,
+                Err(e) if e.code() == FailureCode::Fenced && std::time::Instant::now() < end => {
+                    actix::clock::sleep(Duration::from_millis(10)).await
+                },
+                Err(e) => panic!("recovery failed: {e:?}"),
+            }
+        };
+        let view = e2e::terminal(&rt, &run).await;
+        assert_eq!(e2e::output(&rt, &view, "value").await, Value::Bool(true));
+        assert_eq!(reply().await.unwrap(), receipt);
+        engine.shutdown_and_confirm().await;
+        e2e::assert_replay(&db, &run).await;
+        db.close().await.unwrap();
+    }
+}

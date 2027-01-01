@@ -24,6 +24,15 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Changed
 
+- Local batches now support up to 64 decisions under one processing grant.
+  The default remains one. Larger commits keep separate journal entries and
+  use outbox rows of at most eight notices. A batch can settle a previously
+  opened child or iteration and continue its parent. The decision limit also
+  bounds how often the planner can try to resume local work.
+- Reduce repeated scheduling, recovery and inspection work with bounded
+  reuse of unchanged evidence. Use stable SQLite execution plans and
+  group PostgreSQL checkpoint and journal writes under the existing fence.
+  The source-derived native identity changes; recompile new admissions.
 - Raised default compiler, codec, regex, extraction, inference and native MCP
   client budgets. New default extraction and inference policies have new
   identities. Recompile new admissions; existing histories need their original
@@ -50,6 +59,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Fixed
 
+- Prevent lazy artifact reads from stalling when a worker exhausts its
+  cooperative scheduling budget. Persist tool normalization before evaluating
+  an authored postcondition so recovery can reuse the recorded response.
 - Source inheritance follows the registration database's page limit when
   management and execution use different bounds.
 - Authorized cancellation of parked runs verifies durable evidence under a

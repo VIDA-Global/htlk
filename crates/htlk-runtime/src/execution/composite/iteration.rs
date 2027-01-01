@@ -263,6 +263,9 @@ impl Iteration<'_> {
             .coordinator_time(runtime.clock.now_ms()?)
             .await?;
         if fresh >= number(&scope.record.payload, "deadline_ms")? {
+            if step::drafting() {
+                return Ok(false);
+            }
             control::stop(
                 runtime,
                 lease,

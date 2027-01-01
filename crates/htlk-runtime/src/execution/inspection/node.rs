@@ -100,7 +100,7 @@ impl Runtime {
             .await?;
         let local_id = string(&record.payload, "local_id")?;
         let origin = digest(&record.payload, "origin_executable")?;
-        let (_, document) = self.source_document(origin).await?;
+        let document = self.source_document(origin).await?;
         definition(
             &record.payload,
             scope_instance_id,

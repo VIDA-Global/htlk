@@ -3,9 +3,16 @@ use super::*;
 use crate::artifact::{ArtifactError, ArtifactMetadata, ArtifactProducer, PreparedArtifact};
 use crate::identity::ArtifactId;
 
+#[cfg(feature = "postgres")]
+mod ordered;
 mod publication;
+#[cfg(feature = "postgres")]
+pub(super) use ordered::OutputGroup;
 mod recovery;
 pub(super) use publication::{check_artifact_write, check_output_publication};
+#[cfg(feature = "postgres")]
+pub(super) use recovery::RECOVERY_PAGE;
+pub(crate) use recovery::RecoveryChecks;
 
 impl SqliteStore {
     /// Stages a type-checked proposal's immutable canonical bytes under their raw
@@ -41,17 +48,48 @@ impl SqliteStore {
     ) -> Result<ArtifactMetadata, StoreError> {
         let limits = self.config.limits.clone();
         self.connection
-            .call(move |db| -> Result<ArtifactMetadata, StoreError> {
-                let mut statement = db.prepare(
-                    "SELECT payload,final FROM records WHERE family='artifact' AND record_id=?1",
-                )?;
-                let mut rows = statement.query([id.to_string()])?;
-                let row = rows.next()?.ok_or(StoreError::Missing)?;
-                if !row.get::<_, bool>(1)? {
-                    return Err(StoreError::Corrupt);
-                }
-                let bytes = row.get_ref(0)?.as_blob().map_err(StoreError::corrupt)?;
-                decode_metadata(bytes, id, &limits)
+            .point_read(move |db| accepted_metadata(db, id, &limits))
+            .await
+            .map_err(StoreError::from_worker)
+    }
+
+    // Internal evidence validation only. Host reads must still authorize the
+    // metadata before materializing any content. Never reuse across snapshots.
+    pub(crate) async fn recovery_artifact(
+        &self,
+        id: ArtifactId,
+        expected: Option<(crate::identity::ValueDigest, crate::records::SecurityLabels)>,
+    ) -> Result<(ArtifactMetadata, Vec<u8>), StoreError> {
+        let limits = self.config.limits.clone();
+        self.connection
+            .read(move |db| {
+                read_snapshot(db, |db| {
+                    let metadata = accepted_metadata(db, id, &limits)?;
+                    // Preserve manifest validation order. A mismatched digest or
+                    // label set must fail before consulting retention or value bytes.
+                    if let Some((digest, labels)) = expected
+                        && (metadata.content_digest() != digest
+                            || metadata.security_labels() != &labels)
+                    {
+                        return Err(StoreError::Corrupt);
+                    }
+                    let bytes = retained_blob(
+                        db,
+                        id,
+                        metadata.storage_reference(),
+                        limits.max_document_bytes,
+                        &limits,
+                    )
+                    .map_err(|e| {
+                        if e == StoreError::Missing {
+                            StoreError::Corrupt
+                        } else {
+                            e
+                        }
+                    })?
+                    .ok_or(StoreError::Invalid)?;
+                    Ok((metadata, bytes))
+                })
             })
             .await
             .map_err(StoreError::from_worker)
@@ -83,24 +121,143 @@ impl SqliteStore {
         max_bytes: usize,
     ) -> Result<Option<Vec<u8>>, StoreError> {
         let limits = self.config.limits.clone();
+        // The successful PostgreSQL projection already checks expiry,
+        // length and bytes in one statement snapshot. Only a positive
+        // tombstone needs the full ordered audit in a read transaction.
+        #[cfg(feature = "postgres")]
+        if self.connection.postgres {
+            let bounds = limits.clone();
+            let result = self
+                .connection
+                .point_read(move |db| {
+                    projected_blob(
+                        db.postgres().ok_or(StoreError::Invalid)?,
+                        id,
+                        reference,
+                        max_bytes,
+                        &bounds,
+                    )
+                })
+                .await
+                .map_err(StoreError::from_worker);
+            if !matches!(result, Err(StoreError::Expired)) {
+                return result;
+            }
+        }
         self.connection
-            .call(move |db| -> Result<Option<Vec<u8>>, StoreError> {
-                let tx = db.transaction_with_behavior(TransactionBehavior::Deferred)?;
-                if retention::expired(&tx, id, &limits)?.is_some() {
-                    return Err(StoreError::Expired);
-                }
-                let length = blob_length(&tx, reference)?;
-                if length > limits.max_document_bytes {
-                    return Err(StoreError::Invalid);
-                }
-                if length > max_bytes {
-                    return Ok(None);
-                }
-                read_blob(&tx, reference, &limits).map(Some)
+            .read(move |db| {
+                read_snapshot(db, |db| {
+                    retained_blob(db, id, reference, max_bytes, &limits)
+                })
             })
             .await
             .map_err(StoreError::from_worker)
     }
+}
+
+// The PostgreSQL read worker already owns a repeatable-read snapshot. Only
+// SQLite needs an explicit transaction around this sequence of SELECTs.
+fn read_snapshot<T>(
+    db: &mut rusqlite::Connection,
+    read: impl FnOnce(&rusqlite::Connection) -> Result<T, StoreError>,
+) -> Result<T, StoreError> {
+    #[cfg(feature = "postgres")]
+    if db.is_postgres() {
+        return read(db);
+    }
+    let tx = db.transaction()?;
+    read(&tx)
+}
+
+fn accepted_metadata(
+    db: &rusqlite::Connection,
+    id: ArtifactId,
+    limits: &Limits,
+) -> Result<ArtifactMetadata, StoreError> {
+    // accepted_artifact_identity guarantees at most one head across all runs.
+    let (bytes, finalized): (Vec<u8>, bool) = db
+        .query_row(
+            "SELECT payload,final FROM records WHERE family='artifact' AND record_id=?1",
+            [id.to_string()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?
+        .ok_or(StoreError::Missing)?;
+    if !finalized {
+        return Err(StoreError::Corrupt);
+    }
+    decode_metadata(&bytes, id, limits)
+}
+
+fn retained_blob(
+    tx: &rusqlite::Connection,
+    id: ArtifactId,
+    reference: Digest,
+    max_bytes: usize,
+    limits: &Limits,
+) -> Result<Option<Vec<u8>>, StoreError> {
+    #[cfg(feature = "postgres")]
+    if let Some(pg) = tx.postgres() {
+        return match projected_blob(pg, id, reference, max_bytes, limits) {
+            Err(StoreError::Expired) => match retention::expired(tx, id, limits)? {
+                Some(_) => Err(StoreError::Expired),
+                None => Err(StoreError::Corrupt),
+            },
+            result => result,
+        };
+    }
+    local_blob(tx, id, reference, max_bytes, limits)
+}
+
+fn local_blob(
+    tx: &rusqlite::Connection,
+    id: ArtifactId,
+    reference: Digest,
+    max_bytes: usize,
+    limits: &Limits,
+) -> Result<Option<Vec<u8>>, StoreError> {
+    if retention::expired(tx, id, limits)?.is_some() {
+        return Err(StoreError::Expired);
+    }
+    let length = blob_length(tx, reference)?;
+    if length > limits.max_document_bytes {
+        return Err(StoreError::Invalid);
+    }
+    if length > max_bytes {
+        return Ok(None);
+    }
+    read_blob(tx, reference, limits).map(Some)
+}
+
+#[cfg(feature = "postgres")]
+fn projected_blob(
+    pg: &postgres::Database,
+    id: ArtifactId,
+    reference: Digest,
+    max_bytes: usize,
+    limits: &Limits,
+) -> Result<Option<Vec<u8>>, StoreError> {
+    let (expired, length, bytes) = pg.retained_value(
+        &id.to_string(),
+        &reference.to_string(),
+        max_bytes.min(limits.max_document_bytes),
+    )?;
+    if expired {
+        return Err(StoreError::Expired);
+    }
+    let length =
+        usize::try_from(length.ok_or(StoreError::Missing)?).map_err(StoreError::corrupt)?;
+    if length > limits.max_document_bytes {
+        return Err(StoreError::Invalid);
+    }
+    if length > max_bytes {
+        return Ok(None);
+    }
+    let bytes = bytes.ok_or(StoreError::Invalid)?;
+    if length != bytes.len() || htlk_executable::digest::hash_bytes(&bytes) != reference {
+        return Err(StoreError::Corrupt);
+    }
+    Ok(Some(bytes))
 }
 
 fn decode_metadata(
@@ -118,7 +275,7 @@ fn decode_metadata(
     Ok(metadata)
 }
 
-fn blob_length(tx: &rusqlite::Transaction<'_>, reference: Digest) -> Result<usize, StoreError> {
+fn blob_length(tx: &rusqlite::Connection, reference: Digest) -> Result<usize, StoreError> {
     let length: i64 = tx
         .query_row(
             "SELECT length(value_bytes) FROM value_blobs WHERE blob_digest=?1",
@@ -131,21 +288,25 @@ fn blob_length(tx: &rusqlite::Transaction<'_>, reference: Digest) -> Result<usiz
 }
 
 fn read_blob(
-    tx: &rusqlite::Transaction<'_>,
+    tx: &rusqlite::Connection,
     reference: Digest,
     limits: &Limits,
 ) -> Result<Vec<u8>, StoreError> {
-    let mut statement = tx.prepare("SELECT value_bytes FROM value_blobs WHERE blob_digest=?1")?;
-    let mut rows = statement.query([reference.to_string()])?;
-    let row = rows.next()?.ok_or(StoreError::Corrupt)?;
-    let bytes = row.get_ref(0)?.as_blob().map_err(StoreError::corrupt)?;
+    let bytes: Vec<u8> = tx
+        .query_row(
+            "SELECT value_bytes FROM value_blobs WHERE blob_digest=?1",
+            [reference.to_string()],
+            |row| row.get(0),
+        )
+        .optional()?
+        .ok_or(StoreError::Corrupt)?;
     if bytes.len() > limits.max_document_bytes {
         return Err(StoreError::Invalid);
     }
-    if htlk_executable::digest::hash_bytes(bytes) != reference {
+    if htlk_executable::digest::hash_bytes(&bytes) != reference {
         return Err(StoreError::Corrupt);
     }
-    Ok(bytes.to_vec())
+    Ok(bytes)
 }
 
 /// Verify proposals before admitting database work. All accepting writers take

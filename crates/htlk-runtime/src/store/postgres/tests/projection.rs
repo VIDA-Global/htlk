@@ -1,6 +1,59 @@
 use super::*;
 
 #[test]
+fn a_pin_must_belong_to_a_well_formed_namespace_and_a_committed_position() {
+    let db = Database::connect(settings(), true, 65536, &COMBINED).unwrap();
+    let ns = "abcdef0123456789abcdef0123456789";
+    let validate = |stored: &str, latest: i64, position: i64| {
+        let row = db
+            .client
+            .borrow()
+            .query_one("SELECT $1::text, $2::bigint", &[&stored, &latest])
+            .map_err(pg_error)?;
+        Database::validate_pin(&row, ns, position)
+    };
+    for pos in [0, 1, 2] {
+        validate(ns, 2, pos).unwrap();
+    }
+    for pos in [-1, 3] {
+        assert!(matches!(validate(ns, 2, pos), Err(Error::Invalid)));
+    }
+    assert!(matches!(
+        validate(&"0".repeat(32), 2, 1),
+        Err(Error::Invalid)
+    ));
+    for (stored, latest) in [(&ns[..31], 1), (&"z".repeat(32), 1), (ns, -1)] {
+        assert!(matches!(validate(stored, latest, 0), Err(Error::Corrupt)));
+    }
+}
+
+#[test]
+fn translated_statements_obey_cache_and_query_size_limits() {
+    for capacity in [0, 1] {
+        let mut config = settings();
+        config.options.statement_cache_capacity = capacity;
+        let db = Database::connect(config, true, 65536, &COMBINED).unwrap();
+        db.begin(OperationMode::Read).unwrap();
+        for i in [1, 1, 2] {
+            let sql = format!("SELECT {i}::bigint");
+            let result = db.query_one(&sql, vec![]).unwrap();
+            assert!(matches!(result.as_slice(), [Value::Integer(n)] if *n == i));
+            assert_eq!(db.statements.borrow().len(), capacity);
+            assert_eq!(db.projections.borrow().len(), capacity);
+        }
+        for len in [4096, 4097] {
+            let sql = format!("{:len$}", "SELECT 1::bigint");
+            assert_eq!(db.projection_sql(&sql).unwrap(), sql);
+            assert_eq!(
+                db.projections.borrow().contains_key(&sql),
+                capacity == 1 && len == 4096
+            );
+        }
+        db.finish(true).unwrap();
+    }
+}
+
+#[test]
 fn aggregate_casts_stop_at_each_unquoted_closing_parenthesis() {
     let input = "SELECT 'sum(?1)',sum(length('π'')')+coalesce(n,?1)),sum(m) FROM totals";
     let expected =

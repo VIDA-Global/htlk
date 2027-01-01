@@ -48,6 +48,46 @@ async fn bounded_projection_preserves_both_label_families_without_disclosing_oth
 }
 
 #[actix::test]
+async fn scheduling_pages_skip_final_rows_without_hiding_history_or_later_blockers() {
+    let store = SqliteStore::in_memory(Default::default()).await.unwrap();
+    let run = seed("live");
+    store.create_run(run.clone()).await.unwrap();
+    let id = &run.run_id;
+    let lease = store.acquire(id, "writer".into(), 1, 100).await.unwrap();
+    let mut writes = vec![];
+    for family in [RecordFamily::Wait, RecordFamily::Invocation] {
+        for name in ["a", "b", "c", "d"] {
+            let mut record = write(name, None, matches!(name, "a" | "c"), 0);
+            record.key.family = family;
+            if family == RecordFamily::Wait {
+                let state = if record.final_record {
+                    "expired"
+                } else {
+                    "open"
+                };
+                record.payload = Value::Map(
+                    cbor::Map::try_from_entries([("state".into(), Value::Text(state.into()))])
+                        .unwrap(),
+                );
+            }
+            writes.push(record);
+        }
+    }
+    store
+        .commit(&lease, transition("mixed", writes, 2))
+        .await
+        .unwrap();
+    for family in [RecordFamily::Wait, RecordFamily::Invocation] {
+        let all = store.records(id, family, None, 4).await.unwrap();
+        assert_eq!(all.len(), 4);
+        let mut reader = store.clone();
+        reader.config.max_page_size = 1;
+        let live = reader.unfinished(id, family).await.unwrap();
+        assert_eq!(live, [all[1].clone(), all[3].clone()]);
+    }
+}
+
+#[actix::test]
 async fn checkpoint_pages_accept_the_last_encoded_byte_including_the_cursor() {
     let mut store = SqliteStore::in_memory(Default::default()).await.unwrap();
     let id = populate(&store, "exact").await;

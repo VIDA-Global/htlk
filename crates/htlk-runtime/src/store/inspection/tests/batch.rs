@@ -38,6 +38,52 @@ pub(super) async fn batch_abort_contract(store: &Store) {
     let after = check_publication(store, run, &before, &key).await;
     check_receipts(store, &lease, seq).await;
     check_notices(store, &lease, seq, pending, &after).await;
+    check_wide_batch(store, &lease, seq + 2).await;
+}
+
+async fn check_wide_batch(store: &Store, lease: &RunLease, seq: i64) {
+    let make = |count| PureBatch {
+        sequence: seq,
+        observed: 12,
+        deadline: 50,
+        steps: (0..count)
+            .map(|n| {
+                let id = format!("wide-{n}");
+                transition(&id, vec![write(&id, None, n)], 12)
+            })
+            .collect(),
+        blobs: vec![],
+    };
+    let before = store.inspection_position().await.unwrap();
+    assert_eq!(
+        store
+            .commit_metered_batch(lease, make(64), Some(std::time::Instant::now()))
+            .await,
+        Err(StoreError::Deadline(FailureCode::Budget))
+    );
+    assert_eq!(
+        store.commit_pure_batch(lease, make(65)).await,
+        Err(StoreError::Invalid)
+    );
+    assert_eq!(store.inspection_position().await.unwrap(), before);
+    assert_eq!(store.commit_pure_batch(lease, make(64)).await, Ok(seq + 64));
+    assert_eq!(
+        store.inspection_position().await.unwrap().number(),
+        before.number() + 1
+    );
+    let events = store.journal(lease.run_id(), seq, 100).await.unwrap();
+    assert_eq!(events.len(), 64);
+    for (n, event) in events.iter().enumerate() {
+        assert_eq!(event.command_id, Some(format!("wide-{n}")));
+    }
+    let notices = store.pending_outbox(100).await.unwrap();
+    assert_eq!(notices.len(), 64);
+    for (n, notice) in notices.iter().enumerate().rev() {
+        assert_eq!(notice.sequence, seq + i64::try_from(n).unwrap() + 1);
+        store.acknowledge(notice).await.unwrap();
+        store.acknowledge(notice).await.unwrap();
+    }
+    assert!(store.pending_outbox(100).await.unwrap().is_empty());
 }
 
 fn first() -> Transition {

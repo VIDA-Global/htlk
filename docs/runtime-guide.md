@@ -201,17 +201,28 @@ by independent processes. With the default configuration, idle discovery checks
 for otherwise unannounced work every 250 ms. Deadline checks and lease renewal
 can run while execution workers are busy.
 
-Set `ExecutionConfig::pure_batch_steps` to 2–8 to combine scope setup, guards,
+Set `ExecutionConfig::pure_batch_steps` to 2–64 to combine scope setup, guards,
 admissions, skips, dependent pure `eval` results and scope completion into
-bounded commits. The default is 1. Metered execution stays single-step.
+bounded commits. The default is 1. A metered batch uses one processing grant.
 Each logical decision remains in the journal; inspection pins represent
 the final state of each physical commit. Consumers that need to pin individual
 intermediate `eval` states should leave batching disabled.
-`RuntimeTuning::max_pure_batch_steps` can further restrict the eight-step
-outbox format limit. `batch_slice` defaults to 250 ms and is checked between
+`RuntimeTuning::max_pure_batch_steps` can further restrict the 64-decision
+ceiling. Each outbox row holds up to eight notices; larger batches use
+multiple rows in the same commit. `batch_slice` defaults to 250 ms and is checked between
 decisions, never inside an evaluation. `max_guard_index_bytes` defaults to
-8 MiB **within** the draft budget. When the index cannot fit, the runtime
-falls back to single decisions.
+8 MiB **within** the draft budget. The runtime charges guard lookups as
+they occur and falls back to single decisions if they exceed the allowance.
+
+Local work can start in the commit that opens a child or loop iteration.
+That commit leaves the scope active. A later batch can settle it and
+continue its parent. Root completion, external calls and waits require
+separate commits. A dependent calculation can read a proposed output only
+after the usual permission and integrity checks.
+
+A resident coordinator can reuse bounded input and definition checks on
+the same lease. Recovery still reads the stored bytes and checks evidence,
+expiry and authority. A handoff or failed validation discards those checks.
 
 SQLite is enabled by default. To add PostgreSQL management through the
 facade, select its Cargo feature:
@@ -438,8 +449,10 @@ durable host, reserve atomically against current ownership and settle once by
 grant ID and original lease, including any overrun. Recover unsettled grants
 before granting further capacity. Return `Ok(None)` only for known exhaustion,
 and an error when accounting is uncertain. Install with
-`runtime.with_processing_budget(meter)` before sharing the runtime. Keep
-`pure_batch_steps` at one. Dormant waits hold no grant. Active time includes
+`runtime.with_processing_budget(meter)` before sharing the runtime. Leave
+`pure_batch_steps` at one for a separate grant per decision. A larger batch
+checks the grant deadline before each decision and publication. Settlement
+includes discarded work. Dormant waits hold no grant. Active time includes
 connection and dispatch; expiry prevents further work but cannot preempt
 synchronous code or retract a request already sent.
 

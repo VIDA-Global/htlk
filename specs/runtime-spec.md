@@ -629,7 +629,21 @@ An optional trusted processing provider MUST reserve durable capacity for
 the exact run, owner and fence before each worker recovery or execution step.
 This includes parked wakes for replies, approvals and extensions. Read-only
 receipt reconciliation and cancellation-only control MUST NOT reserve or
-settle execution grants. Metered launches require a single pure step per slice. A parked wait holds
+settle execution grants. One grant MAY cover a single local batch of up to
+the configured limit (1–64 decisions, default 1). The worker MUST check the
+grant deadline before each decision and publication and MUST discard an
+unpublished draft on expiry. The scheduling slice is checked between decisions.
+Each decision MUST retain its own journal entry and delivery notice. A child
+or iteration MUST be visible as active in a committed snapshot before it
+settles. Root completion, external dispatch and waits require separate commits.
+
+After a confirmed tool response is independently durable, a batch of at
+least three MAY publish release, normalization and success together only
+for an unconditional literal-true postcondition. Normalization evidence MUST
+be durable before evaluating an authored predicate. Uncertain delivery and
+retry retain their individual boundaries.
+
+A parked wait holds
 no grant. A successor or resumed run MUST obtain a fresh reservation. The
 provider owns atomic ownership checks, idempotent accounting and recovery
 of missing or uncertain settlements. Refusal with no grant confirms exhaustion;

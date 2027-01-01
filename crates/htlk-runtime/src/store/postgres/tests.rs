@@ -63,6 +63,33 @@ fn change(id: &str, revision: Option<i64>) -> Transition {
 }
 
 #[test]
+fn inspection_open_coexists_with_run_writer_but_initialization_waits() {
+    let mut config = settings();
+    let db = Database::connect(config.clone(), true, 65536, &COMBINED).unwrap();
+    db.begin(OperationMode::Run("active".into())).unwrap();
+    config.lock_timeout = Duration::from_millis(200);
+    Database::connect(config.clone(), false, 65536, &COMBINED).unwrap();
+    assert!(Database::connect(config.clone(), true, 65536, &COMBINED).is_err());
+    db.finish(false).unwrap();
+    Database::connect(config, true, 65536, &COMBINED).unwrap();
+}
+
+#[test]
+fn point_reads_have_one_read_only_snapshot_and_do_not_change_writers() {
+    let db = Database::connect(settings(), true, 65536, &COMBINED).unwrap();
+    db.begin(OperationMode::PointRead).unwrap();
+    let result = db.query_one("SELECT current_setting('transaction_read_only') = 'on' AND current_setting('transaction_isolation') = 'repeatable read'", vec![]).unwrap();
+    assert!(matches!(result.as_slice(), [Value::Integer(1)]));
+    assert!(db.query_one("SELECT 1::bigint", vec![]).is_err());
+    assert!(db.batch("BEGIN").is_err());
+    db.finish(false).unwrap();
+    db.begin(OperationMode::Exclusive).unwrap();
+    db.batch("UPDATE runs SET sequence=sequence WHERE false")
+        .unwrap();
+    db.finish(false).unwrap();
+}
+
+#[test]
 fn native_layout_reopen_fencing_cas_and_exact_opaque_identities() {
     actix::System::new().block_on(async {
         let settings = settings();

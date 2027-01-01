@@ -2,6 +2,49 @@ use super::*;
 use crate::{EvaluationContext, EvaluationError, EvaluationMeter, execution::frame::Slot};
 use htlk_executable::PathStep;
 
+#[test]
+fn lazy_artifact_read_completes_at_the_tokio_cooperative_boundary() {
+    use crate::execution::artifacts::WorkerArtifactResolver;
+    use std::{sync::mpsc, time::Duration};
+    use tokio::task::coop;
+
+    // A Tokio timer on the worker cannot detect a blocked synchronous read.
+    let (done, result) = mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        actix::System::new().block_on(async move {
+            let (runtime, actor, lease, _) = waiting_run().await;
+            let view = runtime.inspect_run(&actor, lease.run_id()).await.unwrap();
+            let request = view.waits[0].request_artifact_id.unwrap();
+            let expected = runtime.read_artifact(&actor, request).await.unwrap().value;
+            let mut reader = WorkerArtifactResolver::new(runtime.artifact_reader(), actor);
+            // End a scheduling slice exactly before the cold read.
+            for _ in 0..1024 {
+                if !coop::has_budget_remaining() {
+                    break;
+                }
+                coop::consume_budget().await;
+            }
+            assert!(!coop::has_budget_remaining());
+            let first = reader.read_on_worker(request).unwrap();
+            assert_eq!(*first, expected);
+            assert!(!coop::has_budget_remaining());
+            assert!(Arc::ptr_eq(
+                &first,
+                &reader.read_on_worker(request).unwrap()
+            ));
+            reader.reset();
+            let next = reader.read_on_worker(request).unwrap();
+            assert_eq!(*next, expected);
+            assert!(!Arc::ptr_eq(&first, &next));
+            done.send(()).unwrap();
+        });
+    });
+    result
+        .recv_timeout(Duration::from_secs(10))
+        .expect("stalled lazy read");
+    worker.join().unwrap();
+}
+
 #[actix::test]
 async fn an_unselected_output_cannot_shadow_an_input_or_trigger_an_artifact_read() {
     let (runtime, actor, lease, _) = waiting_run().await;

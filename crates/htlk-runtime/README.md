@@ -41,7 +41,8 @@ a stop request; await `shutdown_and_confirm()` for local worker termination.
 Durable leases can outlive local workers. Cancellation is a separate authenticated operation.
 Use `reconcile_reply` or `reconcile_approval` to check exact retained receipts
 without an engine. For active-work accounting install `Runtime::with_processing_budget`
-before launch and keep `pure_batch_steps` at one.
+before launch. A bounded local batch uses one processing grant. Keep
+`pure_batch_steps` at one for a separate grant per decision.
 Historical identical commands return immutable receipts, not repeated effects.
 Native hard external token/cost budgets are unsupported and rejected before affected
 work starts. Cross-process active-command forwarding belongs to the host.

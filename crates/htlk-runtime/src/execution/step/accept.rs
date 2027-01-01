@@ -82,7 +82,10 @@ impl Acceptance<'_> {
             }
         }
         let invocation: InvocationId = record.key.id.parse().map_err(RuntimeError::invariant)?;
-        let now = decision_time(runtime).await?;
+        let now = runtime
+            .store
+            .coordinator_time(runtime.clock.now_ms()?)
+            .await?;
         Ok(Origin {
             invocation,
             now,
@@ -168,9 +171,13 @@ impl Acceptance<'_> {
         let value = if let Some(value) = map(value)?.get("value") {
             value.clone()
         } else {
-            selected_value(runtime, &scope.context, entry(value)?.ok_or_else(err)?)
-                .await?
-                .value
+            let id = entry(value)?.ok_or_else(err)?;
+            let reader = runtime.artifact_reader();
+            match proposed(&reader, &scope.context, id) {
+                Some(value) => value?,
+                None => reader.read(&scope.context, id).await?,
+            }
+            .value
         };
         Ok(value)
     }
@@ -301,7 +308,10 @@ impl Acceptance<'_> {
                 value: &value,
                 input_artifact_ids: metadata.input_artifact_ids().to_vec(),
                 security_labels: influence.clone(),
-                accepted_at: decision_time(runtime).await?,
+                accepted_at: runtime
+                    .store
+                    .coordinator_time(runtime.clock.now_ms()?)
+                    .await?,
             },
             &runtime.config.limits,
         )?;
@@ -337,7 +347,10 @@ impl Acceptance<'_> {
                 ),
             ],
         )?;
-        let fresh = decision_time(runtime).await?;
+        let fresh = runtime
+            .store
+            .coordinator_time(runtime.clock.now_ms()?)
+            .await?;
         if due(&record.payload, fresh)? || due(&scope.record.payload, fresh)? {
             return finish_failure(runtime, lease, record, FailureCode::Timeout, influence).await;
         }

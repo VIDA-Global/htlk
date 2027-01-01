@@ -111,7 +111,8 @@ fn runtime_tuning_bounds_optimistic_attempts_and_opt_in_batching() {
                 ..Default::default()
             })
         };
-        for (steps, reads, installs) in [(0, 1, 1), (9, 1, 1), (1, 0, 1), (1, 1, 0)] {
+        configure(64, 1, 1).unwrap();
+        for (steps, reads, installs) in [(0, 1, 1), (65, 1, 1), (1, 0, 1), (1, 1, 0)] {
             assert_eq!(
                 configure(steps, reads, installs).err().unwrap().code(),
                 FailureCode::Profile

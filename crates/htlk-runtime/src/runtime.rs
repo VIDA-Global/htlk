@@ -422,12 +422,12 @@ impl Default for RuntimeConfig {
 #[derive(Clone, Debug)]
 pub struct RuntimeTuning {
     /// Positive deployment ceiling for `ExecutionConfig::pure_batch_steps`.
-    /// One outbox record can represent at most eight decisions.
+    /// Up to 64 decisions can share a commit using multiple outbox records.
     pub max_pure_batch_steps: usize,
     /// Elapsed time checked between pure decisions. Zero yields after one.
     pub batch_slice: std::time::Duration,
-    /// Guard presence index allowance within the draft and codec budgets.
-    /// An index that does not fit falls back to single-step execution.
+    /// Guard lookup allowance within the draft and codec budgets.
+    /// A draft that cannot fit falls back to single-step execution.
     pub max_guard_index_bytes: usize,
     /// Positive total attempts to inspect a stable run, node or history page.
     pub inspection_attempts: usize,
@@ -438,7 +438,7 @@ pub struct RuntimeTuning {
 impl Default for RuntimeTuning {
     fn default() -> Self {
         Self {
-            max_pure_batch_steps: crate::store::MAX_OUTBOX_SPAN,
+            max_pure_batch_steps: crate::execution::MAX_PURE_STEPS,
             batch_slice: std::time::Duration::from_millis(250),
             max_guard_index_bytes: 8 * 1024 * 1024,
             inspection_attempts: 64,
@@ -559,11 +559,11 @@ impl Runtime {
     /// Select scheduling and consistency budgets before sharing this runtime.
     ///
     /// # Errors
-    /// Rejects zero attempt counts or a batch ceiling outside 1 through 8.
+    /// Rejects zero attempt counts or a batch ceiling outside 1 through 64.
     pub fn with_tuning(mut self, tuning: RuntimeTuning) -> Result<Self, RuntimeError> {
         if tuning.inspection_attempts == 0
             || tuning.extension_attempts == 0
-            || !(1..=crate::store::MAX_OUTBOX_SPAN).contains(&tuning.max_pure_batch_steps)
+            || !(1..=crate::execution::MAX_PURE_STEPS).contains(&tuning.max_pure_batch_steps)
         {
             return Err(RuntimeError::failure(FailureCode::Profile));
         }

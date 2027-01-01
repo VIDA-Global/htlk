@@ -1,6 +1,73 @@
 use super::*;
 mod approvals;
 use crate::clock::CoordinatorClock;
+use crate::execution::coordinator::tests::for_lease;
+
+#[actix::test]
+async fn only_an_idle_waiting_reply_can_take_the_resident_projection() {
+    let (runtime, context, lease, wait) = step::tests::waiting_run().await;
+    let command = reply(&runtime, &lease, &context, wait, true, "answer");
+    let mut owner = for_lease(runtime, lease.clone());
+    for (waiting, busy, cancel, detached) in [
+        (true, false, false, true),
+        (true, true, false, false),
+        (false, false, false, false),
+        (true, false, true, false),
+    ] {
+        owner.working = Some(Default::default());
+        owner.busy = busy;
+        owner.state = if waiting {
+            CoordinationState::Waiting {
+                lease: lease.clone(),
+                wake_at: 1500,
+            }
+        } else {
+            CoordinationState::Ready(lease.clone())
+        };
+        let mut msg = command.clone();
+        if cancel {
+            msg.operation = Operation::Cancel { reason: "stop".into() };
+        }
+        // Hold the future before validation. A concurrent command cannot
+        // reuse a projection while its reply is awaiting authorization.
+        let _pending = owner.handle(msg, &mut Context::new());
+        assert_eq!(owner.working.is_none(), detached);
+    }
+}
+
+#[actix::test]
+async fn waiting_owner_resumes_on_acceptance_and_stops_on_lost_authority_or_cancellation() {
+    let (runtime, _, lease, _) = step::tests::waiting_run().await;
+    let mut owner = for_lease(runtime, lease.clone());
+    for (cancel, result, stopped) in [
+        (false, Err(StoreError::Conflict.into()), false),
+        (true, Err(StoreError::Conflict.into()), false),
+        (false, Err(StoreError::Fenced.into()), true),
+        (false, Err(StoreError::CommitUnknown.into()), true),
+        (false, Err(StoreError::Terminal.into()), true),
+        (true, Ok(Value::Null), true),
+        (false, Ok(Value::Null), false),
+    ] {
+        let mut ctx = Context::new();
+        owner.state = CoordinationState::Waiting {
+            lease: lease.clone(),
+            wake_at: 1500,
+        };
+        owner.after_command(&mut ctx, true, cancel, &result);
+        assert_eq!(ctx.state().alive(), !stopped);
+        if !stopped {
+            assert_eq!(
+                matches!(owner.state, CoordinationState::Ready(_)),
+                result.is_ok()
+            );
+            assert_eq!(owner.state.lease(), Some(&lease));
+        }
+    }
+    // A ready worker owns reconciliation of its own in-flight proposal.
+    let mut ctx = Context::new();
+    owner.after_command(&mut ctx, false, false, &Err(StoreError::Fenced.into()));
+    assert!(ctx.state().alive());
+}
 
 #[actix::test]
 async fn corrupt_parked_wait_cannot_be_cancelled_or_receipted() {

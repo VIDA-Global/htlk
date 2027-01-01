@@ -64,6 +64,7 @@ pub(crate) use execution::{DeadlineObservation, DeadlineTarget};
 pub(crate) mod runs;
 
 mod artifacts;
+pub(crate) use artifacts::RecoveryChecks;
 
 mod data;
 mod registration;
@@ -182,6 +183,7 @@ pub struct Store {
     pub(crate) config: StoreConfig,
     pub(crate) options: StoreOptions,
     pub(crate) run_ids: std::sync::Arc<tokio::sync::Mutex<Option<runs::RunIdBlock>>>,
+    pub(crate) documents: crate::inspection::InspectionDocuments,
 }
 
 /// Compatibility name for the store's SQLite constructors.
@@ -306,6 +308,7 @@ impl Store {
             config,
             options,
             run_ids: Default::default(),
+            documents: Default::default(),
         }
     }
 
@@ -391,7 +394,7 @@ impl Store {
     pub async fn run_header(&self, run: &RunId) -> Result<RunHeader, StoreError> {
         let run = run.clone();
         self.connection
-            .read(move |db| load_header(db, &run))
+            .point_read(move |db| load_header(db, &run))
             .await
             .map_err(StoreError::from_worker)
     }
@@ -634,14 +637,25 @@ fn append_journal(
     limits: &Limits,
     pure_receipt: bool,
 ) -> Result<(), StoreError> {
-    // Journal rows are private records. Bound the complete logical row before it
-    // becomes authoritative, including the opaque already-bounded payload bytes.
-    let representation = event_value(run, sequence, &event, payload);
+    check_journal_row(run, sequence, &event, payload, limits)?;
+    tx.execute("INSERT INTO journal(run_id,sequence,event_type,record_version,actor,timestamp_ms,causation,command_id,payload,pure_receipt) VALUES(?1,?2,?3,'0.1',?4,?5,?6,?7,?8,?9)", params![run,sequence,event.kind,event.actor,event.timestamp,event.causation,event.command,payload,pure_receipt])?;
+    inspection::project(tx, run, event.kind, payload, limits)?;
+    Ok(())
+}
+
+fn check_journal_row(
+    run: &str,
+    sequence: i64,
+    event: &EventMeta<'_>,
+    payload: &[u8],
+    limits: &Limits,
+) -> Result<(), StoreError> {
+    // Bound the complete logical row, including the opaque payload bytes,
+    // before either the single-row or ordered bulk insert.
+    let representation = event_value(run, sequence, event, payload);
     htlk_executable::record_accounting::RecordAccounting::new(limits)?
         .value(&representation, 0)
         .map_err(StoreError::invalid)?;
-    tx.execute("INSERT INTO journal(run_id,sequence,event_type,record_version,actor,timestamp_ms,causation,command_id,payload,pure_receipt) VALUES(?1,?2,?3,'0.1',?4,?5,?6,?7,?8,?9)", params![run,sequence,event.kind,event.actor,event.timestamp,event.causation,event.command,payload,pure_receipt])?;
-    inspection::project(tx, run, event.kind, payload, limits)?;
     Ok(())
 }
 

@@ -2,6 +2,10 @@ use super::*;
 
 async fn coordinator() -> Coordinator {
     let (runtime, _, lease, _) = step::tests::waiting_run().await;
+    for_lease(runtime, lease)
+}
+
+pub(in crate::execution) fn for_lease(runtime: Arc<Runtime>, lease: RunLease) -> Coordinator {
     let config = ExecutionConfig {
         poll_interval: Duration::from_secs(2),
         ..Default::default()
@@ -29,6 +33,7 @@ async fn coordinator() -> Coordinator {
         deadlines: None,
         deadline_wake: None,
         deadline_hint: None,
+        verified_inputs: Default::default(),
         working: None,
     }
 }

@@ -421,7 +421,7 @@ async fn scope_state(
         .unwrap(),
         record,
         executable,
-        definition,
+        definition: definition.into(),
         id,
         nodes,
     }
@@ -479,7 +479,7 @@ async fn unselected_source_checkpoints_are_not_interpreted() {
         edge.destination().clone(),
     );
     let destination = fields.edges[index].destination().clone();
-    scope.definition = Scope::new(fields, &runtime.config.limits).unwrap();
+    scope.definition = Scope::new(fields, &runtime.config.limits).unwrap().into();
     commit(
         &runtime,
         &lease,

@@ -66,7 +66,7 @@ impl SqliteStore {
     pub(crate) async fn coordinator_time(&self, observed: i64) -> Result<i64, StoreError> {
         timestamp(observed)?;
         self.connection
-            .read(move |db| observed_time(db, observed))
+            .point_read(move |db| observed_time(db, observed))
             .await
             .map_err(StoreError::from_worker)
     }

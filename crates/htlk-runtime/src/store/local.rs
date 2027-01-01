@@ -85,6 +85,7 @@ impl ExecutionStore {
         let binding = worker
             .call(move |db| {
                 setup(db)?;
+                db.stable_execution_plans()?;
                 let binding = identity(db, expected.as_deref())?;
                 schema::wal(db)?;
                 Ok::<_, StoreError>(binding)

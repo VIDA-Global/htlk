@@ -143,3 +143,24 @@ async fn change_cursors_skip_denied_records_without_skipping_the_next_visible_re
         baseline.items[record + 1].reference
     );
 }
+
+#[actix::test]
+async fn repeated_inspection_reuses_only_an_unchanged_canonical_document() {
+    let store = Store::in_memory(StoreConfig::default()).await.unwrap();
+    let executable = graph(&store, "memo.test").await;
+    let id = executable.fingerprint();
+    let inspector = Inspector::new(store.clone(), Policy::all());
+    let first = inspector.document(id).await.unwrap();
+    let second = inspector.clone().document(id).await.unwrap();
+    assert!(Arc::ptr_eq(&first, &second));
+    // Same fingerprint, same history, different stored envelope.
+    store
+        .connection
+        .call(|db| db.execute("UPDATE graphs SET envelope=x'00'", []))
+        .await
+        .unwrap();
+    assert!(matches!(
+        inspector.document(id).await,
+        Err(InspectionError::Corrupt)
+    ));
+}
