@@ -515,7 +515,7 @@ async fn proposed_values_fit_the_draft_budget_and_recheck_access_on_reuse() {
     let (runtime, context, lease, _) = waiting_run().await;
     let scope = root_state(&runtime, &lease).await;
     let limits = &runtime.config.limits;
-    let value = Value::Text("private draft value".into());
+    let value = Value::Text("private draft value".repeat(128));
     let prepare = || {
         PreparedArtifact::new(
             &scope.executable,
@@ -560,12 +560,42 @@ async fn proposed_values_fit_the_draft_budget_and_recheck_access_on_reuse() {
             .unwrap();
         assert_eq!(read.value, value);
         assert!(read.metadata.verify_value(&[], limits).is_err());
+        let repeat = proposed(&runtime.artifact_reader(), &context, id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(repeat, read);
+        let bytes = cbor::encode(&value, limits).unwrap();
+        check_comparison(&read.metadata, bytes, limits);
         assert_eq!(
             proposed(&denied, &context, id).unwrap().unwrap_err().code(),
             FailureCode::Policy
         );
     });
     assert!(proposed(&runtime.artifact_reader(), &context, id).is_none());
+    PURE_DRAFT.sync_scope(Default::default(), || {
+        assert_eq!(with_checks(|c| c.content.len()), Some(0));
+    });
+}
+
+fn check_comparison(
+    metadata: &crate::artifact::ArtifactMetadata,
+    mut bytes: Vec<u8>,
+    limits: &Limits,
+) {
+    with_checks(|c| {
+        assert_eq!(c.content.len(), 1);
+        let check = &c.content[0];
+        assert!(check.matches(metadata, &bytes, limits));
+        let mut smaller = limits.clone();
+        smaller.max_document_bytes = bytes.len();
+        assert!(!check.matches(metadata, &bytes, &smaller));
+        smaller = limits.clone();
+        smaller.max_depth -= 1;
+        assert!(!check.matches(metadata, &bytes, &smaller));
+        *bytes.last_mut().unwrap() ^= 1;
+        assert!(!check.matches(metadata, &bytes, limits));
+    })
+    .unwrap();
 }
 
 #[actix::test]
