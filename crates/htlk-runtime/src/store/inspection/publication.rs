@@ -116,6 +116,18 @@ fn publish(
     Ok(())
 }
 
+fn copy_sql(db: &Connection) -> &'static str {
+    if db.journal_ranges() {
+        "INSERT INTO inspection_changes(record_number,position,run_number,sequence,revision,final,payload_digest,event_id,event_sequence,payload_start,payload_size)
+             SELECT record_number,?1,?2,?3,revision,final,payload_digest,event_id,event_sequence,payload_start,payload_size
+             FROM record_heads WHERE run_id=?4 AND family=?5 AND record_id=?6"
+    } else {
+        "INSERT INTO inspection_changes(record_number,position,run_number,sequence,revision,final,payload_digest)
+             SELECT record_number,?1,?2,?3,revision,final,payload_digest FROM record_heads
+             WHERE run_id=?4 AND family=?5 AND record_id=?6"
+    }
+}
+
 fn publish_record(
     db: &Connection,
     position: i64,
@@ -126,12 +138,10 @@ fn publish_record(
 ) -> rusqlite::Result<()> {
     let RecordKey { family, id } = key;
     let family = family.as_str();
-    if db.shared_record_keys() {
+    if db.layout() != schema::Layout::Separate {
         let copied = db.execute(
-            "INSERT INTO inspection_changes(record_number,position,run_number,sequence,revision,final,payload_digest)
-             SELECT record_number,?1,?2,?3,revision,final,payload_digest FROM record_heads
-             WHERE run_id=?4 AND family=?5 AND record_id=?6",
-            params![position,run_number,sequence,run,family,id],
+            copy_sql(db),
+            params![position, run_number, sequence, run, family, id],
         )?;
         return if copied == 1 {
             Ok(())

@@ -3,17 +3,21 @@ use super::*;
 // Exercise the existing low-level storage contracts with the split catalog.
 // Production split runs still start through runtime admission.
 async fn fixture() -> Store {
+    layout_fixture(schema::Layout::Shared).await
+}
+
+pub(super) async fn layout_fixture(layout: schema::Layout) -> Store {
     let options = StoreOptions::default();
     let worker = Connection::open_in_memory(options.queue_capacity)
         .await
         .unwrap();
     worker
-        .call(|db| {
+        .call(move |db| {
             db.pragma_update(None, "foreign_keys", true)?;
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            schema::initialize_empty(&tx, schema::Layout::Shared)?;
+            schema::initialize_empty(&tx, layout)?;
             tx.commit()?;
-            db.set_shared_record_keys(true);
+            db.use_layout(layout)?;
             Ok::<_, StoreError>(())
         })
         .await

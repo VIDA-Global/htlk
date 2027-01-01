@@ -19,6 +19,7 @@ use std::{fmt, path::Path, time::Duration};
 use worker::{Connection, Error as WorkerError};
 
 mod ownership;
+mod ranges;
 mod schema;
 const SCHEMA_VERSION: i64 = 20;
 // Both outbox schemas encode one pending bit per decision, with span <= 8.
@@ -26,10 +27,13 @@ pub(crate) const MAX_OUTBOX_SPAN: usize = 8;
 const APPLICATION_ID: i64 = 0x48544c4b;
 const SCHEMA: &str = concat!(
     include_str!("inspection/keys.sql"),
+    include_str!("inspection/legacy.sql"),
     include_str!("../store.sql")
 );
 const SPLIT_SCHEMA: &str = concat!(
     include_str!("inspection/split_keys.sql"),
+    include_str!("inspection/ordinals.sql"),
+    include_str!("inspection/legacy.sql"),
     include_str!("../store.sql")
 );
 const REGISTRATION_SCHEMA: &str = include_str!("../store_registration.sql");

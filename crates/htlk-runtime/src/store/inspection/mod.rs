@@ -149,12 +149,21 @@ pub struct InspectionChange {
 impl Store {
     /// Measures the stored canonical checkpoint bytes and the sum of their sizes
     /// over live and historical references. Excludes the journal, keys, indexes,
-    /// and separately stored artifact bytes. Intended for offline measurement.
+    /// and separately stored artifact bytes. For journal-backed records the
+    /// first count is the distinct canonical bytes addressable from heads and
+    /// published versions, including values embedded in events. Intended for offline measurement.
     ///
     /// # Errors
     /// Returns a storage failure or a count outside the supported integer range.
     pub async fn checkpoint_payload_bytes(&self) -> Result<(u64, u64), StoreError> {
         self.connection.read(|db| {
+            if db.journal_ranges(){
+                return Ok(db.query_row("WITH sizes AS (
+                   SELECT payload_digest,length(payload) AS bytes FROM records
+                   UNION ALL SELECT c.payload_digest,length(p.payload) FROM inspection_changes c JOIN pinned_values p
+                    ON p.record_number=c.record_number AND p.position=c.position)
+                   SELECT coalesce((SELECT sum(bytes) FROM (SELECT DISTINCT payload_digest,bytes FROM sizes)),0),coalesce(sum(bytes),0) FROM sizes",[],|r|Ok((r.get(0)?,r.get(1)?)))?);
+            }
             Ok(db.query_row("SELECT (SELECT coalesce(sum(length(payload)),0) FROM checkpoint_payloads),(SELECT coalesce(sum(length(p.payload)),0) FROM record_heads h JOIN checkpoint_payloads p USING(payload_digest))+(SELECT coalesce(sum(length(p.payload)),0) FROM inspection_changes v JOIN checkpoint_payloads p USING(payload_digest))", [], |row| Ok((row.get(0)?, row.get(1)?)))?)
         }).await.map_err(StoreError::from_worker)
     }
@@ -332,7 +341,7 @@ impl Store {
             // Resolve the ordinal and its exact historical revision together.
             // The live pin above must still pass before any payload is selected.
             let (number,revision,closed,raw) = db.query_row(
-                "SELECT k.record_number,v.revision,v.final,p.payload FROM inspection_record_keys k JOIN inspection_changes v USING(record_number) LEFT JOIN checkpoint_payloads p USING(payload_digest) WHERE k.run_id=?1 AND k.family=?2 AND k.record_id=?3 AND v.position<=?4 ORDER BY v.position DESC LIMIT 1",
+                if db.journal_ranges(){"SELECT k.record_number,v.revision,v.final,v.payload FROM inspection_record_keys k JOIN pinned_values v USING(record_number) WHERE k.run_id=?1 AND k.family=?2 AND k.record_id=?3 AND v.position<=?4 ORDER BY v.position DESC LIMIT 1"}else{"SELECT k.record_number,v.revision,v.final,p.payload FROM inspection_record_keys k JOIN inspection_changes v USING(record_number) LEFT JOIN checkpoint_payloads p USING(payload_digest) WHERE k.run_id=?1 AND k.family=?2 AND k.record_id=?3 AND v.position<=?4 ORDER BY v.position DESC LIMIT 1"},
                 params![snapshot.header.run_id.as_str(),key.family.as_str(),key.id,snapshot.position.position],
                 |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get::<_,Vec<u8>>(3)?)))?;
             decode_historical_record(key,number,revision,closed,&raw,&limits)
@@ -600,7 +609,7 @@ fn historical_record(
     position: i64,
     limits: &Limits,
 ) -> Result<StoredRecord, StoreError> {
-    let (revision,final_record,raw) = db.query_row("SELECT v.revision,v.final,p.payload FROM inspection_changes v LEFT JOIN checkpoint_payloads p USING(payload_digest) WHERE v.record_number=?1 AND v.position<=?2 ORDER BY v.position DESC LIMIT 1",params![number,position],|row| Ok((row.get::<_,i64>(0)?,row.get::<_,bool>(1)?,row.get::<_,Vec<u8>>(2)?)))?;
+    let (revision,final_record,raw) = db.query_row(if db.journal_ranges(){"SELECT revision,final,payload FROM pinned_values WHERE record_number=?1 AND position<=?2 ORDER BY position DESC LIMIT 1"}else{"SELECT v.revision,v.final,p.payload FROM inspection_changes v LEFT JOIN checkpoint_payloads p USING(payload_digest) WHERE v.record_number=?1 AND v.position<=?2 ORDER BY v.position DESC LIMIT 1"},params![number,position],|row| Ok((row.get::<_,i64>(0)?,row.get::<_,bool>(1)?,row.get::<_,Vec<u8>>(2)?)))?;
     decode_historical_record(key, number, revision, final_record, &raw, limits)
 }
 

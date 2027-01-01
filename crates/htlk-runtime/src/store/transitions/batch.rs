@@ -179,16 +179,8 @@ impl PreparedBatch {
                 return Err(StoreError::Conflict);
             }
             transition.check_header(header)?;
-            transition.apply_records(tx, lease, now, limits)?;
-            sequence = sequence.checked_add(1).ok_or(StoreError::Invalid)?;
-            append_journal(
-                tx,
-                (lease.run_id().as_str(), sequence),
-                transition.event(now),
-                &transition.event_payload,
-                limits,
-                true,
-            )?;
+            sequence =
+                transition.accept_records(tx, lease, JournalStep::Batch(sequence), now, limits)?;
         }
         Ok(sequence)
     }
@@ -216,7 +208,7 @@ impl PreparedBatch {
                 staged = group_checkpoints(pg, run, &self.steps[index..], header, now, limits)?;
             }
             if staged == 0 {
-                step.apply_records(tx, lease, now, limits)?;
+                step.apply_records(tx, lease, now, limits, None)?;
             } else {
                 // The ordered reducer has checked every revision, producer
                 // manifest, parent and retention dependency in this group.

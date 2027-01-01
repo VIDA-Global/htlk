@@ -37,6 +37,7 @@ rusqlite = { version = "=0.43.0", default-features = false, features = [
     "bundled",
     "cache",
     "fallible_uint",
+    "functions",
 ] }
 url = "=2.5.9"
 unicode-normalization = "=0.1.26"

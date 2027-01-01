@@ -8,6 +8,11 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Fresh split SQLite files use layout 22. Current and historical checkpoints
+  can read canonical payload bytes directly from their journal entries.
+  Existing split files retain layout 20 or 21. Older binaries cannot open
+  layout 22. Recompile graphs for the updated native identity.
+
 - Fresh split SQLite execution files share record identities between
   checkpoints and inspection. Layout 21 requires the updated runtime.
   Existing layout 20 files keep their original format when reopened.

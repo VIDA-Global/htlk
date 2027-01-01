@@ -124,7 +124,21 @@ original digest from the indexed authoritative journal entry; other transitions
 still use the command receipt table. The journal retains logical decisions;
 inspection ordinals are allocated only for new run and record keys.
 
-Fresh split SQLite files use layout 21. The first checkpoint insert assigns
+Fresh split SQLite files use layout 22. For each committed transition, the
+execution worker stages its original journal row in the accepting transaction.
+Each checkpoint points to its own value in that row, using a stable integer
+entry key, the run's sequence and a checked byte range. The original command
+receipt, delivery sequence and audit event survive unchanged. Reads require
+the same run, sequence and event type. The SQLite function `htlk_checkpoint`
+checks the range and payload digest before returning the canonical bytes.
+This function is registered by the runtime on layout 22 connections. Use
+runtime inspection to resolve payloads. Initialization, terminal receipts
+and expiry use separate payloads. Failed validation rolls back the event,
+head, history and notices together. The journal must outlive all references
+to it. Foreign keys prevent deleting referenced entries.
+
+Existing split files reopen as layout 20 or 21 without conversion. Only
+layout 22 uses journal ranges. Layouts 21 and 22 share checkpoint keys. The first checkpoint insert assigns
 an integer primary key. Revisions preserve it, so inspection and current
 checkpoints share a single identity index. Historical reads get creation
 positions and payloads from the committed version history. A rolled-back

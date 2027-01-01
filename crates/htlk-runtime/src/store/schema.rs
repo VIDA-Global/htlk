@@ -53,18 +53,38 @@ fn schema(db: &mut rusqlite::Connection) -> Result<(), StoreError> {
     Ok(())
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum Layout {
+    #[default]
     Separate,
     Shared,
+    Ranges,
 }
 
+const LOCATION: &str = include_str!("inspection/location.sql");
+
 impl Layout {
+    fn payload(self) -> String {
+        if self == Self::Ranges {
+            format!(", {LOCATION}")
+        } else {
+            "REFERENCES checkpoint_payloads(payload_digest)".into()
+        }
+    }
+
     fn install(self, tx: &rusqlite::Transaction<'_>) -> Result<&'static str, StoreError> {
         Ok(match self {
             Self::Separate => {
                 tx.execute_batch(SCHEMA)?;
                 tx.execute_batch(include_str!("inspection/catalog.sql"))?;
                 "inspection_record_keys"
+            },
+            Self::Ranges => {
+                let tables = format!(include_str!("inspection/ranges.sql"), location = LOCATION);
+                tx.execute_batch(&tables)?;
+                tx.execute_batch(include_str!("inspection/ordinals.sql"))?;
+                tx.execute_batch(include_str!("../store.sql"))?;
+                "record_heads"
             },
             Self::Shared => {
                 tx.execute_batch(SPLIT_SCHEMA)?;
@@ -89,7 +109,8 @@ pub(super) fn initialize_empty(
     let catalog = layout.install(tx)?;
     let inspection = format!(
         include_str!("inspection/schema.sql"),
-        record_catalog = catalog
+        record_catalog = catalog,
+        payload = layout.payload()
     );
     for schema in [
         REGISTRATION_SCHEMA,

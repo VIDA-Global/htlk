@@ -69,6 +69,11 @@ const CORE: &[&[u8]] = &[
     include_bytes!("../store/inspection/keys.sql"),
     include_bytes!("../store/inspection/catalog.sql"),
     include_bytes!("../store/inspection/split_keys.sql"),
+    include_bytes!("../store/ranges.rs"),
+    include_bytes!("../store/inspection/legacy.sql"),
+    include_bytes!("../store/inspection/ordinals.sql"),
+    include_bytes!("../store/inspection/ranges.sql"),
+    include_bytes!("../store/inspection/location.sql"),
     include_bytes!("../store/partitions.rs"),
     include_bytes!("../inspection/mod.rs"),
     include_bytes!("../inspection/pages.rs"),
@@ -286,7 +291,7 @@ const CORE: &[&[u8]] = &[
     include_bytes!("../store/mcp/url/state/registration.rs"),
     include_bytes!("../store/mcp/url/state/consent.rs"),
     include_bytes!("../store/mcp/url/schema.sql"),
-    b"rusqlite=0.43.0;features=bundled,cache,fallible_uint",
+    b"rusqlite=0.43.0;features=bundled,cache,fallible_uint,functions",
     b"postgres=0.19.14;tokio-postgres=0.7.18;postgres-native-tls=0.5.3;native-tls=0.2.18",
 ];
 
