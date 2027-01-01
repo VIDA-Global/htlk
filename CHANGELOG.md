@@ -8,6 +8,10 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Fresh split SQLite execution files share record identities between
+  checkpoints and inspection. Layout 21 requires the updated runtime.
+  Existing layout 20 files keep their original format when reopened.
+
 - An authorized inspector can start a change feed at a run's creation
   commit, skipping earlier store history when initializing a new consumer.
 

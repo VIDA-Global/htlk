@@ -124,6 +124,14 @@ original digest from the indexed authoritative journal entry; other transitions
 still use the command receipt table. The journal retains logical decisions;
 inspection ordinals are allocated only for new run and record keys.
 
+Fresh split SQLite files use layout 21. The first checkpoint insert assigns
+an integer primary key. Revisions preserve it, so inspection and current
+checkpoints share a single identity index. Historical reads get creation
+positions and payloads from the committed version history. A rolled-back
+insert exposes no ordinal. Existing layout 20 split files continue using
+their separate key table without conversion. Earlier runtimes cannot open
+layout 21. Combined SQLite files and PostgreSQL retain their layouts.
+
 `inspection_clock` allocates a transactional position just before publication.
 Repeated changes to one record in a transaction project only its final version;
 the final per-run journal sequence bounds all its feed entries. PostgreSQL accumulates

@@ -2,6 +2,7 @@
 use super::*;
 
 const APPLICATION: i64 = 0x48544c52;
+const SHARED_KEYS_VERSION: i64 = 21;
 
 #[derive(Clone)]
 pub(crate) struct Binding {
@@ -156,7 +157,8 @@ fn configure_execution(
 
 fn identity(db: &mut db::Connection, expected: Option<&str>) -> Result<Binding, StoreError> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    layout(&tx, expected)?;
+    let shared = layout(&tx, expected)?;
+    check_catalog(&tx, shared)?;
     let binding = tx.query_row(
         "SELECT r.namespace,b.management FROM runtime_identity r JOIN execution_binding b
          ON r.singleton=b.singleton WHERE r.singleton=1",
@@ -170,17 +172,39 @@ fn identity(db: &mut db::Connection, expected: Option<&str>) -> Result<Binding, 
     )?;
     check(&binding, expected)?;
     tx.commit()?;
+    db.set_shared_record_keys(shared);
     Ok(binding)
 }
 
-fn layout(tx: &db::Transaction<'_>, expected: Option<&str>) -> Result<(), StoreError> {
+fn layout(tx: &db::Transaction<'_>, expected: Option<&str>) -> Result<bool, StoreError> {
     let app: i64 = tx.pragma_query_value(None, "application_id", |r| r.get(0))?;
     let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
     match (app, version, expected) {
-        (0, 0, Some(id)) => create(tx, id),
-        (APPLICATION, SCHEMA_VERSION, _) => Ok(()),
+        (0, 0, Some(id)) => {
+            create(tx, id)?;
+            Ok(true)
+        },
+        (APPLICATION, SCHEMA_VERSION, _) => Ok(false),
+        (APPLICATION, SHARED_KEYS_VERSION, _) => Ok(true),
         _ => Err(StoreError::Schema),
     }
+}
+
+fn check_catalog(tx: &db::Transaction<'_>, shared: bool) -> Result<(), StoreError> {
+    let kind = if shared {
+        "view"
+    } else {
+        "table"
+    };
+    let valid: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='inspection_record_keys' AND type=?1)",
+        [kind],
+        |row| row.get(0),
+    )?;
+    if !valid {
+        return Err(StoreError::Schema);
+    }
+    Ok(())
 }
 
 fn check(binding: &Binding, expected: Option<&str>) -> Result<(), StoreError> {
@@ -194,7 +218,8 @@ fn check(binding: &Binding, expected: Option<&str>) -> Result<(), StoreError> {
 }
 
 fn create(tx: &db::Transaction<'_>, management: &str) -> Result<(), StoreError> {
-    schema::initialize_empty(tx)?;
+    schema::initialize_empty(tx, schema::Layout::Shared)?;
+    tx.pragma_update(None, "user_version", SHARED_KEYS_VERSION)?;
     tx.execute_batch("DROP TABLE graph_provenance;
         CREATE TABLE execution_binding(singleton INTEGER PRIMARY KEY CHECK(singleton=1),management TEXT NOT NULL) STRICT;")?;
     tx.execute("INSERT INTO execution_binding VALUES(1,?1)", [management])?;
