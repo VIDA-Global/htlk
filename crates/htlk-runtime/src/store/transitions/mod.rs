@@ -339,6 +339,11 @@ fn check_acceptance_deadline(write: &RecordWrite, now: i64) -> Result<(), StoreE
     Ok(())
 }
 
+enum JournalStep {
+    Single(i64),
+    Batch(i64),
+}
+
 pub(super) struct PreparedTransition {
     transition: Transition,
     request_digest: Digest,
@@ -455,7 +460,7 @@ impl PreparedTransition {
         }
         self.check_header(&header)?;
         artifacts::stage_blobs(tx, &self.blobs)?;
-        self.apply_records(tx, lease, now, limits)?;
+        self.accept_records(tx, lease, JournalStep::Single(header.sequence), now, limits)?;
         self.publish(tx, lease, limits, header, now)
     }
 
@@ -479,14 +484,21 @@ impl PreparedTransition {
             .map_or(header.root_scope, |root| root.root_scope);
         tx.execute("UPDATE runs SET fingerprint=?2,root_scope=?3,status=?4,sequence=?5,last_time_ms=?6 WHERE run_id=?1",
             params![lease.run_id.as_str(), fingerprint.to_string(), root.to_string(), transition.next_status.unwrap_or(header.status).as_str(), sequence, now])?;
-        append_event(
-            tx,
-            lease.run_id.as_str(),
-            sequence,
-            self.event(now),
-            &self.event_payload,
-            limits,
-        )?;
+        if tx.journal_ranges() {
+            tx.execute(
+                "INSERT INTO outbox(run_id,sequence) VALUES(?1,?2)",
+                params![lease.run_id.as_str(), sequence],
+            )?;
+        } else {
+            append_event(
+                tx,
+                lease.run_id.as_str(),
+                sequence,
+                self.event(now),
+                &self.event_payload,
+                limits,
+            )?;
+        }
         tx.execute(
             "INSERT INTO commands(run_id,command_id,request_digest,sequence) VALUES(?1,?2,?3,?4)",
             params![
@@ -564,21 +576,72 @@ impl PreparedTransition {
         Ok(())
     }
 
+    // Range-backed checkpoints can be read by a later validator in this same
+    // transaction. Stage their event after admission and receipt checks. Any
+    // error rolls back the event, projection queue, heads and outbox together.
+    fn accept_records(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        lease: &RunLease,
+        step: JournalStep,
+        now: i64,
+        limits: &Limits,
+    ) -> Result<i64, StoreError> {
+        let (previous, pure) = match step {
+            JournalStep::Single(n) => (n, false),
+            JournalStep::Batch(n) => (n, true),
+        };
+        let sequence = previous.checked_add(1).ok_or(StoreError::Invalid)?;
+        let stage = || {
+            append_journal(
+                tx,
+                (lease.run_id.as_str(), sequence),
+                self.event(now),
+                &self.event_payload,
+                limits,
+                pure,
+            )
+        };
+        let source = if tx.journal_ranges() {
+            stage()?;
+            Some(ranges::Cursor::new(
+                &self.event_payload,
+                lease,
+                self.writes.len(),
+                tx.last_insert_rowid(),
+                sequence,
+            ))
+        } else {
+            None
+        };
+        self.apply_records(tx, lease, now, limits, source)?;
+        if pure && !tx.journal_ranges() {
+            stage()?;
+        }
+        Ok(sequence)
+    }
+
     fn apply_records(
         &self,
         tx: &rusqlite::Transaction<'_>,
         lease: &RunLease,
         now: i64,
         limits: &Limits,
+        mut source: Option<ranges::Cursor<'_>>,
     ) -> Result<(), StoreError> {
         let transition = &self.transition;
-        for write in &transition.writes {
-            check_acceptance_deadline(write, now)?;
-        }
+        transition
+            .writes
+            .iter()
+            .try_for_each(|write| check_acceptance_deadline(write, now))?;
         for (write, payload) in transition.writes.iter().zip(&self.writes) {
             artifacts::check_artifact_write(tx, &lease.run_id, write, limits)?;
             let revision = checked_revision(tx, lease, write)?;
-            write_checkpoint(tx, &lease.run_id, write, revision, payload)?;
+            if let Some(cursor) = &mut source {
+                cursor.save(tx, &lease.run_id, write, revision, payload)?;
+            } else {
+                write_checkpoint(tx, &lease.run_id, write, revision, payload)?;
+            }
         }
         retention::check_references(tx, &transition.writes, limits)?;
         artifacts::check_output_publication(tx, &lease.run_id, &transition.writes, limits)?;
@@ -641,9 +704,24 @@ pub(super) fn write_checkpoint(
     payload: &[u8],
 ) -> Result<(), StoreError> {
     let digest = checkpoint_payload(tx, payload)?;
-    tx.execute("INSERT INTO record_heads(run_id,family,record_id,revision,final,payload_digest) VALUES(?1,?2,?3,?4,?5,?6)
-        ON CONFLICT(run_id,family,record_id) DO UPDATE SET revision=excluded.revision,final=excluded.final,payload_digest=excluded.payload_digest",
-        params![run.as_str(), write.key.family.as_str(), write.key.id, revision, write.final_record, digest])?;
+    let sql = if tx.journal_ranges() {
+        "INSERT INTO record_heads(run_id,family,record_id,revision,final,payload_digest) VALUES(?1,?2,?3,?4,?5,?6)
+        ON CONFLICT(run_id,family,record_id) DO UPDATE SET revision=excluded.revision,final=excluded.final,payload_digest=excluded.payload_digest,event_id=NULL,event_sequence=NULL,payload_start=NULL,payload_size=NULL"
+    } else {
+        "INSERT INTO record_heads(run_id,family,record_id,revision,final,payload_digest) VALUES(?1,?2,?3,?4,?5,?6)
+        ON CONFLICT(run_id,family,record_id) DO UPDATE SET revision=excluded.revision,final=excluded.final,payload_digest=excluded.payload_digest"
+    };
+    tx.execute(
+        sql,
+        params![
+            run.as_str(),
+            write.key.family.as_str(),
+            write.key.id,
+            revision,
+            write.final_record,
+            digest
+        ],
+    )?;
     Ok(())
 }
 

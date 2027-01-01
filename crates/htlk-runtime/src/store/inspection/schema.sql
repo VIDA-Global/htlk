@@ -39,7 +39,7 @@ CREATE TABLE inspection_changes (
     sequence INTEGER NOT NULL,
     revision INTEGER,
     final INTEGER,
-    payload_digest TEXT REFERENCES checkpoint_payloads(payload_digest),
+    payload_digest TEXT {payload},
     CHECK((record_number IS NULL AND revision IS NULL AND final IS NULL AND payload_digest IS NULL)
        OR (record_number IS NOT NULL AND revision IS NOT NULL AND revision>=1 AND final IS NOT NULL AND final IN (0,1) AND payload_digest IS NOT NULL))
 ) STRICT;

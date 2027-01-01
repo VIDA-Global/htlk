@@ -54,6 +54,8 @@ mod integrity;
 #[cfg(feature = "postgres")]
 mod postgres;
 #[cfg(feature = "sqlite")]
+mod ranges;
+#[cfg(feature = "sqlite")]
 mod shared_keys;
 use batch::batch_abort_contract;
 #[cfg(feature = "sqlite")]

@@ -15,19 +15,6 @@ CREATE TABLE runs (
 ) STRICT;
 CREATE INDEX running_run_ids ON runs(run_id) WHERE status='running';
 CREATE INDEX ready_run_ids ON runs(eligible_at_ms,run_id) WHERE status='running';
-CREATE TABLE journal (
-    run_id TEXT NOT NULL REFERENCES runs(run_id),
-    sequence INTEGER NOT NULL CHECK(sequence >= 1),
-    event_type TEXT NOT NULL,
-    record_version TEXT NOT NULL CHECK(record_version = '0.1'),
-    actor TEXT NOT NULL,
-    timestamp_ms INTEGER NOT NULL CHECK(timestamp_ms >= 0),
-    causation TEXT NOT NULL,
-    command_id TEXT,
-    payload BLOB NOT NULL,
-    pure_receipt INTEGER NOT NULL DEFAULT 0 CHECK(pure_receipt IN (0,1) AND (pure_receipt=0 OR (event_type='records_committed' AND command_id IS NOT NULL))),
-    PRIMARY KEY(run_id,sequence)
-) STRICT;
 CREATE UNIQUE INDEX journal_pure_receipts ON journal(run_id,command_id) WHERE pure_receipt=1;
 CREATE TABLE outbox (
     run_id TEXT NOT NULL,
@@ -45,9 +32,6 @@ CREATE TABLE checkpoint_payloads (
     payload BLOB NOT NULL
 ) STRICT;
 CREATE INDEX artifact_tombstones_by_id ON record_heads(record_id) WHERE family='tombstone';
-CREATE VIEW records AS
-    SELECT h.run_id,h.family,h.record_id,h.revision,h.final,p.payload,h.payload_digest
-    FROM record_heads h LEFT JOIN checkpoint_payloads p USING(payload_digest);
 CREATE TABLE commands (
     run_id TEXT NOT NULL,
     command_id TEXT NOT NULL,

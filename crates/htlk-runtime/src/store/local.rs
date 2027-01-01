@@ -3,6 +3,7 @@ use super::*;
 
 const APPLICATION: i64 = 0x48544c52;
 const SHARED_KEYS_VERSION: i64 = 21;
+const RANGE_VERSION: i64 = 22;
 
 #[derive(Clone)]
 pub(crate) struct Binding {
@@ -157,8 +158,8 @@ fn configure_execution(
 
 fn identity(db: &mut db::Connection, expected: Option<&str>) -> Result<Binding, StoreError> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let shared = layout(&tx, expected)?;
-    check_catalog(&tx, shared)?;
+    let selected = layout(&tx, expected)?;
+    check_catalog(&tx, selected)?;
     let binding = tx.query_row(
         "SELECT r.namespace,b.management FROM runtime_identity r JOIN execution_binding b
          ON r.singleton=b.singleton WHERE r.singleton=1",
@@ -172,26 +173,35 @@ fn identity(db: &mut db::Connection, expected: Option<&str>) -> Result<Binding, 
     )?;
     check(&binding, expected)?;
     tx.commit()?;
-    db.set_shared_record_keys(shared);
+    db.use_layout(selected)?;
     Ok(binding)
 }
 
-fn layout(tx: &db::Transaction<'_>, expected: Option<&str>) -> Result<bool, StoreError> {
+fn layout(tx: &db::Transaction<'_>, expected: Option<&str>) -> Result<schema::Layout, StoreError> {
     let app: i64 = tx.pragma_query_value(None, "application_id", |r| r.get(0))?;
     let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
     match (app, version, expected) {
         (0, 0, Some(id)) => {
             create(tx, id)?;
-            Ok(true)
+            Ok(schema::Layout::Ranges)
         },
-        (APPLICATION, SCHEMA_VERSION, _) => Ok(false),
-        (APPLICATION, SHARED_KEYS_VERSION, _) => Ok(true),
+        (APPLICATION, SCHEMA_VERSION, _) => Ok(schema::Layout::Separate),
+        (APPLICATION, SHARED_KEYS_VERSION, _) => Ok(schema::Layout::Shared),
+        (APPLICATION, RANGE_VERSION, _) => Ok(schema::Layout::Ranges),
         _ => Err(StoreError::Schema),
     }
 }
 
-fn check_catalog(tx: &db::Transaction<'_>, shared: bool) -> Result<(), StoreError> {
-    let kind = if shared {
+fn check_catalog(tx: &db::Transaction<'_>, selected: schema::Layout) -> Result<(), StoreError> {
+    let ranged: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='pinned_values' AND type='view')",
+        [],
+        |r| r.get(0),
+    )?;
+    if ranged != (selected == schema::Layout::Ranges) {
+        return Err(StoreError::Schema);
+    }
+    let kind = if selected != schema::Layout::Separate {
         "view"
     } else {
         "table"
@@ -218,8 +228,8 @@ fn check(binding: &Binding, expected: Option<&str>) -> Result<(), StoreError> {
 }
 
 fn create(tx: &db::Transaction<'_>, management: &str) -> Result<(), StoreError> {
-    schema::initialize_empty(tx, schema::Layout::Shared)?;
-    tx.pragma_update(None, "user_version", SHARED_KEYS_VERSION)?;
+    schema::initialize_empty(tx, schema::Layout::Ranges)?;
+    tx.pragma_update(None, "user_version", RANGE_VERSION)?;
     tx.execute_batch("DROP TABLE graph_provenance;
         CREATE TABLE execution_binding(singleton INTEGER PRIMARY KEY CHECK(singleton=1),management TEXT NOT NULL) STRICT;")?;
     tx.execute("INSERT INTO execution_binding VALUES(1,?1)", [management])?;
