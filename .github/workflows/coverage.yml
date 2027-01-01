@@ -72,7 +72,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' && matrix.backend == 'sqlite' }}
 
       - name: Install coverage collector
-        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2
+        uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2
         with:
           tool: cargo-llvm-cov@0.9.1
 
@@ -119,7 +119,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '24'
-      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2
         with:
           tool: cargo-llvm-cov@0.9.1
       - name: Check coverage report integrity and baseline tooling
