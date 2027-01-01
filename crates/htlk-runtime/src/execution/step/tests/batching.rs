@@ -58,13 +58,16 @@ fn draft_checks_preserve_usage_and_reject_mismatches() {
         (json, meter.usage())
     };
     let cold = check();
+    assert!(!drafting());
     PURE_DRAFT.sync_scope(Default::default(), || {
+        assert!(drafting());
         assert_eq!(check(), cold);
         assert_eq!(
             with_checks(|c| !c.json.is_empty() && !c.regex.is_empty()),
             Some(true)
         );
         assert_eq!(check(), cold);
+        assert_eq!(with_checks(|c| c.json.len()), Some(1));
         assert!(validate_typed_value(&Value::Bytes(vec![1]), &ty, None, &limits, &policy).is_err());
         let mut meter = EvaluationMeter::new(&policy, &limits).unwrap();
         assert!(
@@ -186,6 +189,7 @@ fn matcher_eviction_accounts_for_pattern_bytes_independently_of_compiled_size() 
             ('b', 32768, 2),
             ('c', 32768, 2),
             ('d', 65537, 2),
+            ('e', 40000, 1),
         ] {
             let pattern = format!("(?x){ch}#{}", "x".repeat(len - 6));
             let mut meter = crate::EvaluationMeter::new(&policy, &limits).unwrap();
@@ -193,6 +197,32 @@ fn matcher_eviction_accounts_for_pattern_bytes_independently_of_compiled_size() 
                 crate::evaluate::compile_regex_for_match(&pattern, "", &mut meter).unwrap();
             assert!(matcher.is_match(&ch.to_string()));
             assert_eq!(with_checks(|c| c.regex.len()), Some(retained));
+        }
+    });
+}
+
+#[test]
+fn a_small_matcher_fits_beside_a_fifteen_megabyte_reservation() {
+    let limits = Limits::default();
+    let policy = EvaluatorLimits {
+        max_expression_depth: 64,
+        max_value_bytes: 65536,
+        max_collection_visits: 10000,
+        max_regex_bytes: 2048,
+        max_regex_compiled_bytes: 15 << 20,
+        max_output_bytes: 65536,
+        max_steps: 128 << 20,
+    };
+    PURE_DRAFT.sync_scope(Default::default(), || {
+        // The long pattern reserves the full policy; a 1024-byte pattern
+        // fits the smaller engine exactly alongside it. A third evicts one.
+        for (ch, len, count) in [('a', 1025, 1), ('b', 1024, 2), ('c', 1024, 2)] {
+            let pattern = format!("(?x){ch}#{}", "x".repeat(len - 6));
+            let mut meter = crate::EvaluationMeter::new(&policy, &limits).unwrap();
+            let matcher =
+                crate::evaluate::compile_regex_for_match(&pattern, "", &mut meter).unwrap();
+            assert!(matcher.is_match(&ch.to_string()));
+            assert_eq!(with_checks(|c| c.regex.len()), Some(count));
         }
     });
 }
@@ -234,6 +264,21 @@ fn short_matchers_share_the_draft_budget_without_weakening_policy() {
         let mut meter = EvaluationMeter::new(&strict, &limits).unwrap();
         assert!(compile_regex_for_match(pattern, "", &mut meter).is_err());
     });
+}
+
+#[test]
+fn repeated_guard_probes_charge_both_budgets_at_the_boundary() {
+    for (bytes, guards) in [(200, 300), (300, 200)] {
+        let mut draft = PureDraft {
+            max_bytes: bytes,
+            ..Default::default()
+        };
+        draft.charge_guard("same", guards).unwrap();
+        draft.charge_guard("same", guards).unwrap();
+        assert!(!draft.oversize);
+        assert!(draft.charge_guard("same", guards).is_err());
+        assert!(draft.oversize);
+    }
 }
 
 #[test]
@@ -595,6 +640,31 @@ async fn dependent_read_requires_the_same_permission_in_a_draft() {
             );
         }
     }
+}
+
+#[actix::test]
+async fn complete_response_tail_publishes_three_decisions_at_one_position() {
+    let (runtime, _, lease, _) = waiting_run().await;
+    let scope = root_state(&runtime, &lease).await;
+    let before = runtime.store.run_header(lease.run_id()).await.unwrap();
+    let position = runtime.store.inspection_position().await.unwrap();
+    let commands = ["release:x", "normalize:x", "succeed:x"];
+    let tail = async {
+        for command in commands {
+            commit(&runtime, &lease, command.into(), vec![], None).await?;
+        }
+        Ok(true)
+    };
+    assert!(
+        fold_response(&runtime, &lease, &scope, before.sequence, tail)
+            .await
+            .unwrap()
+    );
+    let after = runtime.store.inspection_position().await.unwrap();
+    assert_eq!(after.number(), position.number() + 1);
+    let header = runtime.store.run_header(lease.run_id()).await.unwrap();
+    assert_eq!(header.sequence, before.sequence + 3);
+    assert_replay(&runtime, &lease).await;
 }
 
 #[actix::test]

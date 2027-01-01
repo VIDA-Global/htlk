@@ -11,6 +11,32 @@ fn write(family: RecordFamily, id: &str, payload: Value) -> RecordWrite {
 }
 
 #[test]
+fn only_new_live_scopes_cover_guards_and_closure_releases_the_proof() {
+    let limits = Limits::default();
+    let mut set = WorkingSet::default();
+    let mut child = write(RecordFamily::Scope, "child", Value::Null);
+    let existing = write(RecordFamily::Scope, "other", Value::Null);
+    child.expected_revision = None;
+    set.committed(1, vec![child.clone(), existing.clone()], &limits);
+    assert!(set.covers_guards(&child.key));
+    assert!(!set.covers_guards(&existing.key));
+    child.expected_revision = Some(1);
+    set.committed(2, vec![child.clone()], &limits);
+    assert!(set.covers_guards(&child.key));
+    child.expected_revision = Some(2);
+    child.final_record = true;
+    set.committed(3, vec![child.clone()], &limits);
+    assert!(!set.covers_guards(&child.key));
+    assert!(set.get(&child.key).unwrap().final_record);
+    // Both records still fit, leaving exactly one negative guard's worth of room.
+    set.budget.bytes = 2 * 70 + 69;
+    let guard = write(RecordFamily::Guard, "probe", Value::Null);
+    set.note_missing_guard(&guard.key, &limits);
+    assert!(set.missing_guard(&guard.key));
+    assert_eq!(set.bytes, set.budget.bytes);
+}
+
+#[test]
 fn finished_scopes_leave_the_schedule_but_remain_readable_by_their_parents() {
     let mut set = WorkingSet::default();
     let mut child = write(RecordFamily::Scope, "child", Value::Bool(true));
@@ -106,6 +132,9 @@ fn live_and_negative_records_share_both_capacity_limits() {
     // With space for bytes but no spare slots, a new invocation can only
     // enter by discarding rebuildable history. The active record must survive.
     set.budget.bytes = 1024;
+    let extra = write(RecordFamily::Guard, "extra", Value::Null);
+    set.note_missing_guard(&extra.key, &limits);
+    assert!(!set.missing_guard(&extra.key));
     let next = write(RecordFamily::Invocation, "d", Value::Null);
     set.committed(2, vec![next.clone()], &limits);
     assert!(!set.missing_guard(&missing.key));

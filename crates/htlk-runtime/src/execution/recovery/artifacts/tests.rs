@@ -175,6 +175,27 @@ async fn retained_definition_digests_obey_the_lease_budget_and_codec_limits() {
         .await
         .unwrap();
     assert!(!memo.nodes.digests.is_empty());
+    let count = memo.nodes.digests.len();
+    let mut isolated = VerifiedInputs {
+        lease: Some(lease.clone()),
+        nodes: DefinitionsMemo {
+            bounds: memo.nodes.bounds,
+            digests: memo.nodes.digests.clone(),
+        },
+        ..Default::default()
+    };
+    isolated
+        .resume(lease.clone(), count, async {
+            let nodes = take_nodes(limits);
+            assert_eq!(nodes.len(), count);
+            remember_nodes(limits, nodes);
+        })
+        .await;
+    isolated
+        .resume(lease.clone(), count - 1, async {
+            assert!(take_nodes(limits).is_empty());
+        })
+        .await;
     memo.resume(lease.clone(), 32, async {
         let smaller = Limits {
             max_depth: 1,
@@ -315,6 +336,7 @@ async fn manifest_reuse_needs_all_dependencies_and_obeys_a_reduced_allowance() {
     assert_eq!(roots.len(), 1);
     let (&key, &digest) = memo.entries.first_key_value().unwrap();
     let manifest_id = *memo.manifests.entries.first_key_value().unwrap().0;
+    check_manifest_budgets(&lease, manifest_id, key, digest).await;
     // Dropping a typed check forces cold verification even when the manifest
     // itself is still present. The same root must be discovered again.
     memo.entries.clear();
@@ -351,4 +373,53 @@ async fn manifest_reuse_needs_all_dependencies_and_obeys_a_reduced_allowance() {
     })
     .await;
     assert!(memo.entries.is_empty());
+}
+
+async fn check_manifest_budgets(lease: &RunLease, manifest: ManifestKey, key: Key, digest: Digest) {
+    let mut other = manifest;
+    other.4 = Some(hash_bytes(b"another checkpoint"));
+    let mut memo = VerifiedInputs {
+        lease: Some(lease.clone()),
+        entries: BTreeMap::from([(key, digest)]),
+        ..Default::default()
+    };
+    memo.resume(lease.clone(), 1, async {
+        assert!(reuse(&key));
+        remember_manifest(manifest, vec![key]);
+        remember_manifest(other, vec![]);
+    })
+    .await;
+    assert_eq!(memo.manifests.entries.len(), 1);
+    memo.resume(lease.clone(), 1, async {
+        assert!(reuse(&key));
+        assert_eq!(expected().get(&key.0), Some(&digest));
+    })
+    .await;
+    // Two ports can depend on the same checked input. Budget the links
+    // separately even though only a single typed check is retained.
+    memo.manifests = Manifests::default();
+    memo.resume(lease.clone(), 2, async {
+        remember_manifest(manifest, vec![key, key]);
+        remember_manifest(other, vec![key]);
+    })
+    .await;
+    assert_eq!(memo.manifests.entries.len(), 1);
+    memo.resume(lease.clone(), 1, async {
+        assert!(!reuse(&key));
+    })
+    .await;
+    assert!(memo.manifests.entries.is_empty());
+    memo.resume(lease.clone(), 2, async {
+        remember_manifest(manifest, vec![]);
+        remember_manifest(other, vec![]);
+    })
+    .await;
+    assert_eq!(memo.manifests.entries.len(), 2);
+    memo.resume(lease.clone(), 1, async {}).await;
+    assert!(memo.manifests.entries.is_empty());
+    memo.entries.insert(key, digest);
+    memo.resume(lease.clone(), 0, async {
+        assert!(!reuse(&key));
+    })
+    .await;
 }

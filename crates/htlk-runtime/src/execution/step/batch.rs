@@ -113,7 +113,22 @@ impl Tick<'_> {
         // Resume in canonical order after changing the runnable set. New
         // scopes may advance locally but cannot settle in this publication.
         // Without a complete working set, yield to the durable scheduler.
-        while PURE_DRAFT.with(|d| {
+        // The first decision is already planned. Bound attempts as well as
+        // decisions so a spurious progress report cannot spin on the worker.
+        for _ in 1..self.pure_batch_steps {
+            if !self.can_continue() {
+                break;
+            }
+            processing::check_proposal()?;
+            if !self.resume_draft().await? {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    fn can_continue(&self) -> bool {
+        PURE_DRAFT.with(|d| {
             let draft = d.borrow();
             draft.steps.len() < self.pure_batch_steps
                 && draft.steps.last().is_some_and(|step| {
@@ -124,13 +139,7 @@ impl Tick<'_> {
                         || cmd.starts_with("scope-succeed:")
                         || cmd.starts_with("iteration-close:")
                 })
-        }) {
-            processing::check_proposal()?;
-            if !self.resume_draft().await? {
-                break;
-            }
-        }
-        Ok(())
+        })
     }
 
     async fn resume_draft(&self) -> Result<bool, RuntimeError> {

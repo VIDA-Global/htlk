@@ -92,7 +92,18 @@ fn an_inline_artifact_shaped_object_never_becomes_a_handle_or_a_protection_grant
 
 #[actix::test]
 async fn stored_bytes_distinguish_missing_content_over_budget_and_inspection_truncation() {
-    let (store, mut artifact, _) = setup().await;
+    let (store, artifact, _) = setup().await;
+    check_blob_limits(store, artifact).await;
+}
+
+#[cfg(feature = "postgres")]
+#[actix::test]
+async fn postgres_projection_distinguishes_truncation_from_invalid_or_corrupt_bytes() {
+    let (store, artifact, _) = publication::postgres_input("blob_limits").await;
+    check_blob_limits(store, artifact).await;
+}
+
+async fn check_blob_limits(store: Store, mut artifact: PreparedArtifact) {
     let id = artifact.metadata().artifact_id();
     let digest = artifact.metadata().storage_reference();
     let size = artifact.bytes().len();
@@ -145,6 +156,15 @@ async fn stored_bytes_distinguish_missing_content_over_budget_and_inspection_tru
         .await
         .unwrap();
     assert_eq!(store.artifact_metadata(id).await, Err(StoreError::Missing));
+    store
+        .connection
+        .call(move |db| db.execute("UPDATE value_blobs SET value_bytes=?1", [vec![0_u8; size]]))
+        .await
+        .unwrap();
+    assert_eq!(
+        store.artifact_bytes(id, digest).await,
+        Err(StoreError::Corrupt)
+    );
 }
 
 #[actix::test]
@@ -250,6 +270,45 @@ async fn recovery_and_point_reads_require_final_metadata_under_its_exact_identit
             .unwrap();
         assert_eq!(slots, i64::from(key == id && final_record));
     }
+}
+
+#[actix::test]
+async fn warm_recovery_drops_proofs_after_capacity_or_codec_reduction() {
+    let (store, artifact, lease) = setup().await;
+    store.stage_artifact(&artifact).await.unwrap();
+    store
+        .commit(&lease, transition("accept", vec![write(&artifact)]))
+        .await
+        .unwrap();
+    let warm = async || {
+        let mut checks = RecoveryChecks::default();
+        checks.capacity = 1;
+        let checks = store
+            .recover_artifacts(&lease, vec![], 1, None, checks)
+            .await
+            .unwrap();
+        assert_eq!(checks.verified_count(), 1);
+        checks
+    };
+    let mut disabled = warm().await;
+    disabled.capacity = 0;
+    let cold = store
+        .recover_artifacts(&lease, vec![], 1, None, disabled)
+        .await
+        .unwrap();
+    assert_eq!(cold.verified_count(), 0);
+    let mut strict = store.clone();
+    strict.config.limits.max_depth = 1;
+    let expected = strict
+        .verify_artifacts(&lease, vec![], 1)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        strict
+            .recover_artifacts(&lease, vec![], 1, None, warm().await)
+            .await,
+        Err(expected)
+    );
 }
 
 #[actix::test]

@@ -1,7 +1,7 @@
 //! Coordinate lease renewal, worker progress and sequence-fenced parking.
 use super::*;
 #[cfg(all(test, feature = "sqlite"))]
-mod tests;
+pub(super) mod tests;
 
 impl Coordinator {
     fn wake_deadline(&mut self, ctx: &mut Context<Self>, delay: Duration) {

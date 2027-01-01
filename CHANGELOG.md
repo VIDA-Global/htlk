@@ -27,7 +27,8 @@ User-visible changes and compatibility boundaries are recorded here, following
 - Local batches now support up to 64 decisions under one processing grant.
   The default remains one. Larger commits keep separate journal entries and
   use outbox rows of at most eight notices. A batch can settle a previously
-  opened child or iteration and continue its parent.
+  opened child or iteration and continue its parent. The decision limit also
+  bounds how often the planner can try to resume local work.
 - Reduce repeated scheduling, recovery and inspection work with bounded
   reuse of unchanged evidence. Use stable SQLite execution plans and
   group PostgreSQL checkpoint and journal writes under the existing fence.

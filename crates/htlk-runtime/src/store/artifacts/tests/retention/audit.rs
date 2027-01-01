@@ -1,8 +1,6 @@
 use super::*;
 
-#[actix::test]
-async fn nested_references_protect_artifacts_until_the_consumers_own_audit_window_ends() {
-    let (store, artifact, producer) = published().await;
+async fn consumer(store: &Store, producer: &RunLease) -> RunLease {
     let fingerprint = store
         .run_header(producer.run_id())
         .await
@@ -21,7 +19,75 @@ async fn nested_references_protect_artifacts_until_the_consumers_own_audit_windo
         })
         .await
         .unwrap();
-    let consumer = store.acquire(&run, "reader".into(), 1, 100).await.unwrap();
+    store.acquire(&run, "reader".into(), 1, 100).await.unwrap()
+}
+
+#[actix::test]
+async fn expired_manifest_reference_rolls_back_the_entire_batch() {
+    let (store, artifact, lease) = published().await;
+    check_expired_reference(&store, &artifact, &lease).await;
+}
+
+#[cfg(feature = "postgres")]
+#[actix::test]
+async fn grouped_checkpoint_writes_cannot_revive_expired_inputs() {
+    let (store, artifact, lease) = publication::postgres_input("expired").await;
+    store.stage_artifact(&artifact).await.unwrap();
+    store
+        .commit(&lease, transition("publish", vec![write(&artifact)]))
+        .await
+        .unwrap();
+    check_expired_reference(&store, &artifact, &lease).await;
+}
+
+async fn check_expired_reference(store: &Store, artifact: &PreparedArtifact, producer: &RunLease) {
+    finish(store, producer).await;
+    assert_eq!(
+        store
+            .expire_artifact(artifact.metadata(), "owner", 5, 0)
+            .await
+            .unwrap(),
+        RetentionDisposition::Expired { at_ms: 5 }
+    );
+    let lease = consumer(store, producer).await;
+    let before = store.run_header(lease.run_id()).await.unwrap();
+    let position = store.inspection_position().await.unwrap();
+    let field = |k: &str, v| Value::Map(Map::try_from_entries([(k.into(), v)]).unwrap());
+    let entry = field(
+        "artifact_id",
+        Value::Text(artifact.metadata().artifact_id().to_string()),
+    );
+    let mut state = RecordWrite {
+        key: RecordKey {
+            family: RecordFamily::Scope,
+            id: before.root_scope.to_string(),
+        },
+        expected_revision: None,
+        payload: Value::Null,
+        final_record: false,
+    };
+    let open = transition("open", vec![state.clone()]);
+    state.expected_revision = Some(1);
+    state.payload = field("inputs", field("value", entry));
+    let batch = PureBatch {
+        sequence: before.sequence,
+        observed: 6,
+        deadline: 80,
+        steps: vec![open, transition("consume", vec![state])],
+        blobs: vec![],
+    };
+    assert_eq!(
+        store.commit_pure_batch(&lease, batch).await,
+        Err(StoreError::Expired)
+    );
+    assert_eq!(store.run_header(lease.run_id()).await.unwrap(), before);
+    assert_eq!(store.inspection_position().await.unwrap(), position);
+}
+
+#[actix::test]
+async fn nested_references_protect_artifacts_until_the_consumers_own_audit_window_ends() {
+    let (store, artifact, producer) = published().await;
+    let consumer = consumer(&store, &producer).await;
     let reference = Value::Text(artifact.metadata().artifact_id().to_string());
     let inputs = Value::Array(vec![Value::Null, reference]);
     let evidence = RecordWrite {

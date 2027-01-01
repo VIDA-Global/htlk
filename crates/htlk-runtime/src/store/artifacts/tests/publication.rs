@@ -33,14 +33,20 @@ async fn invalid_producer_evidence_rolls_back_metadata_and_allows_exact_slot_ret
 }
 
 #[cfg(feature = "postgres")]
-#[actix::test]
-async fn postgres_artifact_evidence_checks_links_and_restores_only_derived_slots() {
+pub(super) async fn postgres_input(schema: &str) -> (Store, PreparedArtifact, RunLease) {
     let mut config = PostgresConfig::new(std::env::var("HTLK_TEST_POSTGRES_URL").unwrap());
-    config.schema = format!("htlk_evidence_{}", std::process::id());
+    config.schema = format!("htlk_{schema}_{}", std::process::id());
     let store = PostgresStore::initialize(config, Default::default())
         .await
         .unwrap();
     let (store, [input], lease) = setup_on(store.into()).await;
+    (store, input, lease)
+}
+
+#[cfg(feature = "postgres")]
+#[actix::test]
+async fn postgres_artifact_evidence_checks_links_and_restores_only_derived_slots() {
+    let (store, input, lease) = postgres_input("evidence").await;
     exercise_producer(store.clone(), input, lease.clone()).await;
     store.verify_artifacts(&lease, vec![], 1).await.unwrap();
     store
@@ -330,6 +336,8 @@ async fn ordered_publication_requires_unique_final_claims_from_the_exact_produce
     let metadata = write(&output);
     let mut provisional = metadata.clone();
     provisional.final_record = false;
+    let mut pending = success.clone();
+    pending.final_record = false;
     let mut replacement = metadata.clone();
     replacement.expected_revision = Some(1);
     let mut rekeyed = metadata.clone();
@@ -345,6 +353,7 @@ async fn ordered_publication_requires_unique_final_claims_from_the_exact_produce
     for writes in [
         vec![success.clone()],
         vec![success.clone(), provisional],
+        vec![pending, metadata.clone()],
         vec![success.clone(), replacement],
         vec![node(owner, Value::Null), metadata.clone()],
         vec![node(owner, malformed)],
@@ -377,12 +386,7 @@ async fn ordered_publication_requires_unique_final_claims_from_the_exact_produce
 #[cfg(feature = "postgres")]
 #[actix::test]
 async fn ordered_group_checks_parent_at_each_prefix_and_rolls_back_on_miss() {
-    let mut config = PostgresConfig::new(std::env::var("HTLK_TEST_POSTGRES_URL").unwrap());
-    config.schema = format!("htlk_group_{}", std::process::id());
-    let pg = PostgresStore::initialize(config, Default::default())
-        .await
-        .unwrap();
-    let (store, [input], lease) = setup_on(pg.into()).await;
+    let (store, input, lease) = postgres_input("group").await;
     store.stage_artifact(&input).await.unwrap();
     store
         .commit(&lease, transition("input", vec![write(&input)]))
@@ -430,20 +434,30 @@ async fn ordered_group_checks_parent_at_each_prefix_and_rolls_back_on_miss() {
 }
 
 #[cfg(feature = "postgres")]
+async fn recovery_statements(store: &Store, lease: &RunLease) -> u64 {
+    let count = async || {
+        store
+            .connection
+            .read(|db| Ok::<_, StoreError>(db.postgres().unwrap().statements_issued()))
+            .await
+            .unwrap()
+    };
+    let before = count().await;
+    store.verify_artifacts(lease, vec![], 1).await.unwrap();
+    count().await - before
+}
+
+#[cfg(feature = "postgres")]
 #[actix::test]
 async fn postgres_artifact_evidence_validates_the_last_page_and_binds_the_accepted_metadata() {
-    let mut config = PostgresConfig::new(std::env::var("HTLK_TEST_POSTGRES_URL").unwrap());
-    config.schema = format!("htlk_paged_{}", std::process::id());
-    let store = PostgresStore::initialize(config, Default::default())
-        .await
-        .unwrap();
-    let (store, [input], lease) = setup_on(store.into()).await;
+    let (store, input, lease) = postgres_input("paged").await;
     store.stage_artifact(&input).await.unwrap();
     store
         .commit(&lease, transition("input", vec![write(&input)]))
         .await
         .unwrap();
     let mut ids = vec![input.metadata().artifact_id()];
+    let single = recovery_statements(&store, &lease).await;
     for i in 0..=RECOVERY_PAGE {
         let name = format!("output_{i}");
         let id = invocation(&lease, &name);
@@ -460,8 +474,12 @@ async fn postgres_artifact_evidence_validates_the_last_page_and_binds_the_accept
             .await
             .unwrap();
         ids.push(output.metadata().artifact_id());
+        if ids.len() == RECOVERY_PAGE {
+            assert_eq!(recovery_statements(&store, &lease).await, single);
+        }
     }
-    store.verify_artifacts(&lease, vec![], 1).await.unwrap();
+    // Crossing a page adds one ordered metadata read and one evidence read.
+    assert_eq!(recovery_statements(&store, &lease).await, single + 2);
     let last = *ids.iter().max().unwrap();
     let wrong = htlk_executable::digest::hash_bytes(b"another metadata record");
     let mut checks = RecoveryChecks::default();
