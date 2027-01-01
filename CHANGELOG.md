@@ -8,6 +8,9 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- An authorized inspector can start a change feed at a run's creation
+  commit, skipping earlier store history when initializing a new consumer.
+
 - Local execution batches can reuse successful artifact integrity checks
   for identical bytes and bounds. Reads still check current access and
   retention. Each expression decodes the selected bytes afresh.

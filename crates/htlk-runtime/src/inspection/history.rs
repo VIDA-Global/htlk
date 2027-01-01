@@ -92,6 +92,26 @@ impl Inspector {
         Ok(items)
     }
 
+    /// Start a new consumer immediately before the commit that created this run.
+    /// The feed remains store-wide. Later reads apply normal visibility checks
+    /// and can include other runs, including ones created in the same commit.
+    /// Resume existing consumers from their saved cursor instead.
+    ///
+    /// # Errors
+    /// Returns invalid snapshot, denied run inspection, corruption or storage failure.
+    pub async fn run_start_cursor(
+        &self,
+        context: &InspectionContext,
+        snapshot: &Snapshot,
+    ) -> Result<ChangeCursor> {
+        self.select(context, snapshot, EntityId::Run).await?;
+        let after = self.store.inspection_run_start(&snapshot.stored).await?;
+        Ok(ChangeCursor {
+            namespace: snapshot.position().namespace().into(),
+            after,
+        })
+    }
+
     /// Read an independent, resumable store-wide committed feed. Captures a fresh
     /// upper bound by default. No shared acknowledgments or run aggregation.
     ///

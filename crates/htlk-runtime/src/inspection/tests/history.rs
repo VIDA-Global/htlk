@@ -92,6 +92,51 @@ async fn denied_history_advances_by_scanned_events_and_cannot_be_rebound_to_a_gr
 }
 
 #[actix::test]
+async fn run_start_cursor_includes_creation_and_rechecks_run_visibility() {
+    let store = Store::in_memory(StoreConfig::default()).await.unwrap();
+    let admitted = graph(&store, "start.test").await;
+    let host = context("host", None);
+    let policy = Policy::all();
+    let inspector = Inspector::new(store.clone(), policy.clone());
+    for name in ["first", "second"] {
+        let prefix = inspector
+            .read_changes(&host, None, None, 256)
+            .await
+            .unwrap();
+        let current = run(&store, &admitted, name).await;
+        let pin = inspector
+            .open_snapshot(&host, RunSelector::Id(current.id), None)
+            .await
+            .unwrap();
+        let cursor = inspector.run_start_cursor(&host, &pin).await.unwrap();
+        assert_eq!(cursor, prefix.next);
+        let all = inspector
+            .read_changes(&host, None, Some(pin.position()), 256)
+            .await
+            .unwrap();
+        let tail = inspector
+            .read_changes(&host, Some(&cursor), Some(pin.position()), 256)
+            .await
+            .unwrap();
+        assert!(!tail.items.is_empty());
+        assert_eq!(tail.next, all.next);
+        let refs = |items: &[Change]| {
+            items
+                .iter()
+                .map(|c| c.reference.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(refs(&tail.items), refs(&all.items[prefix.items.len()..]));
+        policy.structure.store(false, Ordering::SeqCst);
+        assert!(matches!(
+            inspector.run_start_cursor(&host, &pin).await,
+            Err(InspectionError::Denied)
+        ));
+        policy.structure.store(true, Ordering::SeqCst);
+    }
+}
+
+#[actix::test]
 async fn change_cursors_skip_denied_records_without_skipping_the_next_visible_record() {
     let store = Store::in_memory(StoreConfig::default()).await.unwrap();
     let admitted = graph(&store, "feed.test").await;
