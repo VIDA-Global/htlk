@@ -2,6 +2,41 @@ use super::*;
 use crate::{EvaluationContext, EvaluationError, EvaluationMeter, execution::frame::Slot};
 use htlk_executable::PathStep;
 
+#[actix::test]
+async fn warm_content_check_still_rejects_changed_stored_bytes() {
+    let input = Value::Text("retained".repeat(512));
+    let scope = review_scope(&Limits::default());
+    let (runtime, actor, lease) = start_graph(scope, vec![], input.clone(), 65536).await;
+    let artifacts = crate::execution::control::all(&runtime, &lease, RecordFamily::Artifact)
+        .await
+        .unwrap();
+    assert_eq!(artifacts.len(), 1);
+    let id = artifacts[0].key.id.parse().unwrap();
+    let reader = runtime.artifact_reader();
+    PURE_DRAFT
+        .scope(Default::default(), async {
+            for _ in 0..2 {
+                assert_eq!(reader.read(&actor, id).await.unwrap().value, input);
+            }
+            assert_eq!(with_checks(|checks| checks.content.len()), Some(1));
+            runtime
+                .store
+                .connection
+                .call(|db| {
+                    db.execute_batch(
+                        "UPDATE value_blobs SET value_bytes=zeroblob(length(value_bytes))",
+                    )
+                })
+                .await
+                .unwrap();
+            assert!(matches!(
+                reader.read(&actor, id).await,
+                Err(RuntimeError::Storage(StoreError::Corrupt))
+            ));
+        })
+        .await;
+}
+
 #[test]
 fn lazy_artifact_read_completes_at_the_tokio_cooperative_boundary() {
     use crate::execution::artifacts::WorkerArtifactResolver;

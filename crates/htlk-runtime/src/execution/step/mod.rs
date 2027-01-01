@@ -163,7 +163,7 @@ async fn commit_with_blobs(
 
 #[derive(Default)]
 struct PureDraft {
-    checks: LocalChecks,
+    checks: std::cell::RefCell<LocalChecks>,
     guard_frame: Option<Box<selection::GuardFrame>>,
     max_bytes: usize,
     guard_bytes: usize,
@@ -180,13 +180,20 @@ tokio::task_local! { static PURE_DRAFT: std::cell::RefCell<PureDraft>; }
 // outcome, a meter or a cross-request reference to a customer's data.
 #[derive(Default)]
 pub(crate) struct LocalChecks {
+    pub(crate) content: std::collections::VecDeque<crate::artifact::access::CheckedBytes>,
     pub(crate) json: std::collections::VecDeque<(Value, usize, cbor::Limits)>,
     pub(crate) regex: std::collections::VecDeque<crate::evaluate::DraftMatcher>,
 }
 
 pub(crate) fn with_checks<R>(f: impl FnOnce(&mut LocalChecks) -> R) -> Option<R> {
     PURE_DRAFT
-        .try_with(|draft| draft.try_borrow_mut().ok().map(|mut d| f(&mut d.checks)))
+        // A proposed read already holds a shared borrow of the immutable
+        // blob. Only the validation entries need to be mutable here.
+        .try_with(|draft| {
+            let draft = draft.try_borrow().ok()?;
+            let mut checks = draft.checks.try_borrow_mut().ok()?;
+            Some(f(&mut checks))
+        })
         .ok()
         .flatten()
 }

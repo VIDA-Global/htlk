@@ -316,6 +316,15 @@ impl ArtifactMetadata {
         if hash_bytes(bytes) != self.storage_reference {
             return Err(ArtifactError::Integrity);
         }
+        self.verify_typed(bytes, limits)
+    }
+
+    // Private to this module. The caller must first verify the raw bytes
+    // against this metadata's storage reference.
+    fn verify_typed(&self, bytes: &[u8], limits: &Limits) -> Result<Value, ArtifactError> {
+        if bytes.len() > limits.max_document_bytes {
+            return Err(ArtifactError::Limit);
+        }
         let value = cbor::decode(bytes, limits)?;
         if ValueDigest::new(&self.value_type, &value, limits)? != self.content_digest {
             return Err(ArtifactError::Integrity);

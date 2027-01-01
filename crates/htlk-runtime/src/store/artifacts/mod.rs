@@ -95,6 +95,8 @@ impl SqliteStore {
             .map_err(StoreError::from_worker)
     }
 
+    // Both backends verify the returned bytes against reference in the
+    // selected read snapshot. ArtifactReader relies on this raw hash check.
     pub(crate) async fn artifact_bytes(
         &self,
         id: ArtifactId,

@@ -8,6 +8,10 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Added
 
+- Local execution batches can reuse successful artifact integrity checks
+  for identical bytes and bounds. Reads still check current access and
+  retention. Each expression decodes the selected bytes afresh.
+
 - Fresh split SQLite execution stores use 2 KiB pages. Automatic checkpoints
   target 16 MiB of page data on each connection. Existing files retain their
   page size. Commits still use full synchronization.
