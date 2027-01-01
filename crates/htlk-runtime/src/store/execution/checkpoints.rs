@@ -3,6 +3,10 @@ use super::*;
 use crate::records::SecurityLabels;
 use htlk_executable::record_accounting::RecordAccounting;
 const FAMILY: &str = "SELECT record_id,revision,final,payload FROM records WHERE run_id=?1 AND family=?2 ORDER BY record_id";
+const BY_NODE: &str = "SELECT record_id,revision,final,payload FROM records
+    WHERE run_id=?1 AND family='binding' AND record_id>=?2 AND record_id<?3 ORDER BY record_id";
+const BY_FAMILY: &str =
+    "SELECT record_id,revision,final,payload FROM records WHERE run_id=?1 AND family=?2";
 const FIND: &str =
     "SELECT run_id,revision,final,payload FROM records WHERE family=?1 AND record_id=?2 LIMIT 2";
 const INVOCATIONS: &str =
@@ -159,6 +163,83 @@ impl SqliteStore {
                 let mut accounting = RecordAccounting::new(&limits)?;
                 while let Some(row) = rows.next()? {
                     result.push(project(row, family, &fields, &limits, &mut accounting)?);
+                }
+                Ok(result)
+            })
+            .await
+            .map_err(StoreError::from_worker)
+    }
+
+    // IDs come from the selected definition or its recorded attempts.
+    // All parameter groups share one projection budget.
+    // BTreeSet order and ORDER BY together preserve the family scan order.
+    pub(crate) async fn inspection_keys(
+        &self,
+        run: &RunId,
+        family: RecordFamily,
+        fields: &[&'static str],
+        ids: &std::collections::BTreeSet<String>,
+    ) -> Result<Vec<StoredRecord>, StoreError> {
+        if fields.len() > 32 {
+            return Err(StoreError::Invalid);
+        }
+        let (run, limits, fields) = (run.clone(), self.config.limits.clone(), fields.to_vec());
+        let keys = ids.iter().cloned().collect::<Vec<_>>();
+        let size = self.config.max_page_size.min(64);
+        self.connection
+            .read(move |db| -> Result<_, StoreError> {
+                let mut result = Vec::new();
+                let mut accounting = RecordAccounting::new(&limits)?;
+                for group in keys.chunks(size) {
+                    let markers = (3..3 + group.len())
+                        .map(|n| format!("?{n}"))
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    let sql =
+                        format!("{BY_FAMILY} AND record_id IN ({markers}) ORDER BY record_id");
+                    let mut statement = db.prepare(&sql)?;
+                    let (run, name) = (run.as_str(), family.as_str());
+                    let mut args: Vec<&dyn rusqlite::ToSql> = vec![&run, &name];
+                    args.extend(group.iter().map(|id| id as &dyn rusqlite::ToSql));
+                    let mut rows = statement.query(args.as_slice())?;
+                    while let Some(row) = rows.next()? {
+                        result.push(project(row, family, &fields, &limits, &mut accounting)?);
+                    }
+                }
+                Ok(result)
+            })
+            .await
+            .map_err(StoreError::from_worker)
+    }
+
+    // Both stores order IDs by bytes. The successor of a colon gives
+    // exactly starts_with("<scope>:<node>:") even for IDs
+    // containing SQL pattern characters, embedded NULs or non-ASCII text.
+    pub(crate) async fn inspection_bindings(
+        &self,
+        run: &RunId,
+        node: &str,
+        fields: &[&'static str],
+    ) -> Result<Vec<StoredRecord>, StoreError> {
+        if fields.len() > 32 {
+            return Err(StoreError::Invalid);
+        }
+        let (run, limits, fields) = (run.clone(), self.config.limits.clone(), fields.to_vec());
+        let (lower, upper) = (format!("{node}:"), format!("{node};"));
+        self.connection
+            .read(move |db| -> Result<_, StoreError> {
+                let mut statement = db.prepare(BY_NODE)?;
+                let mut rows = statement.query(params![run.as_str(), lower, upper])?;
+                let mut result = Vec::new();
+                let mut accounting = RecordAccounting::new(&limits)?;
+                while let Some(row) = rows.next()? {
+                    result.push(project(
+                        row,
+                        RecordFamily::Binding,
+                        &fields,
+                        &limits,
+                        &mut accounting,
+                    )?);
                 }
                 Ok(result)
             })

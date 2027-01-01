@@ -263,3 +263,152 @@ async fn run_cursors_are_exclusive_and_unscoped_lookups_reject_ambiguous_records
     assert_eq!(group("b", "c").await.unwrap().unwrap().len(), 2);
     assert_eq!(group("a", "b").await, Err(StoreError::Corrupt));
 }
+
+#[actix::test]
+async fn node_projections_match_filtered_family_order_and_keep_all_selected_labels() {
+    let mut store = SqliteStore::in_memory(Default::default()).await.unwrap();
+    let run = seed("node-projection");
+    let id = &run.run_id;
+    store.create_run(run.clone()).await.unwrap();
+    let lease = store.acquire(id, "writer".into(), 1, 100).await.unwrap();
+    let names = [
+        "s:%_:", "s:%_:é", "s:%_:a", "s:%_;", "s:ab:a", "s:%_0", "s:%_:\0",
+    ];
+    let mut writes = Vec::new();
+    for name in names {
+        for family in [
+            RecordFamily::Guard,
+            RecordFamily::Binding,
+            RecordFamily::Response,
+        ] {
+            let mut entry = write(name, None, true, 0);
+            entry.key.family = family;
+            entry.payload = Value::Map(
+                cbor::Map::try_from_entries([
+                    (
+                        "security_labels".into(),
+                        Value::Array(vec![Value::Text("private".into())]),
+                    ),
+                    (
+                        "influence_labels".into(),
+                        Value::Array(vec![Value::Text("derived".into())]),
+                    ),
+                    ("state".into(), Value::Text(name.into())),
+                    ("omitted".into(), Value::Null),
+                ])
+                .unwrap(),
+            );
+            writes.push(entry);
+        }
+    }
+    store
+        .commit(&lease, transition("projection", writes, 2))
+        .await
+        .unwrap();
+    store.config.max_page_size = 1;
+    for family in [RecordFamily::Guard, RecordFamily::Response] {
+        compare_keys(&store, id, family).await;
+    }
+    let all = store
+        .inspection_records(id, RecordFamily::Binding, &["state"])
+        .await
+        .unwrap();
+    let expected = all
+        .into_iter()
+        .filter(|r| r.key.id.starts_with("s:%_:"))
+        .collect::<Vec<_>>();
+    let rows = store
+        .inspection_bindings(id, "s:%_", &["state"])
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows, expected);
+    assert_eq!(
+        store.inspection_bindings(id, "s:%_", &["state"; 33]).await,
+        Err(StoreError::Invalid)
+    );
+}
+
+async fn compare_keys(store: &SqliteStore, id: &RunId, family: RecordFamily) {
+    let keys = ["s:%_:é", "s:%_:", "missing", "s:ab:a", "s:%_:\0"]
+        .map(String::from)
+        .into();
+    let all = store
+        .inspection_records(id, family, &["state"])
+        .await
+        .unwrap();
+    let rows = store
+        .inspection_keys(id, family, &["state"], &keys)
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 4);
+    assert_eq!(
+        rows,
+        all.into_iter()
+            .filter(|r| keys.contains(&r.key.id))
+            .collect::<Vec<_>>()
+    );
+    assert!(
+        store
+            .inspection_keys(id, family, &[], &Default::default())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        store
+            .inspection_keys(id, family, &["state"; 33], &keys)
+            .await,
+        Err(StoreError::Invalid)
+    );
+    let mut small = store.clone();
+    small.config.limits.max_document_bytes = 110;
+    assert_eq!(
+        small.inspection_keys(id, family, &["state"], &keys).await,
+        Err(StoreError::Invalid)
+    );
+    let one = [String::from("s:%_:é")].into();
+    assert_eq!(
+        small
+            .inspection_keys(id, family, &["state"], &one)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[actix::test]
+async fn node_projection_skips_unselected_values_but_fails_on_selected_corruption() {
+    let store = SqliteStore::in_memory(Default::default()).await.unwrap();
+    let run = seed("project-damage");
+    store.create_run(run.clone()).await.unwrap();
+    let id = &run.run_id;
+    let lease = store.acquire(id, "writer".into(), 1, 100).await.unwrap();
+    let mut good = write("good", None, true, 0);
+    good.payload = Value::Map(cbor::Map::try_from_entries([("ok".into(), Value::Null)]).unwrap());
+    let bad = write("bad", None, true, 0);
+    store
+        .commit(&lease, transition("selected", vec![good, bad], 2))
+        .await
+        .unwrap();
+    let family = RecordFamily::Observation;
+    let keys = [String::from("good")].into();
+    assert_eq!(
+        store
+            .inspection_keys(id, family, &["ok"], &keys)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    let bad = [String::from("bad")].into();
+    assert_eq!(
+        store.inspection_keys(id, family, &["ok"], &bad).await,
+        Err(StoreError::Corrupt)
+    );
+    assert_eq!(
+        store.inspection_records(id, family, &["ok"]).await,
+        Err(StoreError::Corrupt)
+    );
+}

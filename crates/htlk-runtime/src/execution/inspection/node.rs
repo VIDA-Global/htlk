@@ -125,21 +125,17 @@ impl Runtime {
             ..
         } = definition;
         let guards = self
-            .guard_records(run)
-            .await?
-            .into_iter()
-            .filter(|r| guard_ids.contains(&r.key.id))
-            .collect::<Vec<_>>();
+            .store
+            .inspection_keys(run, RecordFamily::Guard, run::GUARD_FIELDS, guard_ids)
+            .await?;
         let bindings = self
-            .binding_records(run)
-            .await?
-            .into_iter()
-            .filter(|r| {
-                r.key
-                    .id
-                    .starts_with(&format!("{scope_instance_id}:{local_id}:"))
-            })
-            .collect::<Vec<_>>();
+            .store
+            .inspection_bindings(
+                run,
+                &format!("{scope_instance_id}:{local_id}"),
+                run::BINDING_FIELDS,
+            )
+            .await?;
         let (attempts, responses) = self.attempt_evidence(run, id).await?;
         let observations = self.node_observations(run, id).await?;
         let waits = wait_records(self, run)
@@ -200,11 +196,13 @@ impl Runtime {
             .collect::<BTreeSet<_>>();
         let responses = self
             .store
-            .inspection_records(run, RecordFamily::Response, &["delivery", "failure_code"])
-            .await?
-            .into_iter()
-            .filter(|r| attempt_ids.contains(&r.key.id))
-            .collect::<Vec<_>>();
+            .inspection_keys(
+                run,
+                RecordFamily::Response,
+                &["delivery", "failure_code"],
+                &attempt_ids,
+            )
+            .await?;
         Ok((attempts, responses))
     }
 

@@ -155,3 +155,40 @@ fn only_indexed_tables_use_derived_lookup_keys_and_full_values_still_decide_equa
     assert!(bounded_projection("UPDATE records SET revision=1", 4).is_err());
     assert!(bounded_projection("SELECT value) FROM records", 4).is_err());
 }
+
+#[actix::test]
+async fn node_seeks_preserve_byte_order_and_literal_prefixes() {
+    let store = PostgresStore::initialize(settings(), StoreConfig::default())
+        .await
+        .unwrap();
+    let run = seed("projection\0");
+    let id = &run.run_id;
+    store.create_run(run.clone()).await.unwrap();
+    let lease = store.acquire(id, "writer".into(), 2, 100).await.unwrap();
+    let mut commit = change("seek", None);
+    let mut item = commit.writes.pop().unwrap();
+    item.key.family = RecordFamily::Binding;
+    item.payload = Cbor::Map(
+        htlk_executable::cbor::Map::try_from_entries([("state".into(), Cbor::Null)]).unwrap(),
+    );
+    for name in ["s:é%:z", "s:é%:\0", "s:é%;", "s:éX:z"] {
+        item.key.id = name.into();
+        commit.writes.push(item.clone());
+    }
+    store.commit(&lease, commit).await.unwrap();
+    let ids = ["s:é%:z", "s:é%:\0"].map(String::from).into();
+    let by_id = store
+        .inspection_keys(id, RecordFamily::Binding, &["state"], &ids)
+        .await
+        .unwrap();
+    let by_node = store
+        .inspection_bindings(id, "s:é%", &["state"])
+        .await
+        .unwrap();
+    assert_eq!(
+        by_id.iter().map(|r| r.key.id.as_str()).collect::<Vec<_>>(),
+        ["s:é%:\0", "s:é%:z"]
+    );
+    assert_eq!(by_node, by_id);
+    store.close().await.unwrap();
+}
