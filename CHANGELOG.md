@@ -44,6 +44,11 @@ User-visible changes and compatibility boundaries are recorded here, following
 
 ### Changed
 
+- Node inspection selects only the incoming guards, input bindings and
+  attempt responses for the requested invocation. Unrelated records in
+  those families no longer consume its projection budget. Full run
+  inspection still checks each family. Recompile for the new native identity.
+
 - Local batches now support up to 64 decisions under one processing grant.
   The default remains one. Larger commits keep separate journal entries and
   use outbox rows of at most eight notices. A batch can settle a previously

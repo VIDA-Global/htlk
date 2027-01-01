@@ -1,6 +1,9 @@
 //! Read a complete authorized run and retry on a concurrent journal advance.
 use super::*;
 
+pub(super) const GUARD_FIELDS: &[&str] = &["value", "failure", "causes"];
+pub(super) const BINDING_FIELDS: &[&str] = &["state", "artifact_id", "selected_edge", "failures"];
+
 impl Runtime {
     /// Inspects durable run state under value/control protection. No partial root
     /// output or unauthenticated wait request is exposed.
@@ -169,7 +172,7 @@ impl Runtime {
     ) -> Result<Vec<StoredRecord>, RuntimeError> {
         Ok(self
             .store
-            .inspection_records(run, RecordFamily::Guard, &["value", "failure", "causes"])
+            .inspection_records(run, RecordFamily::Guard, GUARD_FIELDS)
             .await?)
     }
 
@@ -179,11 +182,7 @@ impl Runtime {
     ) -> Result<Vec<StoredRecord>, RuntimeError> {
         Ok(self
             .store
-            .inspection_records(
-                run,
-                RecordFamily::Binding,
-                &["state", "artifact_id", "selected_edge", "failures"],
-            )
+            .inspection_records(run, RecordFamily::Binding, BINDING_FIELDS)
             .await?)
     }
 }
