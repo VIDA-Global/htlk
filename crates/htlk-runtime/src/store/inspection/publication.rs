@@ -126,6 +126,19 @@ fn publish_record(
 ) -> rusqlite::Result<()> {
     let RecordKey { family, id } = key;
     let family = family.as_str();
+    if db.shared_record_keys() {
+        let copied = db.execute(
+            "INSERT INTO inspection_changes(record_number,position,run_number,sequence,revision,final,payload_digest)
+             SELECT record_number,?1,?2,?3,revision,final,payload_digest FROM record_heads
+             WHERE run_id=?4 AND family=?5 AND record_id=?6",
+            params![position,run_number,sequence,run,family,id],
+        )?;
+        return if copied == 1 {
+            Ok(())
+        } else {
+            Err(rusqlite::Error::Database)
+        };
+    }
     let existing = db.query_row("SELECT record_number FROM inspection_record_keys WHERE run_id=?1 AND family=?2 AND record_id=?3",params![run,family,id],|r| r.get::<_, i64>(0)).optional()?;
     let record_number = match existing {
         Some(number) => number,

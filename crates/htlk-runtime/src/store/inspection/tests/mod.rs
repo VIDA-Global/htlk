@@ -53,6 +53,8 @@ mod frozen;
 mod integrity;
 #[cfg(feature = "postgres")]
 mod postgres;
+#[cfg(feature = "sqlite")]
+mod shared_keys;
 use batch::batch_abort_contract;
 #[cfg(feature = "sqlite")]
 use expiry::initialization_and_expiry;

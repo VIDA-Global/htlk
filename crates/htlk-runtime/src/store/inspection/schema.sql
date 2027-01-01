@@ -30,21 +30,12 @@ CREATE TABLE inspection_headers (
     last_time_ms INTEGER NOT NULL,
     PRIMARY KEY(run_number,position)
 ) STRICT;
-CREATE TABLE inspection_record_keys (
-    record_number INTEGER PRIMARY KEY,
-    run_id TEXT NOT NULL REFERENCES runs(run_id),
-    family TEXT NOT NULL,
-    record_id TEXT NOT NULL,
-    created_position INTEGER NOT NULL,
-    UNIQUE(run_id,family,record_id)
-) STRICT;
-CREATE INDEX inspection_record_page ON inspection_record_keys(run_id,family,record_number);
 CREATE TABLE inspection_changes (
     change_id INTEGER PRIMARY KEY,
     position INTEGER NOT NULL,
     run_number INTEGER NOT NULL REFERENCES inspection_runs(run_number),
     -- NULL denotes a header notice; a record notice is also its pinned version.
-    record_number INTEGER REFERENCES inspection_record_keys(record_number),
+    record_number INTEGER REFERENCES {record_catalog}(record_number),
     sequence INTEGER NOT NULL,
     revision INTEGER,
     final INTEGER,

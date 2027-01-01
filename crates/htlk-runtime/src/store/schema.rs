@@ -45,7 +45,7 @@ fn schema(db: &mut rusqlite::Connection) -> Result<(), StoreError> {
     let application: i64 = tx.pragma_query_value(None, "application_id", |r| r.get(0))?;
     let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
     if version == 0 && application == 0 {
-        initialize_empty(&tx)?;
+        initialize_empty(&tx, Layout::Separate)?;
     } else if application != APPLICATION_ID || version != SCHEMA_VERSION {
         return Err(StoreError::Schema);
     }
@@ -53,7 +53,31 @@ fn schema(db: &mut rusqlite::Connection) -> Result<(), StoreError> {
     Ok(())
 }
 
-pub(super) fn initialize_empty(tx: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
+pub(super) enum Layout {
+    Separate,
+    Shared,
+}
+
+impl Layout {
+    fn install(self, tx: &rusqlite::Transaction<'_>) -> Result<&'static str, StoreError> {
+        Ok(match self {
+            Self::Separate => {
+                tx.execute_batch(SCHEMA)?;
+                tx.execute_batch(include_str!("inspection/catalog.sql"))?;
+                "inspection_record_keys"
+            },
+            Self::Shared => {
+                tx.execute_batch(SPLIT_SCHEMA)?;
+                "record_heads"
+            },
+        })
+    }
+}
+
+pub(super) fn initialize_empty(
+    tx: &rusqlite::Transaction<'_>,
+    layout: Layout,
+) -> Result<(), StoreError> {
     let tables: i64 = tx.query_row(
         "SELECT count(*) FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'",
         [],
@@ -62,8 +86,12 @@ pub(super) fn initialize_empty(tx: &rusqlite::Transaction<'_>) -> Result<(), Sto
     if tables != 0 {
         return Err(StoreError::Schema);
     }
+    let catalog = layout.install(tx)?;
+    let inspection = format!(
+        include_str!("inspection/schema.sql"),
+        record_catalog = catalog
+    );
     for schema in [
-        SCHEMA,
         REGISTRATION_SCHEMA,
         ARTIFACT_SCHEMA,
         RUN_SCHEMA,
@@ -73,7 +101,7 @@ pub(super) fn initialize_empty(tx: &rusqlite::Transaction<'_>) -> Result<(), Sto
         MCP_SUBSCRIPTIONS_SCHEMA,
         MCP_TASKS_SCHEMA,
         MCP_REMOTE_TASKS_SCHEMA,
-        INSPECTION_SCHEMA,
+        &inspection,
     ] {
         tx.execute_batch(schema)?;
     }
