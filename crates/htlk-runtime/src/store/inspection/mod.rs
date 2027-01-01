@@ -408,6 +408,37 @@ impl Store {
         Ok(InspectionArtifactState { metadata, expired_at_ms })
     }
 
+    /// Use the previous commit's upper bound so every change in the creation
+    /// transaction is included. Commit zero covers an empty store.
+    pub(crate) async fn inspection_run_start(
+        &self,
+        snapshot: &InspectionSnapshot,
+    ) -> Result<i64, StoreError> {
+        let at = snapshot.position().clone();
+        let run = snapshot.header().run_id.clone();
+        self.connection
+            .read(move |db| {
+                let pin = checked_position(db, Some(&at))?;
+                let (created, first): (i64, i64) = db.query_row(
+                    "SELECT r.created_position,h.position FROM inspection_runs r
+                 JOIN inspection_headers h ON h.run_number=r.run_number
+                 WHERE r.run_id=?1 ORDER BY h.position LIMIT 1",
+                    [run.as_str()],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )?;
+                if created <= 0 || created > pin.number() || created != first {
+                    return Err(StoreError::Corrupt);
+                }
+                let (_, _, before) = uppers(db, created - 1)?;
+                if before < 0 {
+                    return Err(StoreError::Corrupt);
+                }
+                Ok(before)
+            })
+            .await
+            .map_err(StoreError::from_worker)
+    }
+
     /// Reads a bounded independent store-wide change page after an exclusive feed
     /// cursor, optionally stopping at a committed pin. Consumers retain their own
     /// cursor; neither this operation nor outbox acknowledgment consumes changes.
