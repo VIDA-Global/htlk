@@ -555,31 +555,82 @@ impl RuntimePolicy for NoRead {
     }
 }
 
+fn draft_input(
+    scope: &ScopeState,
+    lease: &RunLease,
+    value: &Value,
+    limits: &Limits,
+) -> PreparedArtifact {
+    PreparedArtifact::new(
+        &scope.executable,
+        ArtifactInput {
+            producer: ArtifactProducer::RunInput {
+                run_id: lease.run_id().clone(),
+                extension_number: 0,
+                port: "request".parse().unwrap(),
+            },
+            value_type: &ValueType::builtin(BuiltinType::Json),
+            value,
+            input_artifact_ids: vec![],
+            security_labels: SecurityLabels::default(),
+            accepted_at: 1000,
+        },
+        limits,
+    )
+    .unwrap()
+}
+
+#[actix::test]
+async fn draft_artifact_checks_evict_only_as_needed_for_entry_and_byte_limits() {
+    let (runtime, context, lease) = start_scope(review_scope(&Limits::default()), 512 * 1024).await;
+    tick(runtime.clone(), lease.clone(), 1).await.unwrap();
+    let scope = root_state(&runtime, &lease).await;
+    let limits = &runtime.config.limits;
+    let reader = runtime.artifact_reader();
+    let read = |text: &str, length| {
+        let value = Value::Text(text.repeat(length));
+        let artifact = draft_input(&scope, &lease, &value, limits);
+        assert_eq!(reader.proposed(&context, &artifact).unwrap().value, value);
+        artifact
+    };
+    let assert_cached = |expected: &[&PreparedArtifact]| {
+        with_checks(|checks| {
+            assert_eq!(checks.content.len(), expected.len());
+            for (check, artifact) in checks.content.iter().zip(expected) {
+                assert!(check.matches(artifact.metadata(), artifact.bytes(), limits));
+            }
+        })
+        .unwrap();
+    };
+    PURE_DRAFT.sync_scope(Default::default(), || {
+        let [a, b, c, d] = ["a", "b", "c", "d"].map(|text| read(text, 1024));
+        assert_cached(&[&a, &b, &c, &d]);
+        let e = read("e", 1024);
+        assert_cached(&[&b, &c, &d, &e]);
+    });
+    PURE_DRAFT.sync_scope(Default::default(), || {
+        // Include the CBOR text headers to fill exactly 256 KiB in three entries.
+        let a = read("a", 64 * 1024 - 3);
+        let b = read("b", 64 * 1024 - 3);
+        let c = read("c", 128 * 1024 - 5);
+        assert_eq!(
+            a.bytes().len() + b.bytes().len() + c.bytes().len(),
+            256 * 1024
+        );
+        assert_cached(&[&a, &b, &c]);
+        // One eviction would leave the cache over budget; two are sufficient.
+        let d = read("d", 96 * 1024);
+        assert_cached(&[&c, &d]);
+    });
+}
+
 #[actix::test]
 async fn proposed_values_fit_the_draft_budget_and_recheck_access_on_reuse() {
     let (runtime, context, lease, _) = waiting_run().await;
     let scope = root_state(&runtime, &lease).await;
     let limits = &runtime.config.limits;
     let value = Value::Text("private draft value".repeat(128));
-    let prepare = || {
-        PreparedArtifact::new(
-            &scope.executable,
-            ArtifactInput {
-                producer: ArtifactProducer::RunInput {
-                    run_id: lease.run_id().clone(),
-                    extension_number: 0,
-                    port: "request".parse().unwrap(),
-                },
-                value_type: &ValueType::builtin(BuiltinType::Json),
-                value: &value,
-                input_artifact_ids: vec![],
-                security_labels: SecurityLabels::default(),
-                accepted_at: 1000,
-            },
-            limits,
-        )
-        .unwrap()
-    };
+    let prepare = || draft_input(&scope, &lease, &value, limits);
     let size = cbor::encode(&value, limits).unwrap().len();
     let mut small = PureDraft {
         max_bytes: size - 1,
